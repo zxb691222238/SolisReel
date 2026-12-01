@@ -173,7 +173,9 @@ async fn player_play(
                     for (k, v) in resolved.headers {
                         req.custom_headers.entry(k).or_insert(v);
                     }
-                else if src.is_spider() {if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
+                }
+            }
+            else if src.is_spider() {if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
                     req.url = resolved.url;
                     for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); 
                 }
@@ -545,9 +547,18 @@ async fn cms_home(
     let Some(src) = target else {
         return Ok(Vec::new());
     };
-    if src.is_spider() { state.core.spider.fetch_home(&src, page.unwrap_or(1)).await.map_err(|e| e.to_string()) } else { cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
-        .await
-        .map_err(|e| e.to_string() })
+    if src.is_spider() {
+        state
+            .core
+            .spider
+            .fetch_home(&src, page.unwrap_or(1))
+            .await
+            .map_err(|e| e.to_string())
+    } else {
+        cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
+            .await
+            .map_err(|e| e.to_string())
+    }        
 }
 
 #[tauri::command]
