@@ -71,6 +71,19 @@ impl RuntimeHost {
                     .arg(jar_path)
                     .arg("--port")
                     .arg(port.to_string());
+                let dex2jar_root = runtimes_dir.join("jvm").join("dex2jar");
+                if dex2jar_root.exists() {
+                    if let Some(d2j_bat) = find_file_recursive(&dex2jar_root, "d2j-dex2jar.bat") {
+                        if let Some(d2j_dir) = d2j_bat.parent() {
+                            let current_path = std::env::var_os("PATH").unwrap_or_default();
+                            let mut paths = vec![d2j_dir.to_path_buf()];
+                            paths.extend(std::env::split_paths(&current_path));
+                            if let Ok(joined) = std::env::join_paths(paths) {
+                                cmd.env("PATH", joined);
+                            }
+                        }
+                    }
+                }
             }
             "js" => {
                 let script_path = runtimes_dir.join("js").join("spider-js-bridge.mjs");
@@ -221,6 +234,252 @@ fn find_in_path(bin_name: &str) -> Option<PathBuf> {
             if exe_candidate.is_file() {
                 return Some(exe_candidate);
             }
+        }
+    }
+    None
+}
+impl RuntimeHost {
+    pub async fn install_runtime(
+        &self,
+        kind: &str,
+        runtimes_dir: &Path,
+        client: &reqwest::Client,
+    ) -> Result<String> {
+        self.ensure_bridge_scripts(runtimes_dir)?;
+
+        match kind {
+            "jvm" => {
+                let jvm_dir = runtimes_dir.join("jvm");
+                let jre_zip = jvm_dir.join("_jre.zip");
+                let jre_tmp = jvm_dir.join("_jre_tmp");
+                let jre_dest = jvm_dir.join("jre");
+
+                if jre_tmp.exists() {
+                    let _ = tokio::fs::remove_dir_all(&jre_tmp).await;
+                }
+
+                let jre_url = "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse";
+                download_to_file(client, jre_url, &jre_zip).await?;
+                extract_zip(&jre_zip, &jre_tmp).await?;
+                let _ = tokio::fs::remove_file(&jre_zip).await;
+
+                let java_exe = find_file_recursive(&jre_tmp, "java.exe")
+                    .ok_or_else(|| anyhow!("java.exe not found in extracted Temurin JRE archive"))?;
+                let jre_root = java_exe
+                    .parent()
+                    .and_then(|bin| bin.parent())
+                    .ok_or_else(|| anyhow!("unexpected JRE layout for {}", java_exe.display()))?;
+
+                if jre_dest.exists() {
+                    let _ = tokio::fs::remove_dir_all(&jre_dest).await;
+                }
+                tokio::fs::rename(jre_root, &jre_dest).await.with_context(|| {
+                    format!("move {} to {}", jre_root.display(), jre_dest.display())
+                })?;
+                let _ = tokio::fs::remove_dir_all(&jre_tmp).await;
+
+                let dex2jar_dir = jvm_dir.join("dex2jar");
+                let dex2jar_zip = jvm_dir.join("_dex2jar.zip");
+                match install_dex2jar(client, &dex2jar_zip, &dex2jar_dir).await {
+                    Ok(()) => {
+                        self.logs.push(
+                            "info",
+                            "runtime_installer",
+                            format!("installed dex2jar into {}", dex2jar_dir.display()),
+                        );
+                    }
+                    Err(err) => {
+                        let _ = tokio::fs::remove_file(&dex2jar_zip).await;
+                        self.logs.push(
+                            "warn",
+                            "runtime_installer",
+                            format!("dex2jar install skipped (JRE 17 installed): {err}"),
+                        );
+                    }
+                }
+
+                Ok(format!("installed JVM runtime (JRE 17) at {}", jre_dest.display()))
+            }
+            "js" => {
+                let js_dir = runtimes_dir.join("js");
+                let node_zip = js_dir.join("_node.zip");
+                let node_tmp = js_dir.join("_node_tmp");
+                let node_dest = js_dir.join("node.exe");
+
+                if node_tmp.exists() {
+                    let _ = tokio::fs::remove_dir_all(&node_tmp).await;
+                }
+
+                let node_url = "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip";
+                download_to_file(client, node_url, &node_zip).await?;
+                extract_zip(&node_zip, &node_tmp).await?;
+                let _ = tokio::fs::remove_file(&node_zip).await;
+
+                let node_exe = find_file_recursive(&node_tmp, "node.exe")
+                    .ok_or_else(|| anyhow!("node.exe not found in extracted Node.js archive"))?;
+                tokio::fs::create_dir_all(&js_dir).await?;
+                tokio::fs::copy(&node_exe, &node_dest).await.with_context(|| {
+                    format!("copy {} to {}", node_exe.display(), node_dest.display())
+                })?;
+                let _ = tokio::fs::remove_dir_all(&node_tmp).await;
+
+                Ok(format!("installed Node.js runtime at {}", node_dest.display()))
+            }
+            "python" => {
+                let py_dir = runtimes_dir.join("python");
+                let py_zip = py_dir.join("_python.zip");
+
+                let py_url = "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip";
+                download_to_file(client, py_url, &py_zip).await?;
+                extract_zip(&py_zip, &py_dir).await?;
+                let _ = tokio::fs::remove_file(&py_zip).await;
+
+                Ok(format!("installed Python runtime at {}", py_dir.display()))
+            }
+            other => Err(anyhow!("unsupported bridge runtime kind: {other}")),
+        }
+    }
+}
+
+async fn install_dex2jar(
+    client: &reqwest::Client,
+    zip_path: &Path,
+    dest_dir: &Path,
+) -> Result<()> {
+    let release_api = "https://api.github.com/repos/pxb1988/dex2jar/releases/latest";
+    let resp = client
+        .get(release_api)
+        .header(reqwest::header::USER_AGENT, "SolisReel")
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .context("query pxb1988/dex2jar latest release")?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(anyhow!("GitHub releases API returned HTTP {status}"));
+    }
+
+    let json: serde_json::Value = resp.json().await.context("parse dex2jar release JSON")?;
+    let zip_url = json
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .and_then(|assets| {
+            assets.iter().find_map(|asset| {
+                let name = asset.get("name").and_then(|n| n.as_str())?;
+                if name.to_ascii_lowercase().ends_with(".zip") {
+                    asset
+                        .get("browser_download_url")
+                        .and_then(|u| u.as_str())
+                        .map(str::to_string)
+                } else {
+                    None
+                }
+            })
+        })
+        .ok_or_else(|| anyhow!("no .zip asset found in pxb1988/dex2jar latest release"))?;
+
+    download_to_file(client, &zip_url, zip_path).await?;
+    if dest_dir.exists() {
+        let _ = tokio::fs::remove_dir_all(dest_dir).await;
+    }
+    extract_zip(zip_path, dest_dir).await?;
+    let _ = tokio::fs::remove_file(zip_path).await;
+    Ok(())
+}
+
+async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()> {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .with_context(|| format!("create parent dir {}", parent.display()))?;
+    }
+
+    let response = client
+        .get(url)
+        .header(reqwest::header::USER_AGENT, "SolisReel")
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await
+        .with_context(|| format!("request {url}"))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        return Err(anyhow!("download {url} failed with HTTP {status}"));
+    }
+
+    let mut file = tokio::fs::File::create(dest)
+        .await
+        .with_context(|| format!("create file {}", dest.display()))?;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.with_context(|| format!("read response chunk from {url}"))?;
+        file.write_all(&bytes)
+            .await
+            .with_context(|| format!("write chunk to {}", dest.display()))?;
+    }
+    file.flush().await?;
+    Ok(())
+}
+
+async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
+    tokio::fs::create_dir_all(dest_dir)
+        .await
+        .with_context(|| format!("create extract dir {}", dest_dir.display()))?;
+
+    let output = if cfg!(target_os = "windows") {
+        let zip_str = zip_path.to_string_lossy().replace('\'', "''");
+        let dest_str = dest_dir.to_string_lossy().replace('\'', "''");
+        let ps_cmd = format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            zip_str, dest_str
+        );
+        Command::new("powershell")
+            .args(["-NoProfile", "-Command", &ps_cmd])
+            .output()
+            .await
+            .context("run powershell Expand-Archive")?
+    } else {
+        Command::new("unzip")
+            .arg("-oq")
+            .arg(zip_path)
+            .arg("-d")
+            .arg(dest_dir)
+            .output()
+            .await
+            .context("run unzip -oq")?
+    };
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(anyhow!(
+            "extract {} failed ({}): {}",
+            zip_path.display(),
+            output.status,
+            stderr.trim()
+        ));
+    }
+    Ok(())
+}
+
+fn find_file_recursive(root: &Path, filename: &str) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_file_recursive(&path, filename) {
+                return Some(found);
+            }
+        } else if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.eq_ignore_ascii_case(filename))
+            .unwrap_or(false)
+        {
+            return Some(path);
         }
     }
     None
