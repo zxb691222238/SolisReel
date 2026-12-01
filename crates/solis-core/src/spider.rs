@@ -545,7 +545,7 @@ mod tests {
             name: "Test Jar Spider".to_string(),
             api: "csp_Test".to_string(),
             enabled: true,
-            avg_latency_ms: None,
+            avg_latency_ms: 300,
             failure_count: 0,
             last_ok_at: None,
             source_type: "spider_jar".to_string(),
