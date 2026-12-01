@@ -1250,14 +1250,14 @@ function initStep3SettingsTools() {
       return;
     }
     container.innerHTML = items.map((item) => `
-      <div class="runtime-item">
+      <div class="runtime-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><div>
         <div><strong>${esc(item.name || item.kind || '')}</strong></div>
         <div>状态: ${item.installed ? '已安装' : '未安装'} / ${item.running ? '运行中' : '未运行'}</div>
         <div>Bridge: ${esc(item.bridge_url || '-')}</div>
         <div>目录: ${esc(item.install_dir || '-')}</div>
-        ${item.detail ? `<div>说明: ${esc(item.detail)}</div>` : ''}
+        ${item.detail ? `<div>说明: ${esc(item.detail)}</div>` : ''}</div><div class="runtime-actions" style="display:flex;gap:8px;flex-shrink:0;">${!item.running ? `<button type="button" class="btn btn-sm" data-runtime-start="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">启动</button>` : ''}${item.running ? `<button type="button" class="btn btn-sm" data-runtime-stop="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">停止</button>` : ''}</div>
       </div>
-    `).join('');
+    `).join(''); container.querySelectorAll('[data-runtime-start]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-start'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('start_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已启动 ${name}`); } catch (e) { showToast(`启动失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-runtime-stop]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-stop'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('stop_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已停止 ${name}`); } catch (e) { showToast(`停止失败: ${e}`, 4500); } }); });
   }
 
   const DRIVE_DEFAULTS = {
