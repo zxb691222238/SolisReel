@@ -19,6 +19,34 @@ pub struct SourceSite {
     pub source_type: String,
     #[serde(default)]
     pub ext: Option<String>,
+    /// 站点专属或继承自顶层 `spider` 字段的 JAR URL（已剥离 `;md5;` 后缀）
+    #[serde(default)]
+    pub jar_url: Option<String>,
+    /// 对应 JAR 的 MD5 校验值（用于本地缓存键与完整性校验）
+    #[serde(default)]
+    pub jar_md5: Option<String>,
+    /// 是否允许搜索（默认 true，对应 TVBox `searchable: 0/1`）
+    #[serde(default = "default_true")]
+    pub searchable: bool,
+    /// 是否允许快速搜索（对应 TVBox `quickSearch: 0/1`）
+    #[serde(default = "default_true")]
+    pub quick_search: bool,
+    /// 所属订阅配置基地址（用于解析相对路径 `./jar/...`、`./js/...`、`./py/...`）
+    #[serde(default)]
+    pub base_url: Option<String>,
+}
+
+impl SourceSite {
+    pub fn is_spider(&self) -> bool {
+        self.source_type.starts_with("spider_")
+    }
+
+    pub fn is_direct_http(&self) -> bool {
+        matches!(
+            self.source_type.as_str(),
+            "maccms_v10" | "maccms_xml" | "tvbox_t4"
+        )
+    }
 }
 
 fn default_true() -> bool {
@@ -338,6 +366,12 @@ pub struct ImportSummary {
     pub lives_added: usize,
     pub parses_added: usize,
     pub skipped_android_dex: usize,
+    #[serde(default)]
+    pub spider_jar_count: usize,
+    #[serde(default)]
+    pub spider_js_count: usize,
+    #[serde(default)]
+    pub spider_py_count: usize,
     pub sources: Vec<SourceSite>,
     pub lives: Vec<LiveSource>,
     pub message: String,

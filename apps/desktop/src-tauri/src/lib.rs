@@ -413,7 +413,9 @@ async fn import_subscription(
     let lives_added = bundle.lives.len();
     let parses_added = bundle.parses.len();
     let skipped_android_dex = bundle.skipped_android_dex;
-
+    let spider_jar_count = bundle.spider_jar_count;
+    let spider_js_count = bundle.spider_js_count;
+    let spider_py_count = bundle.spider_py_count;
     let sources = state
         .core
         .store
@@ -433,7 +435,12 @@ async fn import_subscription(
         .await
         .map_err(|e| e.to_string())?;
 
-    let message = if skipped_android_dex > 0 {
+    let message = if spider_jar_count + spider_js_count + spider_py_count > 0 {
+       format!(
+               "导入完成：点播源 {} 个（含 JAR {} / JS {} / Python {} 蜘蛛源）、直播源 {} 个、解析接口 {} 个。",
+           sources_added, spider_jar_count, spider_js_count, spider_py_count, lives_added, parses_added
+           )
+           } else if skipped_android_dex > 0 {
         format!(
             "导入完成：点播源 {} 个、直播源 {} 个、解析接口 {} 个；另有 {} 个为 Android 专用 DEX 爬虫（type=3），Windows 端暂跳过（待安卓版复用）。",
             sources_added, lives_added, parses_added, skipped_android_dex
@@ -449,6 +456,9 @@ async fn import_subscription(
         sources_added,
         lives_added,
         parses_added,
+        spider_jar_count,
+        spider_js_count,
+        spider_py_count,
         skipped_android_dex,
         sources,
         lives,
@@ -526,7 +536,7 @@ async fn cms_home(
     let target = if let Some(sid) = source_id {
         ordered.into_iter().find(|s| s.id == sid)
     } else {
-        ordered.into_iter().next()
+        ordered.iter().find(|s| s.is_direct_http()).cloned().or_else(|| ordered.into_iter().next())
     };
 
     let Some(src) = target else {
