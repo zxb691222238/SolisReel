@@ -646,7 +646,7 @@ async fn quark_list_dir(
 }
 
 #[tauri::command]
-async fn quark_play_file(
+async fn quark_play_file(app: tauri::AppHandle, 
     state: State<'_, AppState>,
     fid: String,
     file_name: String,
@@ -682,7 +682,7 @@ async fn quark_play_file(
         use_relay: true,
     };
 
-    player_play(state, req).await
+    player_play(app, state, req).await
 }
 
 // ---------- 历史 / 收藏 / 设置 Commands ----------
@@ -1018,8 +1018,8 @@ async fn report_sniffed_url(
     media_url: String,
     referer: Option<String>,
     user_agent: Option<String>,
-    ) {
-    state.sniffer.complete(&session_id, media_url, referer, user_agent).await;
+    ) -> Result<(), String> {
+    state.sniffer.complete(&session_id, media_url, referer, user_agent).await; Ok(())
 }
 
  pub fn run() {
