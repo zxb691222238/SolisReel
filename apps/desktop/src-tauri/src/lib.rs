@@ -173,6 +173,9 @@ async fn player_play(
                     for (k, v) in resolved.headers {
                         req.custom_headers.entry(k).or_insert(v);
                     }
+                else if src.is_spider() {if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
+                    req.url = resolved.url;
+                    for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); 
                 }
             }
         }
@@ -542,9 +545,9 @@ async fn cms_home(
     let Some(src) = target else {
         return Ok(Vec::new());
     };
-    cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
+    if src.is_spider() { state.core.spider.fetch_home(&src, page.unwrap_or(1)).await.map_err(|e| e.to_string()) } else { cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string() })
 }
 
 #[tauri::command]
@@ -558,9 +561,9 @@ async fn cms_detail(
         .into_iter()
         .find(|s| s.id == source_id)
         .ok_or_else(|| format!("未找到源 {}", source_id))?;
-    cms::fetch_detail(&state.core.client, &src, &vod_id)
+    if src.is_spider() { state.core.spider.fetch_detail(&src, &vod_id).await.map_err(|e| e.to_string()) } else { cms::fetch_detail(&state.core.client, &src, &vod_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string()) }
 }
 
 #[tauri::command]
@@ -570,14 +573,18 @@ async fn cms_search(
 ) -> Result<SearchResponse, String> {
     let sources = state.core.store.list_sources().await;
     let settings = state.core.store.get_settings().await;
-    let res = cms::search_concurrent(
+    let mut res = cms::search_concurrent(
         &state.core.client,
         &sources,
         &keyword,
         settings.search_timeout_secs,
     )
     .await;
-
+    for src in sources.iter().filter(|s| s.enabled && s.searchable && s.is_spider()) {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            if state.core.spider.get_bridge(kind).await.is_some() {
+               let (s_items, s_health) = state.core.spider.search_single(src, &keyword, settings.search_timeout_secs).await;
+              res.items.extend(s_items); res.sources.push(s_health); } } } res.items.sort_by_key(|item| item.latency_ms);  
     let metrics: Vec<(String, u64, bool)> = res
         .sources
         .iter()
@@ -834,7 +841,7 @@ pub async fn run_cli_verification() -> Result<()> {
     Ok(())
 }
 
-pub fn run() {
+#[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components().await) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url).await; Ok(state.core.spider.inspect_components().await) } pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -985,7 +992,7 @@ pub fn run() {
             list_favorites,
             toggle_favorite,
             get_settings,
-            save_settings,
+            save_settings, list_runtime_components, register_runtime_bridge,
         ])
         .run(tauri::generate_context!())
         .expect("运行 SolisReel Tauri 应用失败");
