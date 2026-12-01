@@ -135,7 +135,7 @@ impl RuntimeHost {
             return Err(anyhow!("{kind} bridge failed health check at {health_url}"));
         }
 
-        spider.register_bridge(kind, base_url.clone()).await;
+        spider.register_bridge(kind, base_url.clone());
         self.children.lock().await.insert(kind.to_string(), child);
         self.logs
             .push("info", "runtime_host", format!("started {kind} bridge at {base_url}"));
@@ -148,7 +148,7 @@ impl RuntimeHost {
             let _ = child.kill().await;
             let _ = child.wait().await;
         }
-        spider.unregister_bridge(kind).await;
+        spider.unregister_bridge(kind);
         self.logs
             .push("info", "runtime_host", format!("stopped {kind} bridge"));
         Ok(())
