@@ -103,16 +103,26 @@ impl LocalStore {
             if normalized_api.is_empty() {
                 continue;
             }
-            if let Some(existing) = guard
-                .sources
-                .iter_mut()
-                .find(|s| s.id == src.id || s.api.trim_end_matches('/') == normalized_api)
-            {
+            let is_spider = src.is_spider();
+            let existing = if is_spider {
+                guard.sources.iter_mut().find(|s| s.id == src.id)
+            } else {
+                guard.sources.iter_mut().find(|s| {
+                    s.id == src.id
+                        || (!s.is_spider() && s.api.trim_end_matches('/') == normalized_api)
+                })
+            };
+            if let Some(existing) = existing {
                 existing.name = src.name;
                 existing.api = normalized_api;
                 existing.enabled = src.enabled;
                 existing.source_type = src.source_type;
                 existing.ext = src.ext;
+                existing.jar_url = src.jar_url;
+                existing.jar_md5 = src.jar_md5;
+                existing.searchable = src.searchable;
+                existing.quick_search = src.quick_search;
+                existing.base_url = src.base_url;
             } else {
                 let mut item = src;
                 item.api = normalized_api;
