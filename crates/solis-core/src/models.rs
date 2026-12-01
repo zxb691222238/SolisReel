@@ -203,6 +203,17 @@ pub struct AppSettings {
     /// 多网盘 Cookie 映射（"quark" | "uc" | "baidu" | "pan115" | "aliyun"）
     #[serde(default)]
     pub drive_cookies: HashMap<String, String>,
+    pub render_mode: String,
+    pub ui_style: String,
+    pub font_scale: u32,
+    pub text_color_preset: String,
+    pub show_home_search: bool,
+    pub poster_columns: u32,
+    pub poster_size: String,
+    pub poster_style: String,
+    pub pagination_mode: String,
+    pub auto_resume: bool,
+    pub player_buttons: HashMap<String, bool>,
 }    
 
 impl Default for AppSettings {
@@ -222,6 +233,17 @@ impl Default for AppSettings {
             search_timeout_secs: 6,
             quark_cookie: String::new(),
             drive_cookies: HashMap::new(),
+            render_mode: "adaptive".to_string(),
+            ui_style: "glass".to_string(),
+            font_scale: 100,
+            text_color_preset: "auto".to_string(),
+            show_home_search: true,
+            poster_columns: 6,
+            poster_size: "standard".to_string(),
+            poster_style: "rounded".to_string(),
+            pagination_mode: "buttons".to_string(),
+            auto_resume: true,
+            player_buttons: HashMap::new(),
         }
     }
 }

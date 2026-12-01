@@ -1392,9 +1392,206 @@ function initStep3SettingsTools() {
   refreshRuntimeComponents().catch(() => {});
   refreshDriveConfig().catch(() => {});
 }
+// Step 6
+function applyAllVisualSettings(s = {}) {
+ const root = document.documentElement;
+const theme = s.theme === 'system'
+? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+: (s.theme || 'dark');
+root.dataset.theme = theme;
+root.dataset.uiStyle = s.ui_style || 'glass';
+const scale = Math.min(140, Math.max(85, Number(s.font_scale || 100)));
+root.style.setProperty('--ui-font-scale', String(scale / 100));
+if (s.text_color_preset && s.text_color_preset !== 'auto') {
+root.dataset.textColor = s.text_color_preset;
+} else {
+delete root.dataset.textColor;
+}
+$('home-search-bar')?.classList.toggle('hidden', s.show_home_search === false);
+const cols = Number(s.poster_columns ?? 6);
+if (cols >= 4 && cols <= 8) {
+root.style.setProperty('--poster-cols', String(cols));
+} else {
+root.style.removeProperty('--poster-cols');
+}
+root.dataset.posterSize = s.poster_size || 'standard';
+root.dataset.posterStyle = s.poster_style || 'rounded';
+const btns = s.player_buttons || {};
+const isBtnVisible = (key) => btns[key] !== false;
+document.querySelectorAll('[data-btn-group]').forEach((el) => {
+const key = el.dataset.btnGroup;
+if (key) el.style.display = isBtnVisible(key) ? '' : 'none';
+});
+const btnIdMap = {
+'btn-prev-ep': 'prev_next',
+'btn-next-ep': 'prev_next',
+'btn-skip-intro': 'skip_intro_outro',
+'btn-skip-outro': 'skip_intro_outro',
+'speed-select': 'speed',
+'btn-speed': 'speed',
+'volume-slider': 'volume_boost',
+'btn-volume': 'volume_boost',
+'btn-audio-track': 'tracks',
+'btn-sub-track': 'tracks',
+'btn-toggle-drawer': 'drawer',
+'hud-telemetry': 'telemetry',
+'btn-fullscreen': 'fullscreen',
+'btn-clean-hud': 'clean_hud',
+};
+Object.entries(btnIdMap).forEach(([id, key]) => {
+const el = $(id);
+if (el) el.style.display = isBtnVisible(key) ? '' : 'none';
+});
+}
+function initStep6AppearanceAndSettings() {
+// 1. 6-tab switching
+const tabs = document.querySelectorAll('.settings-tab');
+const panes = document.querySelectorAll('[data-settings-pane]');
+tabs.forEach((tab) => {
+tab.addEventListener('click', () => {
+const target = tab.dataset.settingsTab || tab.dataset.tab;
+tabs.forEach((t) => t.classList.toggle('active', t === tab));
+panes.forEach((p) => p.classList.toggle('active', p.dataset.settingsPane === target));
+});
+});
+
+// 2. Home top search bar -> global search
+$('home-search-bar')?.addEventListener('submit', (e) => {
+e.preventDefault();
+const q = $('home-search-input')?.value?.trim() || '';
+const globalInput = $('global-search-input');
+const globalForm = $('global-search-form');
+if (globalInput) globalInput.value = q;
+if (globalForm) {
+if (typeof globalForm.requestSubmit === 'function') globalForm.requestSubmit();
+else globalForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+});
+
+// 3. Collect & populate settings
+const collectFormSettings = () => {
+const base = { ...(state.settings || {}) };
+const playerButtons = { ...(base.player_buttons || {}) };
+document.querySelectorAll('[data-player-btn]').forEach((cb) => {
+const key = cb.dataset.playerBtn;
+if (key) playerButtons[key] = Boolean(cb.checked);
+});
+const renderMode = $('set-render-mode')?.value ?? base.render_mode ?? 'adaptive';
+let interp = base.interpolation_240hz;
+if (renderMode === 'adaptive' || renderMode === 'quality') interp = true;
+else if (renderMode === 'balanced') interp = false;
+const merged = {
+...base,
+theme: $('set-theme')?.value ?? base.theme ?? 'dark',
+ui_style: $('set-ui-style')?.value ?? base.ui_style ?? 'glass',
+font_scale: Number($('set-font-scale')?.value ?? base.font_scale ?? 100),
+text_color_preset: $('set-text-color')?.value ?? base.text_color_preset ?? 'auto',
+show_home_search: $('set-show-home-search') ? Boolean($('set-show-home-search').checked) : (base.show_home_search !== false),
+poster_columns: Number($('set-poster-cols')?.value ?? base.poster_columns ?? 6),
+poster_size: $('set-poster-size')?.value ?? base.poster_size ?? 'standard',
+poster_style: $('set-poster-style')?.value ?? base.poster_style ?? 'rounded',
+pagination_mode: $('set-pagination-mode')?.value ?? base.pagination_mode ?? 'button',
+render_mode: renderMode,
+interpolation_240hz: interp,
+default_volume: Number($('set-default-volume')?.value ?? base.default_volume ?? 80),
+default_speed: Number($('set-default-speed')?.value ?? base.default_speed ?? 1),
+auto_resume: $('set-auto-resume') ? Boolean($('set-auto-resume').checked) : Boolean(base.auto_resume),
+player_buttons: playerButtons,
+};
+const timeoutEl = $('set-search-timeout');
+if (timeoutEl) {
+const tVal = Number(timeoutEl.value);
+if ('search_timeout_secs' in base) merged.search_timeout_secs = tVal;
+else merged.search_timeout_ms = tVal;
+}
+return merged;
+};
+
+const populateForm = (s = {}) => {
+if ($('set-theme')) $('set-theme').value = s.theme || 'dark';
+if ($('set-ui-style')) $('set-ui-style').value = s.ui_style || 'glass';
+const scale = Math.min(140, Math.max(85, Number(s.font_scale || 100)));
+if ($('set-font-scale')) $('set-font-scale').value = String(scale);
+if ($('set-font-scale-val')) $('set-font-scale-val').textContent = `${scale}%`;
+if ($('set-text-color')) $('set-text-color').value = s.text_color_preset || 'auto';
+if ($('set-show-home-search')) $('set-show-home-search').checked = s.show_home_search !== false;
+if ($('set-poster-cols')) $('set-poster-cols').value = String(s.poster_columns ?? 6);
+if ($('set-poster-size')) $('set-poster-size').value = s.poster_size || 'standard';
+if ($('set-poster-style')) $('set-poster-style').value = s.poster_style || 'rounded';
+if ($('set-pagination-mode')) $('set-pagination-mode').value = s.pagination_mode || 'button';
+if ($('set-render-mode')) $('set-render-mode').value = s.render_mode || 'adaptive';
+if ($('set-default-volume')) $('set-default-volume').value = String(s.default_volume ?? 80);
+if ($('set-default-speed')) $('set-default-speed').value = String(s.default_speed ?? 1);
+if ($('set-search-timeout')) $('set-search-timeout').value = String(s.search_timeout_secs ?? s.search_timeout_ms ?? 8000);
+if ($('set-auto-resume')) $('set-auto-resume').checked = Boolean(s.auto_resume);
+const btns = s.player_buttons || {};
+document.querySelectorAll('[data-player-btn]').forEach((cb) => {
+const key = cb.dataset.playerBtn;
+if (key) cb.checked = btns[key] !== false;
+});
+};
+
+invoke('get_settings').then((s) => {
+if (!s) return;
+state.settings = s;
+populateForm(s);
+applyAllVisualSettings(s);
+}).catch(() => {});
+
+// Live preview
+$('set-font-scale')?.addEventListener('input', (e) => {
+const scale = Math.min(140, Math.max(85, Number(e.target.value || 100)));
+if ($('set-font-scale-val')) $('set-font-scale-val').textContent = `${scale}%`;
+document.documentElement.style.setProperty('--ui-font-scale', String(scale / 100));
+});
+
+const previewIds = ['set-theme', 'set-ui-style', 'set-text-color', 'set-show-home-search', 'set-poster-cols', 'set-poster-size', 'set-poster-style'];
+previewIds.forEach((id) => {
+$(id)?.addEventListener('change', () => applyAllVisualSettings(collectFormSettings()));
+});
+document.querySelectorAll('[data-player-btn]').forEach((cb) => {
+cb.addEventListener('change', () => applyAllVisualSettings(collectFormSettings()));
+});
+
+// Unified save
+const saveAll = async () => {
+const merged = collectFormSettings();
+try {
+await invoke('save_settings', { settings: merged });
+state.settings = merged;
+applyAllVisualSettings(state.settings);
+showToast('全部设置已保存并生效');
+} catch (e) {
+showToast(`保存设置失败: ${e}`);
+}
+};
+document.querySelectorAll('.btn-save-all-settings').forEach((btn) => {
+btn.addEventListener('click', saveAll);
+});
+$('btn-save-settings')?.addEventListener('click', saveAll);
+
+// 4. Infinite scroll pagination
+let scrollLock = false;
+window.addEventListener('scroll', () => {
+if (state.settings?.pagination_mode !== 'infinite' || scrollLock) return;
+if (state.currentView && state.currentView !== 'home') return;
+const doc = document.documentElement;
+const top = window.scrollY || doc.scrollTop || 0;
+const h = window.innerHeight || doc.clientHeight || 0;
+if (doc.scrollHeight > 0 && top + h >= doc.scrollHeight - 180) {
+const nextBtn = $('btn-next-page') || $('home-next-page') || document.querySelector('[data-action="next-page"], .btn-next-page');
+if (nextBtn && !nextBtn.disabled && nextBtn.offsetParent !== null) {
+scrollLock = true;
+nextBtn.click();
+setTimeout(() => { scrollLock = false; }, 1000);
+}
+}
+}, { passive: true });
+}
 
 window.addEventListener('DOMContentLoaded', () => {
   bindEvents();
   initStep3SettingsTools();
+initStep6AppearanceAndSettings();
   loadInitialData().catch((e) => showToast(`初始化失败: ${e}`));
 });
