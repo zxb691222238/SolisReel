@@ -1,0 +1,310 @@
+use crate::models::{AppSettings, FavoriteRecord, HistoryRecord, SourceSite};
+use anyhow::{Context, Result};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use tokio::sync::RwLock;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct PersistedData {
+    pub settings: AppSettings,
+    pub sources: Vec<SourceSite>,
+    pub history: Vec<HistoryRecord>,
+    pub favorites: Vec<FavoriteRecord>,
+}
+
+/// 本地持久化存储（原子写入 JSON，支持便携模式与系统配置目录）
+pub struct LocalStore {
+    file_path: PathBuf,
+    data: RwLock<PersistedData>,
+}
+
+impl LocalStore {
+    /// 从指定文件路径加载或初始化本地存储
+    pub async fn load_or_init(file_path: impl AsRef<Path>) -> Result<Self> {
+        let file_path = file_path.as_ref().to_path_buf();
+        if let Some(parent) = file_path.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .with_context(|| format!("创建数据目录失败: {}", parent.display()))?;
+        }
+
+        let data = if file_path.exists() {
+            let raw = tokio::fs::read_to_string(&file_path)
+                .await
+                .with_context(|| format!("读取数据文件失败: {}", file_path.display()))?;
+            if raw.trim().is_empty() {
+                PersistedData::default()
+            } else {
+                serde_json::from_str::<PersistedData>(&raw).unwrap_or_default()
+            }
+        } else {
+            let initial = PersistedData::default();
+            Self::write_atomic(&file_path, &initial).await?;
+            initial
+        };
+
+        Ok(Self {
+            file_path,
+            data: RwLock::new(data),
+        })
+    }
+
+    pub fn file_path(&self) -> &Path {
+        &self.file_path
+    }
+
+    async fn write_atomic(path: &Path, data: &PersistedData) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let json = serde_json::to_string_pretty(data)?;
+        let tmp_path = path.with_extension("json.tmp");
+        tokio::fs::write(&tmp_path, json.as_bytes()).await?;
+        if path.exists() {
+            let _ = tokio::fs::remove_file(path).await;
+        }
+        tokio::fs::rename(&tmp_path, path).await?;
+        Ok(())
+    }
+
+    async fn flush_locked(&self, guard: &PersistedData) -> Result<()> {
+        Self::write_atomic(&self.file_path, guard).await
+    }
+
+    // ---- Settings ----
+
+    pub async fn get_settings(&self) -> AppSettings {
+        self.data.read().await.settings.clone()
+    }
+
+    pub async fn save_settings(&self, settings: AppSettings) -> Result<AppSettings> {
+        let mut guard = self.data.write().await;
+        guard.settings = settings.clone();
+        self.flush_locked(&guard).await?;
+        Ok(settings)
+    }
+
+    // ---- Sources ----
+
+    pub async fn list_sources(&self) -> Vec<SourceSite> {
+        self.data.read().await.sources.clone()
+    }
+
+    pub async fn upsert_sources(&self, incoming: Vec<SourceSite>) -> Result<Vec<SourceSite>> {
+        let mut guard = self.data.write().await;
+        for src in incoming {
+            let normalized_api = src.api.trim().trim_end_matches('/').to_string();
+            if normalized_api.is_empty() {
+                continue;
+            }
+            if let Some(existing) = guard
+                .sources
+                .iter_mut()
+                .find(|s| s.id == src.id || s.api.trim_end_matches('/') == normalized_api)
+            {
+                existing.name = src.name;
+                existing.api = normalized_api;
+                existing.enabled = src.enabled;
+                existing.source_type = src.source_type;
+            } else {
+                let mut item = src;
+                item.api = normalized_api;
+                guard.sources.push(item);
+            }
+        }
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+
+    pub async fn remove_source(&self, id: &str) -> Result<Vec<SourceSite>> {
+        let mut guard = self.data.write().await;
+        guard.sources.retain(|s| s.id != id);
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+
+    pub async fn toggle_source(&self, id: &str, enabled: bool) -> Result<Vec<SourceSite>> {
+        let mut guard = self.data.write().await;
+        if let Some(s) = guard.sources.iter_mut().find(|s| s.id == id) {
+            s.enabled = enabled;
+        }
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+
+    pub async fn record_source_results(&self, results: &[(String, u64, bool)]) -> Result<()> {
+        let mut guard = self.data.write().await;
+        let now = Utc::now().timestamp();
+        for (source_id, latency_ms, ok) in results {
+            if let Some(s) = guard.sources.iter_mut().find(|s| &s.id == source_id) {
+                if *ok {
+                    s.failure_count = 0;
+                    s.last_ok_at = Some(now);
+                    s.avg_latency_ms = if s.avg_latency_ms == 800 && s.last_ok_at.is_none() {
+                        *latency_ms
+                    } else {
+                        ((s.avg_latency_ms * 2) + *latency_ms) / 3
+                    };
+                } else {
+                    s.failure_count = s.failure_count.saturating_add(1);
+                    s.avg_latency_ms = s.avg_latency_ms.saturating_add(1500).min(15_000);
+                }
+            }
+        }
+        self.flush_locked(&guard).await
+    }
+
+    // ---- History ----
+
+    pub async fn list_history(&self) -> Vec<HistoryRecord> {
+        let mut list = self.data.read().await.history.clone();
+        list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        list
+    }
+
+    pub async fn upsert_history(&self, mut record: HistoryRecord) -> Result<HistoryRecord> {
+        if record.updated_at == 0 {
+            record.updated_at = Utc::now().timestamp();
+        }
+        let mut guard = self.data.write().await;
+        guard.history.retain(|h| h.key != record.key);
+        guard.history.insert(0, record.clone());
+        if guard.history.len() > 200 {
+            guard.history.truncate(200);
+        }
+        self.flush_locked(&guard).await?;
+        Ok(record)
+    }
+
+    pub async fn remove_history(&self, key: &str) -> Result<Vec<HistoryRecord>> {
+        let mut guard = self.data.write().await;
+        guard.history.retain(|h| h.key != key);
+        self.flush_locked(&guard).await?;
+        let mut list = guard.history.clone();
+        list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(list)
+    }
+
+    pub async fn clear_history(&self) -> Result<()> {
+        let mut guard = self.data.write().await;
+        guard.history.clear();
+        self.flush_locked(&guard).await
+    }
+
+    // ---- Favorites ----
+
+    pub async fn list_favorites(&self) -> Vec<FavoriteRecord> {
+        let mut list = self.data.read().await.favorites.clone();
+        list.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+        list
+    }
+
+    pub async fn toggle_favorite(&self, mut fav: FavoriteRecord) -> Result<(bool, Vec<FavoriteRecord>)> {
+        let mut guard = self.data.write().await;
+        let existed = guard.favorites.iter().any(|f| f.key == fav.key);
+        if existed {
+            guard.favorites.retain(|f| f.key != fav.key);
+        } else {
+            if fav.added_at == 0 {
+                fav.added_at = Utc::now().timestamp();
+            }
+            guard.favorites.insert(0, fav);
+        }
+        self.flush_locked(&guard).await?;
+        let mut list = guard.favorites.clone();
+        list.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+        Ok((!existed, list))
+    }
+
+    pub async fn is_favorite(&self, key: &str) -> bool {
+        self.data.read().await.favorites.iter().any(|f| f.key == key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_store_path(name: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("solis_test_{}_{}.json", name, uuid::Uuid::new_v4()));
+        p
+    }
+
+    #[tokio::test]
+    async fn test_settings_and_history_roundtrip() {
+        let path = temp_store_path("roundtrip");
+        let store = LocalStore::load_or_init(&path).await.unwrap();
+
+        let mut settings = store.get_settings().await;
+        settings.theme = "light".to_string();
+        settings.default_volume = 150.0;
+        store.save_settings(settings).await.unwrap();
+
+        let h1 = HistoryRecord {
+            key: "s1:100".into(),
+            vod_id: "100".into(),
+            source_id: "s1".into(),
+            source_name: "测试源".into(),
+            vod_name: "繁花".into(),
+            vod_pic: "".into(),
+            route_name: "蓝光".into(),
+            episode_index: 0,
+            episode_name: "第1集".into(),
+            play_url: "https://example.com/1.mp4".into(),
+            position_secs: 120.0,
+            duration_secs: 2700.0,
+            skip_intro_secs: 80.0,
+            skip_outro_secs: 100.0,
+            updated_at: 1000,
+            is_quark: false,
+            quark_fid: None,
+            custom_headers: Default::default(),
+        };
+        store.upsert_history(h1.clone()).await.unwrap();
+
+        let mut h2 = h1.clone();
+        h2.position_secs = 420.0;
+        h2.updated_at = 2000;
+        store.upsert_history(h2).await.unwrap();
+
+        let reloaded = LocalStore::load_or_init(&path).await.unwrap();
+        assert_eq!(reloaded.get_settings().await.theme, "light");
+        assert_eq!(reloaded.get_settings().await.default_volume, 150.0);
+        let hist = reloaded.list_history().await;
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].position_secs, 420.0);
+
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+
+    #[tokio::test]
+    async fn test_favorites_toggle() {
+        let path = temp_store_path("fav");
+        let store = LocalStore::load_or_init(&path).await.unwrap();
+
+        let fav = FavoriteRecord {
+            key: "s1:200".into(),
+            vod_id: "200".into(),
+            source_id: "s1".into(),
+            source_name: "测试源".into(),
+            vod_name: "漫长的季节".into(),
+            vod_pic: "".into(),
+            vod_remarks: "全12集".into(),
+            added_at: 100,
+        };
+
+        let (added, list) = store.toggle_favorite(fav.clone()).await.unwrap();
+        assert!(added);
+        assert_eq!(list.len(), 1);
+        assert!(store.is_favorite("s1:200").await);
+
+        let (added2, list2) = store.toggle_favorite(fav).await.unwrap();
+        assert!(!added2);
+        assert!(list2.is_empty());
+
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+}

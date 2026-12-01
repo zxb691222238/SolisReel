@@ -1,0 +1,829 @@
+pub mod mpv_host;
+
+use anyhow::Result;
+use chrono::Utc;
+use mpv_host::{download_latest_libmpv, EngineStatus, MpvHost};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use serde::{Deserialize, Serialize};
+use solis_core::{
+    cms, quark, AppSettings, FavoriteRecord, HistoryRecord, PlayerTelemetry, QuarkAccountInfo,
+    QuarkDirResponse, SearchResponse, SolisCore, SourceSite, VodDetail, VodItem,
+};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{Emitter, Manager, State};
+use tokio::sync::RwLock;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayRequest {
+    pub key: String,
+    pub vod_id: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub vod_name: String,
+    #[serde(default)]
+    pub vod_pic: String,
+    #[serde(default)]
+    pub route_name: String,
+    #[serde(default)]
+    pub episode_index: usize,
+    #[serde(default)]
+    pub episode_name: String,
+    pub url: String,
+    #[serde(default)]
+    pub start_pos_secs: f64,
+    #[serde(default)]
+    pub skip_intro_secs: f64,
+    #[serde(default)]
+    pub skip_outro_secs: f64,
+    #[serde(default)]
+    pub is_quark: bool,
+    #[serde(default)]
+    pub quark_fid: Option<String>,
+    #[serde(default)]
+    pub custom_headers: HashMap<String, String>,
+    #[serde(default)]
+    pub use_relay: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayResponse {
+    pub relay_url: String,
+    pub start_pos_secs: f64,
+}
+
+pub struct AppState {
+    pub core: Arc<SolisCore>,
+    pub mpv: Arc<MpvHost>,
+    pub active_session: Arc<RwLock<Option<HistoryRecord>>>,
+    pub embedded_hwnd: Arc<RwLock<Option<isize>>>,
+}
+
+/// 数据文件路径：exe 同目录存在 portable.flag 时走便携模式，否则走 %APPDATA%/SolisReel/data.json
+pub fn resolve_store_path() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if dir.join("portable.flag").exists() {
+                return dir.join("solis_data").join("data.json");
+            }
+        }
+    }
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("SolisReel")
+        .join("data.json")
+}
+
+async fn flush_active_history(state: &AppState) {
+    let mut active_guard = state.active_session.write().await;
+    let Some(mut rec) = active_guard.clone() else {
+        return;
+    };
+    let relay_stats = state.core.relay.stats().await;
+    let tel = state.mpv.read_telemetry(
+        relay_stats.speed_mbps,
+        relay_stats.prefetch_hits,
+        relay_stats.active,
+    );
+    if tel.time_pos > 0.5 {
+        rec.position_secs = tel.time_pos;
+    }
+    if tel.duration > 1.0 {
+        rec.duration_secs = tel.duration;
+    }
+    rec.updated_at = Utc::now().timestamp();
+    *active_guard = Some(rec.clone());
+    drop(active_guard);
+
+    let _ = state.core.store.upsert_history(rec).await;
+}
+
+// ---------- 引擎与窗口控制 Commands ----------
+
+#[tauri::command]
+async fn get_engine_status(state: State<'_, AppState>) -> Result<EngineStatus, String> {
+    Ok(state.mpv.status())
+}
+
+#[tauri::command]
+async fn reload_mpv_engine(state: State<'_, AppState>) -> Result<EngineStatus, String> {
+    let settings = state.core.store.get_settings().await;
+    state.mpv.reload(Some(settings)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn download_libmpv(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<EngineStatus, String> {
+    let target_dir = MpvHost::expected_dll_dir();
+    let app_emit = app.clone();
+    download_latest_libmpv(&target_dir, |prog| {
+        let _ = app_emit.emit("mpv-download-progress", prog);
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let settings = state.core.store.get_settings().await;
+    state.mpv.reload(Some(settings)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_viewport(
+    state: State<'_, AppState>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    visible: bool,
+) -> Result<(), String> {
+    state.mpv.set_viewport(x, y, w, h, visible);
+    Ok(())
+}
+
+#[tauri::command]
+async fn window_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let is_fs = window.is_fullscreen().map_err(|e| e.to_string())?;
+    let next = !is_fs;
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    Ok(next)
+}
+
+// ---------- 播放控制与遥测 Commands ----------
+
+#[tauri::command]
+async fn player_play(
+    state: State<'_, AppState>,
+    req: PlayRequest,
+) -> Result<PlayResponse, String> {
+    // 切集前先把上一集进度落盘并清理中继预读缓存
+    flush_active_history(&state).await;
+
+    let settings = state.core.store.get_settings().await;
+    let effective_intro = if req.skip_intro_secs > 0.0 {
+        req.skip_intro_secs
+    } else {
+        settings.skip_intro_secs
+    };
+    let effective_outro = if req.skip_outro_secs > 0.0 {
+        req.skip_outro_secs
+    } else {
+        settings.skip_outro_secs
+    };
+    let start_pos = if req.start_pos_secs > 1.0 {
+        req.start_pos_secs
+    } else {
+        effective_intro
+    };
+
+    // 夸克直链或启用中继时，经由本机 Axum 8MB+32MB 预读中继播放
+    let should_relay = req.use_relay
+        || req.is_quark
+        || !req.custom_headers.is_empty()
+        || (!req.url.contains(".m3u8") && req.url.starts_with("http"));
+
+    let playback_url = if should_relay {
+        state
+            .core
+            .relay
+            .register_stream(req.url.clone(), req.custom_headers.clone())
+            .await
+    } else {
+        state.core.relay.clear_session().await;
+        req.url.clone()
+    };
+
+    let pass_headers = if should_relay {
+        HashMap::new()
+    } else {
+        req.custom_headers.clone()
+    };
+
+    state
+        .mpv
+        .load_media(&playback_url, start_pos, &pass_headers)
+        .map_err(|e| e.to_string())?;
+
+    let history = HistoryRecord {
+        key: req.key,
+        vod_id: req.vod_id,
+        source_id: req.source_id,
+        source_name: req.source_name,
+        vod_name: req.vod_name,
+        vod_pic: req.vod_pic,
+        route_name: req.route_name,
+        episode_index: req.episode_index,
+        episode_name: req.episode_name,
+        play_url: req.url,
+        position_secs: start_pos,
+        duration_secs: 0.0,
+        skip_intro_secs: effective_intro,
+        skip_outro_secs: effective_outro,
+        updated_at: Utc::now().timestamp(),
+        is_quark: req.is_quark,
+        quark_fid: req.quark_fid,
+        custom_headers: req.custom_headers,
+    };
+
+    *state.active_session.write().await = Some(history.clone());
+    let _ = state.core.store.upsert_history(history).await;
+
+    Ok(PlayResponse {
+        relay_url: playback_url,
+        start_pos_secs: start_pos,
+    })
+}
+
+#[tauri::command]
+async fn player_stop(state: State<'_, AppState>) -> Result<(), String> {
+    flush_active_history(&state).await;
+    *state.active_session.write().await = None;
+    state.mpv.stop();
+    state.mpv.set_viewport(0, 0, 1, 1, false);
+    state.core.relay.clear_session().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn player_toggle_pause(state: State<'_, AppState>) -> Result<bool, String> {
+    state.mpv.toggle_pause().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_pause(state: State<'_, AppState>, paused: bool) -> Result<(), String> {
+    state.mpv.set_pause(paused).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_seek(state: State<'_, AppState>, position: f64) -> Result<(), String> {
+    state.mpv.seek_absolute(position).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_seek_relative(state: State<'_, AppState>, delta: f64) -> Result<(), String> {
+    state.mpv.seek_relative(delta).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_volume(state: State<'_, AppState>, volume: f64) -> Result<f64, String> {
+    let val = state.mpv.set_volume(volume).map_err(|e| e.to_string())?;
+    let mut settings = state.core.store.get_settings().await;
+    settings.default_volume = val;
+    let _ = state.core.store.save_settings(settings).await;
+    Ok(val)
+}
+
+#[tauri::command]
+async fn player_set_speed(state: State<'_, AppState>, speed: f64) -> Result<f64, String> {
+    let val = state.mpv.set_speed(speed).map_err(|e| e.to_string())?;
+    let mut settings = state.core.store.get_settings().await;
+    settings.default_speed = val;
+    let _ = state.core.store.save_settings(settings).await;
+    Ok(val)
+}
+
+#[tauri::command]
+async fn player_set_interpolation(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let val = state
+        .mpv
+        .set_interpolation(enabled)
+        .map_err(|e| e.to_string())?;
+    let mut settings = state.core.store.get_settings().await;
+    settings.interpolation_240hz = val;
+    let _ = state.core.store.save_settings(settings).await;
+    Ok(val)
+}
+
+#[tauri::command]
+async fn player_set_hwdec(state: State<'_, AppState>, hwdec: String) -> Result<String, String> {
+    let val = state.mpv.set_hwdec(&hwdec).map_err(|e| e.to_string())?;
+    let mut settings = state.core.store.get_settings().await;
+    settings.hwdec = val.clone();
+    let _ = state.core.store.save_settings(settings).await;
+    Ok(val)
+}
+
+#[tauri::command]
+async fn player_set_audio_track(state: State<'_, AppState>, aid: i64) -> Result<(), String> {
+    state.mpv.set_audio_track(aid).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_subtitle_track(state: State<'_, AppState>, sid: i64) -> Result<(), String> {
+    state.mpv.set_subtitle_track(sid).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_window_mode(
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<EngineStatus, String> {
+    let mut settings = state.core.store.get_settings().await;
+    settings.player_window_mode = if mode == "standalone" {
+        "standalone".into()
+    } else {
+        "embedded".into()
+    };
+    let _ = state.core.store.save_settings(settings.clone()).await;
+    state
+        .mpv
+        .set_window_mode(&settings.player_window_mode)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_get_telemetry(state: State<'_, AppState>) -> Result<PlayerTelemetry, String> {
+    let relay = state.core.relay.stats().await;
+    Ok(state
+        .mpv
+        .read_telemetry(relay.speed_mbps, relay.prefetch_hits, relay.active))
+}
+
+#[tauri::command]
+async fn player_update_skip_times(
+    state: State<'_, AppState>,
+    skip_intro_secs: f64,
+    skip_outro_secs: f64,
+) -> Result<(), String> {
+    if let Some(rec) = state.active_session.write().await.as_mut() {
+        rec.skip_intro_secs = skip_intro_secs.max(0.0);
+        rec.skip_outro_secs = skip_outro_secs.max(0.0);
+        let _ = state.core.store.upsert_history(rec.clone()).await;
+    }
+    Ok(())
+}
+
+// ---------- 订阅源与影视 CMS Commands ----------
+
+#[tauri::command]
+async fn list_sources(state: State<'_, AppState>) -> Result<Vec<SourceSite>, String> {
+    Ok(state.core.store.list_sources().await)
+}
+
+#[tauri::command]
+async fn import_subscription(
+    state: State<'_, AppState>,
+    input: String,
+    custom_name: Option<String>,
+) -> Result<Vec<SourceSite>, String> {
+    let parsed = cms::import_subscription(&state.core.client, &input, custom_name.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    state
+        .core
+        .store
+        .upsert_sources(parsed)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remove_source(state: State<'_, AppState>, id: String) -> Result<Vec<SourceSite>, String> {
+    state
+        .core
+        .store
+        .remove_source(&id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn toggle_source(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<Vec<SourceSite>, String> {
+    state
+        .core
+        .store
+        .toggle_source(&id, enabled)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn cms_home(
+    state: State<'_, AppState>,
+    source_id: Option<String>,
+    page: Option<u32>,
+) -> Result<Vec<VodItem>, String> {
+    let sources = state.core.store.list_sources().await;
+    let ordered = cms::sort_sources_by_health(&sources);
+    let target = if let Some(sid) = source_id {
+        ordered.into_iter().find(|s| s.id == sid)
+    } else {
+        ordered.into_iter().next()
+    };
+
+    let Some(src) = target else {
+        return Ok(Vec::new());
+    };
+    cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn cms_detail(
+    state: State<'_, AppState>,
+    source_id: String,
+    vod_id: String,
+) -> Result<VodDetail, String> {
+    let sources = state.core.store.list_sources().await;
+    let src = sources
+        .into_iter()
+        .find(|s| s.id == source_id)
+        .ok_or_else(|| format!("未找到源 {}", source_id))?;
+    cms::fetch_detail(&state.core.client, &src, &vod_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn cms_search(
+    state: State<'_, AppState>,
+    keyword: String,
+) -> Result<SearchResponse, String> {
+    let sources = state.core.store.list_sources().await;
+    let settings = state.core.store.get_settings().await;
+    let res = cms::search_concurrent(
+        &state.core.client,
+        &sources,
+        &keyword,
+        settings.search_timeout_secs,
+    )
+    .await;
+
+    let metrics: Vec<(String, u64, bool)> = res
+        .sources
+        .iter()
+        .map(|s| (s.source_id.clone(), s.latency_ms, s.ok))
+        .collect();
+    let _ = state.core.store.record_source_results(&metrics).await;
+    Ok(res)
+}
+
+// ---------- 夸克网盘 Commands ----------
+
+#[tauri::command]
+async fn quark_check_account(
+    state: State<'_, AppState>,
+    cookie: Option<String>,
+) -> Result<QuarkAccountInfo, String> {
+    let effective_cookie = match cookie {
+        Some(c) if !c.trim().is_empty() => c,
+        _ => state.core.store.get_settings().await.quark_cookie,
+    };
+    quark::check_account(&state.core.client, &effective_cookie)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn quark_list_dir(
+    state: State<'_, AppState>,
+    pdir_fid: String,
+    page: Option<u32>,
+) -> Result<QuarkDirResponse, String> {
+    let cookie = state.core.store.get_settings().await.quark_cookie;
+    quark::list_dir(&state.core.client, &cookie, &pdir_fid, page.unwrap_or(1), 100)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn quark_play_file(
+    state: State<'_, AppState>,
+    fid: String,
+    file_name: String,
+    start_pos_secs: Option<f64>,
+) -> Result<PlayResponse, String> {
+    let settings = state.core.store.get_settings().await;
+    let link = quark::get_direct_link(
+        &state.core.client,
+        &settings.quark_cookie,
+        &fid,
+        Some(&file_name),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let req = PlayRequest {
+        key: format!("quark:{}", fid),
+        vod_id: fid.clone(),
+        source_id: "quark".into(),
+        source_name: "夸克网盘".into(),
+        vod_name: link.file_name.clone(),
+        vod_pic: String::new(),
+        route_name: "夸克直连".into(),
+        episode_index: 0,
+        episode_name: link.file_name,
+        url: link.url,
+        start_pos_secs: start_pos_secs.unwrap_or(0.0),
+        skip_intro_secs: settings.skip_intro_secs,
+        skip_outro_secs: settings.skip_outro_secs,
+        is_quark: true,
+        quark_fid: Some(fid),
+        custom_headers: link.headers,
+        use_relay: true,
+    };
+
+    player_play(state, req).await
+}
+
+// ---------- 历史 / 收藏 / 设置 Commands ----------
+
+#[tauri::command]
+async fn list_history(state: State<'_, AppState>) -> Result<Vec<HistoryRecord>, String> {
+    Ok(state.core.store.list_history().await)
+}
+
+#[tauri::command]
+async fn remove_history(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<Vec<HistoryRecord>, String> {
+    state
+        .core
+        .store
+        .remove_history(&key)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .core
+        .store
+        .clear_history()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_favorites(state: State<'_, AppState>) -> Result<Vec<FavoriteRecord>, String> {
+    Ok(state.core.store.list_favorites().await)
+}
+
+#[tauri::command]
+async fn toggle_favorite(
+    state: State<'_, AppState>,
+    favorite: FavoriteRecord,
+) -> Result<(bool, Vec<FavoriteRecord>), String> {
+    state
+        .core
+        .store
+        .toggle_favorite(favorite)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    Ok(state.core.store.get_settings().await)
+}
+
+#[tauri::command]
+async fn save_settings(
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    let saved = state
+        .core
+        .store
+        .save_settings(settings)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.mpv.apply_settings(&saved);
+    Ok(saved)
+}
+
+/// 命令行 `--verify` 端到端实测验证入口（检查 libmpv、Axum 中继、公开测试流起播/暂停/拖动/150%音量/倍速/240Hz插值/遥测）
+pub async fn run_cli_verification() -> Result<()> {
+    println!("=== SolisReel（曜影）端到端实测开始 ===");
+    let tmp_store = std::env::temp_dir().join(format!("solis_verify_{}.json", std::process::id()));
+    let core = Arc::new(SolisCore::init(&tmp_store).await?);
+    let mut settings = core.store.get_settings().await;
+    settings.player_window_mode = "standalone".to_string(); // 无头 CLI 验证允许独立初始化而不绑定 GUI HWND
+    let mpv = Arc::new(MpvHost::new(settings, None));
+
+    let st = mpv.status();
+    println!("[1/5] 引擎状态: loaded={}, dll_path={:?}, msg={}", st.loaded, st.dll_path, st.message);
+    if !st.loaded {
+        anyhow::bail!("libmpv-2.dll 未加载: {}", st.message);
+    }
+
+    // 检查夸克模块未配置 Cookie 时的优雅提示
+    let q_res = quark::check_account(&core.client, "").await?;
+    println!("[2/5] 夸克会话校验(无Cookie): logged_in={}, msg={}", q_res.logged_in, q_res.message);
+
+    // 注册公开测试视频流经过本机 Axum 8MB+32MB 预读中继
+    let test_stream = "https://vjs.zencdn.net/v/oceans.mp4";
+    let relay_url = core
+        .relay
+        .register_stream(test_stream.to_string(), HashMap::new())
+        .await;
+    println!("[3/5] 本机 HTTP 中继已注册: {}", relay_url);
+
+    mpv.load_media(&relay_url, 0.0, &HashMap::new())?;
+
+    // 等待起播并解析出视频参数（最多 20 秒）
+    let mut started_tel = None;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let r = core.relay.stats().await;
+        let tel = mpv.read_telemetry(r.speed_mbps, r.prefetch_hits, r.active);
+        if tel.video_width > 0 && tel.duration > 0.0 {
+            started_tel = Some(tel);
+            break;
+        }
+    }
+
+    let tel1 = started_tel.ok_or_else(|| anyhow::anyhow!("超时未获取到视频解码遥测"))?;
+    println!(
+        "[4/5] 公开流起播成功: {}x{} {} | {:.2}fps | pos={:.2}s / {:.2}s | speed_mbps={:.2} MB/s | prefetch_hits={}",
+        tel1.video_width, tel1.video_height, tel1.video_codec, tel1.estimated_vf_fps,
+        tel1.time_pos, tel1.duration, tel1.speed_mbps, tel1.prefetch_hits
+    );
+
+    // 测试 150% 音量、1.5x 倍速、240Hz 插值实时切换、拖动与暂停
+    let vol = mpv.set_volume(150.0)?;
+    let spd = mpv.set_speed(1.5)?;
+    let interp_off = mpv.set_interpolation(false)?;
+    let interp_on = mpv.set_interpolation(true)?;
+    mpv.seek_absolute(30.0)?;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    let paused = mpv.toggle_pause()?;
+    let r2 = core.relay.stats().await;
+    let tel2 = mpv.read_telemetry(r2.speed_mbps, r2.prefetch_hits, r2.active);
+    println!(
+        "[5/5] 播控实测: vol={:.0}% (exp 150), speed={:.2}x, interp_toggle=({}->{}), paused={}, seek_pos={:.2}s, relay_hits={}, speed_mbps={:.2} MB/s",
+        tel2.volume, spd, interp_off, interp_on, paused, tel2.time_pos, tel2.prefetch_hits, tel2.speed_mbps
+    );
+    assert!((vol - 150.0).abs() < 0.1);
+    assert!(tel2.time_pos >= 25.0);
+
+    mpv.stop();
+    core.relay.clear_session().await;
+    let _ = tokio::fs::remove_file(&tmp_store).await;
+    println!("=== SolisReel（曜影）端到端实测全部通过 ===");
+    Ok(())
+}
+
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("创建 Tokio 运行时失败");
+
+    if std::env::args().any(|a| a == "--verify") {
+        if let Err(e) = rt.block_on(run_cli_verification()) {
+            eprintln!("实测失败: {:#}", e);
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let store_path = resolve_store_path();
+    let core = Arc::new(
+        rt.block_on(SolisCore::init(&store_path))
+            .expect("初始化 SolisCore 失败"),
+    );
+    let initial_settings = rt.block_on(core.store.get_settings());
+    let mpv = Arc::new(MpvHost::new(initial_settings, None));
+    let active_session = Arc::new(RwLock::new(None));
+    let embedded_hwnd = Arc::new(RwLock::new(None));
+
+    let app_state = AppState {
+        core: core.clone(),
+        mpv: mpv.clone(),
+        active_session: active_session.clone(),
+        embedded_hwnd: embedded_hwnd.clone(),
+    };
+
+    // 启动 Tauri 异步运行时桥接
+    tauri::async_runtime::set(rt.handle().clone());
+
+    // 播放期间每 5 秒自动写回观看历史
+    let core_sync = core.clone();
+    let mpv_sync = mpv.clone();
+    let session_sync = active_session.clone();
+    rt.spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            interval.tick().await;
+            let mut guard = session_sync.write().await;
+            let Some(mut rec) = guard.clone() else {
+                continue;
+            };
+            let relay_stats = core_sync.relay.stats().await;
+            let tel = mpv_sync.read_telemetry(
+                relay_stats.speed_mbps,
+                relay_stats.prefetch_hits,
+                relay_stats.active,
+            );
+            if tel.playing && tel.time_pos > 0.5 {
+                rec.position_secs = tel.time_pos;
+                if tel.duration > 1.0 {
+                    rec.duration_secs = tel.duration;
+                }
+                rec.updated_at = Utc::now().timestamp();
+                *guard = Some(rec.clone());
+                drop(guard);
+                let _ = core_sync.store.upsert_history(rec).await;
+            }
+        }
+    });
+
+    tauri::Builder::default()
+        .manage(app_state)
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                if let Ok(wh) = window.window_handle() {
+                    if let RawWindowHandle::Win32(h) = wh.as_raw() {
+                        let parent_hwnd = h.hwnd.get();
+                        match mpv_host::create_embedded_child_hwnd(parent_hwnd) {
+                            Ok(child_hwnd) => {
+                                let state = app.state::<AppState>();
+                                state.mpv.set_embedded_hwnd(child_hwnd);
+                                if let Ok(mut guard) = state.embedded_hwnd.try_write() {
+                                    *guard = Some(child_hwnd);
+                                }
+                                tracing::info!("Win32 原生嵌入式 mpv 子窗口就绪 HWND={}", child_hwnd);
+                            }
+                            Err(e) => {
+                                tracing::warn!("创建嵌入式 mpv 子窗口失败，将自动回退独立窗口: {}", e);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                let state = window.state::<AppState>();
+                state.mpv.stop();
+                #[cfg(windows)]
+                if let Ok(guard) = state.embedded_hwnd.try_read() {
+                    if let Some(hwnd) = *guard {
+                        mpv_host::destroy_child_hwnd(hwnd);
+                    }
+                };
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_engine_status,
+            reload_mpv_engine,
+            download_libmpv,
+            player_set_viewport,
+            window_toggle_fullscreen,
+            player_play,
+            player_stop,
+            player_toggle_pause,
+            player_set_pause,
+            player_seek,
+            player_seek_relative,
+            player_set_volume,
+            player_set_speed,
+            player_set_interpolation,
+            player_set_hwdec,
+            player_set_audio_track,
+            player_set_subtitle_track,
+            player_set_window_mode,
+            player_get_telemetry,
+            player_update_skip_times,
+            list_sources,
+            import_subscription,
+            remove_source,
+            toggle_source,
+            cms_home,
+            cms_detail,
+            cms_search,
+            quark_check_account,
+            quark_list_dir,
+            quark_play_file,
+            list_history,
+            remove_history,
+            clear_history,
+            list_favorites,
+            toggle_favorite,
+            get_settings,
+            save_settings,
+        ])
+        .run(tauri::generate_context!())
+        .expect("运行 SolisReel Tauri 应用失败");
+}

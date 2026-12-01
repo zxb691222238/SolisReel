@@ -1,0 +1,296 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// 影视订阅源站点（标准 MacCMS v10 / TVBox JSON 源）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceSite {
+    pub id: String,
+    pub name: String,
+    pub api: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_latency")]
+    pub avg_latency_ms: u64,
+    #[serde(default)]
+    pub failure_count: u32,
+    #[serde(default)]
+    pub last_ok_at: Option<i64>,
+    #[serde(default = "default_source_type")]
+    pub source_type: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_latency() -> u64 {
+    800
+}
+
+fn default_source_type() -> String {
+    "maccms_v10".to_string()
+}
+
+/// 列表/搜索卡片影视条目
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VodItem {
+    pub vod_id: String,
+    pub vod_name: String,
+    #[serde(default)]
+    pub vod_pic: String,
+    #[serde(default)]
+    pub vod_remarks: String,
+    #[serde(default)]
+    pub type_name: String,
+    #[serde(default)]
+    pub vod_year: String,
+    #[serde(default)]
+    pub vod_area: String,
+    pub source_id: String,
+    pub source_name: String,
+    #[serde(default)]
+    pub latency_ms: u64,
+}
+
+/// 单个播放集数
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Episode {
+    pub name: String,
+    pub url: String,
+}
+
+/// 播放线路（对应 vod_play_from 拆分后的某一路）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlayRoute {
+    pub name: String,
+    pub episodes: Vec<Episode>,
+}
+
+/// 影视详情
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VodDetail {
+    pub vod_id: String,
+    pub vod_name: String,
+    #[serde(default)]
+    pub vod_pic: String,
+    #[serde(default)]
+    pub vod_remarks: String,
+    #[serde(default)]
+    pub vod_year: String,
+    #[serde(default)]
+    pub vod_area: String,
+    #[serde(default)]
+    pub vod_actor: String,
+    #[serde(default)]
+    pub vod_director: String,
+    #[serde(default)]
+    pub vod_content: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub routes: Vec<PlayRoute>,
+}
+
+/// 观看历史记录（支持片头片尾跳过记忆、夸克直链/剧集续播）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryRecord {
+    pub key: String,
+    pub vod_id: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub vod_name: String,
+    #[serde(default)]
+    pub vod_pic: String,
+    #[serde(default)]
+    pub route_name: String,
+    #[serde(default)]
+    pub episode_index: usize,
+    #[serde(default)]
+    pub episode_name: String,
+    #[serde(default)]
+    pub play_url: String,
+    #[serde(default)]
+    pub position_secs: f64,
+    #[serde(default)]
+    pub duration_secs: f64,
+    #[serde(default)]
+    pub skip_intro_secs: f64,
+    #[serde(default)]
+    pub skip_outro_secs: f64,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub is_quark: bool,
+    #[serde(default)]
+    pub quark_fid: Option<String>,
+    #[serde(default)]
+    pub custom_headers: HashMap<String, String>,
+}
+
+/// 收藏记录
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FavoriteRecord {
+    pub key: String,
+    pub vod_id: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub vod_name: String,
+    #[serde(default)]
+    pub vod_pic: String,
+    #[serde(default)]
+    pub vod_remarks: String,
+    pub added_at: i64,
+}
+
+/// 应用全局设置
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    /// "dark" (OLED 真黑) 或 "light" (极简浅色)
+    pub theme: String,
+    /// "auto-safe" | "d3d11va" | "no"
+    pub hwdec: String,
+    /// 是否开启 240Hz OLED 运动平滑插值 (video-sync=display-resample + interpolation=yes + tscale=oversample)
+    pub interpolation_240hz: bool,
+    /// 默认音量 0.0 - 200.0
+    pub default_volume: f64,
+    /// 默认倍速 0.25 - 4.0
+    pub default_speed: f64,
+    /// mpv demuxer 最大内存缓存 (MiB)
+    pub cache_max_mb: u32,
+    /// mpv 预读缓冲秒数
+    pub readahead_secs: u32,
+    /// 全局默认片头跳过秒数
+    pub skip_intro_secs: f64,
+    /// 全局默认片尾跳过秒数（倒数多少秒触发连播）
+    pub skip_outro_secs: f64,
+    /// 是否自动连播下一集
+    pub auto_next: bool,
+    /// "embedded" (主窗口原生子窗口嵌入) | "standalone" (独立原生窗口兜底)
+    pub player_window_mode: String,
+    /// 单源搜索超时（秒）
+    pub search_timeout_secs: u64,
+    /// 夸克网盘 Cookie
+    pub quark_cookie: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme: "dark".to_string(),
+            hwdec: "auto-safe".to_string(),
+            interpolation_240hz: true,
+            default_volume: 100.0,
+            default_speed: 1.0,
+            cache_max_mb: 256,
+            readahead_secs: 60,
+            skip_intro_secs: 0.0,
+            skip_outro_secs: 0.0,
+            auto_next: true,
+            player_window_mode: "embedded".to_string(),
+            search_timeout_secs: 6,
+            quark_cookie: String::new(),
+        }
+    }
+}
+
+/// 音轨/字幕轨信息
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaTrack {
+    pub id: i64,
+    pub track_type: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub lang: String,
+    #[serde(default)]
+    pub codec: String,
+    #[serde(default)]
+    pub selected: bool,
+}
+
+/// 实时播放器遥测数据（合并 libmpv 与 Axum Relay 状态）
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PlayerTelemetry {
+    pub playing: bool,
+    pub paused: bool,
+    pub eof: bool,
+    pub time_pos: f64,
+    pub duration: f64,
+    pub video_width: i64,
+    pub video_height: i64,
+    pub video_codec: String,
+    pub estimated_vf_fps: f64,
+    pub demuxer_cache_duration: f64,
+    pub volume: f64,
+    pub speed: f64,
+    pub interpolation_240hz: bool,
+    pub hwdec: String,
+    pub speed_mbps: f64,
+    pub prefetch_hits: u64,
+    pub relay_active: bool,
+    pub audio_tracks: Vec<MediaTrack>,
+    pub subtitle_tracks: Vec<MediaTrack>,
+    pub current_aid: Option<i64>,
+    pub current_sid: Option<i64>,
+}
+
+/// 并发搜索单个源的健康状态
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceHealth {
+    pub source_id: String,
+    pub source_name: String,
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub count: usize,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// 并发搜索返回结果
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchResponse {
+    pub items: Vec<VodItem>,
+    pub sources: Vec<SourceHealth>,
+}
+
+/// 夸克网盘文件/目录项
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuarkFileItem {
+    pub fid: String,
+    pub file_name: String,
+    pub pdir_fid: String,
+    pub size: u64,
+    pub is_dir: bool,
+    pub is_video: bool,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub format_type: String,
+}
+
+/// 夸克网盘目录浏览响应
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuarkDirResponse {
+    pub pdir_fid: String,
+    pub items: Vec<QuarkFileItem>,
+    pub total: usize,
+}
+
+/// 夸克网盘免转存直链与播放请求头
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuarkDirectLink {
+    pub fid: String,
+    pub file_name: String,
+    pub url: String,
+    pub size: u64,
+    pub headers: HashMap<String, String>,
+}
+
+/// 夸克账户信息
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuarkAccountInfo {
+    pub logged_in: bool,
+    pub nickname: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub message: String,
+}

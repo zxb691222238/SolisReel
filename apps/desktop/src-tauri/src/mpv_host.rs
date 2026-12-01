@@ -1,0 +1,1124 @@
+use anyhow::{anyhow, Context, Result};
+use futures_util::StreamExt;
+use libloading::{Library, Symbol};
+use serde::{Deserialize, Serialize};
+use solis_core::{AppSettings, MediaTrack, PlayerTelemetry};
+use std::collections::HashMap;
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_double, c_int, c_void};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
+use windows_sys::Win32::Graphics::Gdi::GetStockObject;
+#[cfg(windows)]
+use windows_sys::Win32::Graphics::Gdi::BLACK_BRUSH;
+#[cfg(windows)]
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
+    HTTRANSPARENT, HWND_BOTTOM, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+    WM_NCHITTEST, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+};
+
+#[repr(C)]
+struct MpvHandle {
+    _unused: [u8; 0],
+}
+
+#[repr(C)]
+struct MpvEvent {
+    event_id: c_int,
+    error: c_int,
+    reply_userdata: u64,
+    data: *mut c_void,
+}
+
+const MPV_FORMAT_FLAG: c_int = 3;
+const MPV_FORMAT_INT64: c_int = 4;
+const MPV_FORMAT_DOUBLE: c_int = 5;
+
+const MPV_EVENT_NONE: c_int = 0;
+const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_END_FILE: c_int = 7;
+
+type FnMpvCreate = unsafe extern "C" fn() -> *mut MpvHandle;
+type FnMpvInitialize = unsafe extern "C" fn(*mut MpvHandle) -> c_int;
+type FnMpvTerminateDestroy = unsafe extern "C" fn(*mut MpvHandle);
+type FnMpvSetOptionString =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
+type FnMpvSetPropertyString =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
+type FnMpvSetProperty =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type FnMpvGetProperty =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type FnMpvGetPropertyString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> *mut c_char;
+type FnMpvCommand = unsafe extern "C" fn(*mut MpvHandle, *mut *const c_char) -> c_int;
+type FnMpvWaitEvent = unsafe extern "C" fn(*mut MpvHandle, c_double) -> *mut MpvEvent;
+type FnMpvFree = unsafe extern "C" fn(*mut c_void);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EngineStatus {
+    pub loaded: bool,
+    pub dll_path: Option<String>,
+    pub expected_dir: String,
+    pub window_mode: String,
+    pub hwdec: String,
+    pub interpolation_240hz: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadProgress {
+    pub stage: String,
+    pub percent: f64,
+    pub message: String,
+}
+
+struct MpvApi {
+    _lib: Library,
+    create: FnMpvCreate,
+    initialize: FnMpvInitialize,
+    terminate_destroy: FnMpvTerminateDestroy,
+    set_option_string: FnMpvSetOptionString,
+    set_property_string: FnMpvSetPropertyString,
+    set_property: FnMpvSetProperty,
+    get_property: FnMpvGetProperty,
+    get_property_string: FnMpvGetPropertyString,
+    command: FnMpvCommand,
+    wait_event: FnMpvWaitEvent,
+    free: FnMpvFree,
+}
+
+impl MpvApi {
+    unsafe fn load_from(path: &Path) -> Result<Self> {
+        let lib = Library::new(path)
+            .with_context(|| format!("无法加载 libmpv 动态库: {}", path.display()))?;
+
+        let create: Symbol<FnMpvCreate> = lib.get(b"mpv_create\0")?;
+        let initialize: Symbol<FnMpvInitialize> = lib.get(b"mpv_initialize\0")?;
+        let terminate_destroy: Symbol<FnMpvTerminateDestroy> = lib.get(b"mpv_terminate_destroy\0")?;
+        let set_option_string: Symbol<FnMpvSetOptionString> = lib.get(b"mpv_set_option_string\0")?;
+        let set_property_string: Symbol<FnMpvSetPropertyString> =
+            lib.get(b"mpv_set_property_string\0")?;
+        let set_property: Symbol<FnMpvSetProperty> = lib.get(b"mpv_set_property\0")?;
+        let get_property: Symbol<FnMpvGetProperty> = lib.get(b"mpv_get_property\0")?;
+        let get_property_string: Symbol<FnMpvGetPropertyString> =
+            lib.get(b"mpv_get_property_string\0")?;
+        let command: Symbol<FnMpvCommand> = lib.get(b"mpv_command\0")?;
+        let wait_event: Symbol<FnMpvWaitEvent> = lib.get(b"mpv_wait_event\0")?;
+        let free: Symbol<FnMpvFree> = lib.get(b"mpv_free\0")?;
+
+        let api = Self {
+            create: *create,
+            initialize: *initialize,
+            terminate_destroy: *terminate_destroy,
+            set_option_string: *set_option_string,
+            set_property_string: *set_property_string,
+            set_property: *set_property,
+            get_property: *get_property,
+            get_property_string: *get_property_string,
+            command: *command,
+            wait_event: *wait_event,
+            free: *free,
+            _lib: lib,
+        };
+        Ok(api)
+    }
+}
+
+struct RawMpvInstance {
+    api: Arc<MpvApi>,
+    handle: *mut MpvHandle,
+    event_stop: Arc<AtomicBool>,
+    eof_flag: Arc<AtomicBool>,
+    playing_flag: Arc<AtomicBool>,
+}
+
+unsafe impl Send for RawMpvInstance {}
+unsafe impl Sync for RawMpvInstance {}
+
+impl RawMpvInstance {
+    fn create_and_init(
+        api: Arc<MpvApi>,
+        settings: &AppSettings,
+        embedded_hwnd: Option<isize>,
+    ) -> Result<Self> {
+        unsafe {
+            let handle = (api.create)();
+            if handle.is_null() {
+                return Err(anyhow!("mpv_create 返回空指针"));
+            }
+
+            let set_opt = |k: &str, v: &str| {
+                if let (Ok(ck), Ok(cv)) = (CString::new(k), CString::new(v)) {
+                    (api.set_option_string)(handle, ck.as_ptr(), cv.as_ptr());
+                }
+            };
+
+            // 核心 4K 240Hz OLED 参数
+            set_opt("vo", "gpu-next");
+            set_opt("gpu-api", "d3d11");
+            set_opt("hwdec", &settings.hwdec);
+            set_opt("volume-max", "200");
+            set_opt("volume", &format!("{:.0}", settings.default_volume.clamp(0.0, 200.0)));
+            set_opt("speed", &format!("{:.2}", settings.default_speed.clamp(0.25, 4.0)));
+            set_opt("cache", "yes");
+            set_opt(
+                "demuxer-max-bytes",
+                &format!("{}MiB", settings.cache_max_mb.clamp(64, 1024)),
+            );
+            set_opt(
+                "demuxer-readahead-secs",
+                &format!("{}", settings.readahead_secs.clamp(10, 300)),
+            );
+            set_opt("keep-open", "yes");
+            set_opt("idle", "yes");
+            set_opt("input-default-bindings", "no");
+            set_opt("input-vo-keyboard", "no");
+            set_opt("osc", "no");
+            set_opt("osd-level", "0");
+
+            if settings.interpolation_240hz {
+                set_opt("video-sync", "display-resample");
+                set_opt("interpolation", "yes");
+                set_opt("tscale", "oversample");
+            } else {
+                set_opt("video-sync", "audio");
+                set_opt("interpolation", "no");
+            }
+
+            // 主窗口原生子窗口嵌入（--wid），否则使用独立原生窗口兜底
+            if settings.player_window_mode != "standalone" {
+                if let Some(hwnd) = embedded_hwnd {
+                    set_opt("wid", &hwnd.to_string());
+                } else {
+                    set_opt("force-window", "yes");
+                }
+            } else {
+                set_opt("force-window", "yes");
+                set_opt("osc", "yes");
+                set_opt("input-default-bindings", "yes");
+                set_opt("input-vo-keyboard", "yes");
+                set_opt("title", "SolisReel 曜影 - 独立播放窗口");
+            }
+
+            let rc = (api.initialize)(handle);
+            if rc < 0 {
+                (api.terminate_destroy)(handle);
+                return Err(anyhow!("mpv_initialize 失败，错误码: {}", rc));
+            }
+
+            let event_stop = Arc::new(AtomicBool::new(false));
+            let eof_flag = Arc::new(AtomicBool::new(false));
+            let playing_flag = Arc::new(AtomicBool::new(false));
+
+            // 后台事件线程持续消费 mpv 事件队列并检测片尾结束
+            let api_ev = api.clone();
+            let h_val = handle as usize;
+            let stop_ev = event_stop.clone();
+            let eof_ev = eof_flag.clone();
+            let play_ev = playing_flag.clone();
+            std::thread::Builder::new()
+                .name("mpv-events".into())
+                .spawn(move || {
+                    let h = h_val as *mut MpvHandle;
+                    while !stop_ev.load(Ordering::Relaxed) {
+                        let ev = (api_ev.wait_event)(h, 0.25);
+                        if ev.is_null() {
+                            continue;
+                        }
+                        let eid = (*ev).event_id;
+                        if eid == MPV_EVENT_NONE {
+                            continue;
+                        }
+                        if eid == MPV_EVENT_SHUTDOWN {
+                            break;
+                        }
+                        if eid == MPV_EVENT_END_FILE {
+                            eof_ev.store(true, Ordering::Relaxed);
+                            play_ev.store(false, Ordering::Relaxed);
+                        }
+                    }
+                })
+                .ok();
+
+            Ok(Self {
+                api,
+                handle,
+                event_stop,
+                eof_flag,
+                playing_flag,
+            })
+        }
+    }
+
+    fn set_prop_str(&self, key: &str, val: &str) {
+        if let (Ok(ck), Ok(cv)) = (CString::new(key), CString::new(val)) {
+            unsafe {
+                (self.api.set_property_string)(self.handle, ck.as_ptr(), cv.as_ptr());
+            }
+        }
+    }
+
+    fn set_prop_double(&self, key: &str, mut val: f64) {
+        if let Ok(ck) = CString::new(key) {
+            unsafe {
+                (self.api.set_property)(
+                    self.handle,
+                    ck.as_ptr(),
+                    MPV_FORMAT_DOUBLE,
+                    (&mut val as *mut f64).cast::<c_void>(),
+                );
+            }
+        }
+    }
+
+    fn set_prop_flag(&self, key: &str, val: bool) {
+        if let Ok(ck) = CString::new(key) {
+            let mut flag: c_int = if val { 1 } else { 0 };
+            unsafe {
+                (self.api.set_property)(
+                    self.handle,
+                    ck.as_ptr(),
+                    MPV_FORMAT_FLAG,
+                    (&mut flag as *mut c_int).cast::<c_void>(),
+                );
+            }
+        }
+    }
+
+    fn set_prop_i64(&self, key: &str, mut val: i64) {
+        if let Ok(ck) = CString::new(key) {
+            unsafe {
+                (self.api.set_property)(
+                    self.handle,
+                    ck.as_ptr(),
+                    MPV_FORMAT_INT64,
+                    (&mut val as *mut i64).cast::<c_void>(),
+                );
+            }
+        }
+    }
+
+    fn get_prop_double(&self, key: &str) -> Option<f64> {
+        let ck = CString::new(key).ok()?;
+        let mut out: c_double = 0.0;
+        let rc = unsafe {
+            (self.api.get_property)(
+                self.handle,
+                ck.as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                (&mut out as *mut c_double).cast::<c_void>(),
+            )
+        };
+        if rc >= 0 {
+            Some(out)
+        } else {
+            None
+        }
+    }
+
+    fn get_prop_i64(&self, key: &str) -> Option<i64> {
+        let ck = CString::new(key).ok()?;
+        let mut out: i64 = 0;
+        let rc = unsafe {
+            (self.api.get_property)(
+                self.handle,
+                ck.as_ptr(),
+                MPV_FORMAT_INT64,
+                (&mut out as *mut i64).cast::<c_void>(),
+            )
+        };
+        if rc >= 0 {
+            Some(out)
+        } else {
+            None
+        }
+    }
+
+    fn get_prop_flag(&self, key: &str) -> Option<bool> {
+        let ck = CString::new(key).ok()?;
+        let mut out: c_int = 0;
+        let rc = unsafe {
+            (self.api.get_property)(
+                self.handle,
+                ck.as_ptr(),
+                MPV_FORMAT_FLAG,
+                (&mut out as *mut c_int).cast::<c_void>(),
+            )
+        };
+        if rc >= 0 {
+            Some(out != 0)
+        } else {
+            None
+        }
+    }
+
+    fn get_prop_string(&self, key: &str) -> Option<String> {
+        let ck = CString::new(key).ok()?;
+        unsafe {
+            let ptr = (self.api.get_property_string)(self.handle, ck.as_ptr());
+            if ptr.is_null() {
+                return None;
+            }
+            let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            (self.api.free)(ptr.cast::<c_void>());
+            Some(s)
+        }
+    }
+
+    fn run_command(&self, args: &[&str]) -> Result<()> {
+        let cstrings: Vec<CString> = args
+            .iter()
+            .map(|a| CString::new(*a).unwrap_or_else(|_| CString::new("").unwrap()))
+            .collect();
+        let mut ptrs: Vec<*const c_char> = cstrings.iter().map(|c| c.as_ptr()).collect();
+        ptrs.push(std::ptr::null());
+        let rc = unsafe { (self.api.command)(self.handle, ptrs.as_mut_ptr()) };
+        if rc < 0 {
+            Err(anyhow!("mpv_command {:?} 失败，错误码: {}", args.first(), rc))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Drop for RawMpvInstance {
+    fn drop(&mut self) {
+        self.event_stop.store(true, Ordering::Relaxed);
+        unsafe {
+            (self.api.terminate_destroy)(self.handle);
+        }
+    }
+}
+
+/// Win32 原生嵌入式子窗口（置于 WebView2 底层并使鼠标事件穿透）
+#[cfg(windows)]
+unsafe extern "system" fn mpv_child_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        // 鼠标事件全部穿透给上层 WebView2 毛玻璃播控界面
+        return HTTRANSPARENT as LRESULT;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(windows)]
+pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
+    unsafe {
+        let hinstance = GetModuleHandleW(std::ptr::null());
+        let class_name: Vec<u16> = "SolisReelMpvHostClass\0".encode_utf16().collect();
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(mpv_child_wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinstance,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: GetStockObject(BLACK_BRUSH as i32),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+        };
+        RegisterClassW(&wc);
+
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            std::ptr::null(),
+            WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+            0,
+            0,
+            1,
+            1,
+            parent_hwnd as HWND,
+            std::ptr::null_mut(),
+            hinstance,
+            std::ptr::null(),
+        );
+        if hwnd.is_null() {
+            return Err(anyhow!("创建嵌入式 mpv 子窗口失败"));
+        }
+        SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 1, 1, SWP_NOACTIVATE);
+        ShowWindow(hwnd, SW_HIDE);
+        Ok(hwnd as isize)
+    }
+}
+
+#[cfg(windows)]
+pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visible: bool) {
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let target = hwnd as HWND;
+        if visible && w > 0 && h > 0 {
+            SetWindowPos(
+                target,
+                HWND_BOTTOM,
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            );
+            ShowWindow(target, SW_SHOWNOACTIVATE);
+        } else {
+            ShowWindow(target, SW_HIDE);
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn destroy_child_hwnd(hwnd: isize) {
+    if hwnd != 0 {
+        unsafe {
+            DestroyWindow(hwnd as HWND);
+        }
+    }
+}
+
+/// 播放器宿主管家（支持热加载 libmpv-2.dll、嵌入式 HWND / 独立窗口切换、实时画质调优）
+pub struct MpvHost {
+    inner: Mutex<MpvHostInner>,
+}
+
+struct MpvHostInner {
+    api: Option<Arc<MpvApi>>,
+    dll_path: Option<PathBuf>,
+    instance: Option<RawMpvInstance>,
+    embedded_hwnd: Option<isize>,
+    settings: AppSettings,
+    last_error: Option<String>,
+}
+
+impl MpvHost {
+    pub fn new(settings: AppSettings, embedded_hwnd: Option<isize>) -> Self {
+        let mut inner = MpvHostInner {
+            api: None,
+            dll_path: None,
+            instance: None,
+            embedded_hwnd,
+            settings,
+            last_error: None,
+        };
+        let _ = inner.try_load_and_init();
+        Self {
+            inner: Mutex::new(inner),
+        }
+    }
+
+    pub fn expected_dll_dir() -> PathBuf {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    }
+
+    pub fn find_dll_candidates() -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                out.push(dir.join("libmpv-2.dll"));
+                out.push(dir.join("mpv-2.dll"));
+            }
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            out.push(cwd.join("libmpv-2.dll"));
+        }
+        if let Some(cfg) = dirs::config_dir() {
+            out.push(cfg.join("SolisReel").join("libmpv-2.dll"));
+        }
+        out
+    }
+
+    pub fn status(&self) -> EngineStatus {
+        let guard = self.inner.lock().unwrap();
+        let loaded = guard.instance.is_some();
+        let expected_dir = Self::expected_dll_dir().display().to_string();
+        let message = if loaded {
+            format!(
+                "libmpv 已就绪 ({})",
+                if guard.settings.player_window_mode == "standalone" {
+                    "独立原生窗口"
+                } else {
+                    "主窗口原生内嵌"
+                }
+            )
+        } else if let Some(err) = &guard.last_error {
+            err.clone()
+        } else {
+            format!(
+                "未检测到 libmpv-2.dll，请将它放置在 {} 或点击「一键下载引擎」自动安装",
+                expected_dir
+            )
+        };
+
+        EngineStatus {
+            loaded,
+            dll_path: guard.dll_path.as_ref().map(|p| p.display().to_string()),
+            expected_dir,
+            window_mode: guard.settings.player_window_mode.clone(),
+            hwdec: guard.settings.hwdec.clone(),
+            interpolation_240hz: guard.settings.interpolation_240hz,
+            message,
+        }
+    }
+
+    pub fn reload(&self, new_settings: Option<AppSettings>) -> Result<EngineStatus> {
+        {
+            let mut guard = self.inner.lock().unwrap();
+            if let Some(s) = new_settings {
+                guard.settings = s;
+            }
+            guard.instance = None;
+            guard.try_load_and_init()?;
+        }
+        Ok(self.status())
+    }
+
+    pub fn set_embedded_hwnd(&self, hwnd: isize) {
+        let mut guard = self.inner.lock().unwrap();
+        guard.embedded_hwnd = Some(hwnd);
+        if guard.settings.player_window_mode != "standalone" {
+            guard.instance = None;
+            let _ = guard.try_load_and_init();
+        } else if guard.instance.is_none() {
+            let _ = guard.try_load_and_init();
+        }
+    }
+
+    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32, visible: bool) {
+        let guard = self.inner.lock().unwrap();
+        if guard.settings.player_window_mode == "standalone" {
+            #[cfg(windows)]
+            if let Some(hwnd) = guard.embedded_hwnd {
+                update_child_hwnd_rect(hwnd, 0, 0, 1, 1, false);
+            }
+            return;
+        }
+        #[cfg(windows)]
+        if let Some(hwnd) = guard.embedded_hwnd {
+            update_child_hwnd_rect(hwnd, x, y, w, h, visible);
+        }
+    }
+
+    pub fn load_media(
+        &self,
+        url: &str,
+        start_pos_secs: f64,
+        headers: &HashMap<String, String>,
+    ) -> Result<()> {
+        let mut guard = self.inner.lock().unwrap();
+        if guard.instance.is_none() {
+            guard.try_load_and_init()?;
+        }
+        let settings = guard.settings.clone();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 引擎尚未初始化"))?;
+
+        inst.eof_flag.store(false, Ordering::Relaxed);
+        inst.playing_flag.store(true, Ordering::Relaxed);
+
+        // 自定义请求头（非中继直连时也支持透传 UA/Referer/Cookie）
+        if let Some(ua) = headers.get("User-Agent") {
+            inst.set_prop_str("user-agent", ua);
+        }
+        if let Some(ref_val) = headers.get("Referer") {
+            inst.set_prop_str("referrer", ref_val);
+        }
+        let extra_headers: Vec<String> = headers
+            .iter()
+            .filter(|(k, _)| {
+                !k.eq_ignore_ascii_case("User-Agent") && !k.eq_ignore_ascii_case("Referer")
+            })
+            .map(|(k, v)| format!("{}: {}", k, v))
+            .collect();
+        if !extra_headers.is_empty() {
+            inst.set_prop_str("http-header-fields", &extra_headers.join(","));
+        } else {
+            inst.set_prop_str("http-header-fields", "");
+        }
+
+        if start_pos_secs > 1.0 {
+            inst.set_prop_str("start", &format!("{:.1}", start_pos_secs));
+        } else {
+            inst.set_prop_str("start", "none");
+        }
+
+        inst.set_prop_flag("pause", false);
+        inst.set_prop_double("volume", settings.default_volume.clamp(0.0, 200.0));
+        inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));
+        inst.run_command(&["loadfile", url, "replace"])?;
+        Ok(())
+    }
+
+    pub fn stop(&self) {
+        let guard = self.inner.lock().unwrap();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.playing_flag.store(false, Ordering::Relaxed);
+            inst.eof_flag.store(false, Ordering::Relaxed);
+            let _ = inst.run_command(&["stop"]);
+        }
+    }
+
+    pub fn toggle_pause(&self) -> Result<bool> {
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        let paused = inst.get_prop_flag("pause").unwrap_or(false);
+        let next = !paused;
+        inst.set_prop_flag("pause", next);
+        Ok(next)
+    }
+
+    pub fn set_pause(&self, paused: bool) -> Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        inst.set_prop_flag("pause", paused);
+        Ok(())
+    }
+
+    pub fn seek_absolute(&self, secs: f64) -> Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        inst.run_command(&["seek", &format!("{:.2}", secs.max(0.0)), "absolute"])
+    }
+
+    pub fn seek_relative(&self, delta_secs: f64) -> Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        inst.run_command(&["seek", &format!("{:.2}", delta_secs), "relative"])
+    }
+
+    pub fn set_volume(&self, vol: f64) -> Result<f64> {
+        let clamped = vol.clamp(0.0, 200.0);
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.default_volume = clamped;
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_double("volume", clamped);
+        }
+        Ok(clamped)
+    }
+
+    pub fn set_speed(&self, speed: f64) -> Result<f64> {
+        let clamped = speed.clamp(0.25, 4.0);
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.default_speed = clamped;
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_double("speed", clamped);
+        }
+        Ok(clamped)
+    }
+
+    pub fn set_interpolation(&self, enabled: bool) -> Result<bool> {
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.interpolation_240hz = enabled;
+        if let Some(inst) = guard.instance.as_ref() {
+            if enabled {
+                inst.set_prop_str("video-sync", "display-resample");
+                inst.set_prop_str("interpolation", "yes");
+                inst.set_prop_str("tscale", "oversample");
+            } else {
+                inst.set_prop_str("interpolation", "no");
+                inst.set_prop_str("video-sync", "audio");
+            }
+        }
+        Ok(enabled)
+    }
+
+    pub fn set_hwdec(&self, hwdec: &str) -> Result<String> {
+        let mode = match hwdec {
+            "d3d11va" | "no" | "auto-safe" => hwdec.to_string(),
+            _ => "auto-safe".to_string(),
+        };
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.hwdec = mode.clone();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_str("hwdec", &mode);
+        }
+        Ok(mode)
+    }
+
+    pub fn set_audio_track(&self, aid: i64) -> Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        inst.set_prop_i64("aid", aid);
+        Ok(())
+    }
+
+    pub fn set_subtitle_track(&self, sid: i64) -> Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        if sid <= 0 {
+            inst.set_prop_str("sid", "no");
+        } else {
+            inst.set_prop_i64("sid", sid);
+        }
+        Ok(())
+    }
+
+    pub fn set_window_mode(&self, mode: &str) -> Result<EngineStatus> {
+        let normalized = if mode == "standalone" {
+            "standalone".to_string()
+        } else {
+            "embedded".to_string()
+        };
+        {
+            let mut guard = self.inner.lock().unwrap();
+            if guard.settings.player_window_mode != normalized {
+                guard.settings.player_window_mode = normalized;
+                guard.instance = None;
+                let _ = guard.try_load_and_init();
+            }
+        }
+        Ok(self.status())
+    }
+
+    pub fn apply_settings(&self, settings: &AppSettings) {
+        let mut guard = self.inner.lock().unwrap();
+        let mode_changed = guard.settings.player_window_mode != settings.player_window_mode;
+        guard.settings = settings.clone();
+
+        if mode_changed {
+            guard.instance = None;
+            let _ = guard.try_load_and_init();
+            return;
+        }
+
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_str("hwdec", &settings.hwdec);
+            if settings.interpolation_240hz {
+                inst.set_prop_str("video-sync", "display-resample");
+                inst.set_prop_str("interpolation", "yes");
+                inst.set_prop_str("tscale", "oversample");
+            } else {
+                inst.set_prop_str("interpolation", "no");
+                inst.set_prop_str("video-sync", "audio");
+            }
+            inst.set_prop_str(
+                "demuxer-max-bytes",
+                &format!("{}MiB", settings.cache_max_mb.clamp(64, 1024)),
+            );
+            inst.set_prop_str(
+                "demuxer-readahead-secs",
+                &format!("{}", settings.readahead_secs.clamp(10, 300)),
+            );
+        }
+    }
+
+    pub fn read_telemetry(&self, speed_mbps: f64, prefetch_hits: u64, relay_active: bool) -> PlayerTelemetry {
+        let guard = self.inner.lock().unwrap();
+        let mut t = PlayerTelemetry {
+            interpolation_240hz: guard.settings.interpolation_240hz,
+            hwdec: guard.settings.hwdec.clone(),
+            volume: guard.settings.default_volume,
+            speed: guard.settings.default_speed,
+            speed_mbps,
+            prefetch_hits,
+            relay_active,
+            ..Default::default()
+        };
+
+        let Some(inst) = guard.instance.as_ref() else {
+            return t;
+        };
+
+        let idle_active = inst.get_prop_flag("idle-active").unwrap_or(true);
+        t.playing = !idle_active || inst.playing_flag.load(Ordering::Relaxed);
+        t.paused = inst.get_prop_flag("pause").unwrap_or(false);
+        t.eof = inst.eof_flag.load(Ordering::Relaxed)
+            || inst.get_prop_flag("eof-reached").unwrap_or(false);
+        t.time_pos = inst.get_prop_double("time-pos").unwrap_or(0.0).max(0.0);
+        t.duration = inst.get_prop_double("duration").unwrap_or(0.0).max(0.0);
+        t.video_width = inst.get_prop_i64("video-params/w").unwrap_or(0);
+        t.video_height = inst.get_prop_i64("video-params/h").unwrap_or(0);
+        t.video_codec = inst
+            .get_prop_string("video-codec")
+            .unwrap_or_default()
+            .to_uppercase();
+        t.estimated_vf_fps = inst
+            .get_prop_double("estimated-vf-fps")
+            .or_else(|| inst.get_prop_double("container-fps"))
+            .unwrap_or(0.0);
+        t.demuxer_cache_duration = inst
+            .get_prop_double("demuxer-cache-duration")
+            .unwrap_or(0.0);
+        t.volume = inst.get_prop_double("volume").unwrap_or(t.volume);
+        t.speed = inst.get_prop_double("speed").unwrap_or(t.speed);
+        t.current_aid = inst.get_prop_i64("aid");
+        t.current_sid = inst.get_prop_i64("sid");
+
+        if let Some(track_json) = inst.get_prop_string("track-list") {
+            if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(&track_json) {
+                for item in arr {
+                    let kind = item
+                        .get("type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let id = item.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let track = MediaTrack {
+                        id,
+                        track_type: kind.clone(),
+                        title: item
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        lang: item
+                            .get("lang")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        codec: item
+                            .get("codec")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        selected: item
+                            .get("selected")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                    };
+                    if kind == "audio" {
+                        t.audio_tracks.push(track);
+                    } else if kind == "sub" {
+                        t.subtitle_tracks.push(track);
+                    }
+                }
+            }
+        }
+
+        t
+    }
+}
+
+impl MpvHostInner {
+    fn try_load_and_init(&mut self) -> Result<()> {
+        if self.api.is_none() {
+            let mut found = None;
+            for cand in MpvHost::find_dll_candidates() {
+                if cand.exists() {
+                    found = Some(cand);
+                    break;
+                }
+            }
+            let dll_path = match found {
+                Some(p) => p,
+                None => {
+                    let msg = format!(
+                        "未找到 libmpv-2.dll（请放入 {} 或点击一键自动下载）",
+                        MpvHost::expected_dll_dir().display()
+                    );
+                    self.last_error = Some(msg.clone());
+                    return Err(anyhow!(msg));
+                }
+            };
+
+            let api = unsafe { MpvApi::load_from(&dll_path) }.map_err(|e| {
+                let msg = format!("加载 {} 失败: {}", dll_path.display(), e);
+                self.last_error = Some(msg.clone());
+                anyhow!(msg)
+            })?;
+            self.api = Some(Arc::new(api));
+            self.dll_path = Some(dll_path);
+        }
+
+        let api = self.api.as_ref().unwrap().clone();
+        let inst = RawMpvInstance::create_and_init(api, &self.settings, self.embedded_hwnd)
+            .map_err(|e| {
+                self.last_error = Some(e.to_string());
+                e
+            })?;
+        self.instance = Some(inst);
+        self.last_error = None;
+        Ok(())
+    }
+}
+
+/// 从 shinchiro/mpv-winbuild-cmake 最新 Release 自动下载并解压 libmpv-2.dll 到运行目录
+pub async fn download_latest_libmpv<F>(target_dir: &Path, mut on_progress: F) -> Result<PathBuf>
+where
+    F: FnMut(DownloadProgress),
+{
+    tokio::fs::create_dir_all(target_dir).await?;
+    on_progress(DownloadProgress {
+        stage: "query".into(),
+        percent: 5.0,
+        message: "正在查询 shinchiro/mpv-winbuild-cmake 最新版本...".into(),
+    });
+
+    let client = reqwest::Client::builder()
+        .user_agent("SolisReel/0.1")
+        .build()?;
+
+    let release: serde_json::Value = client
+        .get("https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest")
+        .send()
+        .await?
+        .json()
+        .await?;
+
+    let assets = release
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| anyhow!("GitHub Release 未包含 assets 列表"))?;
+
+    let asset = assets
+        .iter()
+        .find(|a| {
+            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            name.starts_with("mpv-dev-x86_64-")
+                && !name.contains("-v3-")
+                && name.ends_with(".7z")
+        })
+        .ok_or_else(|| anyhow!("未找到 mpv-dev-x86_64-*.7z 安装包"))?;
+
+    let asset_name = asset
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("mpv-dev-x86_64.7z");
+    let download_url = asset
+        .get("browser_download_url")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("缺少下载地址"))?;
+
+    on_progress(DownloadProgress {
+        stage: "download".into(),
+        percent: 10.0,
+        message: format!("正在下载 {} ...", asset_name),
+    });
+
+    let resp = client.get(download_url).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("下载失败 HTTP {}", resp.status()));
+    }
+
+    let total = resp.content_length().unwrap_or(32 * 1024 * 1024);
+    let tmp_dir = std::env::temp_dir().join(format!("solis_mpv_{}", std::process::id()));
+    tokio::fs::create_dir_all(&tmp_dir).await?;
+    let archive_path = tmp_dir.join(asset_name);
+
+    {
+        let mut file = tokio::fs::File::create(&archive_path).await?;
+        let mut downloaded: u64 = 0;
+        let mut stream = resp.bytes_stream();
+        use tokio::io::AsyncWriteExt;
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk?;
+            file.write_all(&bytes).await?;
+            downloaded += bytes.len() as u64;
+            let pct = 10.0 + ((downloaded as f64 / total as f64) * 70.0).min(70.0);
+            on_progress(DownloadProgress {
+                stage: "download".into(),
+                percent: pct,
+                message: format!(
+                    "已下载 {:.1} / {:.1} MB",
+                    downloaded as f64 / 1048576.0,
+                    total as f64 / 1048576.0
+                ),
+            });
+        }
+        file.flush().await?;
+    }
+
+    on_progress(DownloadProgress {
+        stage: "extract".into(),
+        percent: 85.0,
+        message: "正在解压 libmpv-2.dll ...".into(),
+    });
+
+    let extract_dir = tmp_dir.join("extracted");
+    tokio::fs::create_dir_all(&extract_dir).await?;
+
+    // Windows 10/11 自带 bsdtar.exe 原生支持 .7z 解压；若失败尝试 7z.exe
+    let tar_status = Command::new("tar.exe")
+        .arg("-xf")
+        .arg(&archive_path)
+        .arg("-C")
+        .arg(&extract_dir)
+        .status();
+
+    let extracted_ok = matches!(tar_status, Ok(s) if s.success());
+    if !extracted_ok {
+        let seven_z = Command::new("7z")
+            .arg("x")
+            .arg("-y")
+            .arg(format!("-o{}", extract_dir.display()))
+            .arg(&archive_path)
+            .status();
+        if !matches!(seven_z, Ok(s) if s.success()) {
+            return Err(anyhow!(
+                "解压 {} 失败：请手动下载并放置 libmpv-2.dll 到 {}",
+                asset_name,
+                target_dir.display()
+            ));
+        }
+    }
+
+    let found_dll = find_file_recursive(&extract_dir, "libmpv-2.dll")
+        .ok_or_else(|| anyhow!("压缩包中未找到 libmpv-2.dll"))?;
+
+    let dest_dll = target_dir.join("libmpv-2.dll");
+    tokio::fs::copy(&found_dll, &dest_dll).await?;
+    let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
+
+    on_progress(DownloadProgress {
+        stage: "done".into(),
+        percent: 100.0,
+        message: format!("已安装到 {}", dest_dll.display()),
+    });
+
+    Ok(dest_dll)
+}
+
+fn find_file_recursive(dir: &Path, filename: &str) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            if let Some(hit) = find_file_recursive(&p, filename) {
+                return Some(hit);
+            }
+        } else if p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.eq_ignore_ascii_case(filename))
+            .unwrap_or(false)
+        {
+            return Some(p);
+        }
+    }
+    None
+}

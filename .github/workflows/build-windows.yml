@@ -1,0 +1,65 @@
+name: Build Windows Portable
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+
+      - name: Run unit tests (solis-core)
+        run: cargo test --workspace
+
+      - name: Build SolisReel release binary
+        run: cargo build --release -p solis-reel
+
+      - name: Download latest libmpv-2.dll from shinchiro/mpv-winbuild-cmake
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{ "User-Agent" = "SolisReel-CI" }
+          $asset = $rel.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-\d+-git-.*\.7z$" -and $_.name -notmatch "-v3-" } | Select-Object -First 1
+          if (-not $asset) { throw "Could not find mpv-dev-x86_64-*.7z asset" }
+          Write-Host "Downloading $($asset.name)..."
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "mpv-dev.7z"
+          New-Item -ItemType Directory -Force -Path "mpv-extract" | Out-Null
+          7z x -y -ompv-extract mpv-dev.7z | Out-Null
+          $dll = Get-ChildItem -Path "mpv-extract" -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found inside archive" }
+          New-Item -ItemType Directory -Force -Path "dist\SolisReel" | Out-Null
+          Copy-Item "target\release\SolisReel.exe" "dist\SolisReel\SolisReel.exe"
+          if (Test-Path "target\release\WebView2Loader.dll") {
+            Copy-Item "target\release\WebView2Loader.dll" "dist\SolisReel\WebView2Loader.dll"
+          }
+          Copy-Item $dll.FullName "dist\SolisReel\libmpv-2.dll"
+          Copy-Item "README.md" "dist\SolisReel\README.md"
+          Set-Content -Path "dist\SolisReel\portable.flag" -Value "portable" -NoNewline
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\SolisReel\*" -DestinationPath "SolisReel-Windows-x64-Portable.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolisReel-Windows-x64-Portable
+          path: SolisReel-Windows-x64-Portable.zip

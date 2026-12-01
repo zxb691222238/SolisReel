@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolisReel 曜影</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <!-- 1. 极简左侧窄图标工作台 (76px) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="brand-logo" title="SolisReel 曜影 · 4K 240Hz OLED">
+        <svg viewBox="0 0 64 64" width="36" height="36" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="56" height="56" rx="16" fill="#0E1017" stroke="rgba(245,185,81,0.45)" stroke-width="1.5"/>
+          <circle cx="32" cy="32" r="17" stroke="#F5B951" stroke-width="2.5"/>
+          <path d="M44 17A19 19 0 0 1 49 41" stroke="#4CC9F0" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M27 24L41 32L27 40V24Z" fill="#F5B951"/>
+        </svg>
+      </div>
+
+      <nav class="nav-list" aria-label="主导航">
+        <button class="nav-item active" data-view="home" title="首页影院">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/>
+          </svg>
+          <span>首页</span>
+        </button>
+
+        <button class="nav-item" data-view="search" title="快源并发搜索">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.8-3.8" stroke-linecap="round"/>
+          </svg>
+          <span>搜索</span>
+        </button>
+
+        <button class="nav-item" data-view="quark" title="夸克网盘直连">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/>
+          </svg>
+          <span>夸克</span>
+        </button>
+
+        <button class="nav-item" data-view="library" title="历史与收藏">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 20.5l-7-5.1A4.7 4.7 0 0 1 12 8.9a4.7 4.7 0 0 1 7 6.5l-7 5.1z"/>
+          </svg>
+          <span>片库</span>
+        </button>
+
+        <button class="nav-item" data-view="settings" title="画质与订阅设置">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1z"/>
+          </svg>
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button id="btn-theme-toggle" class="icon-btn" title="切换 OLED 暗黑 / 极简浅色">
+          <svg id="icon-theme" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main id="main-stage" class="main-stage">
+      <!-- 2. 顶部悬浮毛玻璃胶囊栏 -->
+      <header id="topbar" class="topbar">
+        <div class="topbar-left">
+          <div class="brand-title">
+            <span class="brand-name">SolisReel</span>
+            <span class="brand-sub">曜影</span>
+          </div>
+          <button id="engine-pill" class="engine-pill" title="点击查看或安装 libmpv 引擎">
+            <span class="status-dot"></span>
+            <span id="engine-pill-text">检测引擎中...</span>
+          </button>
+        </div>
+
+        <form id="global-search-form" class="search-capsule">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+          </svg>
+          <input
+            id="global-search-input"
+            type="text"
+            placeholder="搜索影视片名，或粘贴 mp4 / m3u8 / 直链回车直接播放..."
+            autocomplete="off"
+          />
+          <button type="submit" class="capsule-submit">直达</button>
+        </form>
+      </header>
+
+      <!-- 引擎缺失提示条（仅未检测到 libmpv-2.dll 时展开） -->
+      <div id="mpv-missing-banner" class="mpv-banner hidden">
+        <div class="mpv-banner-text">
+          <strong>未检测到 <code>libmpv-2.dll</code> 渲染引擎</strong>
+          <span id="mpv-missing-desc">请从 shinchiro/mpv-winbuild-cmake 下载或点击右侧按钮自动安装到运行目录。</span>
+        </div>
+        <div class="mpv-banner-actions">
+          <div id="mpv-download-progress" class="progress-inline hidden">
+            <div class="progress-track"><div id="mpv-progress-bar" class="progress-fill"></div></div>
+            <span id="mpv-progress-label">0%</span>
+          </div>
+          <button id="btn-download-mpv" class="btn-gold">一键自动安装 libmpv</button>
+          <button id="btn-reload-mpv" class="btn-ghost">重新检测</button>
+        </div>
+      </div>
+
+      <!-- 视图 A：首页（剧场级全宽继续观看大横幅 + 无边框 2:3 大圆角海报墙） -->
+      <section id="view-home" class="view active">
+        <div id="hero-banner" class="hero-banner">
+          <div id="hero-backdrop" class="hero-backdrop"></div>
+          <div class="hero-overlay"></div>
+          <div class="hero-content">
+            <div class="hero-badge" id="hero-badge">4K 240Hz OLED · 运动平滑就绪</div>
+            <h1 id="hero-title" class="hero-title">SolisReel 曜影影院</h1>
+            <p id="hero-meta" class="hero-meta">零撕裂 D3D11 + gpu-next 渲染 · 8MB 首段秒开 · 32MB 双片预读中继</p>
+            <div id="hero-progress-wrap" class="hero-progress hidden">
+              <div class="hero-progress-bar"><div id="hero-progress-fill" class="hero-progress-fill"></div></div>
+              <span id="hero-progress-text">00:00 / 00:00</span>
+            </div>
+            <div class="hero-actions">
+              <button id="btn-hero-play" class="btn-gold btn-lg">▶ 立即续播 / 4K 试映</button>
+              <button id="btn-hero-detail" class="btn-glass hidden">剧集详情</button>
+              <button id="btn-hero-sources" class="btn-glass">导入订阅源</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div class="section-title-group">
+            <h2>影院推荐</h2>
+            <select id="home-source-select" class="pill-select" title="切换首页推荐源"></select>
+          </div>
+          <button id="btn-refresh-home" class="btn-ghost btn-sm">刷新片单</button>
+        </div>
+
+        <div id="home-poster-grid" class="poster-grid"></div>
+      </section>
+
+      <!-- 视图 B：快源并发搜索 -->
+      <section id="view-search" class="view">
+        <div class="section-header">
+          <div>
+            <h2>多源并发搜索</h2>
+            <p class="section-sub">快源优先调度 · 单源超时隔离 · 失败自动降权</p>
+          </div>
+          <div id="search-health-pills" class="health-pills"></div>
+        </div>
+        <div id="search-results-grid" class="poster-grid"></div>
+      </section>
+
+      <!-- 视图 C：夸克网盘直连 -->
+      <section id="view-quark" class="view">
+        <div class="quark-header-card glass-card">
+          <div class="quark-status">
+            <h2>夸克网盘直连</h2>
+            <p id="quark-account-status" class="section-sub">未校验会话，请配置夸克 Cookie</p>
+          </div>
+          <div class="quark-cookie-row">
+            <input id="quark-cookie-input" type="password" class="input-pill" placeholder="粘贴 pan.quark.cn Cookie（含 _puus / __pus）..." />
+            <button id="btn-save-quark-cookie" class="btn-gold">保存并校验</button>
+            <button id="btn-quark-refresh" class="btn-glass">刷新目录</button>
+          </div>
+        </div>
+
+        <div class="quark-breadcrumb" id="quark-breadcrumb">
+          <button class="crumb-btn" data-fid="0">根目录</button>
+        </div>
+
+        <div id="quark-file-list" class="quark-list"></div>
+      </section>
+
+      <!-- 视图 D：历史与收藏 -->
+      <section id="view-library" class="view">
+        <div class="section-header">
+          <div class="tab-pills">
+            <button class="tab-pill active" data-tab="history">观看历史</button>
+            <button class="tab-pill" data-tab="favorites">我的收藏</button>
+          </div>
+          <button id="btn-clear-history" class="btn-ghost btn-sm">清空历史</button>
+        </div>
+        <div id="library-history-list" class="history-grid"></div>
+        <div id="library-favorites-grid" class="poster-grid hidden"></div>
+      </section>
+
+      <!-- 视图 E：沉浸式详情页 -->
+      <section id="view-detail" class="view">
+        <div id="detail-backdrop" class="detail-backdrop"></div>
+        <div class="detail-shell">
+          <button id="btn-detail-back" class="btn-glass btn-back">← 返回</button>
+          <div class="detail-hero">
+            <img id="detail-poster" class="detail-poster" alt="" />
+            <div class="detail-info">
+              <div class="detail-source-tag" id="detail-source-tag"></div>
+              <h1 id="detail-title"></h1>
+              <div class="detail-meta" id="detail-meta"></div>
+              <p class="detail-desc" id="detail-desc"></p>
+              <div class="detail-actions">
+                <button id="btn-detail-play" class="btn-gold btn-lg">▶ 立即播放</button>
+                <button id="btn-detail-fav" class="btn-glass">☆ 收藏</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="detail-routes">
+            <div id="detail-route-tabs" class="tab-pills"></div>
+            <div id="detail-episode-grid" class="episode-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 F：播放页（嵌入式底层穿透 HWND + 底部渐变控制栏 + 发烧级参数胶囊 + 右侧毛玻璃抽屉） -->
+      <section id="view-player" class="view player-view">
+        <div id="player-viewport" class="player-viewport">
+          <!-- 嵌入式 libmpv 子窗口 HWND 在此区域下方透明穿透展示；独立窗口模式时显示状态提示 -->
+          <div id="standalone-placeholder" class="standalone-placeholder hidden">
+            <div class="standalone-card glass-card">
+              <h3>独立原生窗口播放中</h3>
+              <p>当前处于兼容独立窗口模式，可在设置中切回「主窗口原生嵌入」。</p>
+            </div>
+          </div>
+
+          <!-- 顶部悬浮返回与片名条 -->
+          <div class="player-top-hud">
+            <button id="btn-player-back" class="btn-glass btn-sm">← 退出播放</button>
+            <div class="player-now-playing">
+              <span id="player-title-text" class="player-title-text">未加载视频</span>
+              <span id="player-episode-text" class="player-ep-text"></span>
+            </div>
+            <div class="player-top-right">
+              <button id="btn-toggle-drawer" class="btn-glass btn-sm">播控抽屉 ☰</button>
+              <button id="btn-player-fullscreen" class="btn-glass btn-sm">全屏 [F]</button>
+            </div>
+          </div>
+
+          <!-- 发烧级参数胶囊 + 底部渐变控制栏 -->
+          <div class="player-bottom-hud">
+            <div id="telemetry-capsule" class="telemetry-capsule">
+              等待视频解码...
+            </div>
+
+            <div class="seek-row">
+              <span id="time-current" class="time-label">00:00</span>
+              <input id="seek-slider" type="range" min="0" max="100" step="0.5" value="0" class="seek-slider" />
+              <span id="time-duration" class="time-label">00:00</span>
+            </div>
+
+            <div class="controls-row">
+              <div class="controls-left">
+                <button id="btn-play-pause" class="ctrl-btn ctrl-primary" title="播放/暂停 [Space]">⏸</button>
+                <button id="btn-seek-back" class="ctrl-btn" title="后退 10 秒 [←]">-10s</button>
+                <button id="btn-seek-fwd" class="ctrl-btn" title="快进 10 秒 [→]">+10s</button>
+                <button id="btn-next-ep" class="ctrl-btn" title="下一集">⏭ 下一集</button>
+              </div>
+
+              <div class="controls-right">
+                <div class="vol-group" title="原生音量 0%–200%">
+                  <button id="btn-mute" class="ctrl-btn">🔊</button>
+                  <input id="volume-slider" type="range" min="0" max="200" step="1" value="100" class="vol-slider" />
+                  <span id="volume-label" class="vol-label">100%</span>
+                </div>
+                <button id="btn-quick-interp" class="chip-btn active" title="一键开关 240Hz OLED 平滑插值">240Hz 插值: 开</button>
+                <button id="btn-quick-drawer" class="chip-btn">选集 · 倍速 · 音轨</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧半透明毛玻璃播控抽屉 -->
+          <aside id="player-drawer" class="player-drawer open">
+            <div class="drawer-header">
+              <span>极客播控台</span>
+              <button id="btn-close-drawer" class="icon-btn-sm">✕</button>
+            </div>
+
+            <div class="drawer-section">
+              <label class="drawer-label">倍速播放</label>
+              <div class="speed-pills" id="drawer-speed-pills">
+                <button class="pill-chip" data-speed="0.75">0.75×</button>
+                <button class="pill-chip active" data-speed="1">1.0×</button>
+                <button class="pill-chip" data-speed="1.25">1.25×</button>
+                <button class="pill-chip" data-speed="1.5">1.5×</button>
+                <button class="pill-chip" data-speed="2">2.0×</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <label class="drawer-label">240Hz OLED 运动平滑与音量</label>
+              <div class="drawer-row">
+                <span>display-resample + oversample</span>
+                <input id="drawer-interp-toggle" type="checkbox" checked />
+              </div>
+              <div class="drawer-row">
+                <span>原生音量上限 200%</span>
+                <span id="drawer-vol-val">100%</span>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <label class="drawer-label">片头 / 片尾跳过（秒）</label>
+              <div class="drawer-row-inputs">
+                <label>片头 <input id="drawer-skip-intro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
+                <label>片尾 <input id="drawer-skip-outro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
+                <button id="btn-save-skip" class="btn-ghost btn-sm">应用</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <label class="drawer-label">音轨与字幕</label>
+              <select id="drawer-audio-select" class="drawer-select"></select>
+              <select id="drawer-sub-select" class="drawer-select"></select>
+            </div>
+
+            <div class="drawer-section drawer-episodes-wrap">
+              <label class="drawer-label">剧集选集</label>
+              <div id="drawer-episode-list" class="drawer-episodes"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 视图 G：设置与订阅源管理 -->
+      <section id="view-settings" class="view">
+        <div class="settings-grid">
+          <div class="glass-card settings-card">
+            <h3>4K 240Hz OLED 引擎调优</h3>
+            <div class="setting-row">
+              <div>
+                <strong>硬件解码 (hwdec)</strong>
+                <p>推荐 auto-safe 或 d3d11va 零拷贝渲染</p>
+              </div>
+              <select id="set-hwdec" class="pill-select">
+                <option value="auto-safe">auto-safe (推荐)</option>
+                <option value="d3d11va">d3d11va</option>
+                <option value="no">no (软解)</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>240Hz 帧率平滑插值</strong>
+                <p>video-sync=display-resample + interpolation + tscale=oversample</p>
+              </div>
+              <input id="set-interp" type="checkbox" checked />
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>播放器窗口模式</strong>
+                <p>默认主窗口原生子窗口嵌入，兼容模式可切独立窗口</p>
+              </div>
+              <select id="set-window-mode" class="pill-select">
+                <option value="embedded">主窗口原生嵌入 (推荐)</option>
+                <option value="standalone">独立原生窗口</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>内存缓冲上限 (MiB) / 预读秒数</strong>
+                <p>配合中继 8MB + 32MB 分段实现零卡顿</p>
+              </div>
+              <div class="inline-nums">
+                <input id="set-cache-mb" type="number" min="64" max="1024" value="256" class="mini-input" />
+                <input id="set-readahead" type="number" min="10" max="300" value="60" class="mini-input" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>全局默认片头 / 片尾跳过（秒）</strong>
+                <p>剧集起播自动跳过片头，片尾自动连播下一集</p>
+              </div>
+              <div class="inline-nums">
+                <input id="set-skip-intro" type="number" min="0" max="600" value="0" class="mini-input" />
+                <input id="set-skip-outro" type="number" min="0" max="600" value="0" class="mini-input" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>片尾自动连播下一集</strong>
+                <p>播放接近片尾或结束时自动切换下一集</p>
+              </div>
+              <input id="set-auto-next" type="checkbox" checked />
+            </div>
+
+            <div class="setting-actions">
+              <button id="btn-save-settings" class="btn-gold">保存设置</button>
+            </div>
+          </div>
+
+          <div class="glass-card settings-card">
+            <h3>TVBox / MacCMS v10 订阅源管理</h3>
+            <div class="import-box">
+              <input id="sub-name-input" type="text" class="input-pill" placeholder="可选源名称（单源时使用）" />
+              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 MacCMS v10 API URL、TVBox 订阅 JSON 链接或直接粘贴完整 JSON..."></textarea>
+              <button id="btn-import-sub" class="btn-gold">导入订阅源</button>
+            </div>
+            <div id="sources-list" class="sources-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
