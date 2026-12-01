@@ -200,7 +200,10 @@ pub struct AppSettings {
     pub search_timeout_secs: u64,
     /// 夸克网盘 Cookie
     pub quark_cookie: String,
-}
+    /// 多网盘 Cookie 映射（"quark" | "uc" | "baidu" | "pan115" | "aliyun"）
+    #[serde(default)]
+    pub drive_cookies: HashMap<String, String>,
+}    
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -218,6 +221,7 @@ impl Default for AppSettings {
             player_window_mode: "embedded".to_string(),
             search_timeout_secs: 6,
             quark_cookie: String::new(),
+            drive_cookies: HashMap::new(),
         }
     }
 }

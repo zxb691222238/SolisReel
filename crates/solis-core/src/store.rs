@@ -301,6 +301,37 @@ impl LocalStore {
         self.flush_locked(&guard).await?;
         Ok(guard.parses.clone())
     }
+    /// 导出完整配置与数据备份 JSON（含设置、订阅源、直播源、解析接口、历史、收藏、网盘 Cookie）
+   pub async fn export_backup_json(&self) -> Result<String> {
+       let guard = self.data.read().await;
+       let wrapper = serde_json::json!({
+           "schema": "solisreel-backup-v1",
+"exported_at": Utc::now().timestamp(),
+"data": &*guard,
+           });
+       Ok(serde_json::to_string_pretty(&wrapper)?)
+    }
+
+    /// 从备份 JSON 恢复全部配置与数据（兼容带 `data` 包装与裸 PersistedData）
+    pub async fn import_backup_json(&self, raw: &str) -> Result<String> {
+        let val: serde_json::Value = serde_json::from_str(raw.trim())
+            .with_context(|| "备份 JSON 格式无效")?;
+        let payload = val.get("data").cloned().unwrap_or(val);
+        let restored: PersistedData = serde_json::from_value(payload)
+            .with_context(|| "备份数据结构不兼容")?;
+        let summary = format!(
+            "恢复成功：点播源 {} 个、直播源 {} 个、解析接口 {} 个、观看历史 {} 条、收藏 {} 条。",
+            restored.sources.len(),
+            restored.lives.len(),
+            restored.parses.len(),
+            restored.history.len(),
+            restored.favorites.len()
+        );
+        let mut guard = self.data.write().await;
+        *guard = restored;
+        self.flush_locked(&guard).await?;
+        Ok(summary)
+   }
 }
 
 #[cfg(test)]
@@ -386,5 +417,52 @@ mod tests {
         assert!(list2.is_empty());
 
         let _ = tokio::fs::remove_file(&path).await;
+    }
+
+    #[tokio::test]
+    async fn test_backup_export_and_import_roundtrip() {
+        let path1 = temp_store_path("backup_src");
+        let path2 = temp_store_path("backup_dst");
+        let store1 = LocalStore::load_or_init(&path1).await.unwrap();
+
+        let mut settings = store1.get_settings().await;
+        settings.theme = "light".to_string();
+        settings.drive_cookies.insert("quark".into(), "q_cookie=123".into());
+        settings.drive_cookies.insert("aliyun".into(), "a_token=456".into());
+        store1.save_settings(settings).await.unwrap();
+
+        let fav = FavoriteRecord {
+            key: "s1:300".into(),
+            vod_id: "300".into(),
+            source_id: "s1".into(),
+            source_name: "测试源".into(),
+            vod_name: "测试剧集".into(),
+            vod_pic: "".into(),
+            vod_remarks: "全集".into(),
+            added_at: 200,
+        };
+        store1.toggle_favorite(fav).await.unwrap();
+
+        let backup_json = store1.export_backup_json().await.unwrap();
+        assert!(backup_json.contains("solisreel-backup-v1"));
+
+        let store2 = LocalStore::load_or_init(&path2).await.unwrap();
+        let summary = store2.import_backup_json(&backup_json).await.unwrap();
+        assert!(summary.contains("收藏 1 条"));
+
+        let restored_settings = store2.get_settings().await;
+        assert_eq!(restored_settings.theme, "light");
+        assert_eq!(
+            restored_settings.drive_cookies.get("quark").map(String::as_str),
+            Some("q_cookie=123")
+        );
+        assert_eq!(
+            restored_settings.drive_cookies.get("aliyun").map(String::as_str),
+            Some("a_token=456")
+        );
+        assert!(store2.is_favorite("s1:300").await);
+
+        let _ = tokio::fs::remove_file(&path1).await;
+        let _ = tokio::fs::remove_file(&path2).await;
     }
 }

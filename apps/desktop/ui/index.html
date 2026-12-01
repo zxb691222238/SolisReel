@@ -420,6 +420,47 @@
             <div id="sources-list" class="sources-list"></div>
             <h4 class="sub-list-title">已导入直播源 (IPTV)</h4>
             <div id="lives-list" class="sources-list"></div>
+          </div> 
+          <div class="glass-card settings-card">
+           <h3>蜘蛛运行组件管理 (JVM / JS / Python)</h3>
+           <div id="runtime-components-list" class="sources-list"></div>
+<div class="import-box">
+<select id="rt-kind-select" class="pill-select">
+<option value="jvm">jvm</option>
+<option value="js">js</option>
+<option value="python">python</option>
+</select>
+<input id="rt-bridge-url" type="text" class="input-pill" placeholder="输入本地 Bridge 地址" />
+<button id="btn-bind-bridge" class="btn-gold">绑定本地 Bridge</button>
+<button id="btn-refresh-runtimes" class="btn-ghost">刷新状态</button>
+</div>
+          </div>
+          <div class="glass-card settings-card">
+<h3>网盘账号与配置通道</h3>
+<div class="import-box">
+<select id="drive-provider-select" class="pill-select">
+<option value="quark">quark</option>
+<option value="uc">uc</option>
+<option value="baidu">baidu</option>
+<option value="pan115">pan115</option>
+<option value="aliyun">aliyun</option>
+</select>
+<input id="drive-login-url" type="text" class="input-pill" placeholder="网盘登录 URL（可选）" />
+<textarea id="drive-cookie-input" rows="3" class="textarea-pill" placeholder="粘贴网盘 Cookie / 配置"></textarea>
+<button id="btn-open-drive-login" class="btn-ghost">打开网盘窗口</button>
+<button id="btn-save-drive-cookie" class="btn-gold">保存配置</button>
+</div>
+<div id="drive-cookie-status" class="sub-list-title"></div>
+          </div>
+          <div class="glass-card settings-card">
+<h3>运行日志导出与备份恢复</h3>
+<div class="import-box">
+<button id="btn-export-logs" class="btn-ghost">导出日志</button>
+<button id="btn-export-backup" class="btn-gold">导出备份</button>
+<button id="btn-import-backup-file" class="btn-ghost">导入恢复</button>
+<input id="backup-file-input" type="file" accept=".json" style="display:none;" />
+</div>
+<div id="tools-status-msg" class="sub-list-title"></div>
           </div>
         </div>
       </section>

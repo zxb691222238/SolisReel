@@ -852,7 +852,153 @@ pub async fn run_cli_verification() -> Result<()> {
     Ok(())
 }
 
-#[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components()) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url); Ok(state.core.spider.inspect_components()) } pub fn run() {
+#[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components()) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url); Ok(state.core.spider.inspect_components()) }
+#[tauri::command]
+async fn export_app_logs(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let sources_len = state.core.store.list_sources().await.len();
+    let lives_len = state.core.store.list_lives().await.len();
+    let rt_len = state.core.spider.inspect_components().len();
+    state.core.logs.push(
+        "INFO",
+        "export",
+        format!("snapshot sources={} lives={} runtimes={}", sources_len, lives_len, rt_len),
+    );
+    let logs_dir = state
+        .core
+        .store
+        .file_path()
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("logs");
+    let (path, line_count, content) = state
+        .core
+        .logs
+        .export_to_dir(&logs_dir)
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "path": path.display().to_string(),
+        "line_count": line_count,
+
+        "content": content,
+    }))
+}
+
+#[tauri::command]
+async fn export_backup_json(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let content = state
+        .core
+        .store
+        .export_backup_json()
+        .await
+        .map_err(|e| e.to_string())?;
+    let backup_dir = state
+        .core
+        .store
+        .file_path()
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("backups");
+    let _ = tokio::fs::create_dir_all(&backup_dir).await;
+    let file_name = format!(
+        "SolisReel-backup-{}.json",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let backup_path = backup_dir.join(file_name);
+    let _ = tokio::fs::write(&backup_path, content.as_bytes()).await;
+    state
+        .core
+        .logs
+        .push("INFO", "backup", format!("exported to {}", backup_path.display()));
+    Ok(serde_json::json!({
+        "path": backup_path.display().to_string(),
+        "content": content,
+    }))
+}
+
+#[tauri::command]
+async fn import_backup_json(state: State<'_, AppState>, raw: String) -> Result<String, String> {
+    let summary = state
+        .core
+        .store
+        .import_backup_json(&raw)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.core.logs.push("INFO", "backup", &summary);
+    Ok(summary)
+}
+
+#[tauri::command]
+async fn get_drive_cookies(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
+    let settings = state.core.store.get_settings().await;
+    let mut cookies = settings.drive_cookies;
+    if !settings.quark_cookie.trim().is_empty() && !cookies.contains_key("quark") {
+        cookies.insert("quark".to_string(), settings.quark_cookie);
+    }
+    Ok(cookies)
+}
+
+#[tauri::command]
+async fn save_drive_cookie(
+    state: State<'_, AppState>,
+    provider: String,
+    cookie: String,
+) -> Result<HashMap<String, String>, String> {
+    let key = provider.trim().to_ascii_lowercase();
+    let val = cookie.trim().to_string();
+    let mut settings = state.core.store.get_settings().await;
+    if val.is_empty() {
+        settings.drive_cookies.remove(&key);
+    } else {
+        settings.drive_cookies.insert(key.clone(), val.clone());
+    }
+    if key == "quark" {
+        settings.quark_cookie = val;
+    }
+    let updated = state
+        .core
+        .store
+        .save_settings(settings)
+        .await
+        .map_err(|e| e.to_string())?;
+    state
+        .core
+        .logs
+        .push("INFO", "drive", format!("updated cookie for {}", key));
+    Ok(updated.drive_cookies)
+}
+
+#[tauri::command]
+async fn open_drive_login_window(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    login_url: String,
+) -> Result<String, String> {
+    let key = provider.trim().to_ascii_lowercase();
+    let trimmed_url = login_url.trim();
+    if !trimmed_url.starts_with("https://") {
+        return Err("登录地址必须以 https:// 开头".to_string());
+    }
+    let label = format!("drive-login-{}", key);
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.set_focus();
+        return Ok(format!("已聚焦 {} 登录窗口", key));
+    }
+    let parsed = tauri::Url::parse(trimmed_url).map_err(|e| e.to_string())?;
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(parsed))
+        .title(format!("{} 网盘登录 - 获取 Cookie", key.to_uppercase()))
+        .inner_size(1024.0, 720.0)
+        .build()
+        .map_err(|e| format!("打开登录窗口失败: {}", e))?;
+    state
+        .core
+        .logs
+        .push("INFO", "drive", format!("opened login window for {}", key));
+    Ok(format!("已打开 {} 登录窗口，登录后复制 Cookie 粘贴保存即可", key.to_uppercase()))
+} 
+
+ pub fn run() {
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -1003,6 +1149,12 @@ pub async fn run_cli_verification() -> Result<()> {
             list_favorites,
             toggle_favorite,
             get_settings,
+            export_app_logs,
+            export_backup_json,
+            import_backup_json,
+            get_drive_cookies,
+            save_drive_cookie,
+            open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge,
         ])
         .run(tauri::generate_context!())
