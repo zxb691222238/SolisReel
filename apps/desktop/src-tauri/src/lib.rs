@@ -593,7 +593,7 @@ async fn cms_search(
     .await;
     for src in sources.iter().filter(|s| s.enabled && s.searchable && s.is_spider()) {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
-            if state.core.spider.get_bridge(kind).await.is_some() {
+            if state.core.spider.get_bridge(kind).is_some() {
                let (s_items, s_health) = state.core.spider.search_single(src, &keyword, settings.search_timeout_secs).await;
               res.items.extend(s_items); res.sources.push(s_health); } } } res.items.sort_by_key(|item| item.latency_ms);  
     let metrics: Vec<(String, u64, bool)> = res
@@ -852,7 +852,7 @@ pub async fn run_cli_verification() -> Result<()> {
     Ok(())
 }
 
-#[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components().await) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url).await; Ok(state.core.spider.inspect_components().await) } pub fn run() {
+#[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components()) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url); Ok(state.core.spider.inspect_components()) } pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
