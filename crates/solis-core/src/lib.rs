@@ -4,11 +4,13 @@ pub mod quark;
 pub mod relay;
 pub mod store;
 pub mod spider;
+pub mod logger;
 
 pub use models::*;
 pub use relay::RelayServer;
 pub use store::LocalStore;
 pub use spider::{RuntimeComponentInfo, SpiderPlayResult, SpiderRuntimeManager};
+pub use logger::AppLogBuffer;
 
 use anyhow::Result;
 use reqwest::Client;
@@ -22,6 +24,7 @@ pub struct SolisCore {
     pub store: Arc<LocalStore>,
     pub relay: Arc<RelayServer>,
     pub spider: Arc<SpiderRuntimeManager>,
+    pub logs: Arc<AppLogBuffer>,
 }
 
 impl SolisCore {
@@ -34,11 +37,14 @@ impl SolisCore {
         let store = Arc::new(LocalStore::load_or_init(store_path).await?);
         let relay = Arc::new(RelayServer::start(client.clone()).await?);
         let spider = Arc::new(SpiderRuntimeManager::new(base_dir, client.clone()));
+        let logs = Arc::new(AppLogBuffer::new());
+        logs.push("INFO", "core", "SolisCore initialized");
         Ok(Self {
             client,
             store,
             relay,
             spider,
+            logs,
         })
     }
 }
