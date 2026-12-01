@@ -207,7 +207,170 @@ fn ext_to_option(ext: Option<&Value>) -> Option<String> {
 }
 
 /// 解析完整 TVBox / 多仓 / MacCMS 订阅 JSON（提取可用 HTTP/T4 站点、IPTV 直播源、官采解析接口，统计 Android DEX 源数量）
-pub fn import_subscription_bundle(raw: &str) -> Result<ParsedBundle> {
+fn decode_base64_bytes(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+pub fn extract_tvbox_json_text(raw: &str) -> String {
+    let cleaned = clean_json5(raw);
+    let trimmed = cleaned.trim();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return trimmed.to_string();
+    }
+    if let Some(pos) = raw.find("**") {
+        let tail = raw[pos + 2..].trim();
+        if let Some(bytes) = decode_base64_bytes(tail) {
+            if let Ok(decoded) = String::from_utf8(bytes) {
+                let c = clean_json5(&decoded);
+                let ct = c.trim();
+                if ct.starts_with('{') || ct.starts_with('[') {
+                    return ct.to_string();
+                }
+            }
+        }
+    }
+    if let Some(bytes) = decode_base64_bytes(raw.trim()) {
+        if let Ok(decoded) = String::from_utf8(bytes) {
+            let c = clean_json5(&decoded);
+            let ct = c.trim();
+            if ct.starts_with('{') || ct.starts_with('[') {
+                return ct.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+pub fn resolve_relative_url(raw: &str, base_url: Option<&str>) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("clan://")
+    {
+        return trimmed.to_string();
+    }
+    if (trimmed.starts_with("./") || trimmed.starts_with("../") || trimmed.starts_with('/'))
+        && base_url.is_some()
+    {
+        if let Some(base) = base_url.and_then(|u| url::Url::parse(u).ok()) {
+            if let Ok(joined) = base.join(trimmed) {
+                return joined.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+pub fn split_jar_and_md5(raw: &str, base_url: Option<&str>) -> (Option<String>, Option<String>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (None, None);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let (url_part, md5_part) = if let Some(idx) = lower.find(";md5;") {
+        let u = trimmed[..idx].trim();
+        let m = trimmed[idx + 5..].trim();
+        (u, if m.is_empty() { None } else { Some(m.to_string()) })
+    } else {
+        (trimmed, None)
+    };
+    if url_part.is_empty() {
+        return (None, md5_part);
+    }
+    (Some(resolve_relative_url(url_part, base_url)), md5_part)
+}
+
+fn parse_bool_flag(v: Option<&Value>, default: bool) -> bool {
+    match v {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_i64().map(|x| x != 0).unwrap_or(default),
+        Some(Value::String(s)) => {
+            let t = s.trim().to_ascii_lowercase();
+            if t.is_empty() {
+                default
+            } else {
+                matches!(t.as_str(), "1" | "true" | "yes")
+            }
+        }
+        _ => default,
+    }
+}
+
+fn classify_site_type(
+    site_type: i64,
+    api: &str,
+    ext: Option<&str>,
+    has_jar: bool,
+) -> Option<&'static str> {
+    let api_l = api.to_ascii_lowercase();
+    let ext_l = ext.unwrap_or("").to_ascii_lowercase();
+    let is_http = api_l.starts_with("http://") || api_l.starts_with("https://");
+    match site_type {
+        0 if is_http => Some("maccms_xml"),
+        4 if is_http => Some("tvbox_t4"),
+        1 if is_http => Some("maccms_v10"),
+        3 => {
+            if api_l.ends_with(".py") || api_l.contains("py_") || ext_l.ends_with(".py") {
+                Some("spider_py")
+            } else if api_l.ends_with(".js")
+                || api_l == "drpy"
+                || api_l.contains("drpy")
+                || ext_l.ends_with(".js")
+            {
+                Some("spider_js")
+            } else if api_l.starts_with("csp_") || has_jar {
+                Some("spider_jar")
+            } else if is_http {
+                Some("spider_catvod")
+            } else {
+                Some("spider_jar")
+            }
+        }
+        _ => {
+            if api_l.starts_with("csp_") {
+                Some("spider_jar")
+            } else if is_http {
+                Some("maccms_v10")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub fn parse_subscription_bundle(raw: &str) -> Result<ParsedBundle> {
+    parse_subscription_bundle_with_base(raw, None)
+}
+
+pub fn parse_subscription_bundle_with_base(
+    raw: &str,
+    base_url: Option<&str>,
+) -> Result<ParsedBundle> {
     let cleaned = extract_tvbox_json_text(raw);
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
@@ -353,6 +516,11 @@ pub fn import_subscription_bundle(raw: &str) -> Result<ParsedBundle> {
                     last_ok_at: None,
                     source_type: st,
                     ext: ext_to_option(item.get("ext")),
+                jar_url: None,
+                jar_md5: None,
+                searchable: true,
+                quick_search: true,
+                base_url: None,
                 });
             }
         }
@@ -380,6 +548,11 @@ pub fn import_subscription_bundle(raw: &str) -> Result<ParsedBundle> {
                     _ => "maccms_v10".to_string(),
                 },
                 ext: ext_to_option(val.get("ext")),
+                jar_url: None,
+                jar_md5: None,
+                searchable: true,
+                quick_search: true,
+                base_url: None,
             });
         }
     }
@@ -588,6 +761,11 @@ pub async fn import_subscription_bundle(
             last_ok_at: None,
             source_type,
             ext: None,
+                jar_url: None,
+                jar_md5: None,
+                searchable: true,
+                quick_search: true,
+                base_url: None,
         }],
         ..Default::default()
     })
