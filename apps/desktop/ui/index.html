@@ -42,6 +42,14 @@
           <span>夸克</span>
         </button>
 
+        <button class="nav-item" data-view="live" title="IPTV 直播电视">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="6" width="18" height="13" rx="2.5"/>
+            <path d="M8 3l4 3 4-3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>直播</span>
+        </button>
+
         <button class="nav-item" data-view="library" title="历史与收藏">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M12 20.5l-7-5.1A4.7 4.7 0 0 1 12 8.9a4.7 4.7 0 0 1 7 6.5l-7 5.1z"/>
@@ -398,15 +406,30 @@
           </div>
 
           <div class="glass-card settings-card">
-            <h3>TVBox / MacCMS v10 订阅源管理</h3>
+            <h3>TVBox 在线接口 / T4 / MacCMS / 直播源管理</h3>
             <div class="import-box">
               <input id="sub-name-input" type="text" class="input-pill" placeholder="可选源名称（单源时使用）" />
-              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 MacCMS v10 API URL、TVBox 订阅 JSON 链接或直接粘贴完整 JSON..."></textarea>
+              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 TVBox 在线接口（支持 T4 / 多仓 / lives / parses）、MacCMS JSON/XML 接口、或 M3U/TXT 直播链接..."></textarea>
               <button id="btn-import-sub" class="btn-gold">导入订阅源</button>
             </div>
             <div id="sources-list" class="sources-list"></div>
+            <h4 class="sub-list-title">已导入直播源 (IPTV)</h4>
+            <div id="lives-list" class="sources-list"></div>
           </div>
         </div>
+      </section>
+
+      <!-- 视图 H：IPTV 直播 -->
+      <section id="view-live" class="view">
+        <div class="section-header">
+          <div class="section-title-group">
+            <h2>IPTV 直播电视</h2>
+            <select id="live-source-select" class="pill-select"></select>
+          </div>
+          <button id="btn-refresh-live" class="btn-ghost btn-sm">刷新频道</button>
+        </div>
+        <div id="live-group-pills" class="tab-pills" style="margin-bottom:16px;"></div>
+        <div id="live-channel-grid" class="live-grid"></div>
       </section>
     </main>
   </div>

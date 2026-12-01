@@ -1,4 +1,6 @@
-use crate::models::{AppSettings, FavoriteRecord, HistoryRecord, SourceSite};
+use crate::models::{
+    AppSettings, FavoriteRecord, HistoryRecord, LiveSource, ParseEndpoint, SourceSite,
+};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -10,6 +12,8 @@ use tokio::sync::RwLock;
 struct PersistedData {
     pub settings: AppSettings,
     pub sources: Vec<SourceSite>,
+    pub lives: Vec<LiveSource>,
+    pub parses: Vec<ParseEndpoint>,
     pub history: Vec<HistoryRecord>,
     pub favorites: Vec<FavoriteRecord>,
 }
@@ -108,6 +112,7 @@ impl LocalStore {
                 existing.api = normalized_api;
                 existing.enabled = src.enabled;
                 existing.source_type = src.source_type;
+                existing.ext = src.ext;
             } else {
                 let mut item = src;
                 item.api = normalized_api;
@@ -220,6 +225,71 @@ impl LocalStore {
 
     pub async fn is_favorite(&self, key: &str) -> bool {
         self.data.read().await.favorites.iter().any(|f| f.key == key)
+    }
+
+    // ---- Lives (IPTV 直播源) ----
+
+    pub async fn list_lives(&self) -> Vec<LiveSource> {
+        self.data.read().await.lives.clone()
+    }
+
+    pub async fn upsert_lives(&self, incoming: Vec<LiveSource>) -> Result<Vec<LiveSource>> {
+        let mut guard = self.data.write().await;
+        for live in incoming {
+            let norm_url = live.url.trim().to_string();
+            if norm_url.is_empty() {
+                continue;
+            }
+            if let Some(existing) = guard
+                .lives
+                .iter_mut()
+                .find(|l| l.id == live.id || l.url.trim() == norm_url)
+            {
+                existing.name = live.name;
+                existing.url = norm_url;
+                existing.ua = live.ua;
+                existing.enabled = live.enabled;
+            } else {
+                let mut item = live;
+                item.url = norm_url;
+                guard.lives.push(item);
+            }
+        }
+        self.flush_locked(&guard).await?;
+        Ok(guard.lives.clone())
+    }
+
+    pub async fn remove_live(&self, id: &str) -> Result<Vec<LiveSource>> {
+        let mut guard = self.data.write().await;
+        guard.lives.retain(|l| l.id != id);
+        self.flush_locked(&guard).await?;
+        Ok(guard.lives.clone())
+    }
+
+    // ---- Parses (官采解析接口) ----
+
+    pub async fn list_parses(&self) -> Vec<ParseEndpoint> {
+        self.data.read().await.parses.clone()
+    }
+
+    pub async fn upsert_parses(&self, incoming: Vec<ParseEndpoint>) -> Result<Vec<ParseEndpoint>> {
+        let mut guard = self.data.write().await;
+        for p in incoming {
+            let norm_url = p.url.trim().to_string();
+            if norm_url.is_empty() {
+                continue;
+            }
+            if let Some(existing) = guard.parses.iter_mut().find(|x| x.url.trim() == norm_url) {
+                existing.name = p.name;
+                existing.parse_type = p.parse_type;
+            } else {
+                let mut item = p;
+                item.url = norm_url;
+                guard.parses.push(item);
+            }
+        }
+        self.flush_locked(&guard).await?;
+        Ok(guard.parses.clone())
     }
 }
 

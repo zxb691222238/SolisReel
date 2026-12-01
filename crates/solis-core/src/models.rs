@@ -17,6 +17,8 @@ pub struct SourceSite {
     pub last_ok_at: Option<i64>,
     #[serde(default = "default_source_type")]
     pub source_type: String,
+    #[serde(default)]
+    pub ext: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -293,4 +295,58 @@ pub struct QuarkAccountInfo {
     pub avatar: String,
     #[serde(default)]
     pub message: String,
+}
+
+/// IPTV 直播源配置
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveSource {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub ua: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// IPTV 直播频道条目
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveChannel {
+    pub name: String,
+    #[serde(default)]
+    pub group: String,
+    pub url: String,
+    #[serde(default)]
+    pub logo: String,
+    #[serde(default)]
+    pub ua: Option<String>,
+}
+
+/// 官采/第三方解析接口
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParseEndpoint {
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub parse_type: i64,
+}
+
+/// 订阅导入统计摘要
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportSummary {
+    pub sources_added: usize,
+    pub lives_added: usize,
+    pub parses_added: usize,
+    pub skipped_android_dex: usize,
+    pub sources: Vec<SourceSite>,
+    pub lives: Vec<LiveSource>,
+    pub message: String,
+}
+
+/// 解析后的直链与附加请求头
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedStream {
+    pub url: String,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
 }

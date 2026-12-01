@@ -1,10 +1,121 @@
-use crate::models::{Episode, PlayRoute, SearchResponse, SourceHealth, SourceSite, VodDetail, VodItem};
+use crate::models::{
+    Episode, LiveChannel, LiveSource, ParseEndpoint, PlayRoute, ResolvedStream, SearchResponse,
+    SourceHealth, SourceSite, VodDetail, VodItem,
+};
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
+
+pub const TVBOX_USER_AGENT: &str = "okhttp/3.15";
+
+#[derive(Debug, Clone, Default)]
+pub struct ParsedBundle {
+    pub sources: Vec<SourceSite>,
+    pub lives: Vec<LiveSource>,
+    pub parses: Vec<ParseEndpoint>,
+    pub sub_repo_urls: Vec<String>,
+    pub skipped_android_dex: usize,
+}
+
+/// 清洗 TVBox 常见的 JSON5（去 UTF-8 BOM、引号外 `//` 与 `/* */` 注释、对象/数组末尾尾逗号）
+pub fn clean_json5(raw: &str) -> String {
+    let input = raw.trim_start_matches('\u{feff}');
+    let chars: Vec<char> = input.chars().collect();
+    let len = chars.len();
+    let mut no_comments = String::with_capacity(input.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while i < len {
+        let c = chars[i];
+        if in_string {
+            no_comments.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+
+        if c == '"' {
+            in_string = true;
+            no_comments.push(c);
+            i += 1;
+            continue;
+        }
+
+        if c == '/' && i + 1 < len && chars[i + 1] == '/' {
+            i += 2;
+            while i < len && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        if c == '/' && i + 1 < len && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < len && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(len);
+            continue;
+        }
+
+        no_comments.push(c);
+        i += 1;
+    }
+
+    // 去除对象/数组末尾的尾逗号
+    let nc: Vec<char> = no_comments.chars().collect();
+    let nlen = nc.len();
+    let mut out = String::with_capacity(no_comments.len());
+    let mut j = 0;
+    in_string = false;
+    escaped = false;
+    while j < nlen {
+        let c = nc[j];
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            j += 1;
+            continue;
+        }
+        if c == '"' {
+            in_string = true;
+            out.push(c);
+            j += 1;
+            continue;
+        }
+        if c == ',' {
+            let mut k = j + 1;
+            while k < nlen && nc[k].is_whitespace() {
+                k += 1;
+            }
+            if k < nlen && (nc[k] == '}' || nc[k] == ']') {
+                j += 1;
+                continue;
+            }
+        }
+        out.push(c);
+        j += 1;
+    }
+    out
+}
 
 /// 解析标准 MacCMS v10 播放线路与选集 (`$$$` 分线路，`#` 分集，`$` 分集名与链接)
 pub fn parse_play_routes(vod_play_from: &str, vod_play_url: &str) -> Vec<PlayRoute> {
@@ -41,10 +152,17 @@ pub fn parse_play_routes(vod_play_from: &str, vod_play_url: &str) -> Vec<PlayRou
                     ep_url.to_string(),
                 )
             } else {
+                if !trimmed.starts_with("http://")
+                    && !trimmed.starts_with("https://")
+                    && !trimmed.contains(".m3u8")
+                    && !trimmed.contains(".mp4")
+                {
+                    continue;
+                }
                 (format!("第{}集", ep_idx + 1), trimmed.to_string())
             };
 
-            if url.starts_with("http://") || url.starts_with("https://") || url.contains(".m3u8") || url.contains(".mp4") {
+            if !url.is_empty() {
                 episodes.push(Episode { name, url });
             }
         }
@@ -59,18 +177,56 @@ pub fn parse_play_routes(vod_play_from: &str, vod_play_url: &str) -> Vec<PlayRou
     routes
 }
 
-/// 从 JSON 字符串解析订阅源（兼容 TVBox `sites` 格式、SolisReel 源数组及单条对象）
-pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
-    let cleaned = raw.trim();
-    if cleaned.is_empty() {
+fn stable_id(prefix: &str, key_str: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in key_str.trim().trim_end_matches('/').as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{}_{:012x}", prefix, hash & 0xffffffffffff)
+}
+
+fn ext_to_option(ext: Option<&Value>) -> Option<String> {
+    match ext {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            }
+        }
+        Some(other) => Some(other.to_string()),
+    }
+}
+
+/// 解析完整 TVBox / 多仓 / MacCMS 订阅 JSON（提取可用 HTTP/T4 站点、IPTV 直播源、官采解析接口，统计 Android DEX 源数量）
+pub fn parse_subscription_bundle(raw: &str) -> Result<ParsedBundle> {
+    let cleaned = clean_json5(raw);
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
         return Err(anyhow!("订阅内容为空"));
     }
 
-    let val: Value = serde_json::from_str(cleaned)
-        .map_err(|e| anyhow!("订阅 JSON 解析失败: {}", e))?;
+    let val: Value =
+        serde_json::from_str(trimmed).map_err(|e| anyhow!("订阅 JSON 解析失败: {}", e))?;
 
-    let mut out = Vec::new();
+    let mut bundle = ParsedBundle::default();
 
+    // 1. 多仓 urls 列表
+    if let Some(urls) = val.get("urls").and_then(|v| v.as_array()) {
+        for u in urls {
+            if let Some(repo_url) = u.get("url").and_then(|v| v.as_str()) {
+                let ru = repo_url.trim();
+                if ru.starts_with("http://") || ru.starts_with("https://") {
+                    bundle.sub_repo_urls.push(ru.to_string());
+                }
+            }
+        }
+    }
+
+    // 2. 影视站点 sites
     if let Some(sites) = val.get("sites").and_then(|v| v.as_array()) {
         for site in sites {
             let api = site
@@ -79,14 +235,15 @@ pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            if !api.starts_with("http://") && !api.starts_with("https://") {
-                continue;
-            }
-            // TVBox 中 type == 0/1 为标准 XML/JSON CMS 接口；跳过纯爬虫 jar 标识
             let site_type = site.get("type").and_then(|v| v.as_i64()).unwrap_or(1);
-            if site_type == 3 && !api.contains("provide/vod") {
+
+            if !api.starts_with("http://") && !api.starts_with("https://") {
+                if site_type == 3 || api.starts_with("csp_") {
+                    bundle.skipped_android_dex += 1;
+                }
                 continue;
             }
+
             let name = site
                 .get("name")
                 .and_then(|v| v.as_str())
@@ -98,9 +255,15 @@ pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| s.trim().to_string())
-                .unwrap_or_else(|| stable_source_id(&api));
+                .unwrap_or_else(|| stable_id("src", &api));
 
-            out.push(SourceSite {
+            let source_type = match site_type {
+                0 => "maccms_xml".to_string(),
+                4 => "tvbox_t4".to_string(),
+                _ => "maccms_v10".to_string(),
+            };
+
+            bundle.sources.push(SourceSite {
                 id,
                 name,
                 api: api.trim_end_matches('/').to_string(),
@@ -108,13 +271,11 @@ pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
                 avg_latency_ms: 800,
                 failure_count: 0,
                 last_ok_at: None,
-                source_type: "maccms_v10".to_string(),
+                source_type,
+                ext: ext_to_option(site.get("ext")),
             });
         }
-        return Ok(out);
-    }
-
-    if let Some(arr) = val.as_array() {
+    } else if let Some(arr) = val.as_array() {
         for item in arr {
             if let Some(api) = item.get("api").and_then(|v| v.as_str()) {
                 let api = api.trim();
@@ -132,8 +293,13 @@ pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string())
-                    .unwrap_or_else(|| stable_source_id(api));
-                out.push(SourceSite {
+                    .unwrap_or_else(|| stable_id("src", api));
+                let st = item
+                    .get("source_type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("maccms_v10")
+                    .to_string();
+                bundle.sources.push(SourceSite {
                     id,
                     name,
                     api: api.trim_end_matches('/').to_string(),
@@ -141,103 +307,253 @@ pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
                     avg_latency_ms: 800,
                     failure_count: 0,
                     last_ok_at: None,
-                    source_type: "maccms_v10".to_string(),
+                    source_type: st,
+                    ext: ext_to_option(item.get("ext")),
                 });
             }
         }
-        return Ok(out);
+    } else if let Some(api) = val.get("api").and_then(|v| v.as_str()) {
+        let api = api.trim();
+        if api.starts_with("http://") || api.starts_with("https://") {
+            let name = val
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("自定义源")
+                .trim()
+                .to_string();
+            let site_type = val.get("type").and_then(|v| v.as_i64()).unwrap_or(1);
+            bundle.sources.push(SourceSite {
+                id: stable_id("src", api),
+                name,
+                api: api.trim_end_matches('/').to_string(),
+                enabled: true,
+                avg_latency_ms: 800,
+                failure_count: 0,
+                last_ok_at: None,
+                source_type: match site_type {
+                    0 => "maccms_xml".to_string(),
+                    4 => "tvbox_t4".to_string(),
+                    _ => "maccms_v10".to_string(),
+                },
+                ext: ext_to_option(val.get("ext")),
+            });
+        }
     }
 
-    if let Some(api) = val.get("api").and_then(|v| v.as_str()) {
-        let name = val
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("自定义源")
-            .trim()
-            .to_string();
-        out.push(SourceSite {
-            id: stable_source_id(api),
-            name,
-            api: api.trim().trim_end_matches('/').to_string(),
-            enabled: true,
-            avg_latency_ms: 800,
-            failure_count: 0,
-            last_ok_at: None,
-            source_type: "maccms_v10".to_string(),
-        });
-        return Ok(out);
+    // 3. 直播源 lives
+    if let Some(lives) = val.get("lives").and_then(|v| v.as_array()) {
+        for live in lives {
+            if let Some(url) = live.get("url").and_then(|v| v.as_str()) {
+                let u = url.trim();
+                if !u.starts_with("http://") && !u.starts_with("https://") {
+                    continue;
+                }
+                let name = live
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("IPTV 直播")
+                    .trim()
+                    .to_string();
+                let ua = live
+                    .get("ua")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                bundle.lives.push(LiveSource {
+                    id: stable_id("live", u),
+                    name,
+                    url: u.to_string(),
+                    ua,
+                    enabled: true,
+                });
+            }
+            // 兼容 TVBox channels 嵌套写法
+            if let Some(channels) = live.get("channels").and_then(|v| v.as_array()) {
+                for ch in channels {
+                    if let Some(urls) = ch.get("urls").and_then(|v| v.as_array()) {
+                        for item in urls {
+                            if let Some(u) = item.as_str() {
+                                let trimmed_u = u.trim();
+                                if trimmed_u.starts_with("http://") || trimmed_u.starts_with("https://") {
+                                    let name = ch
+                                        .get("name")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("直播源")
+                                        .trim()
+                                        .to_string();
+                                    bundle.lives.push(LiveSource {
+                                        id: stable_id("live", trimmed_u),
+                                        name,
+                                        url: trimmed_u.to_string(),
+                                        ua: None,
+                                        enabled: true,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    Err(anyhow!("未识别的订阅 JSON 格式，需包含 sites 数组或 api 字段"))
+    // 4. 官采解析接口 parses
+    if let Some(parses) = val.get("parses").and_then(|v| v.as_array()) {
+        for p in parses {
+            if let Some(url) = p.get("url").and_then(|v| v.as_str()) {
+                let u = url.trim();
+                if !u.starts_with("http://") && !u.starts_with("https://") {
+                    continue;
+                }
+                let name = p
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("解析")
+                    .trim()
+                    .to_string();
+                let parse_type = p.get("type").and_then(|v| v.as_i64()).unwrap_or(0);
+                bundle.parses.push(ParseEndpoint {
+                    name,
+                    url: u.to_string(),
+                    parse_type,
+                });
+            }
+        }
+    }
+
+    Ok(bundle)
 }
 
-fn stable_source_id(api: &str) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in api.trim().trim_end_matches('/').as_bytes() {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("src_{:012x}", hash & 0xffffffffffff)
+/// 兼容旧调用：仅返回可点播站点列表
+pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
+    Ok(parse_subscription_bundle(raw)?.sources)
 }
 
-/// 智能导入订阅：支持直接粘贴 JSON、TVBox 订阅 URL、或单个 MacCMS v10 接口 URL
-pub async fn import_subscription(
+async fn fetch_text_tvbox(client: &Client, url: &str) -> Result<String> {
+    let resp = client
+        .get(url)
+        .header("User-Agent", TVBOX_USER_AGENT)
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .map_err(|e| anyhow!("请求在线订阅失败: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("请求在线订阅返回状态码 {}", resp.status()));
+    }
+    Ok(resp.text().await.unwrap_or_default())
+}
+
+/// 智能导入在线订阅（支持 TVBox 单仓/多仓、T4 远程源、MacCMS JSON/XML、M3U/TXT 直播源）
+pub async fn import_subscription_bundle(
     client: &Client,
     input: &str,
     custom_name: Option<&str>,
-) -> Result<Vec<SourceSite>> {
+) -> Result<ParsedBundle> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err(anyhow!("请输入订阅 URL 或 JSON 内容"));
     }
 
-    if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        return parse_subscription_json(trimmed);
+    if trimmed.starts_with('{') || trimmed.starts_with('[') || trimmed.starts_with("/*") || trimmed.starts_with("//") {
+        return parse_subscription_bundle(trimmed);
     }
 
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
         return Err(anyhow!("订阅地址必须以 http:// 或 https:// 开头"));
     }
 
-    // 请求 URL 判断是 TVBox 批量订阅还是单个 MacCMS v10 API
-    let resp = client
-        .get(trimmed)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| anyhow!("请求订阅地址失败: {}", e))?;
+    let text = fetch_text_tvbox(client, trimmed).await?;
+    let trimmed_text = text.trim();
 
-    let text = resp.text().await.unwrap_or_default();
-    if let Ok(val) = serde_json::from_str::<Value>(&text) {
-        if val.get("sites").is_some() || val.is_array() {
-            let parsed = parse_subscription_json(&text)?;
-            if !parsed.is_empty() {
-                return Ok(parsed);
+    // 1. 如果是 M3U / TXT 直播文件，直接导入为直播源
+    if trimmed_text.starts_with("#EXTM3U") || trimmed_text.contains(",#genre#") {
+        let name = custom_name
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("在线直播源")
+            .to_string();
+        return Ok(ParsedBundle {
+            lives: vec![LiveSource {
+                id: stable_id("live", trimmed),
+                name,
+                url: trimmed.to_string(),
+                ua: Some(TVBOX_USER_AGENT.to_string()),
+                enabled: true,
+            }],
+            ..Default::default()
+        });
+    }
+
+    // 2. 尝试 JSON / JSON5（TVBox 单仓或多仓）
+    if let Ok(mut bundle) = parse_subscription_bundle(&text) {
+        if !bundle.sub_repo_urls.is_empty() {
+            for repo_url in bundle.sub_repo_urls.clone().into_iter().take(8) {
+                if let Ok(sub_text) = fetch_text_tvbox(client, &repo_url).await {
+                    if let Ok(sub_bundle) = parse_subscription_bundle(&sub_text) {
+                        bundle.sources.extend(sub_bundle.sources);
+                        bundle.lives.extend(sub_bundle.lives);
+                        bundle.parses.extend(sub_bundle.parses);
+                        bundle.skipped_android_dex += sub_bundle.skipped_android_dex;
+                    }
+                }
             }
+        }
+        if !bundle.sources.is_empty()
+            || !bundle.lives.is_empty()
+            || !bundle.parses.is_empty()
+            || bundle.skipped_android_dex > 0
+        {
+            return Ok(bundle);
         }
     }
 
-    // 单个 MacCMS v10 源：直接验证或导入
+    // 3. 判定单个 MacCMS XML / JSON 或 T4 HTTP 源
+    let source_type = if trimmed_text.starts_with("<?xml") || trimmed_text.contains("<rss") {
+        "maccms_xml".to_string()
+    } else if let Ok(v) = serde_json::from_str::<Value>(trimmed_text) {
+        if v.get("class").is_some() && v.get("list").is_some() && !trimmed.contains("provide/vod") {
+            "tvbox_t4".to_string()
+        } else {
+            "maccms_v10".to_string()
+        }
+    } else {
+        "maccms_v10".to_string()
+    };
+
     let host_label = url::Url::parse(trimmed)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_string()))
-        .unwrap_or_else(|| "MacCMS 源".to_string());
+        .unwrap_or_else(|| "在线源".to_string());
     let name = custom_name
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or(&host_label)
         .to_string();
 
-    Ok(vec![SourceSite {
-        id: stable_source_id(trimmed),
-        name,
-        api: trimmed.trim_end_matches('/').to_string(),
-        enabled: true,
-        avg_latency_ms: 800,
-        failure_count: 0,
-        last_ok_at: None,
-        source_type: "maccms_v10".to_string(),
-    }])
+    Ok(ParsedBundle {
+        sources: vec![SourceSite {
+            id: stable_id("src", trimmed),
+            name,
+            api: trimmed.trim_end_matches('/').to_string(),
+            enabled: true,
+            avg_latency_ms: 800,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type,
+            ext: None,
+        }],
+        ..Default::default()
+    })
+}
+
+pub async fn import_subscription(
+    client: &Client,
+    input: &str,
+    custom_name: Option<&str>,
+) -> Result<Vec<SourceSite>> {
+    Ok(import_subscription_bundle(client, input, custom_name)
+        .await?
+        .sources)
 }
 
 fn value_to_string(v: Option<&Value>) -> String {
@@ -275,43 +591,170 @@ fn parse_vod_list(val: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodI
         .collect()
 }
 
-fn build_cms_url(api: &str, query: &[(&str, &str)]) -> Result<String> {
-    let mut parsed = url::Url::parse(api).map_err(|e| anyhow!("无效源 URL {}: {}", api, e))?;
+fn strip_cdata(s: &str) -> String {
+    let t = s.trim();
+    if let Some(inner) = t.strip_prefix("<![CDATA[").and_then(|x| x.strip_suffix("]]>")) {
+        inner.trim().to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+fn extract_xml_tag(block: &str, tag: &str) -> String {
+    let open = format!("<{}>", tag);
+    let close = format!("</{}>", tag);
+    if let Some(s) = block.find(&open) {
+        let rest = &block[s + open.len()..];
+        if let Some(e) = rest.find(&close) {
+            return strip_cdata(&rest[..e]);
+        }
+    }
+    String::new()
+}
+
+/// 轻量级 MacCMS XML (`type: 0`) 列表解析
+pub fn parse_xml_vod_list(xml: &str, source: &SourceSite, latency_ms: u64) -> Vec<VodItem> {
+    let mut items = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<video>") {
+        let after = &rest[start + 7..];
+        let Some(end) = after.find("</video>") else {
+            break;
+        };
+        let block = &after[..end];
+        let vod_id = extract_xml_tag(block, "id");
+        let vod_name = extract_xml_tag(block, "name");
+        if !vod_id.is_empty() && !vod_name.is_empty() {
+            items.push(VodItem {
+                vod_id,
+                vod_name,
+                vod_pic: extract_xml_tag(block, "pic"),
+                vod_remarks: extract_xml_tag(block, "note"),
+                type_name: extract_xml_tag(block, "type"),
+                vod_year: extract_xml_tag(block, "year"),
+                vod_area: extract_xml_tag(block, "area"),
+                source_id: source.id.clone(),
+                source_name: source.name.clone(),
+                latency_ms,
+            });
+        }
+        rest = &after[end + 8..];
+    }
+    items
+}
+
+/// 轻量级 MacCMS XML (`type: 0`) 详情解析
+pub fn parse_xml_vod_detail(xml: &str, source: &SourceSite) -> Result<VodDetail> {
+    let start = xml
+        .find("<video>")
+        .ok_or_else(|| anyhow!("XML 详情未包含 <video> 节点"))?;
+    let end = xml[start..]
+        .find("</video>")
+        .ok_or_else(|| anyhow!("XML 详情格式不完整"))?;
+    let block = &xml[start + 7..start + end];
+
+    let mut from_list = Vec::new();
+    let mut url_list = Vec::new();
+    let mut dl_rest = block;
+    while let Some(dd_pos) = dl_rest.find("<dd ") {
+        let after_dd = &dl_rest[dd_pos..];
+        let Some(gt) = after_dd.find('>') else {
+            break;
+        };
+        let tag_head = &after_dd[..gt];
+        let flag = tag_head
+            .split("flag=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .unwrap_or("线路")
+            .to_string();
+        let content_start = &after_dd[gt + 1..];
+        let Some(close_dd) = content_start.find("</dd>") else {
+            break;
+        };
+        from_list.push(flag);
+        url_list.push(strip_cdata(&content_start[..close_dd]));
+        dl_rest = &content_start[close_dd + 5..];
+    }
+
+    let routes = parse_play_routes(&from_list.join("$$$"), &url_list.join("$$$"));
+    Ok(VodDetail {
+        vod_id: extract_xml_tag(block, "id"),
+        vod_name: extract_xml_tag(block, "name"),
+        vod_pic: extract_xml_tag(block, "pic"),
+        vod_remarks: extract_xml_tag(block, "note"),
+        vod_year: extract_xml_tag(block, "year"),
+        vod_area: extract_xml_tag(block, "area"),
+        vod_actor: extract_xml_tag(block, "actor"),
+        vod_director: extract_xml_tag(block, "director"),
+        vod_content: extract_xml_tag(block, "des"),
+        source_id: source.id.clone(),
+        source_name: source.name.clone(),
+        routes,
+    })
+}
+
+fn build_cms_url(source: &SourceSite, query: &[(&str, &str)]) -> Result<String> {
+    let mut parsed =
+        url::Url::parse(&source.api).map_err(|e| anyhow!("无效源 URL {}: {}", source.api, e))?;
     {
         let mut pairs = parsed.query_pairs_mut();
         for (k, v) in query {
             pairs.append_pair(k, v);
         }
+        if source.source_type == "tvbox_t4" {
+            if let Some(ext) = source.ext.as_deref().filter(|s| !s.is_empty()) {
+                pairs.append_pair("ext", ext);
+            }
+        }
     }
     Ok(parsed.to_string())
 }
 
-/// 获取单个源首页推荐/最新列表
+/// 获取单个源首页推荐/最新列表（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_home(client: &Client, source: &SourceSite, page: u32) -> Result<Vec<VodItem>> {
     let page_str = page.max(1).to_string();
-    let req_url = build_cms_url(&source.api, &[("ac", "videolist"), ("pg", &page_str)])?;
+    let req_url = if source.source_type == "tvbox_t4" {
+        build_cms_url(source, &[("pg", &page_str)])?
+    } else {
+        build_cms_url(source, &[("ac", "videolist"), ("pg", &page_str)])?
+    };
     let start = Instant::now();
-    let val: Value = client
+    let body = client
         .get(&req_url)
+        .header("User-Agent", TVBOX_USER_AGENT)
         .timeout(Duration::from_secs(8))
         .send()
         .await?
-        .json()
+        .text()
         .await?;
     let latency = start.elapsed().as_millis() as u64;
+
+    if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
+        return Ok(parse_xml_vod_list(&body, source, latency));
+    }
+
+    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
     Ok(parse_vod_list(&val, source, latency))
 }
 
-/// 获取单个影视详情及多线路选集
+/// 获取单个影视详情及多线路选集（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
-    let req_url = build_cms_url(&source.api, &[("ac", "detail"), ("ids", vod_id)])?;
-    let val: Value = client
+    let req_url = build_cms_url(source, &[("ac", "detail"), ("ids", vod_id)])?;
+    let body = client
         .get(&req_url)
+        .header("User-Agent", TVBOX_USER_AGENT)
         .timeout(Duration::from_secs(8))
         .send()
         .await?
-        .json()
+        .text()
         .await?;
+
+    if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
+        return parse_xml_vod_detail(&body, source);
+    }
+
+    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
     let item = val
         .get("list")
         .and_then(|v| v.as_array())
@@ -345,6 +788,191 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
     })
 }
 
+fn extract_headers_from_json(val: Option<&Value>) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Some(obj) = val.and_then(|v| v.as_object()) {
+        for (k, v) in obj {
+            if let Some(s) = v.as_str() {
+                map.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+    map
+}
+
+/// TVBox T4 远程播放二次解析 (`{api}?play={id}&flag={route}`)
+pub async fn resolve_t4_play(
+    client: &Client,
+    source: &SourceSite,
+    route_name: &str,
+    raw_url: &str,
+) -> Result<ResolvedStream> {
+    if source.source_type != "tvbox_t4" {
+        return Ok(ResolvedStream {
+            url: raw_url.to_string(),
+            headers: HashMap::new(),
+        });
+    }
+
+    let req_url = build_cms_url(source, &[("play", raw_url), ("flag", route_name)])?;
+    let resp = client
+        .get(&req_url)
+        .header("User-Agent", TVBOX_USER_AGENT)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await?;
+    let text = resp.text().await?;
+    let val: Value = serde_json::from_str(clean_json5(&text).trim())?;
+
+    let resolved_url = val
+        .get("url")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+        .unwrap_or(raw_url)
+        .to_string();
+
+    let mut headers = extract_headers_from_json(val.get("header"));
+    if headers.is_empty() {
+        headers = extract_headers_from_json(val.get("headers"));
+    }
+
+    Ok(ResolvedStream {
+        url: resolved_url,
+        headers,
+    })
+}
+
+/// 官采网页地址尝试使用 `parses` (`type == 1`) JSON 接口解析直链
+pub async fn resolve_via_parses(
+    client: &Client,
+    parses: &[ParseEndpoint],
+    raw_url: &str,
+) -> Option<ResolvedStream> {
+    let is_web_vip = ["v.qq.com", "iqiyi.com", "youku.com", "mgtv.com", "bilibili.com"]
+        .iter()
+        .any(|d| raw_url.contains(d));
+    if !is_web_vip {
+        return None;
+    }
+
+    let encoded: String = url::form_urlencoded::byte_serialize(raw_url.as_bytes()).collect();
+    for p in parses.iter().filter(|x| x.parse_type == 1) {
+        let req_url = format!("{}{}", p.url, encoded);
+        let Ok(resp) = client
+            .get(&req_url)
+            .header("User-Agent", TVBOX_USER_AGENT)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        let Ok(val) = resp.json::<Value>().await else {
+            continue;
+        };
+        if let Some(u) = val
+            .get("url")
+            .and_then(|v| v.as_str())
+            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+        {
+            return Some(ResolvedStream {
+                url: u.to_string(),
+                headers: extract_headers_from_json(val.get("header")),
+            });
+        }
+    }
+    None
+}
+
+/// 解析 IPTV 直播列表（兼容 M3U `#EXTM3U/#EXTINF` 与 TVBox `分组,#genre#` TXT）
+pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChannel> {
+    let text = raw.trim_start_matches('\u{feff}');
+    let mut channels = Vec::new();
+    let mut current_group = "默认频道".to_string();
+    let mut pending_name: Option<String> = None;
+    let mut pending_logo = String::new();
+    let mut pending_group: Option<String> = None;
+    let ua_opt = default_ua.map(|s| s.to_string());
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("#EXTM3U") {
+            continue;
+        }
+        if line.starts_with("#EXTINF:") {
+            pending_group = line
+                .split("group-title=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            pending_logo = line
+                .split("tvg-logo=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let name = line
+                .rsplit_once(',')
+                .map(|(_, r)| r.trim().to_string())
+                .unwrap_or_else(|| "未命名频道".to_string());
+            pending_name = Some(name);
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+
+        if let Some(name) = pending_name.take() {
+            if line.starts_with("http://") || line.starts_with("https://") {
+                channels.push(LiveChannel {
+                    name,
+                    group: pending_group.take().unwrap_or_else(|| current_group.clone()),
+                    url: line.to_string(),
+                    logo: std::mem::take(&mut pending_logo),
+                    ua: ua_opt.clone(),
+                });
+            }
+            continue;
+        }
+
+        if let Some((left, right)) = line.split_once(',') {
+            let l = left.trim();
+            let r = right.trim();
+            if r == "#genre#" {
+                if !l.is_empty() {
+                    current_group = l.to_string();
+                }
+            } else if r.starts_with("http://") || r.starts_with("https://") {
+                channels.push(LiveChannel {
+                    name: l.to_string(),
+                    group: current_group.clone(),
+                    url: r.to_string(),
+                    logo: String::new(),
+                    ua: ua_opt.clone(),
+                });
+            }
+        }
+    }
+
+    channels
+}
+
+/// 拉取并解析指定 IPTV 直播源频道列表
+pub async fn fetch_live_channels(client: &Client, live: &LiveSource) -> Result<Vec<LiveChannel>> {
+    let ua = live.ua.as_deref().unwrap_or(TVBOX_USER_AGENT);
+    let text = client
+        .get(&live.url)
+        .header("User-Agent", ua)
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await?
+        .text()
+        .await?;
+    Ok(parse_live_channels(&text, live.ua.as_deref()))
+}
+
 /// 按健康度排序：失败次数少优先、平均延迟低优先（快源优先 + 失败源降权）
 pub fn sort_sources_by_health(sources: &[SourceSite]) -> Vec<SourceSite> {
     let mut active: Vec<SourceSite> = sources.iter().filter(|s| s.enabled).cloned().collect();
@@ -356,7 +984,7 @@ pub fn sort_sources_by_health(sources: &[SourceSite]) -> Vec<SourceSite> {
     active
 }
 
-/// 多源并发搜索（快源优先 + 单源超时 + 失败源降权）
+/// 多源并发搜索（快源优先 + 单源超时 + 失败源降权，支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn search_concurrent(
     client: &Client,
     sources: &[SourceSite],
@@ -376,7 +1004,13 @@ pub async fn search_concurrent(
         handles.push(tokio::spawn(async move {
             let _permit = sem.acquire_owned().await.ok();
             let started = Instant::now();
-            let url = match build_cms_url(&source.api, &[("ac", "videolist"), ("wd", &kw)]) {
+            let req_url = if source.source_type == "tvbox_t4" {
+                build_cms_url(&source, &[("wd", &kw)])
+            } else {
+                build_cms_url(&source, &[("ac", "videolist"), ("wd", &kw)])
+            };
+
+            let url = match req_url {
                 Ok(u) => u,
                 Err(e) => {
                     return (
@@ -394,15 +1028,28 @@ pub async fn search_concurrent(
             };
 
             let fut = async {
-                let resp = client.get(&url).send().await?;
-                let val: Value = resp.json().await?;
-                Ok::<Value, anyhow::Error>(val)
+                let text = client
+                    .get(&url)
+                    .header("User-Agent", TVBOX_USER_AGENT)
+                    .send()
+                    .await?
+                    .text()
+                    .await?;
+                Ok::<String, anyhow::Error>(text)
             };
 
             match tokio::time::timeout(timeout_dur, fut).await {
-                Ok(Ok(val)) => {
+                Ok(Ok(body)) => {
                     let ms = started.elapsed().as_millis() as u64;
-                    let items = parse_vod_list(&val, &source, ms);
+                    let items = if source.source_type == "maccms_xml"
+                        || body.trim_start().starts_with('<')
+                    {
+                        parse_xml_vod_list(&body, &source, ms)
+                    } else if let Ok(val) = serde_json::from_str::<Value>(clean_json5(&body).trim()) {
+                        parse_vod_list(&val, &source, ms)
+                    } else {
+                        Vec::new()
+                    };
                     let count = items.len();
                     (
                         items,
@@ -457,7 +1104,6 @@ pub async fn search_concurrent(
         }
     }
 
-    // 结果也按源响应延迟排序，快源结果排在前面
     all_items.sort_by_key(|item| item.latency_ms);
     SearchResponse {
         items: all_items,
@@ -468,6 +1114,23 @@ pub async fn search_concurrent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_clean_json5_keeps_urls_and_strips_comments_trailing_commas() {
+        let raw = r#"\ufeff{
+            // 行注释
+            "sites": [
+                { "key": "k1", "api": "https://api.example.com/t4", /* 块注释 */ },
+            ],
+        }"#
+        .replace("\\ufeff", "\u{feff}");
+        let cleaned = clean_json5(&raw);
+        let parsed: Value = serde_json::from_str(&cleaned).unwrap();
+        assert_eq!(
+            parsed["sites"][0]["api"].as_str(),
+            Some("https://api.example.com/t4")
+        );
+    }
 
     #[test]
     fn test_parse_play_routes_multi_route_and_edge_cases() {
@@ -488,19 +1151,59 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_tvbox_subscription_json() {
+    fn test_parse_subscription_bundle_with_t4_dex_lives_parses() {
         let json = r#"{
             "sites": [
                 { "key": "fast_src", "name": "极速资源", "type": 1, "api": "https://api.fast.test/api.php/provide/vod/" },
-                { "key": "jar_only", "name": "爬虫源", "type": 3, "api": "csp_Douban" },
-                { "key": "http_src", "name": "备用资源", "type": 0, "api": "http://api.bak.test/provide/vod" }
+                { "key": "t4_src", "name": "T4网盘", "type": 4, "api": "https://t4.test/vod", "ext": { "box": "ok" } },
+                { "key": "jar_only", "name": "安卓DEX", "type": 3, "api": "csp_NewDouBanGuard" },
+                { "key": "xml_src", "name": "XML源", "type": 0, "api": "http://api.bak.test/provide/vod" }
+            ],
+            "lives": [
+                { "name": "综合直播", "type": 0, "url": "http://193.123.86.190:14888/TV/iptv.php", "ua": "bingcha/1.1" }
+            ],
+            "parses": [
+                { "name": "线路一", "type": 1, "url": "http://parse.test/?url=" }
             ]
         }"#;
-        let sites = parse_subscription_json(json).unwrap();
-        assert_eq!(sites.len(), 2);
-        assert_eq!(sites[0].id, "fast_src");
-        assert_eq!(sites[0].api, "https://api.fast.test/api.php/provide/vod");
-        assert_eq!(sites[1].name, "备用资源");
+        let bundle = parse_subscription_bundle(json).unwrap();
+        assert_eq!(bundle.sources.len(), 3);
+        assert_eq!(bundle.sources[0].source_type, "maccms_v10");
+        assert_eq!(bundle.sources[1].source_type, "tvbox_t4");
+        assert!(bundle.sources[1].ext.as_deref().unwrap().contains("ok"));
+        assert_eq!(bundle.sources[2].source_type, "maccms_xml");
+        assert_eq!(bundle.skipped_android_dex, 1);
+        assert_eq!(bundle.lives.len(), 1);
+        assert_eq!(bundle.lives[0].ua.as_deref(), Some("bingcha/1.1"));
+        assert_eq!(bundle.parses.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_xml_and_live_channels() {
+        let xml = r#"<rss><list><video><id>42</id><name><![CDATA[测试剧]]></name><pic>https://p.test/a.jpg</pic><note>全集</note><dl><dd flag="直连"><![CDATA[HD$https://v.test/1.mp4]]></dd></dl></video></list></rss>"#;
+        let src = SourceSite {
+            id: "x1".into(),
+            name: "XML".into(),
+            api: "http://x.test".into(),
+            enabled: true,
+            avg_latency_ms: 100,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type: "maccms_xml".into(),
+            ext: None,
+        };
+        let list = parse_xml_vod_list(xml, &src, 50);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].vod_name, "测试剧");
+        let detail = parse_xml_vod_detail(xml, &src).unwrap();
+        assert_eq!(detail.routes[0].episodes[0].url, "https://v.test/1.mp4");
+
+        let m3u = "#EXTM3U\n#EXTINF:-1 group-title=\"央视\" tvg-logo=\"https://a.png\",CCTV1\nhttps://live.test/cctv1.m3u8\n卫视,#genre#\n湖南卫视,http://live.test/hn.m3u8\n";
+        let chans = parse_live_channels(m3u, Some("okhttp/3.15"));
+        assert_eq!(chans.len(), 2);
+        assert_eq!(chans[0].group, "央视");
+        assert_eq!(chans[1].group, "卫视");
+        assert_eq!(chans[1].name, "湖南卫视");
     }
 
     #[test]
@@ -514,6 +1217,7 @@ mod tests {
             failure_count: 0,
             last_ok_at: None,
             source_type: "maccms_v10".into(),
+            ext: None,
         };
         let s_fast = SourceSite {
             id: "fast".into(),
@@ -524,6 +1228,7 @@ mod tests {
             failure_count: 0,
             last_ok_at: None,
             source_type: "maccms_v10".into(),
+            ext: None,
         };
         let s_fail = SourceSite {
             id: "fail".into(),
@@ -534,6 +1239,7 @@ mod tests {
             failure_count: 2,
             last_ok_at: None,
             source_type: "maccms_v10".into(),
+            ext: None,
         };
         let ordered = sort_sources_by_health(&[s_fail, s_slow, s_fast]);
         assert_eq!(ordered[0].id, "fast");

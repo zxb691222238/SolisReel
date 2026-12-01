@@ -36,6 +36,9 @@ const state = {
   settings: null,
   engine: null,
   sources: [],
+  lives: [],
+  liveChannels: [],
+  liveGroup: '全部',
   history: [],
   favorites: [],
   detail: null,
@@ -109,6 +112,8 @@ function switchView(viewName) {
     refreshLibrary();
   } else if (viewName === 'quark' && state.quarkItems.length === 0) {
     loadQuarkDir('0', '根目录', true);
+  } else if (viewName === 'live' && state.liveChannels.length === 0) {
+    loadLiveChannels();
   }
 }
 
@@ -201,13 +206,14 @@ function updateInterpChip(enabled) {
 
 async function refreshSources() {
   state.sources = await invoke('list_sources');
+  state.lives = await invoke('list_lives').catch(() => []);
   const select = $('home-source-select');
   select.innerHTML = '';
   const enabledSources = state.sources.filter((s) => s.enabled);
   if (enabledSources.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
-    opt.textContent = '暂无订阅源 (前往设置导入)';
+    opt.textContent = '暂无点播源 (前往设置导入)';
     select.appendChild(opt);
   } else {
     enabledSources.forEach((s) => {
@@ -221,29 +227,141 @@ async function refreshSources() {
   const listEl = $('sources-list');
   listEl.innerHTML = '';
   if (state.sources.length === 0) {
-    listEl.innerHTML = '<div class="empty-state">尚未导入订阅源，可粘贴 MacCMS v10 接口或 TVBox JSON 订阅。</div>';
+    listEl.innerHTML = '<div class="empty-state">尚未导入点播源，支持 TVBox T4 / 多仓、MacCMS JSON/XML 接口。</div>';
+  } else {
+    state.sources.forEach((s) => {
+      const row = document.createElement('div');
+      row.className = 'source-row';
+      row.innerHTML = `
+        <div class="source-meta">
+          <div class="source-name">${escapeHtml(s.name)} <small style="color:var(--text-secondary)">[${escapeHtml(s.source_type)}] ${s.avg_latency_ms}ms · 失败${s.failure_count}</small></div>
+          <div class="source-api">${escapeHtml(s.api)}</div>
+        </div>
+        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" />
+        <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
+      `;
+      row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
+        await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
+        await refreshSources();
+      });
+      row.querySelector('[data-remove-id]').addEventListener('click', async () => {
+        await invoke('remove_source', { id: s.id });
+        await refreshSources();
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  // 渲染已导入的 IPTV 直播源（设置页 + 直播页下拉框）
+  const liveSel = $('live-source-select');
+  liveSel.innerHTML = '';
+  const livesEl = $('lives-list');
+  livesEl.innerHTML = '';
+  if (state.lives.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '暂无直播源 (前往设置导入)';
+    liveSel.appendChild(opt);
+    livesEl.innerHTML = '<div class="empty-state">尚未导入 IPTV 直播源</div>';
+  } else {
+    state.lives.forEach((l) => {
+      const opt = document.createElement('option');
+      opt.value = l.id;
+      opt.textContent = l.name;
+      liveSel.appendChild(opt);
+
+      const row = document.createElement('div');
+      row.className = 'source-row';
+      row.innerHTML = `
+        <div class="source-meta">
+          <div class="source-name">${escapeHtml(l.name)}</div>
+          <div class="source-api">${escapeHtml(l.url)}</div>
+        </div>
+        <button class="btn-ghost btn-sm" data-rm-live="${escapeHtml(l.id)}">删除</button>
+      `;
+      row.querySelector('[data-rm-live]').addEventListener('click', async () => {
+        await invoke('remove_live', { id: l.id });
+        state.liveChannels = [];
+        await refreshSources();
+      });
+      livesEl.appendChild(row);
+    });
+  }
+}
+
+async function loadLiveChannels() {
+  const grid = $('live-channel-grid');
+  const groupBox = $('live-group-pills');
+  const liveId = $('live-source-select').value;
+  if (!liveId) {
+    groupBox.innerHTML = '';
+    grid.innerHTML = '<div class="empty-state">暂无 IPTV 直播源，请前往「设置」导入在线接口或 M3U/TXT 链接。</div>';
     return;
   }
-  state.sources.forEach((s) => {
-    const row = document.createElement('div');
-    row.className = 'source-row';
-    row.innerHTML = `
-      <div class="source-meta">
-        <div class="source-name">${escapeHtml(s.name)} <small style="color:var(--text-secondary)">${s.avg_latency_ms}ms · 失败${s.failure_count}</small></div>
-        <div class="source-api">${escapeHtml(s.api)}</div>
-      </div>
-      <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" />
-      <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
+  grid.innerHTML = '<div class="empty-state">正在解析直播频道列表...</div>';
+  try {
+    state.liveChannels = await invoke('live_fetch_channels', { liveId });
+    state.liveGroup = '全部';
+    renderLiveChannels();
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state">拉取直播源失败: ${escapeHtml(String(err))}</div>`;
+  }
+}
+
+function renderLiveChannels() {
+  const groupBox = $('live-group-pills');
+  const grid = $('live-channel-grid');
+  const groups = ['全部', ...new Set(state.liveChannels.map((c) => c.group || '默认频道'))];
+
+  groupBox.innerHTML = '';
+  groups.forEach((g) => {
+    const btn = document.createElement('button');
+    btn.className = `tab-pill ${state.liveGroup === g ? 'active' : ''}`;
+    btn.textContent = g;
+    btn.addEventListener('click', () => {
+      state.liveGroup = g;
+      renderLiveChannels();
+    });
+    groupBox.appendChild(btn);
+  });
+
+  const filtered = state.liveGroup === '全部'
+    ? state.liveChannels
+    : state.liveChannels.filter((c) => (c.group || '默认频道') === state.liveGroup);
+
+  grid.innerHTML = '';
+  if (filtered.length === 0) {
+    grid.innerHTML = '<div class="empty-state">当前分组暂无直播频道</div>';
+    return;
+  }
+
+  const epPlaylist = filtered.map((c) => ({ name: c.name, url: c.url }));
+  filtered.forEach((ch, idx) => {
+    const card = document.createElement('div');
+    card.className = 'live-card';
+    card.innerHTML = `
+      <div class="live-name">${escapeHtml(ch.name)}</div>
+      <div class="live-group">${escapeHtml(ch.group || '默认频道')}</div>
     `;
-    row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
-      await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
-      await refreshSources();
+    card.addEventListener('click', () => {
+      const custom_headers = ch.ua ? { 'User-Agent': ch.ua } : {};
+      startPlayback({
+        key: `live:${ch.url}`,
+        vod_id: ch.url,
+        source_id: 'live',
+        source_name: 'IPTV 直播',
+        vod_name: ch.name,
+        vod_pic: ch.logo || '',
+        route_name: ch.group || '直播',
+        episode_index: idx,
+        episode_name: ch.name,
+        url: ch.url,
+        start_pos_secs: 0,
+        custom_headers,
+        use_relay: !ch.url.includes('.m3u8'),
+      }, epPlaylist);
     });
-    row.querySelector('[data-remove-id]').addEventListener('click', async () => {
-      await invoke('remove_source', { id: s.id });
-      await refreshSources();
-    });
-    listEl.appendChild(row);
+    grid.appendChild(card);
   });
 }
 
@@ -1020,16 +1138,20 @@ function bindEvents() {
     const customName = $('sub-name-input').value.trim() || null;
     if (!input) return;
     try {
-      await invoke('import_subscription', { input, customName });
+      const summary = await invoke('import_subscription', { input, customName });
       $('sub-url-input').value = '';
       $('sub-name-input').value = '';
+      state.liveChannels = [];
       await refreshSources();
       await loadHomeGrid();
-      showToast('订阅源导入成功');
+      showToast(summary?.message || '订阅源导入成功', 5200);
     } catch (err) {
       showToast(`导入失败: ${err}`, 4500);
     }
   });
+
+  $('live-source-select').addEventListener('change', () => loadLiveChannels());
+  $('btn-refresh-live').addEventListener('click', () => loadLiveChannels());
 
   // 键盘快捷键
   window.addEventListener('keydown', (e) => {

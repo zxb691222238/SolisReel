@@ -6,8 +6,9 @@ use mpv_host::{download_latest_libmpv, EngineStatus, MpvHost};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
 use solis_core::{
-    cms, quark, AppSettings, FavoriteRecord, HistoryRecord, PlayerTelemetry, QuarkAccountInfo,
-    QuarkDirResponse, SearchResponse, SolisCore, SourceSite, VodDetail, VodItem,
+    cms, quark, AppSettings, FavoriteRecord, HistoryRecord, ImportSummary, LiveChannel, LiveSource,
+    ParseEndpoint, PlayerTelemetry, QuarkAccountInfo, QuarkDirResponse, SearchResponse, SolisCore,
+    SourceSite, VodDetail, VodItem,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -155,10 +156,38 @@ async fn window_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, 
 #[tauri::command]
 async fn player_play(
     state: State<'_, AppState>,
-    req: PlayRequest,
+    mut req: PlayRequest,
 ) -> Result<PlayResponse, String> {
     // 切集前先把上一集进度落盘并清理中继预读缓存
     flush_active_history(&state).await;
+
+    // 针对 TVBox T4 源或官采网页地址执行自动直链解析
+    if !req.is_quark {
+        let sources = state.core.store.list_sources().await;
+        if let Some(src) = sources.iter().find(|s| s.id == req.source_id) {
+            if src.source_type == "tvbox_t4" {
+                if let Ok(resolved) =
+                    cms::resolve_t4_play(&state.core.client, src, &req.route_name, &req.url).await
+                {
+                    req.url = resolved.url;
+                    for (k, v) in resolved.headers {
+                        req.custom_headers.entry(k).or_insert(v);
+                    }
+                }
+            }
+        }
+        let parses = state.core.store.list_parses().await;
+        if !parses.is_empty() {
+            if let Some(resolved) =
+                cms::resolve_via_parses(&state.core.client, &parses, &req.url).await
+            {
+                req.url = resolved.url;
+                for (k, v) in resolved.headers {
+                    req.custom_headers.entry(k).or_insert(v);
+                }
+            }
+        }
+    }
 
     let settings = state.core.store.get_settings().await;
     let effective_intro = if req.skip_intro_secs > 0.0 {
@@ -369,16 +398,91 @@ async fn import_subscription(
     state: State<'_, AppState>,
     input: String,
     custom_name: Option<String>,
-) -> Result<Vec<SourceSite>, String> {
-    let parsed = cms::import_subscription(&state.core.client, &input, custom_name.as_deref())
+) -> Result<ImportSummary, String> {
+    let bundle = cms::import_subscription_bundle(&state.core.client, &input, custom_name.as_deref())
         .await
         .map_err(|e| e.to_string())?;
+
+    let sources_added = bundle.sources.len();
+    let lives_added = bundle.lives.len();
+    let parses_added = bundle.parses.len();
+    let skipped_android_dex = bundle.skipped_android_dex;
+
+    let sources = state
+        .core
+        .store
+        .upsert_sources(bundle.sources)
+        .await
+        .map_err(|e| e.to_string())?;
+    let lives = state
+        .core
+        .store
+        .upsert_lives(bundle.lives)
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = state
+        .core
+        .store
+        .upsert_parses(bundle.parses)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let message = if skipped_android_dex > 0 {
+        format!(
+            "导入完成：点播源 {} 个、直播源 {} 个、解析接口 {} 个；另有 {} 个为 Android 专用 DEX 爬虫（type=3），Windows 端暂跳过（待安卓版复用）。",
+            sources_added, lives_added, parses_added, skipped_android_dex
+        )
+    } else {
+        format!(
+            "导入完成：点播源 {} 个、直播源 {} 个、解析接口 {} 个。",
+            sources_added, lives_added, parses_added
+        )
+    };
+
+    Ok(ImportSummary {
+        sources_added,
+        lives_added,
+        parses_added,
+        skipped_android_dex,
+        sources,
+        lives,
+        message,
+    })
+}
+
+#[tauri::command]
+async fn list_lives(state: State<'_, AppState>) -> Result<Vec<LiveSource>, String> {
+    Ok(state.core.store.list_lives().await)
+}
+
+#[tauri::command]
+async fn remove_live(state: State<'_, AppState>, id: String) -> Result<Vec<LiveSource>, String> {
     state
         .core
         .store
-        .upsert_sources(parsed)
+        .remove_live(&id)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn live_fetch_channels(
+    state: State<'_, AppState>,
+    live_id: String,
+) -> Result<Vec<LiveChannel>, String> {
+    let lives = state.core.store.list_lives().await;
+    let live = lives
+        .into_iter()
+        .find(|l| l.id == live_id)
+        .ok_or_else(|| format!("未找到直播源 {}", live_id))?;
+    cms::fetch_live_channels(&state.core.client, &live)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_parses(state: State<'_, AppState>) -> Result<Vec<ParseEndpoint>, String> {
+    Ok(state.core.store.list_parses().await)
 }
 
 #[tauri::command]
@@ -622,6 +726,20 @@ pub async fn run_cli_verification() -> Result<()> {
     let q_res = quark::check_account(&core.client, "").await?;
     println!("[2/5] 夸克会话校验(无Cookie): logged_in={}, msg={}", q_res.logged_in, q_res.message);
 
+    // 验证通用 TVBox 在线接口解包（以 newwex.json 为例）
+    let bundle = cms::import_subscription_bundle(&core.client, "https://9280.kstore.vip/newwex.json", None).await?;
+    println!(
+        "[2.5/5] 在线订阅解包: sources={}, lives={}, parses={}, skipped_android_dex={}",
+        bundle.sources.len(),
+        bundle.lives.len(),
+        bundle.parses.len(),
+        bundle.skipped_android_dex
+    );
+    if let Some(first_live) = bundle.lives.first() {
+        let chans = cms::fetch_live_channels(&core.client, first_live).await.unwrap_or_default();
+        println!("[2.6/5] 直播源「{}」解析频道数: {}", first_live.name, chans.len());
+    }
+
     // 注册公开测试视频流经过本机 Axum 8MB+32MB 预读中继
     let test_stream = "https://vjs.zencdn.net/v/oceans.mp4";
     let relay_url = core
@@ -810,6 +928,10 @@ pub fn run() {
             import_subscription,
             remove_source,
             toggle_source,
+            list_lives,
+            remove_live,
+            live_fetch_channels,
+            list_parses,
             cms_home,
             cms_detail,
             cms_search,
