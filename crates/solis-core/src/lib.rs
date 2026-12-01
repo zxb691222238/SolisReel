@@ -3,10 +3,12 @@ pub mod models;
 pub mod quark;
 pub mod relay;
 pub mod store;
+pub mod spider;
 
 pub use models::*;
 pub use relay::RelayServer;
 pub use store::LocalStore;
+pub use spider::{RuntimeComponentInfo, SpiderPlayResult, SpiderRuntimeManager};
 
 use anyhow::Result;
 use reqwest::Client;
@@ -19,6 +21,7 @@ pub struct SolisCore {
     pub client: Client,
     pub store: Arc<LocalStore>,
     pub relay: Arc<RelayServer>,
+    pub spider: Arc<SpiderRuntimeManager>,
 }
 
 impl SolisCore {
@@ -27,12 +30,15 @@ impl SolisCore {
             .pool_max_idle_per_host(8)
             .connect_timeout(Duration::from_secs(8))
             .build()?;
+        let base_dir = store_path.as_ref().parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf()).unwrap_or_else(|| std::env::temp_dir().join("solis_reel"));
         let store = Arc::new(LocalStore::load_or_init(store_path).await?);
         let relay = Arc::new(RelayServer::start(client.clone()).await?);
+        let spider = Arc::new(SpiderRuntimeManager::new(base_dir, client.clone()));
         Ok(Self {
             client,
             store,
             relay,
+            spider,
         })
     }
 }

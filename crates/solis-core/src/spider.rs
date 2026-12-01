@@ -1,0 +1,647 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, Context, Result};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::cms::parse_play_routes;
+use crate::models::{PlayRoute, SourceHealth, SourceSite, VodDetail, VodItem};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeComponentInfo {
+    pub kind: String,
+    pub name: String,
+    pub installed: bool,
+    pub running: bool,
+    pub bridge_url: Option<String>,
+    pub install_dir: PathBuf,
+    pub executable_path: Option<PathBuf>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpiderPlayResult {
+    pub url: String,
+    pub headers: HashMap<String, String>,
+    pub needs_sniff: bool,
+    pub parse_flag: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct SpiderInvokePayload<'a> {
+    action: &'a str,
+    site_id: &'a str,
+    site_name: &'a str,
+    source_type: &'a str,
+    api: &'a str,
+    ext: Option<&'a str>,
+    jar_url: Option<&'a str>,
+    jar_md5: Option<&'a str>,
+    jar_path: Option<String>,
+    base_url: Option<&'a str>,
+    params: Value,
+}
+
+pub struct SpiderRuntimeManager {
+    base_dir: PathBuf,
+    client: Client,
+    endpoints: RwLock<HashMap<String, String>>,
+}
+
+impl SpiderRuntimeManager {
+    pub fn new(base_dir: PathBuf, client: Client) -> Self {
+        Self {
+            base_dir,
+            client,
+            endpoints: RwLock::new(HashMap::new()),
+        }
+    }
+
+    pub fn runtimes_dir(&self) -> PathBuf {
+        self.base_dir.join("runtimes")
+    }
+
+    pub fn jar_cache_dir(&self) -> PathBuf {
+        self.base_dir.join("jar_cache")
+    }
+
+    pub fn kind_for_source_type(source_type: &str) -> Option<&'static str> {
+        match source_type.trim() {
+            "spider_jar" => Some("jvm"),
+            "spider_js" | "spider_catvod" => Some("js"),
+            "spider_py" => Some("python"),
+            _ => None,
+        }
+    }
+
+    pub fn register_bridge(&self, kind: &str, bridge_url: String) {
+        if let Ok(mut guard) = self.endpoints.write() {
+            guard.insert(kind.to_string(), bridge_url.trim_end_matches('/').to_string());
+        }
+    }
+
+    pub fn unregister_bridge(&self, kind: &str) {
+        if let Ok(mut guard) = self.endpoints.write() {
+            guard.remove(kind);
+        }
+    }
+
+    pub fn get_bridge(&self, kind: &str) -> Option<String> {
+        self.endpoints
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(kind).cloned())
+    }
+
+    pub fn inspect_components(&self) -> Vec<RuntimeComponentInfo> {
+        let specs: [(&str, &str, &[&str], &[&str]); 3] = [
+            (
+                "jvm",
+                "JVM Spider Runtime",
+                &["bin/java", "bin/java.exe", "jre/bin/java", "jre/bin/java.exe", "java", "java.exe"],
+                &["bridge.jar", "spider-bridge.jar", "bridge/spider-bridge.jar"],
+            ),
+            (
+                "js",
+                "JS/CatVod Spider Runtime",
+                &["node", "node.exe", "bin/node", "bin/node.exe", "bun", "bun.exe", "deno", "deno.exe"],
+                &["bridge.js", "index.js", "server.js"],
+            ),
+            (
+                "python",
+                "Python Spider Runtime",
+                &["python3", "python", "python.exe", "bin/python3", "bin/python", "Scripts/python.exe"],
+                &["bridge.py", "main.py", "server.py"],
+            ),
+        ];
+
+        specs
+            .iter()
+            .map(|(kind, name, exec_candidates, bridge_candidates)| {
+                let install_dir = self.runtimes_dir().join(kind);
+                let executable_path = find_first_existing(&install_dir, exec_candidates);
+                let bridge_file = find_first_existing(&install_dir, bridge_candidates);
+                let bridge_url = self.get_bridge(kind);
+                let running = bridge_url.is_some();
+                let installed = executable_path.is_some() && bridge_file.is_some();
+
+                let detail = match (&executable_path, &bridge_file, &bridge_url) {
+                    (Some(_), Some(bf), Some(url)) => {
+                        Some(format!("ready (bridge: {}, endpoint: {})", bf.display(), url))
+                    }
+                    (Some(_), Some(bf), None) => {
+                        Some(format!("installed (bridge: {}, not running)", bf.display()))
+                    }
+                    (Some(_), None, _) => Some("executable found, missing bridge entry file".to_string()),
+                    (None, Some(_), _) => Some("bridge entry found, missing runtime executable".to_string()),
+                    (None, None, Some(url)) => Some(format!("external bridge registered at {}", url)),
+                    (None, None, None) => Some("not installed".to_string()),
+                };
+
+                RuntimeComponentInfo {
+                    kind: (*kind).to_string(),
+                    name: (*name).to_string(),
+                    installed,
+                    running,
+                    bridge_url,
+                    install_dir,
+                    executable_path,
+                    detail,
+                }
+            })
+            .collect()
+    }
+
+    pub async fn ensure_jar_cached(&self, jar_url: &str, jar_md5: Option<&str>) -> Result<PathBuf> {
+        let trimmed_url = jar_url.trim();
+        if trimmed_url.is_empty() {
+            return Err(anyhow!("jar_url is empty"));
+        }
+
+        let cache_dir = self.jar_cache_dir();
+        tokio::fs::create_dir_all(&cache_dir)
+            .await
+            .with_context(|| format!("failed to create jar cache dir: {}", cache_dir.display()))?;
+
+        let key = jar_md5
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(sanitize_cache_key)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{:016x}", fnv1a_64(trimmed_url.as_bytes())));
+
+        let target_path = cache_dir.join(format!("{key}.jar"));
+        if let Ok(meta) = tokio::fs::metadata(&target_path).await {
+            if meta.is_file() && meta.len() > 0 {
+                return Ok(target_path);
+            }
+        }
+
+        let resp = self
+            .client
+            .get(trimmed_url)
+            .send()
+            .await
+            .with_context(|| format!("failed to download jar from {trimmed_url}"))?
+            .error_for_status()
+            .with_context(|| format!("jar download returned error status for {trimmed_url}"))?;
+
+        let bytes = resp
+            .bytes()
+            .await
+            .context("failed to read jar response bytes")?;
+
+        if bytes.is_empty() {
+            return Err(anyhow!("downloaded jar is empty: {trimmed_url}"));
+        }
+
+        let tmp_path = cache_dir.join(format!("{key}.jar.tmp"));
+        tokio::fs::write(&tmp_path, &bytes)
+            .await
+            .with_context(|| format!("failed to write temp jar: {}", tmp_path.display()))?;
+        tokio::fs::rename(&tmp_path, &target_path)
+            .await
+            .with_context(|| format!("failed to finalize jar cache: {}", target_path.display()))?;
+
+        Ok(target_path)
+    }
+
+    async fn invoke(
+        &self,
+        source: &SourceSite,
+        action: &str,
+        params: Value,
+        timeout: Option<Duration>,
+    ) -> Result<(Value, u64)> {
+        let kind = Self::kind_for_source_type(&source.source_type).ok_or_else(|| {
+            anyhow!("unsupported spider source_type: {}", source.source_type)
+        })?;
+
+        let bridge_base = self
+            .get_bridge(kind)
+            .ok_or_else(|| anyhow!("no bridge registered for runtime kind '{kind}'"))?;
+
+        let jar_path = match source.jar_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(url) if is_http_url(url) => {
+                let cached = self
+                    .ensure_jar_cached(url, source.jar_md5.as_deref())
+                    .await?;
+                Some(cached.to_string_lossy().to_string())
+            }
+            Some(local) => Some(local.to_string()),
+            None => None,
+        };
+
+        let payload = SpiderInvokePayload {
+            action,
+            site_id: &source.id,
+            site_name: &source.name,
+            source_type: &source.source_type,
+            api: &source.api,
+            ext: source.ext.as_deref(),
+            jar_url: source.jar_url.as_deref(),
+            jar_md5: source.jar_md5.as_deref(),
+            jar_path,
+            base_url: source.base_url.as_deref(),
+            params,
+        };
+
+        let endpoint = format!("{}/spider/invoke", bridge_base.trim_end_matches('/'));
+        let started = Instant::now();
+        let mut req = self.client.post(&endpoint).json(&payload);
+        if let Some(dur) = timeout {
+            req = req.timeout(dur);
+        }
+
+        let resp = req
+            .send()
+            .await
+            .with_context(|| format!("failed to invoke spider bridge at {endpoint}"))?
+            .error_for_status()
+            .with_context(|| format!("spider bridge returned error status at {endpoint}"))?;
+
+        let body: Value = resp
+            .json()
+            .await
+            .context("failed to decode spider bridge JSON response")?;
+        let latency_ms = started.elapsed().as_millis() as u64;
+
+        if let Some(false) = body.get("ok").and_then(Value::as_bool) {
+            let err_msg = body
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("spider bridge returned ok=false");
+            return Err(anyhow!(err_msg.to_string()));
+        }
+
+        Ok((body, latency_ms))
+    }
+
+    pub async fn fetch_home(&self, source: &SourceSite, page: u32) -> Result<Vec<VodItem>> {
+        let (body, latency_ms) = self
+            .invoke(source, "home", json!({ "page": page }), None)
+            .await?;
+
+        Ok(extract_vod_items(&body, source, latency_ms))
+    }
+
+    pub async fn fetch_detail(&self, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
+        let (body, _) = self
+            .invoke(source, "detail", json!({ "vod_id": vod_id }), None)
+            .await?;
+
+        let obj = extract_detail_object(&body)
+            .ok_or_else(|| anyhow!("missing detail object in spider response"))?;
+
+        let play_from = get_str(obj, &["vod_play_from", "play_from"]).unwrap_or_default();
+        let play_url = get_str(obj, &["vod_play_url", "play_url"]).unwrap_or_default();
+        let mut routes = parse_play_routes(&play_from, &play_url);
+
+        if routes.is_empty() {
+            if let Some(raw_routes) = obj.get("routes").and_then(Value::as_array) {
+                routes = raw_routes
+                    .iter()
+                    .filter_map(|r| serde_json::from_value::<PlayRoute>(r.clone()).ok())
+                    .collect();
+            }
+        }
+
+        Ok(VodDetail {
+            vod_id: get_str(obj, &["vod_id", "id"]).unwrap_or_else(|| vod_id.to_string()),
+            vod_name: get_str(obj, &["vod_name", "name", "title"]).unwrap_or_default(),
+            vod_pic: get_str(obj, &["vod_pic", "pic", "poster"]).unwrap_or_default(),
+            vod_remarks: get_str(obj, &["vod_remarks", "remarks"]).unwrap_or_default(),
+            vod_year: get_str(obj, &["vod_year", "year"]).unwrap_or_default(),
+            vod_area: get_str(obj, &["vod_area", "area"]).unwrap_or_default(),
+            vod_actor: get_str(obj, &["vod_actor", "actor"]).unwrap_or_default(),
+            vod_director: get_str(obj, &["vod_director", "director"]).unwrap_or_default(),
+            vod_content: get_str(obj, &["vod_content", "content", "des"]).unwrap_or_default(),
+            source_id: source.id.clone(),
+            source_name: source.name.clone(),
+            routes,
+        })
+    }
+
+    pub async fn search_single(
+        &self,
+        source: &SourceSite,
+        keyword: &str,
+        timeout_secs: u64,
+    ) -> (Vec<VodItem>, SourceHealth) {
+        let started = Instant::now();
+        let timeout = Duration::from_secs(timeout_secs.max(1));
+
+        match self
+            .invoke(
+                source,
+                "search",
+                json!({ "keyword": keyword, "wd": keyword }),
+                Some(timeout),
+            )
+            .await
+        {
+            Ok((body, latency_ms)) => {
+                let items = extract_vod_items(&body, source, latency_ms);
+                let health = SourceHealth {
+                    source_id: source.id.clone(),
+                    source_name: source.name.clone(),
+                    ok: true,
+                    latency_ms,
+                    count: items.len(),
+                    error: None,
+                };
+                (items, health)
+            }
+            Err(err) => {
+                let latency_ms = started.elapsed().as_millis() as u64;
+                let health = SourceHealth {
+                    source_id: source.id.clone(),
+                    source_name: source.name.clone(),
+                    ok: false,
+                    latency_ms,
+                    count: 0,
+                    error: Some(err.to_string()),
+                };
+                (Vec::new(), health)
+            }
+        }
+    }
+
+    pub async fn resolve_play(
+        &self,
+        source: &SourceSite,
+        route_name: &str,
+        raw_url: &str,
+    ) -> Result<SpiderPlayResult> {
+        let (body, _) = self
+            .invoke(
+                source,
+                "play",
+                json!({
+                    "flag": route_name,
+                    "route_name": route_name,
+                    "id": raw_url,
+                    "url": raw_url
+                }),
+                None,
+            )
+            .await?;
+
+        let data = body.get("data").unwrap_or(&body);
+        let url = get_str(data, &["url", "play_url"])
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| raw_url.to_string());
+
+        let parse_val = get_i64(data, &["parse"]).unwrap_or(0);
+        let jx_val = get_i64(data, &["jx"]).unwrap_or(0);
+        let needs_sniff = parse_val == 1 || jx_val == 1;
+        let parse_flag = if parse_val != 0 { parse_val } else { jx_val };
+        let headers = parse_headers_field(data);
+
+        Ok(SpiderPlayResult {
+            url,
+            headers,
+            needs_sniff,
+            parse_flag,
+        })
+    }
+}
+
+fn is_http_url(url: &str) -> bool {
+    url.split_once("://")
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+}
+
+fn find_first_existing(dir: &Path, candidates: &[&str]) -> Option<PathBuf> {
+    for rel in candidates {
+        let candidate = dir.join(rel);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn sanitize_cache_key(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect()
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn get_str(val: &Value, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(v) = val.get(*key) {
+            if let Some(s) = v.as_str() {
+                return Some(s.to_string());
+            }
+            if v.is_number() {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn get_i64(val: &Value, keys: &[&str]) -> Option<i64> {
+    for key in keys {
+        if let Some(v) = val.get(*key) {
+            if let Some(n) = v.as_i64() {
+                return Some(n);
+            }
+            if let Some(s) = v.as_str() {
+                if let Ok(n) = s.trim().parse::<i64>() {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodItem> {
+    let list = body
+        .get("data")
+        .and_then(|d| d.get("list").or_else(|| d.is_array().then_some(d)))
+        .or_else(|| body.get("list"))
+        .or_else(|| body.is_array().then_some(body))
+        .and_then(Value::as_array);
+
+    let Some(arr) = list else {
+        return Vec::new();
+    };
+
+    arr.iter()
+        .filter_map(|item| {
+            let vod_id = get_str(item, &["vod_id", "id"])?;
+            let vod_name = get_str(item, &["vod_name", "name", "title"]).unwrap_or_default();
+            Some(VodItem {
+                vod_id,
+                vod_name,
+                vod_pic: get_str(item, &["vod_pic", "pic", "poster"]).unwrap_or_default(),
+                vod_remarks: get_str(item, &["vod_remarks", "remarks"]).unwrap_or_default(),
+                type_name: get_str(item, &["type_name", "type"]).unwrap_or_default(),
+                vod_year: get_str(item, &["vod_year", "year"]).unwrap_or_default(),
+                vod_area: get_str(item, &["vod_area", "area"]).unwrap_or_default(),
+                source_id: source.id.clone(),
+                source_name: source.name.clone(),
+                latency_ms,
+            })
+        })
+        .collect()
+}
+
+fn extract_detail_object(body: &Value) -> Option<&Value> {
+    if let Some(data) = body.get("data") {
+        if let Some(first) = data.get("list").and_then(Value::as_array).and_then(|a| a.first()) {
+            return Some(first);
+        }
+        if let Some(first) = data.as_array().and_then(|a| a.first()) {
+            return Some(first);
+        }
+        if data.is_object() {
+            return Some(data);
+        }
+    }
+    if let Some(first) = body.get("list").and_then(Value::as_array).and_then(|a| a.first()) {
+        return Some(first);
+    }
+    body.is_object().then_some(body)
+}
+
+fn parse_headers_field(val: &Value) -> HashMap<String, String> {
+    let raw = val.get("headers").or_else(|| val.get("header"));
+    match raw {
+        Some(Value::Object(map)) => map
+            .iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+            .collect(),
+        Some(Value::String(s)) => serde_json::from_str::<HashMap<String, String>>(s).unwrap_or_default(),
+        _ => HashMap::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{routing::post, Json, Router};
+    use tokio::net::TcpListener;
+
+    fn sample_source() -> SourceSite {
+        SourceSite {
+            id: "test-jar".to_string(),
+            name: "Test Jar Spider".to_string(),
+            api: "csp_Test".to_string(),
+            enabled: true,
+            avg_latency_ms: None,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type: "spider_jar".to_string(),
+            ext: Some("ext-config".to_string()),
+            jar_url: None,
+            jar_md5: None,
+            searchable: true,
+            quick_search: true,
+            base_url: Some(format!("{}://127.0.0.1", "http")),
+        }
+    }
+
+    async fn mock_invoke(Json(payload): Json<Value>) -> Json<Value> {
+        let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
+        match action {
+            "home" => Json(json!({
+                "ok": true,
+                "list": [{
+                    "vod_id": "101",
+                    "vod_name": "Home Movie",
+                    "vod_pic": "/101.jpg",
+                    "vod_remarks": "HD",
+                    "type_name": "Action"
+                }]
+            })),
+            "detail" => Json(json!({
+                "ok": true,
+                "list": [{
+                    "vod_id": "101",
+                    "vod_name": "Home Movie",
+                    "vod_play_from": "LineA",
+                    "vod_play_url": format!("EP1${}://127.0.0.1/1.m3u8", "http")
+                }]
+            })),
+            "search" => Json(json!({
+                "ok": true,
+                "list": [{
+                    "vod_id": "202",
+                    "vod_name": "Search Hit"
+                }]
+            })),
+            "play" => Json(json!({
+                "ok": true,
+                "url": format!("{}://127.0.0.1/stream.m3u8", "http"),
+                "parse": 1,
+                "header": { "Referer": format!("{}://127.0.0.1/", "http") }
+            })),
+            _ => Json(json!({ "ok": false, "error": "unknown action" })),
+        }
+    }
+
+    #[test]
+    fn test_kind_for_source_type() {
+        assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_jar"), Some("jvm"));
+        assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_js"), Some("js"));
+        assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_catvod"), Some("js"));
+        assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_py"), Some("python"));
+        assert_eq!(SpiderRuntimeManager::kind_for_source_type("cms_json"), None);
+    }
+
+    #[tokio::test]
+    async fn test_spider_invoke_roundtrip() {
+        let app = Router::new().route("/spider/invoke", post(mock_invoke));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let temp_dir = std::env::temp_dir().join(format!("solis_spider_test_{}", std::process::id()));
+        let manager = SpiderRuntimeManager::new(temp_dir, Client::new());
+        manager.register_bridge("jvm", format!("{}://{addr}", "http"));
+
+        let source = sample_source();
+
+        let home = manager.fetch_home(&source, 1).await.unwrap();
+        assert_eq!(home.len(), 1);
+        assert_eq!(home[0].vod_id, "101");
+
+        let detail = manager.fetch_detail(&source, "101").await.unwrap();
+        assert_eq!(detail.vod_name, "Home Movie");
+        assert_eq!(detail.routes.len(), 1);
+        assert_eq!(detail.routes[0].episodes[0].url, format!("{}://127.0.0.1/1.m3u8", "http"));
+
+        let (search_items, health) = manager.search_single(&source, "Hit", 5).await;
+        assert!(health.ok);
+        assert_eq!(search_items.len(), 1);
+        assert_eq!(search_items[0].vod_id, "202");
+
+        let play = manager.resolve_play(&source, "LineA", "raw").await.unwrap();
+        assert_eq!(play.url, format!("{}://127.0.0.1/stream.m3u8", "http"));
+        assert!(play.needs_sniff);
+        assert_eq!(play.parse_flag, 1);
+        assert_eq!(
+            play.headers.get("Referer").map(String::as_str),
+            Some(format!("{}://127.0.0.1/", "http").as_str())
+        );
+    }
+}
