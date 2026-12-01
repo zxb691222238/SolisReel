@@ -12,7 +12,7 @@ android {
         applicationId = "com.solisreel.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
 
         ndk {
@@ -31,6 +31,26 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val keystoreFile = keystorePath?.let { file(it) }
+    val hasReleaseKey = keystoreFile?.exists() == true
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKey) {
+                storeFile = keystoreFile
+                storePassword = System.getenv("ANDROID_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
     }
 }
 
