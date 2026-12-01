@@ -1,0 +1,306 @@
+package com.solisreel.android.spider
+
+import android.content.Context
+import dalvik.system.DexClassLoader
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+class AndroidSpiderBridge(private val context: Context) {
+    private val running = AtomicBoolean(false)
+    private var serverSocket: ServerSocket? = null
+    private var acceptThread: Thread? = null
+    private var executor: ExecutorService? = null
+    private val adapterCache = ConcurrentHashMap<String, LocalSpiderAdapter>()
+
+    @Synchronized
+    fun start(): String {
+        if (running.get() && serverSocket != null) {
+            return buildBaseUrl(serverSocket!!.localPort)
+        }
+
+        val socket = ServerSocket(0, 50, InetAddress.getByName(LOOPBACK_HOST))
+        serverSocket = socket
+        executor = Executors.newCachedThreadPool()
+        running.set(true)
+
+        acceptThread = Thread({
+            while (running.get() && !socket.isClosed) {
+                try {
+                    val client = socket.accept()
+                    executor?.execute { handleClient(client) }
+                } catch (_: Exception) {
+                    if (!running.get()) break
+                }
+            }
+        }, "AndroidSpiderBridge-Accept").apply {
+            isDaemon = true
+            start()
+        }
+
+        return buildBaseUrl(socket.localPort)
+    }
+
+    @Synchronized
+    fun stop() {
+        running.set(false)
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        serverSocket = null
+        acceptThread?.interrupt()
+        acceptThread = null
+        executor?.shutdownNow()
+        executor = null
+        adapterCache.clear()
+    }
+
+    private fun buildBaseUrl(port: Int): String = "http://" + "$LOOPBACK_HOST:$port"
+
+    private fun handleClient(socket: Socket) {
+        socket.use { client ->
+            try {
+                val input = BufferedInputStream(client.getInputStream())
+                val requestLine = readLine(input) ?: return
+                val parts = requestLine.split(" ")
+                if (parts.size < 2) {
+                    writeJsonResponse(client, 400, JSONObject().put("error", "Bad request").toString())
+                    return
+                }
+
+                val method = parts[0].uppercase()
+                val path = parts[1].substringBefore("?")
+
+                var contentLength = 0
+                while (true) {
+                    val headerLine = readLine(input) ?: break
+                    if (headerLine.isEmpty()) break
+                    val colonIdx = headerLine.indexOf(':')
+                    if (colonIdx > 0) {
+                        val name = headerLine.substring(0, colonIdx).trim().lowercase()
+                        val value = headerLine.substring(colonIdx + 1).trim()
+                        if (name == "content-length") {
+                            contentLength = value.toIntOrNull() ?: 0
+                        }
+                    }
+                }
+
+                when {
+                    method == "GET" && path == "/health" -> {
+                        writeJsonResponse(client, 200, JSONObject().put("ok", true).toString())
+                    }
+                    method == "POST" && path == "/spider/invoke" -> {
+                        val bodyBytes = readExactBytes(input, contentLength)
+                        val bodyText = String(bodyBytes, StandardCharsets.UTF_8)
+                        val responseJson = handleInvoke(bodyText)
+                        writeJsonResponse(client, 200, responseJson)
+                    }
+                    else -> {
+                        writeJsonResponse(client, 404, JSONObject().put("error", "Not found").toString())
+                    }
+                }
+            } catch (e: Exception) {
+                val err = JSONObject().put("error", e.message ?: e.javaClass.simpleName).toString()
+                try {
+                    writeJsonResponse(client, 500, err)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun handleInvoke(bodyText: String): String {
+        return try {
+            val req = if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
+            val siteId = req.optString("site_id", req.optString("siteId", ""))
+            val jarPath = req.optString("jar_path", req.optString("jarPath", ""))
+            val api = req.optString("api", "")
+            val ext = req.optString("ext", "")
+            val action = req.optString("action", req.optString("method", ""))
+            val params = req.optJSONObject("params") ?: JSONObject()
+
+            val cacheKey = "$siteId::$jarPath::$api"
+            val adapter = adapterCache.getOrPut(cacheKey) {
+                LocalSpiderAdapter.load(context, siteId, jarPath, api, ext)
+            }
+
+            val result: String = when (action) {
+                "home" -> adapter.home(params.optBoolean("filter", true))
+                "detail" -> {
+                    val ids = mutableListOf<String>()
+                    val idsArray = params.optJSONArray("ids")
+                    if (idsArray != null) {
+                        for (i in 0 until idsArray.length()) {
+                            ids.add(idsArray.optString(i))
+                        }
+                    } else if (params.has("id")) {
+                        ids.add(params.optString("id"))
+                    }
+                    adapter.detail(ids)
+                }
+                "search" -> adapter.search(
+                    params.optString("keyword", params.optString("key", "")),
+                    params.optBoolean("quick", false),
+                    params.optString("pg", "1")
+                )
+                "play" -> adapter.play(
+                    params.optString("flag", ""),
+                    params.optString("id", ""),
+                    params.optJSONArray("vipFlags")?.let { arr ->
+                        List(arr.length()) { i -> arr.optString(i) }
+                    } ?: emptyList()
+                )
+                else -> throw IllegalArgumentException("Unsupported spider action: $action")
+            }
+
+            result
+        } catch (e: Exception) {
+            JSONObject().put("error", e.message ?: e.javaClass.simpleName).toString()
+        }
+    }
+
+    private fun readLine(input: BufferedInputStream): String? {
+        val sb = StringBuilder()
+        var b = input.read()
+        if (b == -1) return null
+        while (b != -1) {
+            if (b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+            b = input.read()
+        }
+        return sb.toString()
+    }
+
+    private fun readExactBytes(input: BufferedInputStream, length: Int): ByteArray {
+        if (length <= 0) return ByteArray(0)
+        val buffer = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(buffer, offset, length - offset)
+            if (read == -1) break
+            offset += read
+        }
+        return if (offset == length) buffer else buffer.copyOf(offset)
+    }
+
+    private fun writeJsonResponse(socket: Socket, statusCode: Int, body: String) {
+        val bodyBytes = body.toByteArray(StandardCharsets.UTF_8)
+        val statusText = when (statusCode) {
+            200 -> "OK"
+            400 -> "Bad Request"
+            404 -> "Not Found"
+            else -> "Internal Server Error"
+        }
+        val headers = buildString {
+            append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n")
+            append("Content-Type: application/json; charset=utf-8\r\n")
+            append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        val out = socket.getOutputStream()
+        out.write(headers.toByteArray(StandardCharsets.UTF_8))
+        out.write(bodyBytes)
+        out.flush()
+    }
+
+    private class LocalSpiderAdapter(
+        private val instance: Any,
+        private val clazz: Class<*>
+    ) {
+        fun home(filter: Boolean): String {
+            return invokeString("homeContent", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(filter))
+        }
+
+        fun detail(ids: List<String>): String {
+            return invokeString("detailContent", arrayOf(List::class.java), arrayOf(ids))
+        }
+
+        fun search(keyword: String, quick: Boolean, pg: String): String {
+            return try {
+                invokeString(
+                    "searchContent",
+                    arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!, String::class.java),
+                    arrayOf(keyword, quick, pg)
+                )
+            } catch (_: NoSuchMethodException) {
+                invokeString(
+                    "searchContent",
+                    arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!),
+                    arrayOf(keyword, quick)
+                )
+            }
+        }
+
+        fun play(flag: String, id: String, vipFlags: List<String>): String {
+            return invokeString(
+                "playerContent",
+                arrayOf(String::class.java, String::class.java, List::class.java),
+                arrayOf(flag, id, vipFlags)
+            )
+        }
+
+        private fun invokeString(name: String, paramTypes: Array<Class<*>>, args: Array<Any>): String {
+            val method = clazz.getMethod(name, *paramTypes)
+            val res = method.invoke(instance, *args)
+            return res?.toString() ?: JSONObject().toString()
+        }
+
+        companion object {
+            fun load(
+                context: Context,
+                siteId: String,
+                jarPath: String,
+                api: String,
+                ext: String
+            ): LocalSpiderAdapter {
+                require(jarPath.isNotBlank()) { "jar_path is required for site $siteId" }
+                require(api.isNotBlank()) { "api is required for site $siteId" }
+
+                val jarFile = File(jarPath)
+                require(jarFile.exists()) { "Spider jar not found: $jarPath" }
+
+                val optimizedDir = File(context.codeCacheDir, "spider_dex").apply { mkdirs() }
+                val classLoader = DexClassLoader(
+                    jarFile.absolutePath,
+                    optimizedDir.absolutePath,
+                    null,
+                    context.classLoader
+                )
+
+                val className = if (api.startsWith("csp_")) {
+                    "com.github.catvod.spider.${api.removePrefix("csp_")}"
+                } else {
+                    api
+                }
+
+                val clazz = classLoader.loadClass(className)
+                val instance = clazz.getDeclaredConstructor().newInstance()
+
+                try {
+                    clazz.getMethod("init", Context::class.java, String::class.java)
+                        .invoke(instance, context, ext)
+                } catch (_: NoSuchMethodException) {
+                    try {
+                        clazz.getMethod("init", Context::class.java).invoke(instance, context)
+                    } catch (_: NoSuchMethodException) {
+                    }
+                }
+
+                return LocalSpiderAdapter(instance, clazz)
+            }
+        }
+    }
+
+    companion object {
+        private const val LOOPBACK_HOST = "127.0.0.1"
+    }
+}
