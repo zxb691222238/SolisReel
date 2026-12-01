@@ -1225,8 +1225,176 @@ function toggleDrawer(force) {
   $('player-drawer').classList.toggle('open', state.drawerOpen);
   requestAnimationFrame(() => syncViewportToNative());
 }
+function initStep3SettingsTools() {
+  const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  function downloadTextFile(filename, text) {
+    const blob = new Blob([text || ''], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function refreshRuntimeComponents() {
+    const container = $('runtime-components-list');
+    if (!container) return;
+    const list = await invoke('list_runtime_components');
+    const items = Array.isArray(list) ? list : [];
+    if (!items.length) {
+      container.innerHTML = '<div class="muted">暂无运行组件</div>';
+      return;
+    }
+    container.innerHTML = items.map((item) => `
+      <div class="runtime-item">
+        <div><strong>${esc(item.name || item.kind || '')}</strong></div>
+        <div>状态: ${item.installed ? '已安装' : '未安装'} / ${item.running ? '运行中' : '未运行'}</div>
+        <div>Bridge: ${esc(item.bridge_url || '-')}</div>
+        <div>目录: ${esc(item.install_dir || '-')}</div>
+        ${item.detail ? `<div>说明: ${esc(item.detail)}</div>` : ''}
+      </div>
+    `).join('');
+  }
+
+  const DRIVE_DEFAULTS = {
+    quark: 'https://' + 'pan.quark.cn/',
+    uc: 'https://' + 'drive.uc.cn/',
+    baidu: 'https://' + 'pan.' + 'baidu.com/',
+    pan115: 'https://' + '115.com/',
+    aliyun: 'https://' + 'www.alipan.com/',
+  };
+  let driveCookiesCache = {};
+
+  function syncDriveFields() {
+    const provider = $('drive-provider-select')?.value || 'quark';
+    const saved = driveCookiesCache[provider];
+    const cookieVal = typeof saved === 'string' ? saved : (saved?.cookie || '');
+    const loginVal = (typeof saved === 'object' && (saved?.loginUrl || saved?.login_url)) || DRIVE_DEFAULTS[provider] || '';
+    if ($('drive-login-url')) $('drive-login-url').value = loginVal;
+    if ($('drive-cookie-input')) $('drive-cookie-input').value = cookieVal;
+  }
+
+  async function refreshDriveConfig() {
+    const res = await invoke('get_drive_cookies');
+    if (Array.isArray(res)) {
+      driveCookiesCache = {};
+      res.forEach((it) => { if (it && it.provider) driveCookiesCache[it.provider] = it; });
+    } else if (res && typeof res === 'object') {
+      driveCookiesCache = res.cookies && typeof res.cookies === 'object' ? res.cookies : res;
+    } else {
+      driveCookiesCache = {};
+    }
+    syncDriveFields();
+    const statusEl = $('drive-cookie-status');
+    if (statusEl) {
+      const configured = Object.keys(driveCookiesCache).filter((k) => {
+        const v = driveCookiesCache[k];
+        return typeof v === 'string' ? v.trim().length > 0 : Boolean(v && (v.cookie || '').trim());
+      });
+      statusEl.textContent = configured.length ? `已配置网盘: ${configured.join(', ')}` : '已配置网盘: 无';
+    }
+  }
+
+  $('btn-refresh-runtimes')?.addEventListener('click', () => {
+    refreshRuntimeComponents().catch((e) => showToast(`刷新运行组件失败: ${e}`));
+  });
+
+  $('btn-bind-bridge')?.addEventListener('click', async () => {
+    try {
+      const kind = $('rt-kind-select')?.value || '';
+      const bridgeUrl = ($('rt-bridge-url')?.value || '').trim();
+      await invoke('register_runtime_bridge', { kind, bridgeUrl });
+      await refreshRuntimeComponents();
+      showToast('Bridge 绑定已更新');
+    } catch (e) {
+      showToast(`绑定 Bridge 失败: ${e}`);
+    }
+  });
+
+  $('drive-provider-select')?.addEventListener('change', () => syncDriveFields());
+
+  $('btn-open-drive-login')?.addEventListener('click', async () => {
+    try {
+      const provider = $('drive-provider-select')?.value || 'quark';
+      const loginUrl = ($('drive-login-url')?.value || '').trim() || DRIVE_DEFAULTS[provider] || '';
+      await invoke('open_drive_login_window', { provider, loginUrl });
+      showToast('已打开网盘登录窗口');
+    } catch (e) {
+      showToast(`打开网盘登录失败: ${e}`);
+    }
+  });
+
+  $('btn-save-drive-cookie')?.addEventListener('click', async () => {
+    try {
+      const provider = $('drive-provider-select')?.value || 'quark';
+      const cookie = ($('drive-cookie-input')?.value || '').trim();
+      await invoke('save_drive_cookie', { provider, cookie });
+      await refreshDriveConfig();
+      showToast('网盘 Cookie 已保存');
+    } catch (e) {
+      showToast(`保存网盘 Cookie 失败: ${e}`);
+    }
+  });
+
+  $('btn-export-logs')?.addEventListener('click', async () => {
+    try {
+      const res = await invoke('export_app_logs');
+      downloadTextFile('SolisReel-runtime.log', res?.content || '');
+      if ($('tools-status-msg')) {
+        $('tools-status-msg').textContent = `日志已导出: ${res?.path || res?.file_path || '本地'}（${res?.lines ?? res?.line_count ?? 0} 行）`;
+      }
+      showToast('运行日志已导出');
+    } catch (e) {
+      showToast(`导出日志失败: ${e}`);
+    }
+  });
+
+  $('btn-export-backup')?.addEventListener('click', async () => {
+    try {
+      const res = await invoke('export_backup_json');
+      downloadTextFile('SolisReel-backup.json', res?.content || '');
+      if ($('tools-status-msg')) {
+        $('tools-status-msg').textContent = `备份已导出: ${res?.path || res?.file_path || '本地'}`;
+      }
+      showToast('配置备份已导出');
+    } catch (e) {
+      showToast(`导出备份失败: ${e}`);
+    }
+  });
+
+  $('btn-import-backup-file')?.addEventListener('click', () => {
+    $('backup-file-input')?.click();
+  });
+
+  $('backup-file-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      await invoke('import_backup_json', { raw });
+      state.settings = await invoke('get_settings');
+      applyTheme(state.settings.theme);
+      syncSettingsForm();
+      await refreshSources();
+      await refreshDriveConfig().catch(() => {});
+      showToast('备份恢复成功');
+    } catch (err) {
+      showToast(`导入备份失败: ${err}`);
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  refreshRuntimeComponents().catch(() => {});
+  refreshDriveConfig().catch(() => {});
+}
 
 window.addEventListener('DOMContentLoaded', () => {
   bindEvents();
+  initStep3SettingsTools();
   loadInitialData().catch((e) => showToast(`初始化失败: ${e}`));
 });
