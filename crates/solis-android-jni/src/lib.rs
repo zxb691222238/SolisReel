@@ -1,0 +1,489 @@
+use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, OnceLock};
+
+use anyhow::{anyhow, Result};
+use jni::objects::{JClass, JString};
+use jni::sys::jstring;
+use jni::JNIEnv;
+use serde_json::{json, Value};
+use solis_core::models::{
+    AppSettings, FavoriteRecord, HistoryRecord, SpiderRuntimeKind,
+};
+use solis_core::{cms, SolisCore, SpiderRuntimeManager};
+use tokio::runtime::Runtime;
+
+static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+static CORE: OnceLock<Arc<SolisCore>> = OnceLock::new();
+
+fn runtime() -> Result<&'static Runtime> {
+    if let Some(rt) = RUNTIME.get() {
+        return Ok(rt);
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| anyhow!("failed to build tokio runtime: {e}"))?;
+    let _ = RUNTIME.set(rt);
+    RUNTIME
+        .get()
+        .ok_or_else(|| anyhow!("failed to initialize tokio runtime"))
+}
+
+fn core() -> Result<Arc<SolisCore>> {
+    CORE.get()
+        .cloned()
+        .ok_or_else(|| anyhow!("SolisCore is not initialized; call nativeInit first"))
+}
+
+fn ok_json(data: Value) -> String {
+    json!({ "ok": true, "data": data }).to_string()
+}
+
+fn err_json(msg: impl ToString) -> String {
+    json!({ "ok": false, "error": msg.to_string() }).to_string()
+}
+
+fn to_jstring(env: &mut JNIEnv, text: String) -> jstring {
+    match env.new_string(&text) {
+        Ok(s) => s.into_raw(),
+        Err(_) => env
+            .new_string(r#"{"ok":false,"error":"failed to allocate JNI string"}"#)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+    }
+}
+
+fn read_jstring(env: &mut JNIEnv, input: &JString) -> Result<String> {
+    let s = env
+        .get_string(input)
+        .map_err(|e| anyhow!("failed to read JNI string: {e}"))?;
+    Ok(s.into())
+}
+
+fn req_str<'a>(payload: &'a Value, key: &str) -> Result<&'a str> {
+    payload
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("missing string field '{key}'"))
+}
+
+fn opt_str<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
+    payload.get(key).and_then(Value::as_str)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeInit(
+    mut env: JNIEnv,
+    _class: JClass,
+    store_path: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| -> String {
+        let path = match read_jstring(&mut env, &store_path) {
+            Ok(p) => p,
+            Err(e) => return err_json(e),
+        };
+        if CORE.get().is_some() {
+            return json!({ "ok": true }).to_string();
+        }
+        let rt = match runtime() {
+            Ok(rt) => rt,
+            Err(e) => return err_json(e),
+        };
+        match rt.block_on(SolisCore::init(&path)) {
+            Ok(instance) => {
+                let _ = CORE.set(Arc::new(instance));
+                json!({ "ok": true }).to_string()
+            }
+            Err(e) => err_json(e),
+        }
+    }));
+
+    let json_out = match result {
+        Ok(s) => s,
+        Err(_) => err_json("panic in nativeInit"),
+    };
+    to_jstring(&mut env, json_out)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeCall(
+    mut env: JNIEnv,
+    _class: JClass,
+    method: JString,
+    payload_json: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| -> String {
+        let method_name = match read_jstring(&mut env, &method) {
+            Ok(m) => m,
+            Err(e) => return err_json(e),
+        };
+        let raw_payload = match read_jstring(&mut env, &payload_json) {
+            Ok(p) => p,
+            Err(e) => return err_json(e),
+        };
+        let payload: Value = if raw_payload.trim().is_empty() {
+            json!({})
+        } else {
+            match serde_json::from_str(&raw_payload) {
+                Ok(v) => v,
+                Err(e) => return err_json(format!("invalid payload_json: {e}")),
+            }
+        };
+
+        let rt = match runtime() {
+            Ok(rt) => rt,
+            Err(e) => return err_json(e),
+        };
+        let core_ref = match core() {
+            Ok(c) => c,
+            Err(e) => return err_json(e),
+        };
+
+        match rt.block_on(dispatch(&core_ref, &method_name, payload)) {
+            Ok(data) => ok_json(data),
+            Err(e) => err_json(e),
+        }
+    }));
+
+    let json_out = match result {
+        Ok(s) => s,
+        Err(_) => err_json("panic in nativeCall"),
+    };
+    to_jstring(&mut env, json_out)
+}
+
+async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result<Value> {
+    match method {
+        "import_subscription" => {
+            let input = req_str(&payload, "input")?.to_string();
+            let custom_name = opt_str(&payload, "custom_name").map(str::to_string);
+            let bundle =
+                cms::import_subscription_bundle(&core.client, &input, custom_name.as_deref())
+                    .await?;
+            let spider_jar_count = bundle.spider_jar_count;
+            let spider_js_count = bundle.spider_js_count;
+            let spider_py_count = bundle.spider_py_count;
+            let skipped_android_dex = bundle.skipped_android_dex;
+            let source_count = bundle.sources.len();
+            let live_count = bundle.lives.len();
+            let parse_count = bundle.parses.len();
+            let sources = core.store.upsert_sources(bundle.sources).await?;
+            let lives = core.store.upsert_lives(bundle.lives).await?;
+            let parses = core.store.upsert_parses(bundle.parses).await?;
+            Ok(json!({
+                "source_count": source_count,
+                "live_count": live_count,
+                "parse_count": parse_count,
+                "spider_jar_count": spider_jar_count,
+                "spider_js_count": spider_js_count,
+                "spider_py_count": spider_py_count,
+                "skipped_android_dex": skipped_android_dex,
+                "sources": sources,
+                "lives": lives,
+                "parses": parses,
+            }))
+        }
+
+        "list_sources" => {
+            let sources = core.store.list_sources().await;
+            Ok(serde_json::to_value(sources)?)
+        }
+
+        "toggle_source" => {
+            let id = req_str(&payload, "id")?;
+            let enabled = payload
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| anyhow!("missing bool field 'enabled'"))?;
+            let sources = core.store.toggle_source(id, enabled).await?;
+            Ok(serde_json::to_value(sources)?)
+        }
+
+        "remove_source" => {
+            let id = req_str(&payload, "id")?;
+            let sources = core.store.remove_source(id).await?;
+            Ok(serde_json::to_value(sources)?)
+        }
+
+        "cms_home" => {
+            let source_id = opt_str(&payload, "source_id");
+            let page = payload
+                .get("page")
+                .and_then(Value::as_u64)
+                .map(|p| p as u32)
+                .unwrap_or(1);
+            let sources = cms::sort_sources_by_health(&core.store.list_sources().await);
+            let src = if let Some(sid) = source_id {
+                sources
+                    .into_iter()
+                    .find(|s| s.id == sid)
+                    .ok_or_else(|| anyhow!("source not found: {sid}"))?
+            } else {
+                sources
+                    .into_iter()
+                    .find(|s| s.enabled && (s.is_direct_http() || s.is_spider()))
+                    .ok_or_else(|| anyhow!("no enabled source available"))?
+            };
+            let home = if src.is_spider() {
+                core.spider.fetch_home(&src, page).await?
+            } else {
+                cms::fetch_home(&core.client, &src, page).await?
+            };
+            Ok(serde_json::to_value(home)?)
+        }
+
+        "cms_detail" => {
+            let source_id = req_str(&payload, "source_id")?;
+            let vod_id = req_str(&payload, "vod_id")?;
+            let sources = core.store.list_sources().await;
+            let src = sources
+                .into_iter()
+                .find(|s| s.id == source_id)
+                .ok_or_else(|| anyhow!("source not found: {source_id}"))?;
+            let detail = if src.is_spider() {
+                core.spider.fetch_detail(&src, vod_id).await?
+            } else {
+                cms::fetch_detail(&core.client, &src, vod_id).await?
+            };
+            Ok(serde_json::to_value(detail)?)
+        }
+
+        "cms_search" => {
+            let keyword = req_str(&payload, "keyword")?;
+            let settings = core.store.get_settings().await;
+            let sources = core.store.list_sources().await;
+            let mut res = cms::search_concurrent(
+                &core.client,
+                &sources,
+                keyword,
+                settings.search_timeout_secs,
+            )
+            .await;
+
+            for src in sources.iter().filter(|s| s.enabled && s.searchable && s.is_spider()) {
+                if let Some(kind) = SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+                    if core.spider.get_bridge(kind).is_some() {
+                        let (s_items, s_health) = core
+                            .spider
+                            .search_single(src, keyword, settings.search_timeout_secs)
+                            .await;
+                        res.items.extend(s_items);
+                        res.sources.push(s_health);
+                    }
+                }
+            }
+            res.items.sort_by_key(|item| item.latency_ms);
+            let metrics: Vec<(String, bool, u64)> = res
+                .sources
+                .iter()
+                .map(|s| (s.source_id.clone(), s.ok, s.latency_ms))
+                .collect();
+            let _ = core.store.record_source_results(&metrics).await;
+            Ok(serde_json::to_value(res)?)
+        }
+
+        "resolve_play" => {
+            let source_id = opt_str(&payload, "source_id");
+            let route_name = opt_str(&payload, "route_name").unwrap_or("");
+            let url = req_str(&payload, "url")?;
+            let sources = core.store.list_sources().await;
+            let src = source_id.and_then(|sid| sources.iter().find(|s| s.id == sid));
+
+            let mut resolved_url = url.to_string();
+            let mut headers: HashMap<String, String> = HashMap::new();
+            let mut needs_sniff = false;
+
+            if let Some(src) = src {
+                if src.is_t4() {
+                    if let Ok(resolved) =
+                        cms::resolve_t4_play(&core.client, src, route_name, url).await
+                    {
+                        resolved_url = resolved.url;
+                        headers = resolved.headers;
+                    }
+                } else if src.is_spider() {
+                    if let Ok(resolved) = core.spider.resolve_play(src, route_name, url).await {
+                        resolved_url = resolved.url;
+                        headers = resolved.headers;
+                        needs_sniff = resolved.needs_sniff;
+                    }
+                }
+            }
+
+            if !needs_sniff {
+                let parses = core.store.list_parses().await;
+                if !parses.is_empty() {
+                    if let Some(resolved) =
+                        cms::resolve_via_parses(&core.client, &parses, &resolved_url).await
+                    {
+                        resolved_url = resolved.url;
+                        headers.extend(resolved.headers);
+                    }
+                }
+            }
+
+            Ok(json!({
+                "url": resolved_url,
+                "headers": headers,
+                "needs_sniff": needs_sniff,
+            }))
+        }
+
+        "register_relay" => {
+            let url = req_str(&payload, "url")?.to_string();
+            let headers: HashMap<String, String> = payload
+                .get("headers")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default();
+            let relay_url = core.relay.register_stream(url, headers).await;
+            Ok(json!({ "relay_url": relay_url }))
+        }
+
+        "list_lives" => {
+            let lives = core.store.list_lives().await;
+            Ok(serde_json::to_value(lives)?)
+        }
+
+        "live_fetch_channels" => {
+            let live_id = req_str(&payload, "live_id")?;
+            let lives = core.store.list_lives().await;
+            let live = lives
+                .into_iter()
+                .find(|l| l.id == live_id)
+                .ok_or_else(|| anyhow!("live source not found: {live_id}"))?;
+            let channels = cms::fetch_live_channels(&core.client, &live).await?;
+            Ok(serde_json::to_value(channels)?)
+        }
+
+        "remove_live" => {
+            let id = req_str(&payload, "id")?;
+            let lives = core.store.remove_live(id).await?;
+            Ok(serde_json::to_value(lives)?)
+        }
+
+        "list_history" => {
+            let history = core.store.list_history().await;
+            Ok(serde_json::to_value(history)?)
+        }
+
+        "upsert_history" => {
+            let record: HistoryRecord = serde_json::from_value(
+                payload
+                    .get("record")
+                    .cloned()
+                    .unwrap_or_else(|| payload.clone()),
+            )?;
+            let history = core.store.upsert_history(record).await?;
+            Ok(serde_json::to_value(history)?)
+        }
+
+        "clear_history" => {
+            core.store.clear_history().await?;
+            Ok(json!({ "cleared": true }))
+        }
+
+        "list_favorites" => {
+            let favorites = core.store.list_favorites().await;
+            Ok(serde_json::to_value(favorites)?)
+        }
+
+        "toggle_favorite" => {
+            let favorite: FavoriteRecord = serde_json::from_value(
+                payload
+                    .get("favorite")
+                    .cloned()
+                    .unwrap_or_else(|| payload.clone()),
+            )?;
+            let (favorited, favorites) = core.store.toggle_favorite(favorite).await?;
+            Ok(json!({
+                "favorited": favorited,
+                "favorites": favorites,
+            }))
+        }
+
+        "get_settings" => {
+            let settings = core.store.get_settings().await;
+            Ok(serde_json::to_value(settings)?)
+        }
+
+        "save_settings" => {
+            let settings: AppSettings = serde_json::from_value(
+                payload
+                    .get("settings")
+                    .cloned()
+                    .unwrap_or_else(|| payload.clone()),
+            )?;
+            let saved = core.store.save_settings(settings).await?;
+            Ok(serde_json::to_value(saved)?)
+        }
+
+        "get_drive_cookies" => {
+            let cookies = core.store.get_drive_cookies().await;
+            Ok(serde_json::to_value(cookies)?)
+        }
+
+        "save_drive_cookie" => {
+            let provider = req_str(&payload, "provider")?;
+            let cookie = req_str(&payload, "cookie")?;
+            let cookies = core.store.save_drive_cookie(provider, cookie).await?;
+            Ok(serde_json::to_value(cookies)?)
+        }
+
+        "export_backup" => {
+            let json_str = core.store.export_backup_json().await?;
+            Ok(json!({
+                "filename": format!(
+                    "solisreel-backup-{}.json",
+                    chrono::Local::now().format("%Y%m%d-%H%M%S")
+                ),
+                "content": json_str,
+            }))
+        }
+
+        "import_backup" => {
+            let raw_json = req_str(&payload, "raw_json")?;
+            core.store.import_backup_json(raw_json).await?;
+            Ok(json!({ "imported": true }))
+        }
+
+        "export_logs" => {
+            let text = core.logs.export_text().await;
+            Ok(json!({ "content": text }))
+        }
+
+        "push_log" => {
+            let level = opt_str(&payload, "level").unwrap_or("info");
+            let scope = opt_str(&payload, "scope").unwrap_or("android");
+            let message = req_str(&payload, "message")?;
+            core.logs.push(level, scope, message).await;
+            Ok(json!({ "logged": true }))
+        }
+
+        "register_bridge" => {
+            let kind_str = req_str(&payload, "kind")?;
+            let endpoint = req_str(&payload, "endpoint")?.to_string();
+            let kind = match kind_str.to_ascii_lowercase().as_str() {
+                "jar" => SpiderRuntimeKind::Jar,
+                "js" => SpiderRuntimeKind::Js,
+                "py" => SpiderRuntimeKind::Py,
+                other => return Err(anyhow!("unsupported spider runtime kind: {other}")),
+            };
+            let reg = core.spider.register_bridge(kind, endpoint).await;
+            Ok(serde_json::to_value(reg)?)
+        }
+
+        "list_runtime_components" => {
+            let sources = core.store.list_sources().await;
+            let bridges = core.spider.list_bridges().await;
+            Ok(json!({
+                "bridges": bridges,
+                "spider_sources": sources.iter().filter(|s| s.is_spider()).count(),
+            }))
+        }
+
+        other => Err(anyhow!("unknown RPC method: {other}")),
+    }
+}

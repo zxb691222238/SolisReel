@@ -1,0 +1,1488 @@
+package com.solisreel.android
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.solisreel.android.core.SolisNative
+import com.solisreel.android.spider.AndroidSpiderBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.roundToInt
+
+data class VodSource(
+    val key: String,
+    val name: String,
+    val type: String = ""
+)
+
+data class VodItem(
+    val id: String,
+    val title: String,
+    val poster: String,
+    val remarks: String,
+    val sourceKey: String,
+    val sourceName: String
+)
+
+data class VodEpisode(
+    val name: String,
+    val url: String
+)
+
+data class VodRoute(
+    val name: String,
+    val episodes: List<VodEpisode>
+)
+
+data class VodDetail(
+    val id: String,
+    val title: String,
+    val poster: String,
+    val description: String,
+    val sourceKey: String,
+    val routes: List<VodRoute>
+)
+
+data class LiveSource(
+    val key: String,
+    val name: String,
+    val url: String
+)
+
+data class LiveChannel(
+    val name: String,
+    val url: String,
+    val group: String = "",
+    val logo: String = ""
+)
+
+data class LibraryEntry(
+    val id: String,
+    val title: String,
+    val poster: String,
+    val sourceKey: String,
+    val episodeName: String = "",
+    val playUrl: String = "",
+    val positionMs: Long = 0L
+)
+
+data class PlayerSession(
+    val title: String,
+    val isLive: Boolean,
+    val sourceKey: String = "",
+    val vodId: String = "",
+    val routeName: String = "",
+    val episodes: List<VodEpisode> = emptyList(),
+    val currentIndex: Int = 0,
+    val directUrl: String = ""
+)
+
+class MainActivity : ComponentActivity() {
+    private var spiderBridge: AndroidSpiderBridge? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            var initialized by remember { mutableStateOf(false) }
+            var initError by remember { mutableStateOf<String?>(null) }
+            var themeName by remember { mutableStateOf("dark") }
+            var fontScale by remember { mutableFloatStateOf(1.0f) }
+            var posterColumns by remember { mutableIntStateOf(3) }
+
+            LaunchedEffect(Unit) {
+                try {
+                    val storePath = File(filesDir, "solis_store.json").absolutePath
+                    SolisNative.initCore(storePath)
+
+                    val bridge = AndroidSpiderBridge(applicationContext)
+                    spiderBridge = bridge
+                    val bridgeUrl = bridge.start()
+                    SolisNative.call(
+                        "register_bridge",
+                        JSONObject().apply {
+                            put("runtime", "jvm")
+                            put("url", bridgeUrl)
+                        }
+                    )
+
+                    val settingsObj = runCatching {
+                        SolisNative.call("get_settings") as? JSONObject
+                    }.getOrNull()
+                    if (settingsObj != null) {
+                        themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
+                        fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.4f)
+                        posterColumns = settingsObj.optInt("posterColumns", 3).coerceIn(2, 5)
+                    }
+                    initialized = true
+                } catch (e: Throwable) {
+                    initError = e.message ?: "Core initialization failed"
+                }
+            }
+
+            SolisTheme(themeName = themeName, fontScale = fontScale) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    when {
+                        initError != null -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "初始化失败: $initError",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+
+                        !initialized -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CircularProgressIndicator()
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text("正在初始化 SolisReel 内核...")
+                                }
+                            }
+                        }
+
+                        else -> {
+                            SolisMainApp(
+                                themeName = themeName,
+                                fontScale = fontScale,
+                                posterColumns = posterColumns,
+                                onThemeChange = { themeName = it },
+                                onFontScaleChange = { fontScale = it.coerceIn(0.85f, 1.4f) },
+                                onPosterColumnsChange = { posterColumns = it.coerceIn(2, 5) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { spiderBridge?.stop() }
+        super.onDestroy()
+    }
+}
+
+@Composable
+fun SolisTheme(
+    themeName: String,
+    fontScale: Float,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = when (themeName.lowercase()) {
+        "light" -> lightColorScheme(
+            primary = Color(0xFF0F766E),
+            secondary = Color(0xFF0284C7),
+            background = Color(0xFFF8FAFC),
+            surface = Color(0xFFFFFFFF)
+        )
+        "midnight" -> darkColorScheme(
+            primary = Color(0xFF38BDF8),
+            secondary = Color(0xFF818CF8),
+            background = Color(0xFF020617),
+            surface = Color(0xFF0F172A)
+        )
+        "twilight" -> darkColorScheme(
+            primary = Color(0xFFC084FC),
+            secondary = Color(0xFFF472B6),
+            background = Color(0xFF1A1026),
+            surface = Color(0xFF27173A)
+        )
+        "emerald" -> darkColorScheme(
+            primary = Color(0xFF34D399),
+            secondary = Color(0xFF2DD4BF),
+            background = Color(0xFF041C15),
+            surface = Color(0xFF092B21)
+        )
+        else -> darkColorScheme(
+            primary = Color(0xFF60A5FA),
+            secondary = Color(0xFF34D399),
+            background = Color(0xFF121212),
+            surface = Color(0xFF1E1E1E)
+        )
+    }
+
+    val currentDensity = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = currentDensity.density,
+            fontScale = fontScale.coerceIn(0.85f, 1.4f)
+        )
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun SolisMainApp(
+    themeName: String,
+    fontScale: Float,
+    posterColumns: Int,
+    onThemeChange: (String) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onPosterColumnsChange: (Int) -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Default.Home, contentDescription = "首页") },
+                        label = { Text("首页") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Default.LiveTv, contentDescription = "直播") },
+                        label = { Text("直播") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Default.VideoLibrary, contentDescription = "片库") },
+                        label = { Text("片库") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
+                        label = { Text("设置") }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (selectedTab) {
+                    0 -> HomeScreen(
+                        posterColumns = posterColumns,
+                        onPlayVod = { session -> activePlayer = session }
+                    )
+                    1 -> LiveScreen(
+                        onPlayChannel = { channel ->
+                            activePlayer = PlayerSession(
+                                title = channel.name,
+                                isLive = true,
+                                directUrl = channel.url
+                            )
+                        }
+                    )
+                    2 -> LibraryScreen(
+                        onResumeVod = { entry ->
+                            activePlayer = PlayerSession(
+                                title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
+                                isLive = false,
+                                sourceKey = entry.sourceKey,
+                                vodId = entry.id,
+                                episodes = listOf(VodEpisode(entry.episodeName.ifBlank { "正片" }, entry.playUrl)),
+                                currentIndex = 0,
+                                directUrl = entry.playUrl
+                            )
+                        }
+                    )
+                    3 -> SettingsScreen(
+                        themeName = themeName,
+                        fontScale = fontScale,
+                        posterColumns = posterColumns,
+                        onThemeChange = onThemeChange,
+                        onFontScaleChange = onFontScaleChange,
+                        onPosterColumnsChange = onPosterColumnsChange
+                    )
+                }
+            }
+        }
+
+        activePlayer?.let { session ->
+            Media3PlayerOverlay(
+                session = session,
+                onClose = { activePlayer = null },
+                onSwitchEpisode = { newIndex ->
+                    if (newIndex in session.episodes.indices) {
+                        val ep = session.episodes[newIndex]
+                        activePlayer = session.copy(
+                            title = "${session.title.substringBefore(" - ")} - ${ep.name}",
+                            currentIndex = newIndex,
+                            directUrl = ep.url
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    posterColumns: Int,
+    onPlayVod: (PlayerSession) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var sources by remember { mutableStateOf<List<VodSource>>(emptyList()) }
+    var selectedSourceKey by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
+    var vodItems by remember { mutableStateOf<List<VodItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var detailData by remember { mutableStateOf<VodDetail?>(null) }
+    var selectedRouteIndex by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        val loaded = loadVodSources()
+        sources = loaded
+        if (loaded.isNotEmpty() && selectedSourceKey.isBlank()) {
+            selectedSourceKey = loaded.first().key
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("多源并发搜索影片...") },
+                singleLine = true
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    val kw = searchQuery.trim()
+                    if (kw.isEmpty()) return@Button
+                    scope.launch {
+                        loading = true
+                        try {
+                            val targetSources = sources.ifEmpty {
+                                listOf(VodSource(selectedSourceKey, "默认源"))
+                            }.filter { it.key.isNotBlank() }
+
+                            val results = coroutineScope {
+                                targetSources.map { src ->
+                                    async(Dispatchers.IO) {
+                                        runCatching {
+                                            val res = SolisNative.call(
+                                                "cms_search",
+                                                JSONObject().apply {
+                                                    put("sourceKey", src.key)
+                                                    put("keyword", kw)
+                                                    put("page", 1)
+                                                }
+                                            )
+                                            parseVodItems(res, src.key, src.name)
+                                        }.getOrDefault(emptyList())
+                                    }
+                                }.awaitAll().flatten()
+                            }
+                            vodItems = results
+                        } catch (e: Throwable) {
+                            Toast.makeText(context, "搜索失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }
+            ) {
+                Icon(Icons.Default.Search, contentDescription = "搜索")
+            }
+        }
+
+        if (sources.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sources) { src ->
+                    FilterChip(
+                        selected = src.key == selectedSourceKey,
+                        onClick = {
+                            selectedSourceKey = src.key
+                            scope.launch {
+                                loading = true
+                                val res = runCatching {
+                                    SolisNative.call(
+                                        "cms_home",
+                                        JSONObject().apply { put("sourceKey", src.key) }
+                                    )
+                                }.getOrNull()
+                                val parsed = parseVodItems(res, src.key, src.name)
+                                if (parsed.isNotEmpty()) {
+                                    vodItems = parsed
+                                }
+                                loading = false
+                            }
+                        },
+                        label = { Text(src.name) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (vodItems.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("输入关键词搜索或切换点播源浏览")
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(posterColumns),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(vodItems) { item ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    loading = true
+                                    try {
+                                        val res = SolisNative.call(
+                                            "cms_detail",
+                                            JSONObject().apply {
+                                                put("sourceKey", item.sourceKey)
+                                                put("id", item.id)
+                                            }
+                                        )
+                                        detailData = parseVodDetail(res, item)
+                                        selectedRouteIndex = 0
+                                    } catch (e: Throwable) {
+                                        Toast.makeText(context, "获取详情失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        loading = false
+                                    }
+                                }
+                            },
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column {
+                            AsyncImage(
+                                model = item.poster,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.72f)
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                            )
+                            Column(modifier = Modifier.padding(6.dp)) {
+                                Text(
+                                    text = item.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = item.remarks.ifBlank { item.sourceName },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    detailData?.let { detail ->
+        AlertDialog(
+            onDismissRequest = { detailData = null },
+            title = { Text(detail.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (detail.description.isNotBlank()) {
+                        Text(
+                            text = detail.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    if (detail.routes.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(detail.routes.size) { idx ->
+                                FilterChip(
+                                    selected = selectedRouteIndex == idx,
+                                    onClick = { selectedRouteIndex = idx },
+                                    label = { Text(detail.routes[idx].name) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val currentRoute = detail.routes.getOrNull(selectedRouteIndex)
+                        currentRoute?.episodes?.forEachIndexed { epIdx, ep ->
+                            OutlinedButton(
+                                onClick = {
+                                    detailData = null
+                                    onPlayVod(
+                                        PlayerSession(
+                                            title = "${detail.title} - ${ep.name}",
+                                            isLive = false,
+                                            sourceKey = detail.sourceKey,
+                                            vodId = detail.id,
+                                            routeName = currentRoute.name,
+                                            episodes = currentRoute.episodes,
+                                            currentIndex = epIdx,
+                                            directUrl = ep.url
+                                        )
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else {
+                        Text("暂无可播放线路")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { detailData = null }) {
+                    Text("关闭")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun LiveScreen(
+    onPlayChannel: (LiveChannel) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var liveSources by remember { mutableStateOf<List<LiveSource>>(emptyList()) }
+    var selectedLiveKey by remember { mutableStateOf("") }
+    var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        runCatching {
+            val res = SolisNative.call("list_lives")
+            val list = parseLiveSources(res)
+            liveSources = list
+            if (list.isNotEmpty()) {
+                selectedLiveKey = list.first().key
+                val chRes = SolisNative.call(
+                    "live_fetch_channels",
+                    JSONObject().apply {
+                        put("key", list.first().key)
+                        put("url", list.first().url)
+                    }
+                )
+                channels = parseLiveChannels(chRes)
+            }
+        }
+        loading = false
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Text("IPTV 直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (liveSources.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(liveSources) { src ->
+                    FilterChip(
+                        selected = src.key == selectedLiveKey,
+                        onClick = {
+                            selectedLiveKey = src.key
+                            scope.launch {
+                                loading = true
+                                try {
+                                    val chRes = SolisNative.call(
+                                        "live_fetch_channels",
+                                        JSONObject().apply {
+                                            put("key", src.key)
+                                            put("url", src.url)
+                                        }
+                                    )
+                                    channels = parseLiveChannels(chRes)
+                                } catch (e: Throwable) {
+                                    Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        },
+                        label = { Text(src.name) }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        if (loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (channels.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("暂无直播频道，请在设置中导入订阅")
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(channels) { channel ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlayChannel(channel) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(channel.name, fontWeight = FontWeight.Medium)
+                                if (channel.group.isNotBlank()) {
+                                    Text(
+                                        text = channel.group,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = "播放")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LibraryScreen(
+    onResumeVod: (LibraryEntry) -> Unit
+) {
+    var subTab by remember { mutableIntStateOf(0) }
+    var historyList by remember { mutableStateOf<List<LibraryEntry>>(emptyList()) }
+    var favoritesList by remember { mutableStateOf<List<LibraryEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(subTab) {
+        loading = true
+        runCatching {
+            val hRes = SolisNative.call("list_history")
+            historyList = parseLibraryEntries(hRes)
+            val fRes = SolisNative.call("list_favorites")
+            favoritesList = parseLibraryEntries(fRes)
+        }
+        loading = false
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        TabRow(selectedTabIndex = subTab) {
+            Tab(
+                selected = subTab == 0,
+                onClick = { subTab = 0 },
+                text = { Text("观看历史") }
+            )
+            Tab(
+                selected = subTab == 1,
+                onClick = { subTab = 1 },
+                text = { Text("我的收藏") }
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val items = if (subTab == 0) historyList else favoritesList
+        if (loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (items.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(if (subTab == 0) "暂无观看历史" else "暂无收藏影片")
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(items) { entry ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onResumeVod(entry) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = entry.poster,
+                                contentDescription = entry.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 88.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (entry.episodeName.isNotBlank()) {
+                                    Text(
+                                        text = "续播: ${entry.episodeName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (subTab == 0) Icons.Default.PlayArrow else Icons.Default.Favorite,
+                                contentDescription = "续播"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    themeName: String,
+    fontScale: Float,
+    posterColumns: Int,
+    onThemeChange: (String) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onPosterColumnsChange: (Int) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val themes = listOf("dark", "midnight", "twilight", "emerald", "light")
+
+    var subscriptionUrl by remember { mutableStateOf("") }
+    var driveType by remember { mutableStateOf("quark") }
+    var driveCookie by remember { mutableStateOf("") }
+    var backupJson by remember { mutableStateOf("") }
+    var showBackupDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("外观与排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(themes) { t ->
+                FilterChip(
+                    selected = themeName == t,
+                    onClick = { onThemeChange(t) },
+                    label = { Text(t) }
+                )
+            }
+        }
+
+        Text("全局字体缩放: ${"%.2f".format(fontScale)}x")
+        Slider(
+            value = fontScale,
+            onValueChange = { onFontScaleChange(it) },
+            valueRange = 0.85f..1.4f
+        )
+
+        Text("封面网格列数: $posterColumns 列")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(2, 3, 4, 5).forEach { cols ->
+                FilterChip(
+                    selected = posterColumns == cols,
+                    onClick = { onPosterColumnsChange(cols) },
+                    label = { Text("${cols}列") }
+                )
+            }
+        }
+
+        Button(
+            onClick = {
+                scope.launch {
+                    runCatching {
+                        SolisNative.call(
+                            "save_settings",
+                            JSONObject().apply {
+                                put("theme", themeName)
+                                put("fontScale", fontScale.toDouble())
+                                put("posterColumns", posterColumns)
+                            }
+                        )
+                        Toast.makeText(context, "外观设置已保存", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, "保存失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("保存外观设置")
+        }
+
+        Text("订阅管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = subscriptionUrl,
+            onValueChange = { subscriptionUrl = it },
+            label = { Text("订阅配置地址 (JSON / M3U)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Button(
+            onClick = {
+                if (subscriptionUrl.isBlank()) return@Button
+                scope.launch {
+                    runCatching {
+                        SolisNative.call(
+                            "import_subscription",
+                            JSONObject().apply { put("url", subscriptionUrl.trim()) }
+                        )
+                        Toast.makeText(context, "订阅导入成功", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, "订阅导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("导入订阅")
+        }
+
+        Text("网盘配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = driveType,
+            onValueChange = { driveType = it },
+            label = { Text("网盘类型 (如 quark / aliyun / uc)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = driveCookie,
+            onValueChange = { driveCookie = it },
+            label = { Text("网盘 Cookie / Token") },
+            modifier = Modifier.fillMaxWidth(),
+            maxLines = 3
+        )
+        Button(
+            onClick = {
+                scope.launch {
+                    runCatching {
+                        SolisNative.call(
+                            "save_drive_cookie",
+                            JSONObject().apply {
+                                put("drive", driveType.trim())
+                                put("cookie", driveCookie.trim())
+                            }
+                        )
+                        Toast.makeText(context, "网盘配置已保存", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, "保存网盘配置失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("保存网盘配置")
+        }
+
+        Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    runCatching {
+                        val logs = SolisNative.call("export_logs")
+                        val logText = logs?.toString() ?: ""
+                        val outDir = context.getExternalFilesDir(null) ?: context.filesDir
+                        val logFile = File(outDir, "solisreel_logs_${System.currentTimeMillis()}.txt")
+                        withContext(Dispatchers.IO) {
+                            logFile.writeText(logText)
+                        }
+                        Toast.makeText(context, "日志已导出至: ${logFile.absolutePath}", Toast.LENGTH_LONG).show()
+                    }.onFailure {
+                        Toast.makeText(context, "导出日志失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("一键导出运行日志")
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        runCatching {
+                            val data = SolisNative.call("export_backup")
+                            backupJson = data?.toString() ?: "{}"
+                            val outDir = context.getExternalFilesDir(null) ?: context.filesDir
+                            val backupFile = File(outDir, "solisreel_backup.json")
+                            withContext(Dispatchers.IO) {
+                                backupFile.writeText(backupJson)
+                            }
+                            showBackupDialog = true
+                            Toast.makeText(context, "备份已导出至: ${backupFile.absolutePath}", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, "导出备份失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("导出配置备份")
+            }
+
+            Button(
+                onClick = { showBackupDialog = true },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("恢复配置备份")
+            }
+        }
+    }
+
+    if (showBackupDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupDialog = false },
+            title = { Text("配置备份 / 恢复") },
+            text = {
+                OutlinedTextField(
+                    value = backupJson,
+                    onValueChange = { backupJson = it },
+                    label = { Text("备份 JSON 内容") },
+                    modifier = Modifier.fillMaxWidth().height(200.dp)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                SolisNative.call(
+                                    "import_backup",
+                                    JSONObject().apply { put("data", backupJson) }
+                                )
+                                Toast.makeText(context, "配置备份已恢复", Toast.LENGTH_SHORT).show()
+                                showBackupDialog = false
+                            }.onFailure {
+                                Toast.makeText(context, "恢复失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text("导入恢复")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupDialog = false }) {
+                    Text("关闭")
+                }
+            }
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun Media3PlayerOverlay(
+    session: PlayerSession,
+    onClose: () -> Unit,
+    onSwitchEpisode: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var isLandscape by remember { mutableStateOf(false) }
+    var resolvedUrl by remember { mutableStateOf<String?>(null) }
+    var resolving by remember { mutableStateOf(true) }
+    var speed by remember { mutableFloatStateOf(1.0f) }
+    var loudnessPercent by remember { mutableFloatStateOf(100f) }
+    var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
+
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build()
+    }
+
+    BackHandler {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        onClose()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { loudnessEnhancer?.release() }
+            exoPlayer.release()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(session.directUrl, session.currentIndex, session.isLive) {
+        resolving = true
+        val finalUrl = if (session.isLive) {
+            session.directUrl
+        } else {
+            runCatching {
+                val res = SolisNative.call(
+                    "resolve_play",
+                    JSONObject().apply {
+                        put("sourceKey", session.sourceKey)
+                        put("vodId", session.vodId)
+                        put("flag", session.routeName)
+                        put("url", session.directUrl)
+                    }
+                )
+                when (res) {
+                    is JSONObject -> res.optString("url").ifBlank { session.directUrl }
+                    is String -> res.ifBlank { session.directUrl }
+                    else -> session.directUrl
+                }
+            }.getOrDefault(session.directUrl)
+        }
+        resolvedUrl = finalUrl
+        resolving = false
+        if (finalUrl.isNotBlank()) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(finalUrl))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            exoPlayer.setPlaybackSpeed(speed)
+        }
+    }
+
+    LaunchedEffect(loudnessPercent, exoPlayer.audioSessionId) {
+        val audioSessionId = exoPlayer.audioSessionId
+        if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
+            runCatching {
+                if (loudnessEnhancer == null) {
+                    loudnessEnhancer = LoudnessEnhancer(audioSessionId)
+                }
+                val gainMb = ((loudnessPercent - 100f).coerceIn(0f, 100f) * 15f).roundToInt()
+                loudnessEnhancer?.setTargetGain(gainMb)
+                loudnessEnhancer?.enabled = gainMb > 0
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        color = Color.Black
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xAA000000))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = session.title,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = {
+                        isLandscape = !isLandscape
+                        activity?.requestedOrientation = if (isLandscape) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
+                    }
+                ) {
+                    Icon(Icons.Default.ScreenRotation, contentDescription = "切换横竖屏", tint = Color.White)
+                }
+                IconButton(
+                    onClick = {
+                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        onClose()
+                    }
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "关闭播放器", tint = Color.White)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (resolving) {
+                    CircularProgressIndicator(color = Color.White)
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = exoPlayer
+                                useController = true
+                            }
+                        },
+                        update = { view ->
+                            view.player = exoPlayer
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xDD111111))
+                    .padding(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!session.isLive && session.episodes.size > 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { onSwitchEpisode(session.currentIndex - 1) },
+                                enabled = session.currentIndex > 0
+                            ) {
+                                Icon(Icons.Default.SkipPrevious, contentDescription = "上一集")
+                                Text("上一集")
+                            }
+                            OutlinedButton(
+                                onClick = { onSwitchEpisode(session.currentIndex + 1) },
+                                enabled = session.currentIndex < session.episodes.lastIndex
+                            ) {
+                                Text("下一集")
+                                Icon(Icons.Default.SkipNext, contentDescription = "下一集")
+                            }
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) { spd ->
+                            FilterChip(
+                                selected = speed == spd,
+                                onClick = {
+                                    speed = spd
+                                    exoPlayer.setPlaybackSpeed(spd)
+                                },
+                                label = { Text("${spd}x") }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "音量增益 ${loudnessPercent.roundToInt()}%",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Slider(
+                        value = loudnessPercent,
+                        onValueChange = { loudnessPercent = it },
+                        valueRange = 100f..200f,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private suspend fun loadVodSources(): List<VodSource> {
+    val raw = runCatching { SolisNative.call("list_sources") }.getOrNull() ?: return emptyList()
+    val array = when (raw) {
+        is JSONArray -> raw
+        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("sources") ?: JSONArray()
+        else -> JSONArray()
+    }
+    return buildList {
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val key = obj.optString("key").ifBlank { obj.optString("id") }
+            val name = obj.optString("name", key)
+            if (key.isNotBlank()) {
+                add(VodSource(key = key, name = name, type = obj.optString("type")))
+            }
+        }
+    }
+}
+
+private fun parseVodItems(raw: Any?, sourceKey: String, sourceName: String): List<VodItem> {
+    val array = when (raw) {
+        is JSONArray -> raw
+        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("items") ?: JSONArray()
+        else -> JSONArray()
+    }
+    return buildList {
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("vod_id").ifBlank { obj.optString("id") }
+            val title = obj.optString("vod_name").ifBlank { obj.optString("title") }
+            val poster = obj.optString("vod_pic").ifBlank { obj.optString("poster") }
+            val remarks = obj.optString("vod_remarks").ifBlank { obj.optString("remarks") }
+            if (id.isNotBlank() && title.isNotBlank()) {
+                add(VodItem(id, title, poster, remarks, sourceKey, sourceName))
+            }
+        }
+    }
+}
+
+private fun parseVodDetail(raw: Any?, fallback: VodItem): VodDetail {
+    val obj = when (raw) {
+        is JSONObject -> raw.optJSONArray("list")?.optJSONObject(0) ?: raw
+        is JSONArray -> raw.optJSONObject(0) ?: JSONObject()
+        else -> JSONObject()
+    }
+    val title = obj.optString("vod_name").ifBlank { fallback.title }
+    val poster = obj.optString("vod_pic").ifBlank { fallback.poster }
+    val desc = obj.optString("vod_content").ifBlank { obj.optString("vod_blurb") }
+
+    val routes = mutableListOf<VodRoute>()
+    val routesArray = obj.optJSONArray("routes")
+    if (routesArray != null) {
+        for (i in 0 until routesArray.length()) {
+            val r = routesArray.optJSONObject(i) ?: continue
+            val rName = r.optString("name", "线路${i + 1}")
+            val epsArr = r.optJSONArray("episodes") ?: JSONArray()
+            val eps = buildList {
+                for (j in 0 until epsArr.length()) {
+                    val e = epsArr.optJSONObject(j) ?: continue
+                    add(VodEpisode(e.optString("name", "第${j + 1}集"), e.optString("url")))
+                }
+            }
+            if (eps.isNotEmpty()) routes.add(VodRoute(rName, eps))
+        }
+    } else {
+        val playFrom = obj.optString("vod_play_from").split("$$$")
+        val playUrl = obj.optString("vod_play_url").split("$$$")
+        playFrom.forEachIndexed { idx, rName ->
+            val segment = playUrl.getOrNull(idx).orEmpty()
+            val eps = segment.split("#").mapNotNull { entry ->
+                val parts = entry.split("$", limit = 2)
+                if (parts.size == 2 && parts[1].isNotBlank()) {
+                    VodEpisode(parts[0].ifBlank { "正片" }, parts[1])
+                } else null
+            }
+            if (eps.isNotEmpty()) {
+                routes.add(VodRoute(rName.ifBlank { "线路${idx + 1}" }, eps))
+            }
+        }
+    }
+
+    return VodDetail(
+        id = fallback.id,
+        title = title,
+        poster = poster,
+        description = desc,
+        sourceKey = fallback.sourceKey,
+        routes = routes
+    )
+}
+
+private fun parseLiveSources(raw: Any?): List<LiveSource> {
+    val array = when (raw) {
+        is JSONArray -> raw
+        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("lives") ?: JSONArray()
+        else -> JSONArray()
+    }
+    return buildList {
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val key = obj.optString("key").ifBlank { obj.optString("name") }
+            val name = obj.optString("name", key)
+            val url = obj.optString("url")
+            if (key.isNotBlank()) add(LiveSource(key, name, url))
+        }
+    }
+}
+
+private fun parseLiveChannels(raw: Any?): List<LiveChannel> {
+    val array = when (raw) {
+        is JSONArray -> raw
+        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("channels") ?: JSONArray()
+        else -> JSONArray()
+    }
+    return buildList {
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val name = obj.optString("name")
+            val url = obj.optString("url")
+            if (name.isNotBlank() && url.isNotBlank()) {
+                add(LiveChannel(name, url, obj.optString("group"), obj.optString("logo")))
+            }
+        }
+    }
+}
+
+private fun parseLibraryEntries(raw: Any?): List<LibraryEntry> {
+    val array = when (raw) {
+        is JSONArray -> raw
+        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("items") ?: JSONArray()
+        else -> JSONArray()
+    }
+    return buildList {
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("vodId").ifBlank { obj.optString("id") }
+            val title = obj.optString("title").ifBlank { obj.optString("vod_name") }
+            val poster = obj.optString("poster").ifBlank { obj.optString("vod_pic") }
+            val sourceKey = obj.optString("sourceKey")
+            val epName = obj.optString("episodeName")
+            val playUrl = obj.optString("playUrl").ifBlank { obj.optString("url") }
+            val pos = obj.optLong("positionMs", 0L)
+            if (id.isNotBlank() && title.isNotBlank()) {
+                add(LibraryEntry(id, title, poster, sourceKey, epName, playUrl, pos))
+            }
+        }
+    }
+}
