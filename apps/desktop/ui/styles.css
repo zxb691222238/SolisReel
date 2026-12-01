@@ -48,19 +48,17 @@ html, body {
   user-select: none;
 }
 
-/* 内嵌播放时透明穿透到底层 libmpv 原生子窗口 */
-body.player-embedded-active {
-  background: transparent !important;
-}
-body.player-embedded-active #app-shell,
-body.player-embedded-active #main-stage,
-body.player-embedded-active #view-player,
-body.player-embedded-active #player-viewport {
-  background: transparent !important;
-}
+/* 内嵌播放时隐藏导航与顶栏，全幅展示三区播放舞台 */
 body.player-embedded-active #sidebar,
 body.player-embedded-active #topbar,
 body.player-embedded-active #mpv-missing-banner {
+  display: none !important;
+}
+
+/* 纯净观影模式（按 H 键隐藏控制栏与抽屉，视频铺满全窗口） */
+body.player-clean-hud .player-top-hud,
+body.player-clean-hud .player-bottom-hud,
+body.player-clean-hud .player-drawer {
   display: none !important;
 }
 
@@ -844,12 +842,27 @@ html[data-theme="light"] .hero-overlay {
   font-weight: 700;
 }
 
-/* 播放页 + 发烧级参数胶囊 + 右侧毛玻璃抽屉 */
+/* 播放页三区无重叠布局（原生 HWND_TOP 舞台 + 底部控制栏 + 右侧抽屉） */
 .player-viewport {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
-  background: transparent;
+  background: #090A0E;
+}
+
+.player-middle-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.player-video-canvas {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: #000000;
 }
 
 .standalone-placeholder {
@@ -865,16 +878,14 @@ html[data-theme="light"] .hero-overlay {
 }
 
 .player-top-hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  padding: 16px 22px;
+  flex-shrink: 0;
+  height: 52px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: linear-gradient(180deg, rgba(9, 10, 14, 0.82) 0%, rgba(9, 10, 14, 0) 100%);
-  z-index: 15;
+  background: #0D0F16;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 .player-now-playing {
   display: flex;
@@ -896,16 +907,13 @@ html[data-theme="light"] .hero-overlay {
 }
 
 .player-bottom-hud {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 28px 24px 18px;
+  flex-shrink: 0;
+  padding: 10px 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  background: linear-gradient(0deg, rgba(9, 10, 14, 0.92) 0%, rgba(9, 10, 14, 0.55) 60%, rgba(9, 10, 14, 0) 100%);
-  z-index: 15;
+  gap: 8px;
+  background: #0D0F16;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .telemetry-capsule {
@@ -1002,31 +1010,21 @@ html[data-theme="light"] .hero-overlay {
   color: var(--accent-cyan);
 }
 
-/* 右侧半透明毛玻璃抽屉 */
+/* 右侧播控抽屉（与左侧视频舞台并列，不遮挡视频） */
 .player-drawer {
-  position: absolute;
-  top: 64px;
-  right: 16px;
-  bottom: 130px;
   width: 320px;
-  border-radius: 20px;
-  background: rgba(12, 14, 21, 0.78);
-  backdrop-filter: blur(22px);
+  flex-shrink: 0;
+  background: #11131B;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
   color: #F3F5FA;
-  padding: 16px;
-  display: flex;
+  padding: 14px 16px;
+  display: none;
   flex-direction: column;
-  gap: 14px;
-  z-index: 20;
-  transform: translateX(360px);
-  opacity: 0;
-  pointer-events: none;
-  transition: transform 0.22s ease, opacity 0.22s ease;
+  gap: 12px;
+  overflow: hidden;
 }
 .player-drawer.open {
-  transform: translateX(0);
-  opacity: 1;
-  pointer-events: auto;
+  display: flex;
 }
 .drawer-header {
   display: flex;
@@ -1104,13 +1102,25 @@ html[data-theme="light"] .hero-overlay {
 .drawer-episodes-wrap {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .drawer-episodes {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 34px;
+  align-content: start;
   gap: 6px;
+  padding-right: 4px;
+}
+.drawer-episodes .ep-btn {
+  height: 34px;
+  line-height: 34px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 /* 设置页 */

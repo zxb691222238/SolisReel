@@ -225,18 +225,10 @@
         </div>
       </section>
 
-      <!-- 视图 F：播放页（嵌入式底层穿透 HWND + 底部渐变控制栏 + 发烧级参数胶囊 + 右侧毛玻璃抽屉） -->
+      <!-- 视图 F：播放页（三区无重叠布局：原生 HWND_TOP 视频舞台 + 底部控制栏 + 右侧毛玻璃抽屉） -->
       <section id="view-player" class="view player-view">
         <div id="player-viewport" class="player-viewport">
-          <!-- 嵌入式 libmpv 子窗口 HWND 在此区域下方透明穿透展示；独立窗口模式时显示状态提示 -->
-          <div id="standalone-placeholder" class="standalone-placeholder hidden">
-            <div class="standalone-card glass-card">
-              <h3>独立原生窗口播放中</h3>
-              <p>当前处于兼容独立窗口模式，可在设置中切回「主窗口原生嵌入」。</p>
-            </div>
-          </div>
-
-          <!-- 顶部悬浮返回与片名条 -->
+          <!-- 顶部返回与片名条 -->
           <div class="player-top-hud">
             <button id="btn-player-back" class="btn-glass btn-sm">← 退出播放</button>
             <div class="player-now-playing">
@@ -244,12 +236,76 @@
               <span id="player-episode-text" class="player-ep-text"></span>
             </div>
             <div class="player-top-right">
+              <button id="btn-clean-hud" class="btn-glass btn-sm" title="隐藏控制栏纯净观影 [H]">纯净画面 [H]</button>
               <button id="btn-toggle-drawer" class="btn-glass btn-sm">播控抽屉 ☰</button>
               <button id="btn-player-fullscreen" class="btn-glass btn-sm">全屏 [F]</button>
             </div>
           </div>
 
-          <!-- 发烧级参数胶囊 + 底部渐变控制栏 -->
+          <!-- 中间主区：左侧原生视频舞台 + 右侧播控抽屉（互不遮挡） -->
+          <div class="player-middle-row">
+            <div id="player-video-canvas" class="player-video-canvas">
+              <div id="standalone-placeholder" class="standalone-placeholder hidden">
+                <div class="standalone-card glass-card">
+                  <h3>独立原生窗口播放中</h3>
+                  <p>当前处于兼容独立窗口模式，可在设置中切回「主窗口原生嵌入」。</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧半透明毛玻璃播控抽屉 -->
+            <aside id="player-drawer" class="player-drawer open">
+              <div class="drawer-header">
+                <span>极客播控台</span>
+                <button id="btn-close-drawer" class="icon-btn-sm">✕</button>
+              </div>
+
+              <div class="drawer-section">
+                <label class="drawer-label">倍速播放</label>
+                <div class="speed-pills" id="drawer-speed-pills">
+                  <button class="pill-chip" data-speed="0.75">0.75×</button>
+                  <button class="pill-chip active" data-speed="1">1.0×</button>
+                  <button class="pill-chip" data-speed="1.25">1.25×</button>
+                  <button class="pill-chip" data-speed="1.5">1.5×</button>
+                  <button class="pill-chip" data-speed="2">2.0×</button>
+                </div>
+              </div>
+
+              <div class="drawer-section">
+                <label class="drawer-label">240Hz OLED 运动平滑与音量</label>
+                <div class="drawer-row">
+                  <span>display-resample + oversample</span>
+                  <input id="drawer-interp-toggle" type="checkbox" checked />
+                </div>
+                <div class="drawer-row">
+                  <span>原生音量上限 200%</span>
+                  <span id="drawer-vol-val">100%</span>
+                </div>
+              </div>
+
+              <div class="drawer-section">
+                <label class="drawer-label">片头 / 片尾跳过（秒）</label>
+                <div class="drawer-row-inputs">
+                  <label>片头 <input id="drawer-skip-intro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
+                  <label>片尾 <input id="drawer-skip-outro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
+                  <button id="btn-save-skip" class="btn-ghost btn-sm">应用</button>
+                </div>
+              </div>
+
+              <div class="drawer-section">
+                <label class="drawer-label">音轨与字幕</label>
+                <select id="drawer-audio-select" class="drawer-select"></select>
+                <select id="drawer-sub-select" class="drawer-select"></select>
+              </div>
+
+              <div class="drawer-section drawer-episodes-wrap">
+                <label class="drawer-label">剧集选集</label>
+                <div id="drawer-episode-list" class="drawer-episodes"></div>
+              </div>
+            </aside>
+          </div>
+
+          <!-- 底部发烧级参数胶囊 + 播控栏 -->
           <div class="player-bottom-hud">
             <div id="telemetry-capsule" class="telemetry-capsule">
               等待视频解码...
@@ -280,57 +336,6 @@
               </div>
             </div>
           </div>
-
-          <!-- 右侧半透明毛玻璃播控抽屉 -->
-          <aside id="player-drawer" class="player-drawer open">
-            <div class="drawer-header">
-              <span>极客播控台</span>
-              <button id="btn-close-drawer" class="icon-btn-sm">✕</button>
-            </div>
-
-            <div class="drawer-section">
-              <label class="drawer-label">倍速播放</label>
-              <div class="speed-pills" id="drawer-speed-pills">
-                <button class="pill-chip" data-speed="0.75">0.75×</button>
-                <button class="pill-chip active" data-speed="1">1.0×</button>
-                <button class="pill-chip" data-speed="1.25">1.25×</button>
-                <button class="pill-chip" data-speed="1.5">1.5×</button>
-                <button class="pill-chip" data-speed="2">2.0×</button>
-              </div>
-            </div>
-
-            <div class="drawer-section">
-              <label class="drawer-label">240Hz OLED 运动平滑与音量</label>
-              <div class="drawer-row">
-                <span>display-resample + oversample</span>
-                <input id="drawer-interp-toggle" type="checkbox" checked />
-              </div>
-              <div class="drawer-row">
-                <span>原生音量上限 200%</span>
-                <span id="drawer-vol-val">100%</span>
-              </div>
-            </div>
-
-            <div class="drawer-section">
-              <label class="drawer-label">片头 / 片尾跳过（秒）</label>
-              <div class="drawer-row-inputs">
-                <label>片头 <input id="drawer-skip-intro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
-                <label>片尾 <input id="drawer-skip-outro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
-                <button id="btn-save-skip" class="btn-ghost btn-sm">应用</button>
-              </div>
-            </div>
-
-            <div class="drawer-section">
-              <label class="drawer-label">音轨与字幕</label>
-              <select id="drawer-audio-select" class="drawer-select"></select>
-              <select id="drawer-sub-select" class="drawer-select"></select>
-            </div>
-
-            <div class="drawer-section drawer-episodes-wrap">
-              <label class="drawer-label">剧集选集</label>
-              <div id="drawer-episode-list" class="drawer-episodes"></div>
-            </div>
-          </aside>
         </div>
       </section>
 

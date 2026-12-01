@@ -22,7 +22,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
-    HTTRANSPARENT, HWND_BOTTOM, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+    HTTRANSPARENT, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
     WM_NCHITTEST, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
 
@@ -450,7 +450,7 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
         if hwnd.is_null() {
             return Err(anyhow!("创建嵌入式 mpv 子窗口失败"));
         }
-        SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 1, 1, SWP_NOACTIVATE);
+        SetWindowPos(hwnd, HWND_TOP, 0, 0, 1, 1, SWP_NOACTIVATE);
         ShowWindow(hwnd, SW_HIDE);
         Ok(hwnd as isize)
     }
@@ -466,7 +466,7 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
         if visible && w > 0 && h > 0 {
             SetWindowPos(
                 target,
-                HWND_BOTTOM,
+                HWND_TOP,
                 x,
                 y,
                 w,

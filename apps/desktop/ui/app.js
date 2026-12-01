@@ -127,7 +127,7 @@ function enterPlayerVisualMode() {
 }
 
 function exitPlayerVisualMode() {
-  document.body.classList.remove('player-embedded-active');
+  document.body.classList.remove('player-embedded-active', 'player-clean-hud');
   stopTelemetryPolling();
   invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {});
 }
@@ -135,7 +135,7 @@ function exitPlayerVisualMode() {
 function syncViewportToNative() {
   if (state.currentView !== 'player') return;
   if (state.settings?.player_window_mode === 'standalone') return;
-  const vp = $('player-viewport');
+  const vp = $('player-video-canvas') || $('player-viewport');
   if (!vp) return;
   const rect = vp.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -1057,6 +1057,7 @@ function bindEvents() {
     switchView(state.previousView === 'player' ? 'home' : state.previousView);
   });
 
+  $('btn-clean-hud').addEventListener('click', () => toggleCleanHud());
   $('btn-toggle-drawer').addEventListener('click', () => toggleDrawer());
   $('btn-quick-drawer').addEventListener('click', () => toggleDrawer());
   $('btn-close-drawer').addEventListener('click', () => toggleDrawer(false));
@@ -1192,8 +1193,12 @@ function bindEvents() {
       invoke('player_set_volume', { volume: v }).catch(() => {});
     } else if (e.key === 'f' || e.key === 'F') {
       invoke('window_toggle_fullscreen').catch(() => {});
+    } else if (e.key === 'h' || e.key === 'H') {
+      toggleCleanHud();
     } else if (e.key === 'Escape') {
-      if (state.drawerOpen) {
+      if (document.body.classList.contains('player-clean-hud')) {
+        toggleCleanHud(false);
+      } else if (state.drawerOpen) {
         toggleDrawer(false);
       } else {
         $('btn-player-back').click();
@@ -1202,13 +1207,23 @@ function bindEvents() {
   });
 
   const ro = new ResizeObserver(() => syncViewportToNative());
-  ro.observe($('player-viewport'));
+  ro.observe($('player-video-canvas') || $('player-viewport'));
   window.addEventListener('resize', () => syncViewportToNative());
+}
+
+function toggleCleanHud(force) {
+  const next = typeof force === 'boolean'
+    ? force
+    : !document.body.classList.contains('player-clean-hud');
+  document.body.classList.toggle('player-clean-hud', next);
+  if (next) showToast('已隐藏控制栏，按 H 或 Esc 恢复', 1800);
+  requestAnimationFrame(() => syncViewportToNative());
 }
 
 function toggleDrawer(force) {
   state.drawerOpen = typeof force === 'boolean' ? force : !state.drawerOpen;
   $('player-drawer').classList.toggle('open', state.drawerOpen);
+  requestAnimationFrame(() => syncViewportToNative());
 }
 
 window.addEventListener('DOMContentLoaded', () => {
