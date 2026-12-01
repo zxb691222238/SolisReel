@@ -471,8 +471,8 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         }
 
         "register_bridge" => {
-            let kind = req_str(&payload, "kind")?.to_ascii_lowercase();
-            let endpoint = req_str(&payload, "endpoint")?.to_string();
+            let kind = opt_str(&payload, "kind").or_else(|| opt_str(&payload, "runtime")).or_else(|| opt_str(&payload, "type")).map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing string field 'kind'/'runtime'/'type'"))?.to_ascii_lowercase();
+            let endpoint = opt_str(&payload, "bridge_url").or_else(|| opt_str(&payload, "endpoint")).or_else(|| opt_str(&payload, "url")).map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing string field 'bridge_url'/'endpoint'/'url'"))?.to_string();
             core.spider.register_bridge(&kind, endpoint);
             Ok(serde_json::to_value(core.spider.inspect_components())?)
         }
