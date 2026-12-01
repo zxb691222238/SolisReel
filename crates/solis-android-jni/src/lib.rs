@@ -8,7 +8,7 @@ use jni::sys::jstring;
 use jni::JNIEnv;
 use serde_json::{json, Value};
 use solis_core::models::{
-    AppSettings, FavoriteRecord, HistoryRecord, SpiderRuntimeKind,
+    AppSettings, FavoriteRecord, HistoryRecord,
 };
 use solis_core::{cms, SolisCore, SpiderRuntimeManager};
 use tokio::runtime::Runtime;
@@ -274,10 +274,10 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                 }
             }
             res.items.sort_by_key(|item| item.latency_ms);
-            let metrics: Vec<(String, bool, u64)> = res
+            let metrics: Vec<(String, u64, bool)> = res
                 .sources
                 .iter()
-                .map(|s| (s.source_id.clone(), s.ok, s.latency_ms))
+                .map(|s| (s.source_id.clone(), s.latency_ms, s.ok))
                 .collect();
             let _ = core.store.record_source_results(&metrics).await;
             Ok(serde_json::to_value(res)?)
@@ -295,7 +295,7 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let mut needs_sniff = false;
 
             if let Some(src) = src {
-                if src.is_t4() {
+                if src.source_type == "tvbox_t4" {
                     if let Ok(resolved) =
                         cms::resolve_t4_play(&core.client, src, route_name, url).await
                     {
@@ -421,15 +421,23 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         }
 
         "get_drive_cookies" => {
-            let cookies = core.store.get_drive_cookies().await;
-            Ok(serde_json::to_value(cookies)?)
+            let mut settings = core.store.get_settings().await;
+            if settings.drive_cookies.get("quark").map(|v| v.trim().is_empty()).unwrap_or(true) && !settings.quark_cookie.trim().is_empty() {
+                settings.drive_cookies.insert("quark".to_string(), settings.quark_cookie.clone());
+            }
+            Ok(serde_json::to_value(settings.drive_cookies)?)
         }
 
         "save_drive_cookie" => {
             let provider = req_str(&payload, "provider")?;
             let cookie = req_str(&payload, "cookie")?;
-            let cookies = core.store.save_drive_cookie(provider, cookie).await?;
-            Ok(serde_json::to_value(cookies)?)
+            let mut settings = core.store.get_settings().await;
+            settings.drive_cookies.insert(provider.to_string(), cookie.to_string());
+            if provider == "quark" {
+                settings.quark_cookie = cookie.to_string();
+            }
+            let updated = core.store.save_settings(settings).await?;
+            Ok(serde_json::to_value(updated.drive_cookies)?)
         }
 
         "export_backup" => {
@@ -450,7 +458,7 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         }
 
         "export_logs" => {
-            let text = core.logs.export_text().await;
+            let text = core.logs.dump_text();
             Ok(json!({ "content": text }))
         }
 
@@ -458,26 +466,20 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let level = opt_str(&payload, "level").unwrap_or("info");
             let scope = opt_str(&payload, "scope").unwrap_or("android");
             let message = req_str(&payload, "message")?;
-            core.logs.push(level, scope, message).await;
+            core.logs.push(level, scope, message);
             Ok(json!({ "logged": true }))
         }
 
         "register_bridge" => {
-            let kind_str = req_str(&payload, "kind")?;
+            let kind = req_str(&payload, "kind")?.to_ascii_lowercase();
             let endpoint = req_str(&payload, "endpoint")?.to_string();
-            let kind = match kind_str.to_ascii_lowercase().as_str() {
-                "jar" => SpiderRuntimeKind::Jar,
-                "js" => SpiderRuntimeKind::Js,
-                "py" => SpiderRuntimeKind::Py,
-                other => return Err(anyhow!("unsupported spider runtime kind: {other}")),
-            };
-            let reg = core.spider.register_bridge(kind, endpoint).await;
-            Ok(serde_json::to_value(reg)?)
+            core.spider.register_bridge(&kind, endpoint);
+            Ok(serde_json::to_value(core.spider.inspect_components())?)
         }
 
         "list_runtime_components" => {
             let sources = core.store.list_sources().await;
-            let bridges = core.spider.list_bridges().await;
+            let bridges = core.spider.inspect_components();
             Ok(json!({
                 "bridges": bridges,
                 "spider_sources": sources.iter().filter(|s| s.is_spider()).count(),
