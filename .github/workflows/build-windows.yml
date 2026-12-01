@@ -32,6 +32,21 @@ jobs:
       - name: Build SolisReel release binary
         run: cargo build --release -p solis-reel
 
+      - name: Build spider-jvm-bridge.jar & stage runtimes
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build\jvm-bridge", "dist\SolisReel\runtimes\jvm", "dist\SolisReel\runtimes\js", "dist\SolisReel\runtimes\python" | Out-Null
+          Get-ChildItem -Path "runtimes\jvm-bridge\src" -Recurse -Filter "*.java" | ForEach-Object { $_.FullName } | Set-Content -Path "sources.txt" -Encoding utf8
+          javac --release 17 -encoding UTF-8 -d build\jvm-bridge "@sources.txt"
+          if ($LASTEXITCODE -ne 0) {
+            javac -encoding UTF-8 -d build\jvm-bridge "@sources.txt"
+            if ($LASTEXITCODE -ne 0) { throw "javac failed" }
+          }
+          jar cfe dist\SolisReel\runtimes\jvm\spider-jvm-bridge.jar com.solisreel.bridge.BridgeServer -C build\jvm-bridge .
+          if ($LASTEXITCODE -ne 0) { throw "jar failed" }
+          Copy-Item "runtimes\js\spider-js-bridge.mjs" "dist\SolisReel\runtimes\js\"
+          Copy-Item "runtimes\python\spider_py_bridge.py" "dist\SolisReel\runtimes\python\"
+
       - name: Download latest libmpv-2.dll from shinchiro/mpv-winbuild-cmake
         shell: pwsh
         run: |
