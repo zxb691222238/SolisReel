@@ -335,7 +335,7 @@ function renderLiveChannels() {
     return;
   }
 
-  const epPlaylist = filtered.map((c) => ({ name: c.name, url: c.url }));
+  const epPlaylist = filtered.map((c) => ({ name: c.name, url: c.url, ua: c.ua || '' }));
   filtered.forEach((ch, idx) => {
     const card = document.createElement('div');
     card.className = 'live-card';
@@ -358,7 +358,7 @@ function renderLiveChannels() {
         url: ch.url,
         start_pos_secs: 0,
         custom_headers,
-        use_relay: !ch.url.includes('.m3u8'),
+        use_relay: false,
       }, epPlaylist);
     });
     grid.appendChild(card);
@@ -597,12 +597,19 @@ function renderDrawerEpisodes(episodes, activeIdx) {
       if (state.playerContext?.req?.is_quark && ep.fid) {
         await playQuarkItem({ fid: ep.fid, file_name: ep.name }, episodes, idx);
       } else {
+        const isLive = state.playerContext.req.source_id === 'live';
+        const custom_headers = isLive
+          ? (ep.ua ? { 'User-Agent': ep.ua } : {})
+          : (state.playerContext.req.custom_headers || {});
         const nextReq = {
           ...state.playerContext.req,
+          vod_name: isLive ? ep.name : state.playerContext.req.vod_name,
           episode_index: idx,
           episode_name: ep.name,
           url: ep.url,
           start_pos_secs: 0,
+          custom_headers,
+          use_relay: isLive ? false : !ep.url.includes('.m3u8'),
         };
         await startPlayback(nextReq, episodes);
       }
@@ -623,12 +630,19 @@ async function playNextEpisode() {
   if (ctx.req.is_quark && ep.fid) {
     await playQuarkItem({ fid: ep.fid, file_name: ep.name }, ctx.episodeList, nextIdx);
   } else {
+    const isLive = ctx.req.source_id === 'live';
+    const custom_headers = isLive
+      ? (ep.ua ? { 'User-Agent': ep.ua } : {})
+      : (ctx.req.custom_headers || {});
     const nextReq = {
       ...ctx.req,
+      vod_name: isLive ? ep.name : ctx.req.vod_name,
       episode_index: nextIdx,
       episode_name: ep.name,
       url: ep.url,
       start_pos_secs: 0,
+      custom_headers,
+      use_relay: isLive ? false : !ep.url.includes('.m3u8'),
     };
     await startPlayback(nextReq, ctx.episodeList);
   }

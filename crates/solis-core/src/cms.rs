@@ -892,6 +892,7 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
     let mut pending_name: Option<String> = None;
     let mut pending_logo = String::new();
     let mut pending_group: Option<String> = None;
+    let mut pending_ua: Option<String> = None;
     let ua_opt = default_ua.map(|s| s.to_string());
 
     for line in text.lines() {
@@ -913,6 +914,12 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
                 .unwrap_or("")
                 .trim()
                 .to_string();
+            pending_ua = line
+                .split("http-user-agent=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
             let name = line
                 .rsplit_once(',')
                 .map(|(_, r)| r.trim().to_string())
@@ -920,18 +927,26 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
             pending_name = Some(name);
             continue;
         }
+        if let Some(opt_ua) = line.strip_prefix("#EXTVLCOPT:http-user-agent=") {
+            let trimmed_ua = opt_ua.trim();
+            if !trimmed_ua.is_empty() {
+                pending_ua = Some(trimmed_ua.to_string());
+            }
+            continue;
+        }
         if line.starts_with('#') {
             continue;
         }
 
         if let Some(name) = pending_name.take() {
+            let ch_ua = pending_ua.take().or_else(|| ua_opt.clone());
             if line.starts_with("http://") || line.starts_with("https://") {
                 channels.push(LiveChannel {
                     name,
                     group: pending_group.take().unwrap_or_else(|| current_group.clone()),
                     url: line.to_string(),
                     logo: std::mem::take(&mut pending_logo),
-                    ua: ua_opt.clone(),
+                    ua: ch_ua,
                 });
             }
             continue;
@@ -1198,10 +1213,11 @@ mod tests {
         let detail = parse_xml_vod_detail(xml, &src).unwrap();
         assert_eq!(detail.routes[0].episodes[0].url, "https://v.test/1.mp4");
 
-        let m3u = "#EXTM3U\n#EXTINF:-1 group-title=\"央视\" tvg-logo=\"https://a.png\",CCTV1\nhttps://live.test/cctv1.m3u8\n卫视,#genre#\n湖南卫视,http://live.test/hn.m3u8\n";
+        let m3u = "#EXTM3U\n#EXTINF:-1 http-user-agent=\"AptvPlayer-UA\" group-title=\"央视\" tvg-logo=\"https://a.png\",CCTV1\nhttps://live.test/cctv1.m3u8\n卫视,#genre#\n湖南卫视,http://live.test/hn.m3u8\n";
         let chans = parse_live_channels(m3u, Some("okhttp/3.15"));
         assert_eq!(chans.len(), 2);
         assert_eq!(chans[0].group, "央视");
+        assert_eq!(chans[0].ua.as_deref(), Some("AptvPlayer-UA"));
         assert_eq!(chans[1].group, "卫视");
         assert_eq!(chans[1].name, "湖南卫视");
     }

@@ -633,12 +633,16 @@ impl MpvHost {
         inst.eof_flag.store(false, Ordering::Relaxed);
         inst.playing_flag.store(true, Ordering::Relaxed);
 
-        // 自定义请求头（非中继直连时也支持透传 UA/Referer/Cookie）
+        // 自定义请求头（非中继直连时也支持透传 UA/Referer/Cookie，无指定时重置避免残留）
         if let Some(ua) = headers.get("User-Agent") {
             inst.set_prop_str("user-agent", ua);
+        } else {
+            inst.set_prop_str("user-agent", "libmpv");
         }
         if let Some(ref_val) = headers.get("Referer") {
             inst.set_prop_str("referrer", ref_val);
+        } else {
+            inst.set_prop_str("referrer", "");
         }
         let extra_headers: Vec<String> = headers
             .iter()

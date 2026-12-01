@@ -206,11 +206,17 @@ async fn player_play(
         effective_intro
     };
 
-    // 夸克直链或启用中继时，经由本机 Axum 8MB+32MB 预读中继播放
-    let should_relay = req.use_relay
-        || req.is_quark
-        || !req.custom_headers.is_empty()
-        || (!req.url.contains(".m3u8") && req.url.starts_with("http"));
+    // 直播流与 HLS(.m3u8) 不走 Range 分段中继，直接由 libmpv 原生跟随 302 与拉取分片；
+    // 夸克直链及普通点播视频走本机 Axum 8MB+32MB 预读中继
+    let is_live_or_hls = req.source_id == "live"
+        || req.url.contains(".m3u8")
+        || req.url.contains("/live.")
+        || req.url.contains("live.php");
+    let should_relay = !is_live_or_hls
+        && (req.use_relay
+            || req.is_quark
+            || !req.custom_headers.is_empty()
+            || req.url.starts_with("http"));
 
     let playback_url = if should_relay {
         state
@@ -738,6 +744,31 @@ pub async fn run_cli_verification() -> Result<()> {
     if let Some(first_live) = bundle.lives.first() {
         let chans = cms::fetch_live_channels(&core.client, first_live).await.unwrap_or_default();
         println!("[2.6/5] 直播源「{}」解析频道数: {}", first_live.name, chans.len());
+        if let Some(ch) = chans.first() {
+            let mut h = HashMap::new();
+            if let Some(ua) = &ch.ua {
+                h.insert("User-Agent".to_string(), ua.clone());
+            }
+            println!("[2.7/5] 尝试直连起播直播频道「{}」(UA={:?}): {}", ch.name, ch.ua, ch.url);
+            mpv.load_media(&ch.url, 0.0, &h)?;
+            let mut live_ok = false;
+            for _ in 0..20 {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                let tel = mpv.read_telemetry(0.0, 0, false);
+                if tel.video_width > 0 {
+                    println!(
+                        "[2.8/5] 直播起播成功: {}x{} {} | {:.2}fps",
+                        tel.video_width, tel.video_height, tel.video_codec, tel.estimated_vf_fps
+                    );
+                    live_ok = true;
+                    break;
+                }
+            }
+            if !live_ok {
+                println!("[2.8/5] 提示：首个直播频道超时未出帧（可能当前节点限流），继续后续测试");
+            }
+            mpv.stop();
+        }
     }
 
     // 注册公开测试视频流经过本机 Axum 8MB+32MB 预读中继
