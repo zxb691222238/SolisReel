@@ -1,5 +1,6 @@
 pub mod mpv_host;
 mod runtime_host;
+mod sniffer;
 
 use anyhow::Result;
 use chrono::Utc;
@@ -61,6 +62,7 @@ pub struct AppState {
     pub active_session: Arc<RwLock<Option<HistoryRecord>>>,
     pub embedded_hwnd: Arc<RwLock<Option<isize>>>,
     pub runtime_host: Arc<runtime_host::RuntimeHost>,
+    pub sniffer: Arc<sniffer::SnifferState>,
 }
 
 /// 数据文件路径：exe 同目录存在 portable.flag 时走便携模式，否则走 %APPDATA%/SolisReel/data.json
@@ -157,6 +159,7 @@ async fn window_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, 
 
 #[tauri::command]
 async fn player_play(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     mut req: PlayRequest,
 ) -> Result<PlayResponse, String> {
@@ -178,7 +181,14 @@ async fn player_play(
                 }
             }
             else if src.is_spider() {if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
-                    req.url = resolved.url;
+                    if resolved.needs_sniff && (resolved.url.starts_with("http://") || resolved.url.starts_with("https://")) {
+                        if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &resolved.url, 12).await {
+                            req.url = sniffed.url;
+                            for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
+                        }
+                        } else {
+                        req.url = resolved.url;
+                    }
                     for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); }
                 }
             }
@@ -1001,6 +1011,16 @@ async fn open_drive_login_window(
         .push("INFO", "drive", format!("opened login window for {}", key));
     Ok(format!("已打开 {} 登录窗口，登录后复制 Cookie 粘贴保存即可", key.to_uppercase()))
 } 
+#[tauri::command]
+async fn report_sniffed_url(
+    state: State<'_, AppState>,
+    session_id: String,
+    media_url: String,
+    referer: Option<String>,
+    user_agent: Option<String>,
+    ) {
+    state.sniffer.complete(&session_id, media_url, referer, user_agent).await;
+}
 
  pub fn run() {
 
@@ -1042,6 +1062,7 @@ async fn open_drive_login_window(
         active_session: active_session.clone(),
         embedded_hwnd: embedded_hwnd.clone(),
         runtime_host: runtime_host.clone(),
+        sniffer: Arc::new(sniffer::SnifferState::new()),
     };
 
     // 启动 Tauri 异步运行时桥接
@@ -1124,6 +1145,7 @@ async fn open_drive_login_window(
             window_toggle_fullscreen,
             player_play,
             player_stop,
+            report_sniffed_url,
             player_toggle_pause,
             player_set_pause,
             player_seek,
