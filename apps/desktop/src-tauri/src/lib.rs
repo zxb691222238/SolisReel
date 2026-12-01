@@ -177,7 +177,7 @@ async fn player_play(
             }
             else if src.is_spider() {if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
                     req.url = resolved.url;
-                    for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); 
+                    for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); }
                 }
             }
         }
