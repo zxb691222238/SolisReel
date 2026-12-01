@@ -867,6 +867,8 @@ pub async fn run_cli_verification() -> Result<()> {
 async fn start_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.start_runtime(&kind, &state.core.spider, &state.core.client).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
 #[tauri::command]
 async fn stop_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.stop_runtime(&kind, &state.core.spider).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
+#[tauri::command]
+async fn install_runtime_component(state: State<'_, AppState>, kind: String) -> Result<serde_json::Value, String> { let msg = state.runtime_host.install_runtime(&kind, &state.core.spider.runtimes_dir(), &state.core.client).await.map_err(|e| e.to_string())?; let components = state.core.spider.inspect_components(); Ok(serde_json::json!({ "message": msg, "components": components, })) }
 #[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components()) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url); Ok(state.core.spider.inspect_components()) }
 #[tauri::command]
 async fn export_app_logs(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -1185,7 +1187,7 @@ async fn report_sniffed_url(
             get_drive_cookies,
             save_drive_cookie,
             open_drive_login_window,
-            save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component,
+            save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
         ])
         .run(tauri::generate_context!())
         .expect("运行 SolisReel Tauri 应用失败");
