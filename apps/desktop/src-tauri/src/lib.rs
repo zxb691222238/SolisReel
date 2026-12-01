@@ -1,4 +1,5 @@
 pub mod mpv_host;
+mod runtime_host;
 
 use anyhow::Result;
 use chrono::Utc;
@@ -59,6 +60,7 @@ pub struct AppState {
     pub mpv: Arc<MpvHost>,
     pub active_session: Arc<RwLock<Option<HistoryRecord>>>,
     pub embedded_hwnd: Arc<RwLock<Option<isize>>>,
+    pub runtime_host: Arc<runtime_host::RuntimeHost>,
 }
 
 /// 数据文件路径：exe 同目录存在 portable.flag 时走便携模式，否则走 %APPDATA%/SolisReel/data.json
@@ -851,7 +853,10 @@ pub async fn run_cli_verification() -> Result<()> {
     println!("=== SolisReel（曜影）端到端实测全部通过 ===");
     Ok(())
 }
-
+#[tauri::command]
+async fn start_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.start_runtime(&kind, &state.core.spider, &state.core.client).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
+#[tauri::command]
+async fn stop_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.stop_runtime(&kind, &state.core.spider).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
 #[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components()) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url); Ok(state.core.spider.inspect_components()) }
 #[tauri::command]
 async fn export_app_logs(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -1028,12 +1033,15 @@ async fn open_drive_login_window(
     let mpv = Arc::new(MpvHost::new(initial_settings, None));
     let active_session = Arc::new(RwLock::new(None));
     let embedded_hwnd = Arc::new(RwLock::new(None));
-
+    let runtime_host = Arc::new(runtime_host::RuntimeHost::new(core.logs.clone()));
+     let _ = runtime_host.ensure_bridge_scripts(&core.spider.runtimes_dir());
+     
     let app_state = AppState {
         core: core.clone(),
         mpv: mpv.clone(),
         active_session: active_session.clone(),
         embedded_hwnd: embedded_hwnd.clone(),
+        runtime_host: runtime_host.clone(),
     };
 
     // 启动 Tauri 异步运行时桥接
@@ -1155,7 +1163,7 @@ async fn open_drive_login_window(
             get_drive_cookies,
             save_drive_cookie,
             open_drive_login_window,
-            save_settings, list_runtime_components, register_runtime_bridge,
+            save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component,
         ])
         .run(tauri::generate_context!())
         .expect("运行 SolisReel Tauri 应用失败");
