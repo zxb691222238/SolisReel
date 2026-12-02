@@ -14,6 +14,8 @@ use tokio::sync::Mutex;
 
 const JS_BRIDGE_SCRIPT: &str = include_str!("../../../../runtimes/js/spider-js-bridge.mjs");
 const PY_BRIDGE_SCRIPT: &str = include_str!("../../../../runtimes/python/spider_py_bridge.py");
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub struct RuntimeHost {
     children: Mutex<HashMap<String, Child>>,
@@ -158,6 +160,8 @@ impl RuntimeHost {
         cmd.stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
 
         let mut child = cmd
             .spawn()
@@ -503,9 +507,11 @@ async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
             "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
             zip_str, dest_str
         );
-        Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps_cmd])
-            .output()
+        let mut ps = Command::new("powershell");
+        ps.args(["-NoProfile", "-Command", &ps_cmd]);
+        #[cfg(windows)]
+        ps.creation_flags(CREATE_NO_WINDOW);
+        ps.output()
             .await
             .context("run powershell Expand-Archive")?
     } else {

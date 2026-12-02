@@ -1153,6 +1153,74 @@ async fn open_drive_login_window(
     Ok(format!("已打开 {} 登录窗口，登录后复制 Cookie 粘贴保存即可", key.to_uppercase()))
 } 
 #[tauri::command]
+async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let (title, filter) = match kind.as_deref().unwrap_or("all") {
+            "json" => (
+                "选择本地 TVBox / 订阅配置文件",
+                "配置文件 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*",
+            ),
+            "live" => (
+                "选择本地 IPTV 直播源文件",
+                "直播源文件 (*.m3u;*.m3u8;*.txt)|*.m3u;*.m3u8;*.txt|所有文件 (*.*)|*.*",
+            ),
+            "js" => (
+                "选择本地 JS / CatVod 爬虫脚本",
+                "JS 爬虫 (*.js)|*.js|所有文件 (*.*)|*.*",
+            ),
+            "py" => (
+                "选择本地 Python 爬虫脚本",
+                "Python 爬虫 (*.py)|*.py|所有文件 (*.*)|*.*",
+            ),
+            "jar" => (
+                "选择本地 JAR 爬虫包",
+                "JAR 爬虫 (*.jar)|*.jar|所有文件 (*.*)|*.*",
+            ),
+            _ => (
+                "选择本地影视或直播源文件",
+                "所有支持源文件 (*.json;*.txt;*.m3u;*.m3u8;*.js;*.py;*.jar)|*.json;*.txt;*.m3u;*.m3u8;*.js;*.py;*.jar|所有文件 (*.*)|*.*",
+            ),
+        };
+        let ps_script = format!(
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+             Add-Type -AssemblyName System.Windows.Forms; \
+             $d = New-Object System.Windows.Forms.OpenFileDialog; \
+             $d.Title = '{title}'; \
+             $d.Filter = '{filter}'; \
+             $d.CheckFileExists = $true; \
+             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ [Console]::Out.Write($d.FileName) }}"
+        );
+        let mut cmd = tokio::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-STA", "-Command", &ps_script]);
+        cmd.creation_flags(0x08000000);
+        let output = cmd
+            .output()
+            .await
+            .map_err(|e| format!("打开系统文件选择器失败: {e}"))?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "系统文件选择器异常退出".to_string()
+            } else {
+                err
+            });
+        }
+        let picked = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if picked.is_empty() {
+            return Ok(None);
+        }
+        return Ok(Some(picked));
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = kind;
+        Err("当前平台暂不支持系统文件选择框，请直接粘贴本地文件路径".to_string())
+    }
+}
+
+#[tauri::command]
 async fn report_sniffed_url(
     state: State<'_, AppState>,
     session_id: String,
@@ -1347,6 +1415,7 @@ async fn report_sniffed_url(
             cms_home,
             cms_detail,
             cms_search,
+            pick_local_source_file,
             quark_check_account,
             quark_list_dir,
             quark_play_file,

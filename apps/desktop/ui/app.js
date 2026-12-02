@@ -1178,21 +1178,40 @@ function bindEvents() {
     showToast('设置已保存并实时应用到渲染引擎');
   });
 
+  const importAndRefresh = async (input, customName) => {
+    const summary = await invoke('import_subscription', { input, customName });
+    $('sub-url-input').value = '';
+    $('sub-name-input').value = '';
+    state.liveChannels = [];
+    await refreshSources();
+    await loadHomeGrid();
+    showToast(summary?.message || '订阅源导入成功', 5200);
+  };
+
   $('btn-import-sub').addEventListener('click', async () => {
     const input = $('sub-url-input').value.trim();
     const customName = $('sub-name-input').value.trim() || null;
     if (!input) return;
     try {
-      const summary = await invoke('import_subscription', { input, customName });
-      $('sub-url-input').value = '';
-      $('sub-name-input').value = '';
-      state.liveChannels = [];
-      await refreshSources();
-      await loadHomeGrid();
-      showToast(summary?.message || '订阅源导入成功', 5200);
+      await importAndRefresh(input, customName);
     } catch (err) {
       showToast(`导入失败: ${err}`, 4500);
     }
+  });
+
+  document.querySelectorAll('[data-local-source-kind]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const kind = btn.dataset.localSourceKind || 'all';
+      try {
+        const picked = await invoke('pick_local_source_file', { kind });
+        if (!picked) return;
+        $('sub-url-input').value = picked;
+        const customName = $('sub-name-input').value.trim() || null;
+        await importAndRefresh(picked, customName);
+      } catch (err) {
+        showToast(`导入本地源失败: ${err}`, 4500);
+      }
+    });
   });
 
   $('live-source-select').addEventListener('change', () => loadLiveChannels());

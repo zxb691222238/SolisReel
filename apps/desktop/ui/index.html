@@ -402,13 +402,21 @@
             <div class="setting-row"><div><strong>默认音量（0–200%）</strong><p>新建播放会话时的初始音量百分比（支持 200% 音量增益）</p></div><input id="set-default-volume" type="number" min="0" max="200" step="5" value="100" class="mini-input" /></div><div class="setting-row"><div><strong>默认倍速（0.5–4.0x）</strong><p>起播时自动应用的播放倍速</p></div><input id="set-default-speed" type="number" min="0.5" max="4.0" step="0.25" value="1.0" class="mini-input" /></div><div class="setting-row"><div><strong>聚合搜索超时（秒）</strong><p>多源聚合检索单源最长等待时间（2–20 秒）</p></div><input id="set-search-timeout" type="number" min="2" max="20" step="1" value="8" class="mini-input" /></div><div class="setting-row"><div><strong>自动续播上次进度</strong><p>再次打开影片时自动跳转至历史播放位置</p></div><input id="set-auto-resume" type="checkbox" checked /></div><div class="setting-row setting-row-col"><div><strong>播放界面快捷按钮显示</strong><p>自定义播放器控制栏展示的功能按钮</p></div><div class="player-btn-grid"><label class="player-btn-opt"><input type="checkbox" data-player-btn="prev_next" checked /><span>上/下一集</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="skip_intro_outro" checked /><span>跳过片头片尾</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="speed" checked /><span>倍速调节</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="volume_boost" checked /><span>音量增强</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="tracks" checked /><span>音轨/字幕</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="drawer" checked /><span>选集抽屉</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="telemetry" checked /><span>性能遥测</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="fullscreen" checked /><span>全屏切换</span></label><label class="player-btn-opt"><input type="checkbox" data-player-btn="clean_hud" checked /><span>纯净模式</span></label></div></div><div class="setting-row setting-row-col"><div><strong>快捷键说明</strong><p>播放界面常用键盘快捷键</p></div><div class="hotkey-pills"><span class="hotkey-pill"><kbd>Space</kbd> 播放/暂停</span><span class="hotkey-pill"><kbd>←/→</kbd> 快退/快进</span><span class="hotkey-pill"><kbd>↑/↓</kbd> 音量增减</span><span class="hotkey-pill"><kbd>F</kbd> 全屏</span><span class="hotkey-pill"><kbd>Esc</kbd> 退出全屏</span></div></div><div class="setting-actions"><button id="btn-save-settings" class="btn-gold">保存设置</button></div>
           </div>
 
-          </div><div class="settings-pane" data-settings-pane="sources"><div class="glass-card settings-card"><h3>TVBox 在线接口 / T4 / MacCMS / 直播源管理</h3>
+          </div><div class="settings-pane" data-settings-pane="sources"><div class="glass-card settings-card"><h3>TVBox 在线接口 / 本地源 / MacCMS / 直播源管理</h3>
             <div class="import-box">
               <div class="inline-form-row">
                 <input id="sub-name-input" type="text" class="input-pill" placeholder="可选源名称（单源时使用）" />
                 <button id="btn-import-sub" class="btn-gold">导入订阅源</button>
               </div>
-              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 TVBox 在线接口（支持 T4 / 多仓 / lives / parses）、MacCMS JSON/XML 接口、或 M3U/TXT 直播链接..."></textarea>
+              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 TVBox 在线接口（T4 / 多仓 / lives / parses）、MacCMS JSON/XML、M3U/TXT 链接，或本地文件路径（.json / .txt / .m3u / .js / .py / .jar）..."></textarea>
+              <div class="btn-row">
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="json">本地 JSON/配置</button>
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="live">本地直播 M3U/TXT</button>
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="js">本地 JS 爬虫</button>
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="py">本地 Python 爬虫</button>
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="jar">本地 JAR 爬虫</button>
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="all">任意本地源文件</button>
+              </div>
             </div>
             <h4 class="sub-list-title">点播源列表</h4>
             <div id="sources-list" class="sources-list"></div>
