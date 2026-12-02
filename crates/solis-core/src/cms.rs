@@ -580,6 +580,7 @@ pub fn parse_subscription_bundle_with_base(
                 searchable,
                 quick_search,
                 base_url: base_url.map(|s| s.to_string()),
+                group_name: None,
             });
 
         }
@@ -622,6 +623,7 @@ pub fn parse_subscription_bundle_with_base(
                 searchable: true,
                 quick_search: true,
                 base_url: None,
+                group_name: None,    
                 });
             }
         }
@@ -654,6 +656,7 @@ pub fn parse_subscription_bundle_with_base(
                 searchable: true,
                 quick_search: true,
                 base_url: None,
+                group_name: None,
             });
         }
     }
@@ -787,6 +790,36 @@ None
 
 /// 智能导入在线订阅（支持 TVBox 单仓/多仓、T4 远程源、MacCMS JSON/XML、M3U/TXT 直播源）
 pub async fn import_subscription_bundle(
+        client: &Client,
+    input: &str,
+    custom_name: Option<&str>,
+) -> Result<ParsedBundle> {
+    let trimmed = input.trim();
+    let resolved_group = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            try_resolve_local_path(trimmed)
+                .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            reqwest::Url::parse(trimmed)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .filter(|s| !s.is_empty())
+        });
+    let mut bundle = import_subscription_bundle_inner(client, input, custom_name).await?;
+    if let Some(group) = resolved_group {
+        for src in &mut bundle.sources {
+            src.group_name = Some(group.clone());
+        }
+    }
+    Ok(bundle)
+}
+
+async fn import_subscription_bundle_inner(
     client: &Client,
     input: &str,
     custom_name: Option<&str>,
@@ -845,6 +878,7 @@ jar_md5: None,
 searchable: true,
 quick_search: true,
 base_url: None,
+    group_name: None,
 }],
 spider_js_count: 1,
 ..Default::default()
@@ -867,6 +901,7 @@ jar_md5: None,
 searchable: true,
 quick_search: true,
 base_url: None,
+    group_name: None,
 }],
 spider_py_count: 1,
 ..Default::default()
@@ -889,6 +924,7 @@ jar_md5: None,
 searchable: true,
 quick_search: true,
 base_url: None,
+    group_name: None,
 }],
 spider_jar_url: Some(path_str),
 spider_jar_count: 1,
@@ -1023,6 +1059,7 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
                 searchable: true,
                 quick_search: true,
                 base_url: None,
+            group_name: None,
         }],
         ..Default::default()
     })
@@ -1875,6 +1912,7 @@ mod tests {
             searchable: true,
             quick_search: true,
             base_url: None,
+            group_name: None,
         };
         let list = parse_xml_vod_list(xml, &src, 50);
         assert_eq!(list.len(), 1);
@@ -1908,6 +1946,7 @@ mod tests {
             searchable: true,
             quick_search: true,
             base_url: None,
+            group_name: None,
         };
         let s_fast = SourceSite {
             id: "fast".into(),
@@ -1924,6 +1963,7 @@ mod tests {
             searchable: true,
             quick_search: true,
             base_url: None,
+            group_name: None,
         };
         let s_fail = SourceSite {
             id: "fail".into(),
@@ -1940,6 +1980,7 @@ mod tests {
             searchable: true,
             quick_search: true,
             base_url: None,
+            group_name: None,
         };
         let ordered = sort_sources_by_health(&[s_fail, s_slow, s_fast]);
         assert_eq!(ordered[0].id, "fast");
