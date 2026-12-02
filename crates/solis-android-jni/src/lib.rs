@@ -171,7 +171,7 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let sources = core.store.upsert_sources(bundle.sources).await?;
             let lives = core.store.upsert_lives(bundle.lives).await?;
             let parses = core.store.upsert_parses(bundle.parses).await?;
-            core.logs.push("info", "android.jni", format!("import_subscription ok: sources={} lives={} parses={} jar={} js={} py={}", source_count, live_count, parse_count, spider_jar_count, spider_js_count, spider_py_count);
+            core.logs.push("info", "android.jni", format!("import_subscription ok: sources={} lives={} parses={} jar={} js={} py={}", source_count, live_count, parse_count, spider_jar_count, spider_js_count, spider_py_count));
             Ok(json!({
                 "source_count": source_count,
                 "live_count": live_count,
