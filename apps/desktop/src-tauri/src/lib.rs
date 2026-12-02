@@ -1134,13 +1134,17 @@ async fn export_app_logs(state: State<'_, AppState>) -> Result<serde_json::Value
         "export",
         format!("snapshot sources={} lives={} runtimes={}", sources_len, lives_len, rt_len),
     );
-    let logs_dir = state
-        .core
-        .store
-        .file_path()
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("logs");
+    let logs_dir = dirs::download_dir()
+.map(|d| d.join("SolisReel"))
+.unwrap_or_else(|| {
+state
+.core
+.store
+.file_path()
+.parent()
+.unwrap_or_else(|| std::path::Path::new("."))
+.join("logs")
+});
     let (path, line_count, content) = state
         .core
         .logs
