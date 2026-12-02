@@ -122,7 +122,7 @@ fun SearchScreen(
                 val raw = withContext(Dispatchers.IO) {
                     SolisNative.call("cms_search", JSONObject().apply { put("keyword", kw) })
                 }
-                results = parseSearchItems(raw)
+                results = parseSearchItems(raw?.toString() ?: "")
                 if (results.isEmpty()) {
                     errorMessage = "未找到相关影视结果"
                 }
@@ -247,7 +247,7 @@ fun SearchScreen(
                                                 }
                                             )
                                         }
-                                        val detail = parseSearchDetail(rawDetail, item)
+                                        val detail = parseSearchDetail(rawDetail?.toString() ?: "", item)
                                         if (detail.routes.isEmpty()) {
                                             val err = "暂无可用播放线路"
                                             errorMessage = err
@@ -563,7 +563,7 @@ private fun parseSearchDetail(raw: String, fallback: SearchVodItem): SearchVodDe
     )
 }
 
-private fun reportSearchError(message: String) {
+private suspend fun reportSearchError(message: String) {
     runCatching {
         SolisNative.call(
             "push_log",
