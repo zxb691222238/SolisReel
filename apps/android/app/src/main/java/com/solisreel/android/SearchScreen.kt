@@ -1,0 +1,577 @@
+package com.solisreel.android
+
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.solisreel.android.core.SolisNative
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+private const val PREFS_NAME = "solis_prefs"
+private const val KEY_SEARCH_HISTORY = "search_history"
+private const val MAX_SEARCH_HISTORY = 30
+
+private data class SearchVodItem(
+    val id: String,
+    val title: String,
+    val poster: String,
+    val remarks: String,
+    val sourceKey: String,
+    val sourceName: String
+)
+
+private data class SearchVodRoute(
+    val name: String,
+    val episodes: List<VodEpisode>
+)
+
+private data class SearchVodDetail(
+    val id: String,
+    val title: String,
+    val sourceKey: String,
+    val sourceName: String,
+    val routes: List<SearchVodRoute>
+)
+
+@Composable
+fun SearchScreen(
+    posterColumns: Int,
+    initialQuery: String?,
+    onConsumeInitialQuery: () -> Unit,
+    onPlayVod: (PlayerSession) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var query by remember { mutableStateOf("") }
+    var history by remember { mutableStateOf(loadSearchHistory(context)) }
+    var results by remember { mutableStateOf<List<SearchVodItem>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var isLoadingDetail by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var activeDetail by remember { mutableStateOf<SearchVodDetail?>(null) }
+    var selectedRouteIndex by remember { mutableIntStateOf(0) }
+
+    fun runSearch(rawKeyword: String) {
+        val kw = rawKeyword.trim()
+        if (kw.isEmpty()) return
+
+        query = kw
+        val updatedHistory = (listOf(kw) + history.filterNot { it == kw }).take(MAX_SEARCH_HISTORY)
+        history = updatedHistory
+        saveSearchHistory(context, updatedHistory)
+
+        scope.launch {
+            isSearching = true
+            errorMessage = null
+            try {
+                val raw = withContext(Dispatchers.IO) {
+                    SolisNative.call("cms_search", JSONObject().apply { put("keyword", kw) })
+                }
+                results = parseSearchItems(raw)
+                if (results.isEmpty()) {
+                    errorMessage = "未找到相关影视结果"
+                }
+            } catch (e: Throwable) {
+                val msg = e.message ?: e.javaClass.simpleName
+                errorMessage = "搜索失败: $msg"
+                withContext(Dispatchers.IO) {
+                    reportSearchError("cms_search[$kw]: $msg")
+                }
+            } finally {
+                isSearching = false
+            }
+        }
+    }
+
+    LaunchedEffect(initialQuery) {
+        val incoming = initialQuery?.trim().orEmpty()
+        if (incoming.isNotEmpty()) {
+            query = incoming
+            runSearch(incoming)
+            onConsumeInitialQuery()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("输入片名、演员或关键词") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { runSearch(query) })
+            )
+            Button(
+                onClick = { runSearch(query) },
+                enabled = !isSearching && query.isNotBlank()
+            ) {
+                Text("搜索")
+            }
+        }
+
+        if (history.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "历史搜索",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(
+                    onClick = {
+                        history = emptyList()
+                        clearSearchHistory(context)
+                    }
+                ) {
+                    Text("清空")
+                }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                items(history, key = { it }) { term ->
+                    SuggestionChip(
+                        onClick = { runSearch(term) },
+                        label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
+            }
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = errorMessage.orEmpty(),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(posterColumns.coerceIn(2, 5)),
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(
+                    items = results,
+                    key = { "${it.sourceKey}_${it.id}_${it.title}" }
+                ) { item ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    isLoadingDetail = true
+                                    errorMessage = null
+                                    try {
+                                        val rawDetail = withContext(Dispatchers.IO) {
+                                            SolisNative.call(
+                                                "cms_detail",
+                                                JSONObject().apply {
+                                                    put("sourceKey", item.sourceKey)
+                                                    put("id", item.id)
+                                                }
+                                            )
+                                        }
+                                        val detail = parseSearchDetail(rawDetail, item)
+                                        if (detail.routes.isEmpty()) {
+                                            val err = "暂无可用播放线路"
+                                            errorMessage = err
+                                            withContext(Dispatchers.IO) {
+                                                reportSearchError("cms_detail[${item.sourceKey}/${item.id}]: $err")
+                                            }
+                                        } else {
+                                            selectedRouteIndex = 0
+                                            activeDetail = detail
+                                        }
+                                    } catch (e: Throwable) {
+                                        val msg = e.message ?: e.javaClass.simpleName
+                                        errorMessage = "获取详情失败: $msg"
+                                        withContext(Dispatchers.IO) {
+                                            reportSearchError("cms_detail[${item.sourceKey}/${item.id}]: $msg")
+                                        }
+                                    } finally {
+                                        isLoadingDetail = false
+                                    }
+                                }
+                            }
+                    ) {
+                        Column {
+                            AsyncImage(
+                                model = item.poster,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.72f)
+                                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                            )
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subText = listOfNotNull(
+                                    item.sourceName.takeIf { it.isNotBlank() },
+                                    item.remarks.takeIf { it.isNotBlank() }
+                                ).joinToString(" · ")
+                                if (subText.isNotEmpty()) {
+                                    Text(
+                                        text = subText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isSearching || isLoadingDetail) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            }
+        }
+    }
+
+    activeDetail?.let { detail ->
+        val safeRouteIdx = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
+        val currentRoute = detail.routes.getOrNull(safeRouteIdx)
+        AlertDialog(
+            onDismissRequest = { activeDetail = null },
+            title = {
+                Text(
+                    text = detail.title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (detail.routes.size > 1) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(detail.routes) { idx, route ->
+                                FilterChip(
+                                    selected = idx == safeRouteIdx,
+                                    onClick = { selectedRouteIndex = idx },
+                                    label = { Text(route.name, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    } else if (currentRoute != null) {
+                        Text(
+                            text = currentRoute.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    val episodes = currentRoute?.episodes.orEmpty()
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(episodes) { epIdx, episode ->
+                            OutlinedButton(
+                                onClick = {
+                                    val session = PlayerSession(
+                                        title = detail.title,
+                                        isLive = false,
+                                        sourceKey = detail.sourceKey,
+                                        vodId = detail.id,
+                                        routeName = currentRoute?.name.orEmpty(),
+                                        episodes = episodes,
+                                        currentIndex = epIdx
+                                    )
+                                    activeDetail = null
+                                    onPlayVod(session)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = episode.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { activeDetail = null }) {
+                    Text("关闭")
+                }
+            }
+        )
+    }
+}
+
+private fun cleanPosterUrl(rawUrl: String): String {
+    return rawUrl.trim().substringBefore('@').trim()
+}
+
+private fun loadSearchHistory(context: Context): List<String> {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(KEY_SEARCH_HISTORY, null)
+        ?: return emptyList()
+    return runCatching {
+        val arr = JSONArray(raw)
+        val seen = LinkedHashSet<String>()
+        for (i in 0 until arr.length()) {
+            val term = arr.optString(i).trim()
+            if (term.isNotEmpty()) {
+                seen.add(term)
+            }
+        }
+        seen.take(MAX_SEARCH_HISTORY)
+    }.getOrDefault(emptyList())
+}
+
+private fun saveSearchHistory(context: Context, history: List<String>) {
+    val arr = JSONArray()
+    history.take(MAX_SEARCH_HISTORY).forEach { arr.put(it) }
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_SEARCH_HISTORY, arr.toString())
+        .apply()
+}
+
+private fun clearSearchHistory(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_SEARCH_HISTORY)
+        .apply()
+}
+
+private fun parseSearchItems(raw: String): List<SearchVodItem> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return emptyList()
+
+    val root = JSONTokener(trimmed).nextValue()
+    val arr: JSONArray = when (root) {
+        is JSONArray -> root
+        is JSONObject -> {
+            val err = root.optString("error").trim()
+            if (err.isNotEmpty() && root.optJSONArray("items") == null && root.optJSONArray("list") == null) {
+                throw IllegalStateException(err)
+            }
+            root.optJSONArray("items")
+                ?: root.optJSONArray("list")
+                ?: root.optJSONObject("data")?.let { data ->
+                    data.optJSONArray("items") ?: data.optJSONArray("list")
+                }
+                ?: JSONArray()
+        }
+        else -> JSONArray()
+    }
+
+    val items = ArrayList<SearchVodItem>(arr.length())
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val id = obj.optString("vod_id").ifBlank { obj.optString("id") }.trim()
+        val title = obj.optString("vod_name")
+            .ifBlank { obj.optString("title") }
+            .ifBlank { obj.optString("name") }
+            .trim()
+        if (id.isEmpty() || title.isEmpty()) continue
+        val poster = cleanPosterUrl(
+            obj.optString("vod_pic")
+                .ifBlank { obj.optString("poster") }
+                .ifBlank { obj.optString("pic") }
+        )
+        val remarks = obj.optString("vod_remarks").ifBlank { obj.optString("remarks") }.trim()
+        val sourceKey = obj.optString("source_key").ifBlank { obj.optString("sourceKey") }.trim()
+        val sourceName = obj.optString("source_name").ifBlank { obj.optString("sourceName") }.trim()
+        items.add(
+            SearchVodItem(
+                id = id,
+                title = title,
+                poster = poster,
+                remarks = remarks,
+                sourceKey = sourceKey,
+                sourceName = sourceName
+            )
+        )
+    }
+    return items
+}
+
+private fun parseSearchDetail(raw: String, fallback: SearchVodItem): SearchVodDetail {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        throw IllegalStateException("详情返回为空")
+    }
+    val rootObj = JSONObject(trimmed)
+    val err = rootObj.optString("error").trim()
+    if (err.isNotEmpty()) {
+        throw IllegalStateException(err)
+    }
+
+    val obj = rootObj.optJSONObject("data")
+        ?: rootObj.optJSONArray("list")?.optJSONObject(0)
+        ?: rootObj
+
+    val id = obj.optString("vod_id").ifBlank { obj.optString("id") }.ifBlank { fallback.id }
+    val title = obj.optString("vod_name")
+        .ifBlank { obj.optString("title") }
+        .ifBlank { obj.optString("name") }
+        .ifBlank { fallback.title }
+    val sourceKey = obj.optString("source_key")
+        .ifBlank { obj.optString("sourceKey") }
+        .ifBlank { fallback.sourceKey }
+    val sourceName = obj.optString("source_name")
+        .ifBlank { obj.optString("sourceName") }
+        .ifBlank { fallback.sourceName }
+
+    val routes = mutableListOf<SearchVodRoute>()
+    val routesArr = obj.optJSONArray("routes")
+    if (routesArr != null) {
+        for (i in 0 until routesArr.length()) {
+            val routeObj = routesArr.optJSONObject(i) ?: continue
+            val routeName = routeObj.optString("name")
+                .ifBlank { routeObj.optString("flag") }
+                .ifBlank { "线路 ${i + 1}" }
+            val epArr = routeObj.optJSONArray("episodes") ?: JSONArray()
+            val eps = ArrayList<VodEpisode>(epArr.length())
+            for (j in 0 until epArr.length()) {
+                val epObj = epArr.optJSONObject(j) ?: continue
+                val epName = epObj.optString("name")
+                    .ifBlank { epObj.optString("title") }
+                    .ifBlank { "第 ${j + 1} 集" }
+                val epUrl = epObj.optString("url").trim()
+                if (epUrl.isNotEmpty()) {
+                    eps.add(VodEpisode(name = epName, url = epUrl))
+                }
+            }
+            if (eps.isNotEmpty()) {
+                routes.add(SearchVodRoute(name = routeName, episodes = eps))
+            }
+        }
+    } else {
+        val playFrom = obj.optString("vod_play_from").split("$$$")
+        val playUrl = obj.optString("vod_play_url").split("$$$")
+        for (i in playUrl.indices) {
+            val routeName = playFrom.getOrNull(i)?.trim().orEmpty().ifBlank { "线路 ${i + 1}" }
+            val eps = playUrl[i].split("#").mapIndexedNotNull { idx, entry ->
+                val parts = entry.split("$", limit = 2)
+                val epName = if (parts.size == 2) parts[0].trim().ifBlank { "第 ${idx + 1} 集" } else "第 ${idx + 1} 集"
+                val epUrl = if (parts.size == 2) parts[1].trim() else parts[0].trim()
+                if (epUrl.isNotEmpty()) VodEpisode(name = epName, url = epUrl) else null
+            }
+            if (eps.isNotEmpty()) {
+                routes.add(SearchVodRoute(name = routeName, episodes = eps))
+            }
+        }
+    }
+
+    return SearchVodDetail(
+        id = id,
+        title = title,
+        sourceKey = sourceKey,
+        sourceName = sourceName,
+        routes = routes
+    )
+}
+
+private fun reportSearchError(message: String) {
+    runCatching {
+        SolisNative.call(
+            "push_log",
+            JSONObject().apply {
+                put("level", "error")
+                put("scope", "android.search")
+                put("message", message)
+            }
+        )
+    }
+}
