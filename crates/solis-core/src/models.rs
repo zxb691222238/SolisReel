@@ -34,6 +34,8 @@ pub struct SourceSite {
     /// 所属订阅配置基地址（用于解析相对路径 `./jar/...`、`./js/...`、`./py/...`）
     #[serde(default)]
     pub base_url: Option<String>,
+    #[serde(default)]
+    pub group_name: Option<String>,
 }
 
 impl SourceSite {
