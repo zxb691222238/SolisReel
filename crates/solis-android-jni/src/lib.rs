@@ -519,7 +519,7 @@ Ok(serde_json::to_value(bundle)?)
         "register_bridge" => {
             let kind = opt_str(&payload, "kind").or_else(|| opt_str(&payload, "runtime")).or_else(|| opt_str(&payload, "type")).map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing string field 'kind'/'runtime'/'type'"))?.to_ascii_lowercase();
             let endpoint = opt_str(&payload, "bridge_url").or_else(|| opt_str(&payload, "endpoint")).or_else(|| opt_str(&payload, "url")).map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing string field 'bridge_url'/'endpoint'/'url'"))?.to_string();
-            core.spider.register_bridge(&kind, endpoint); core.logs.push("info", "android.jni", format!("register_bridge: kind={} endpoint={:?}", kind, endpoint));
+            core.spider.register_bridge(&kind, endpoint.clone()); core.logs.push("info", "android.jni", format!("register_bridge: kind={} endpoint={:?}", kind, endpoint));
             Ok(serde_json::to_value(core.spider.inspect_components())?)
         }
 
