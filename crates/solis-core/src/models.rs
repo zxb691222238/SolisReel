@@ -81,17 +81,29 @@ pub struct VodItem {
     #[serde(default)]
     pub latency_ms: u64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+
+/// 站点分类标签
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VodCategory {
     pub type_id: String,
     pub type_name: String,
 }
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HomeBundle {
     #[serde(default)]
     pub classes: Vec<VodCategory>,
     #[serde(default)]
     pub items: Vec<VodItem>,
+}
+
+/// 首页片单聚合返回（包含分类列表与影片列表）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HomeFeed {
+    #[serde(default)]
+    pub classes: Vec<VodCategory>,
+    #[serde(default)]
+    pub list: Vec<VodItem>,
 }
 
 /// 单个播放集数

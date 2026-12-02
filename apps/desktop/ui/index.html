@@ -133,7 +133,7 @@
           </div>
           <button id="btn-refresh-home" class="btn-ghost btn-sm">刷新片单</button>
         </div>
-      <div id="home-category-bar" class="category-bar hidden"></div>
+        <div id="home-category-bar" class="home-category-bar hidden" aria-label="站点分类"></div>
         <div id="home-poster-grid" class="poster-grid"></div>
       </section>
 
@@ -454,6 +454,27 @@
           <button id="btn-drive-modal-clear" type="button" class="btn-ghost btn-sm">清空</button>
           <button id="btn-drive-modal-save" type="button" class="btn-gold btn-sm">保存</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="drive-qr-modal" class="site-modal hidden" aria-hidden="true">
+    <div id="drive-qr-backdrop" class="site-modal-backdrop"></div>
+    <div class="site-modal-sheet drive-qr-sheet" role="dialog" aria-modal="true" aria-labelledby="drive-qr-title">
+      <div class="site-modal-header">
+        <h3 id="drive-qr-title">扫码登录</h3>
+        <button id="btn-close-drive-qr" type="button" class="icon-btn-sm" title="关闭">✕</button>
+      </div>
+      <div class="drive-qr-body">
+        <div class="drive-qr-box">
+          <img id="drive-qr-img" class="drive-qr-img" alt="扫码登录二维码" />
+        </div>
+        <p id="drive-qr-hint" class="drive-modal-hint"></p>
+        <p id="drive-qr-status" class="drive-qr-status">正在生成二维码...</p>
+      </div>
+      <div class="drive-modal-footer">
+        <button id="btn-drive-qr-fallback" type="button" class="btn-glass btn-sm">改为网页登录</button>
+        <button id="btn-drive-qr-refresh" type="button" class="btn-gold btn-sm">刷新二维码</button>
       </div>
     </div>
   </div>

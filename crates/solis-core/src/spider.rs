@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::cms::parse_play_routes;
-use crate::models::{PlayRoute, HomeBundle, SourceHealth, SourceSite, VodDetail, VodItem};
+use crate::models::{HomeBundle, HomeFeed, PlayRoute, SourceHealth, SourceSite, VodCategory, VodDetail, VodItem};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeComponentInfo {
@@ -333,40 +333,41 @@ impl SpiderRuntimeManager {
         Ok((body, latency_ms))
     }
 
-    pub async fn fetch_home(&self, source: &SourceSite, page: u32) -> Result<Vec<VodItem>> {
+    pub async fn fetch_home_feed(&self, source: &SourceSite, page: u32) -> Result<HomeFeed> {
         let (body, latency_ms) = self
             .invoke(source, "home", json!({ "page": page }), None)
+            .await?;
+
+        Ok(HomeFeed {
+            classes: extract_vod_categories(&body),
+            list: extract_vod_items(&body, source, latency_ms),
+        })
+    }
+
+    pub async fn fetch_home(&self, source: &SourceSite, page: u32) -> Result<Vec<VodItem>> {
+        Ok(self.fetch_home_feed(source, page).await?.list)
+    }
+
+    pub async fn fetch_category(&self, source: &SourceSite, type_id: &str, page: u32) -> Result<Vec<VodItem>> {
+        let pg = page.max(1).to_string();
+        let (body, latency_ms) = self
+            .invoke(
+                source,
+                "category",
+                json!({ "tid": type_id, "pg": pg, "filter": true }),
+                None,
+            )
             .await?;
 
         Ok(extract_vod_items(&body, source, latency_ms))
     }
 
     pub async fn fetch_home_bundle(&self, source: &SourceSite, page: u32) -> Result<HomeBundle> {
-        let (body, latency_ms) = self
-            .invoke(source, "home", json!({ "page": page }), None)
-            .await?;
-
-        let classes = crate::cms::parse_vod_categories(&body);
-        let items = extract_vod_items(&body, source, latency_ms);
-        Ok(HomeBundle { classes, items })
-    }
-
-    pub async fn fetch_category(
-        &self,
-        source: &SourceSite,
-        type_id: &str,
-        page: u32,
-    ) -> Result<Vec<VodItem>> {
-        let (body, latency_ms) = self
-            .invoke(
-                source,
-                "category",
-                json!({ "tid": type_id, "pg": page.max(1) }),
-                None,
-            )
-            .await?;
-
-        Ok(extract_vod_items(&body, source, latency_ms))
+        let feed = self.fetch_home_feed(source, page).await?;
+        Ok(HomeBundle {
+            classes: feed.classes,
+            items: feed.list,
+        })
     }
 
     pub async fn fetch_detail(&self, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
@@ -653,6 +654,24 @@ fn get_i64(val: &Value, keys: &[&str]) -> Option<i64> {
         }
     }
     None
+}
+
+fn extract_vod_categories(body: &Value) -> Vec<VodCategory> {
+    let cls_arr = body
+        .get("data")
+        .and_then(|d| d.get("class"))
+        .or_else(|| body.get("class"))
+        .and_then(Value::as_array);
+    let Some(arr) = cls_arr else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|item| {
+            let type_id = get_str(item, &["type_id", "id", "tid"])?;
+            let type_name = get_str(item, &["type_name", "name", "title"])?;
+            Some(VodCategory { type_id, type_name })
+        })
+        .collect()
 }
 
 fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodItem> {

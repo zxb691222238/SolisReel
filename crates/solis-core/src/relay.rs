@@ -1,7 +1,7 @@
 use anyhow::Result;
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
@@ -236,6 +236,7 @@ impl RelayServer {
 
         let app = Router::new()
             .route("/health", get(|| async { "ok" }))
+            .route("/img", get(handle_image_proxy))
             .route("/stream/:token", get(handle_stream).head(handle_head))
             .with_state(state.clone());
 
@@ -257,6 +258,10 @@ impl RelayServer {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
     }
 
     /// 注册新的播放目标（切集时自动清空旧集缓存并重置统计，释放 64MB 内存）
@@ -301,6 +306,85 @@ impl RelayServer {
             cached_bytes,
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+struct ImgProxyQuery {
+    url: String,
+}
+
+const DEFAULT_IMG_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+pub fn parse_image_proxy_target(raw: &str) -> Option<(String, HashMap<String, String>)> {
+    let mut parts = raw.trim().split('@');
+    let clean_url = parts.next()?.trim();
+    if !(clean_url.starts_with("http://") || clean_url.starts_with("https://")) {
+        return None;
+    }
+    let mut headers = HashMap::new();
+    for seg in parts {
+        if let Some((k, v)) = seg.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if !key.is_empty() && !val.is_empty() {
+                headers.insert(key.to_ascii_lowercase(), val.to_string());
+            }
+        }
+    }
+    let lower_url = clean_url.to_ascii_lowercase();
+    if !headers.contains_key("referer") && (lower_url.contains("doubanio.com") || lower_url.contains("douban.com")) {
+        headers.insert("referer".to_string(), "https://movie.douban.com/".to_string());
+    }
+    if !headers.contains_key("user-agent") {
+        headers.insert("user-agent".to_string(), DEFAULT_IMG_UA.to_string());
+    }
+    Some((clean_url.to_string(), headers))
+}
+
+async fn handle_image_proxy(
+    Query(query): Query<ImgProxyQuery>,
+    State(state): State<RelayState>,
+) -> Response {
+    let Some((target_url, hdrs)) = parse_image_proxy_target(&query.url) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let mut req = state.client.get(&target_url).timeout(Duration::from_secs(12));
+    for (k, v) in hdrs {
+        req = req.header(k.as_str(), v.as_str());
+    }
+    let Ok(upstream) = req.send().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    if !upstream.status().is_success() {
+        return StatusCode::from_u16(upstream.status().as_u16())
+            .unwrap_or(StatusCode::BAD_GATEWAY)
+            .into_response();
+    }
+    let content_type = upstream
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    let Ok(bytes) = upstream.bytes().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+
+    let mut resp = Response::new(Body::from(bytes));
+    *resp.status_mut() = StatusCode::OK;
+    if let Ok(hv) = HeaderValue::from_str(&content_type) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, hv);
+    }
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
+    resp.headers_mut().insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    resp
 }
 
 fn apply_custom_headers(
@@ -823,5 +907,20 @@ mod tests {
         assert_eq!(stats_after.cached_chunks, 0);
         assert_eq!(stats_after.cached_bytes, 0);
         assert_eq!(stats_after.prefetch_hits, 0);
+    }
+
+    #[test]
+    fn test_parse_image_proxy_target_strips_tvbox_headers() {
+        let (u1, h1) = parse_image_proxy_target(
+            "https://img.example.com/a.webp@Referer=https://site.test/@User-Agent=CustomUA",
+        )
+        .unwrap();
+        assert_eq!(u1, "https://img.example.com/a.webp");
+        assert_eq!(h1.get("referer").map(String::as_str), Some("https://site.test/"));
+        assert_eq!(h1.get("user-agent").map(String::as_str), Some("CustomUA"));
+
+        let (u2, h2) = parse_image_proxy_target("https://img9.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg").unwrap();
+        assert_eq!(u2, "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg");
+        assert_eq!(h2.get("referer").map(String::as_str), Some("https://movie.douban.com/"));
     }
 }

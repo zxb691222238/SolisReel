@@ -1,6 +1,6 @@
 use crate::models::{
-    Episode, HomeBundle, VodCategory, LiveChannel, LiveSource, ParseEndpoint, PlayRoute, ResolvedStream, SearchResponse,
-    SourceHealth, SourceSite, VodDetail, VodItem,
+    Episode, HomeBundle, HomeFeed, LiveChannel, LiveSource, ParseEndpoint, PlayRoute,
+    ResolvedStream, SearchResponse, SourceHealth, SourceSite, VodCategory, VodDetail, VodItem,
 };
 use anyhow::{anyhow, Result};
 use reqwest::Client;
@@ -939,6 +939,39 @@ fn value_to_string(v: Option<&Value>) -> String {
     }
 }
 
+fn parse_xml_vod_categories(xml: &str) -> Vec<VodCategory> {
+    let mut cats = Vec::new();
+    let mut rest = xml;
+    while let Some(pos) = rest.find("<ty ") {
+        let after = &rest[pos..];
+        let Some(gt) = after.find('>') else {
+            break;
+        };
+        let head = &after[..gt];
+        let id = head
+            .split("id=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .or_else(|| head.split("id='").nth(1).and_then(|s| s.split('\'').next()))
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let body_start = &after[gt + 1..];
+        let Some(end) = body_start.find("</ty>") else {
+            break;
+        };
+        let name = strip_cdata(&body_start[..end]);
+        if !id.is_empty() && !name.is_empty() {
+            cats.push(VodCategory {
+                type_id: id,
+                type_name: name,
+            });
+        }
+        rest = &body_start[end + 5..];
+    }
+    cats
+}
+
 fn parse_vod_list(val: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodItem> {
     let Some(list) = val.get("list").and_then(|v| v.as_array()) else {
         return Vec::new();
@@ -1086,38 +1119,18 @@ fn build_cms_url(source: &SourceSite, query: &[(&str, &str)]) -> Result<String> 
     Ok(parsed.to_string())
 }
 
+/// 获取单个源首页推荐/最新列表及分类（支持 MacCMS JSON/XML 与 TVBox T4）
+pub async fn fetch_home_feed(client: &Client, source: &SourceSite, page: u32) -> Result<HomeFeed> {
+    let bundle = fetch_home_bundle(client, source, page).await?;
+    Ok(HomeFeed {
+        classes: bundle.classes,
+        list: bundle.items,
+    })
+}
+
 /// 获取单个源首页推荐/最新列表（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_home(client: &Client, source: &SourceSite, page: u32) -> Result<Vec<VodItem>> {
-    if source.is_spider() {
-        return Err(anyhow!(
-            "源「{}」为 {} 蜘蛛源，需接入对应本地运行组件后使用",
-            source.name,
-            source.source_type
-        ));
-    }
-    let page_str = page.max(1).to_string();
-    let req_url = if source.source_type == "tvbox_t4" {
-        build_cms_url(source, &[("pg", &page_str)])?
-    } else {
-        build_cms_url(source, &[("ac", "videolist"), ("pg", &page_str)])?
-    };
-    let start = Instant::now();
-    let body = client
-        .get(&req_url)
-        .header("User-Agent", TVBOX_USER_AGENT)
-        .timeout(Duration::from_secs(8))
-        .send()
-        .await?
-        .text()
-        .await?;
-    let latency = start.elapsed().as_millis() as u64;
-
-    if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
-        return Ok(parse_xml_vod_list(&body, source, latency));
-    }
-
-    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
-    Ok(parse_vod_list(&val, source, latency))
+    Ok(fetch_home_feed(client, source, page).await?.list)
 }
 
 /// 从 MacCMS / TVBox T4 / Spider 首页 JSON 的 `class` 数组提取分类列表
@@ -1173,7 +1186,7 @@ pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) 
 
     if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
         return Ok(HomeBundle {
-            classes: Vec::new(),
+            classes: parse_xml_vod_categories(&body),
             items: parse_xml_vod_list(&body, source, latency),
         });
     }

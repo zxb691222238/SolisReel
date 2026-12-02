@@ -1,4 +1,5 @@
 pub mod mpv_host;
+mod drive_login;
 mod runtime_host;
 mod sniffer;
 
@@ -8,9 +9,9 @@ use mpv_host::{download_latest_libmpv, EngineStatus, MpvHost};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
 use solis_core::{
-    cms, quark, AppSettings, FavoriteRecord, HistoryRecord, ImportSummary, LiveChannel, LiveSource,
-    ParseEndpoint, PlayerTelemetry, QuarkAccountInfo, QuarkDirResponse, SearchResponse, SolisCore,
-    SourceSite, VodDetail, VodItem,
+    cms, quark, AppSettings, FavoriteRecord, HistoryRecord, HomeFeed, ImportSummary, LiveChannel,
+    LiveSource, ParseEndpoint, PlayerTelemetry, QuarkAccountInfo, QuarkDirResponse, SearchResponse,
+    SolisCore, SourceSite, VodDetail, VodItem,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -550,11 +551,16 @@ async fn toggle_source(
 }
 
 #[tauri::command]
-async fn cms_home(
+async fn get_relay_base_url(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.core.relay.base_url())
+}
+
+#[tauri::command]
+async fn cms_home_feed(
     state: State<'_, AppState>,
     source_id: Option<String>,
     page: Option<u32>,
-) -> Result<Vec<VodItem>, String> {
+) -> Result<HomeFeed, String> {
     let sources = state.core.store.list_sources().await;
     let ordered = cms::sort_sources_by_health(&sources);
     let target = if let Some(sid) = source_id {
@@ -564,7 +570,10 @@ async fn cms_home(
     };
 
     let Some(src) = target else {
-        return Ok(Vec::new());
+        return Ok(HomeFeed {
+            classes: Vec::new(),
+            list: Vec::new(),
+        });
     };
     if src.is_spider() {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
@@ -577,11 +586,11 @@ async fn cms_home(
         state
             .core
             .spider
-            .fetch_home(&src, page.unwrap_or(1))
+            .fetch_home_feed(&src, page.unwrap_or(1))
             .await
             .map_err(|e| e.to_string())
     } else {
-        cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
+        cms::fetch_home_feed(&state.core.client, &src, page.unwrap_or(1))
             .await
             .map_err(|e| e.to_string())
     }
@@ -657,6 +666,16 @@ async fn cms_category(
             .map_err(|e| e.to_string())
     }
 }
+
+#[tauri::command]
+async fn cms_home(
+    state: State<'_, AppState>,
+    source_id: Option<String>,
+    page: Option<u32>,
+) -> Result<Vec<VodItem>, String> {
+    Ok(cms_home_feed(state, source_id, page).await?.list)
+}
+
 #[tauri::command]
 async fn cms_detail(
     state: State<'_, AppState>,
@@ -1189,15 +1208,14 @@ async fn get_drive_cookies(state: State<'_, AppState>) -> Result<HashMap<String,
     Ok(cookies)
 }
 
-#[tauri::command]
-async fn save_drive_cookie(
-    state: State<'_, AppState>,
-    provider: String,
-    cookie: String,
+async fn persist_drive_cookie(
+    core: &SolisCore,
+    provider: &str,
+    cookie: &str,
 ) -> Result<HashMap<String, String>, String> {
     let key = provider.trim().to_ascii_lowercase();
     let val = cookie.trim().to_string();
-    let mut settings = state.core.store.get_settings().await;
+    let mut settings = core.store.get_settings().await;
     if val.is_empty() {
         settings.drive_cookies.remove(&key);
     } else {
@@ -1206,17 +1224,71 @@ async fn save_drive_cookie(
     if key == "quark" {
         settings.quark_cookie = val;
     }
-    let updated = state
-        .core
+    let updated = core
         .store
         .save_settings(settings)
         .await
         .map_err(|e| e.to_string())?;
-    state
-        .core
-        .logs
+    core.logs
         .push("INFO", "drive", format!("updated cookie for {}", key));
     Ok(updated.drive_cookies)
+}
+
+#[tauri::command]
+async fn save_drive_cookie(
+    state: State<'_, AppState>,
+    provider: String,
+    cookie: String,
+) -> Result<HashMap<String, String>, String> {
+    persist_drive_cookie(&state.core, &provider, &cookie).await
+}
+
+#[tauri::command]
+async fn drive_qr_start(provider: String) -> Result<drive_login::QrStartResult, String> {
+    drive_login::start(&provider)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn drive_qr_poll(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<drive_login::QrPollResult, String> {
+    let res = drive_login::poll(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if res.status == "done" {
+        if let (Some(key), Some(val)) = (res.save_key.as_deref(), res.value.as_deref()) {
+            let _ = persist_drive_cookie(&state.core, key, val).await;
+        }
+    }
+    Ok(res)
+}
+
+fn collect_window_cookies(
+    win: &tauri::WebviewWindow,
+    primary_url: &tauri::Url,
+) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    let mut urls = vec![primary_url.clone()];
+    if let Ok(cur) = win.url() {
+        if cur != *primary_url {
+            urls.push(cur);
+        }
+    }
+    for u in urls {
+        if let Ok(list) = win.cookies_for_url(u) {
+            for c in list {
+                let name = c.name().trim();
+                let val = c.value().trim();
+                if !name.is_empty() && !val.is_empty() {
+                    map.insert(name.to_string(), val.to_string());
+                }
+            }
+        }
+    }
+    map
 }
 
 #[tauri::command]
@@ -1237,79 +1309,67 @@ async fn open_drive_login_window(
         return Ok(format!("已聚焦 {} 登录窗口", key));
     }
     let parsed = tauri::Url::parse(trimmed_url).map_err(|e| e.to_string())?;
-    let _win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(parsed.clone()))
-        .title(format!("{} 网盘登录 - 获取 Cookie", key.to_uppercase()))
+    let win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(parsed.clone()))
+        .title(format!("{} 网盘登录 - 登录成功后自动保存", key.to_uppercase()))
         .inner_size(1024.0, 720.0)
         .build()
         .map_err(|e| format!("打开登录窗口失败: {}", e))?;
-    let app_handle = app.clone();
-    let core = state.core.clone();
-    let key_clone = key.clone();
-    let label_clone = label.clone();
-    let url_clone = parsed.clone();
-    tokio::spawn(async move {
-        for _ in 0..180 {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let Some(w) = app_handle.get_webview_window(&label_clone) else {
-                break;
-            };
-            if let Ok(cookies) = w.cookies_for_url(url_clone.clone()) {
-                let cookie_str = cookies
-                    .iter()
-                    .map(|c| format!("{}={}", c.name(), c.value()))
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                let has_cookie = |name: &str| cookies.iter().any(|c| c.name() == name);
-                let logged_in = match key_clone.as_str() {
-                    "quark" | "uc" => {
-                        has_cookie("__pus") || has_cookie("b-user-id") || has_cookie("kps")
-                    }
-                    "baidu" => has_cookie("BDUSS"),
-                    "pan115" => has_cookie("UID"),
-                    "bilibili" => has_cookie("SESSDATA"),
-                    _ => {
-                        cookies
-                            .iter()
-                            .any(|c| c.name().to_ascii_lowercase().contains("token"))
-                            || (cookies.len() >= 3 && cookie_str.len() > 60)
-                    }
-                };
-                if logged_in && !cookie_str.is_empty() {
-                    let mut settings = core.store.get_settings().await;
-                    let prev = settings
-                        .drive_cookies
-                        .get(&key_clone)
-                        .cloned()
-                        .unwrap_or_default();
-                    if prev != cookie_str {
-                        settings
-                            .drive_cookies
-                            .insert(key_clone.clone(), cookie_str.clone());
-                        if key_clone == "quark" {
-                            settings.quark_cookie = cookie_str.clone();
-                        }
-                        if core.store.save_settings(settings).await.is_ok() {
-                            core.logs.push(
-                                "INFO",
-                                "drive",
-                                format!("auto-captured cookie for {}", key_clone),
-                            );
-                            let _ = tauri::Emitter::emit(
-                                &app_handle,
-                                "drive-cookie-updated",
-                                serde_json::json!({ "provider": key_clone }),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    });
     state
         .core
         .logs
         .push("INFO", "drive", format!("opened login window for {}", key));
-    Ok(format!("已打开 {} 登录窗口，登录后复制 Cookie 粘贴保存即可", key.to_uppercase()))
+
+    let baseline_keys: std::collections::HashSet<String> = collect_window_cookies(&win, &parsed)
+        .keys()
+        .cloned()
+        .collect();
+    let app_handle = app.clone();
+    let core = Arc::clone(&state.core);
+    let label_bg = label.clone();
+    let key_bg = key.clone();
+    let url_bg = parsed;
+    tauri::async_runtime::spawn(async move {
+        let required = drive_login::login_cookie_keys(&key_bg);
+        for _ in 0..200 {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            let Some(w) = app_handle.get_webview_window(&label_bg) else {
+                break;
+            };
+            let jar = collect_window_cookies(&w, &url_bg);
+            let logged_in = if !required.is_empty() {
+                required.iter().all(|k| jar.contains_key(*k))
+            } else {
+                jar.iter().any(|(k, v)| {
+                    if baseline_keys.contains(k) || v.len() < 8 {
+                        return false;
+                    }
+                    let lk = k.to_ascii_lowercase();
+                    lk.contains("token")
+                        || lk.contains("session")
+                        || lk.contains("sid")
+                        || lk.contains("uid")
+                        || lk.contains("auth")
+                })
+            };
+            if logged_in {
+                let cookie_str = jar
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                if persist_drive_cookie(&core, &key_bg, &cookie_str).await.is_ok() {
+                    let _ = app_handle.emit(
+                        "drive-cookie-updated",
+                        serde_json::json!({ "provider": key_bg }),
+                    );
+                    let _ = w.close();
+                }
+                break;
+            }
+        }
+    });
+
+    Ok(format!("已打开 {} 登录窗口，登录成功后将自动保存 Cookie", key.to_uppercase()))
 } 
 #[tauri::command]
 async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, String> {
@@ -1571,9 +1631,11 @@ async fn report_sniffed_url(
             remove_live,
             live_fetch_channels,
             list_parses,
+            get_relay_base_url,
+            cms_home_feed,
+            cms_home_bundle,
+            cms_category,
             cms_home,
-cms_home_bundle,
-cms_category,
             cms_detail,
             cms_search,
             pick_local_source_file,
@@ -1591,6 +1653,8 @@ cms_category,
             import_backup_json,
             get_drive_cookies,
             save_drive_cookie,
+            drive_qr_start,
+            drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
         ])
