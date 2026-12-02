@@ -17,6 +17,12 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Setup Java 17 & Maven
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Cache Cargo registry & target
         uses: actions/cache@v4
         with:
@@ -35,15 +41,13 @@ jobs:
       - name: Build spider-jvm-bridge.jar & stage runtimes
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "build\jvm-bridge", "dist\SolisReel\runtimes\jvm", "dist\SolisReel\runtimes\js", "dist\SolisReel\runtimes\python" | Out-Null
-          Get-ChildItem -Path "runtimes\jvm-bridge\src" -Recurse -Filter "*.java" | ForEach-Object { $_.FullName } | Set-Content -Path "sources.txt" -Encoding utf8
-          javac --release 17 -encoding UTF-8 -d build\jvm-bridge "@sources.txt"
-          if ($LASTEXITCODE -ne 0) {
-            javac -encoding UTF-8 -d build\jvm-bridge "@sources.txt"
-            if ($LASTEXITCODE -ne 0) { throw "javac failed" }
-          }
-          jar cfe dist\SolisReel\runtimes\jvm\spider-jvm-bridge.jar com.solisreel.bridge.BridgeServer -C build\jvm-bridge .
-          if ($LASTEXITCODE -ne 0) { throw "jar failed" }
+          New-Item -ItemType Directory -Force -Path "dist\SolisReel\runtimes\jvm\libs", "dist\SolisReel\runtimes\jvm\enjarify", "dist\SolisReel\runtimes\js", "dist\SolisReel\runtimes\python" | Out-Null
+          mvn -B -q -f runtimes/jvm-bridge/pom.xml -DskipTests compile jar:jar dependency:copy-dependencies "-DincludeScope=runtime" "-DoutputDirectory=target/libs"
+          if ($LASTEXITCODE -ne 0) { throw "mvn build jvm-bridge failed" }
+          Copy-Item "runtimes\jvm-bridge\target\spider-jvm-bridge.jar" "dist\SolisReel\runtimes\jvm\spider-jvm-bridge.jar" -Force
+          Copy-Item "runtimes\jvm-bridge\target\libs\*.jar" "dist\SolisReel\runtimes\jvm\libs\" -Force
+          Copy-Item "runtimes\jvm-bridge\enjarify_cli.py" "dist\SolisReel\runtimes\jvm\enjarify_cli.py" -Force
+          Copy-Item "runtimes\jvm-bridge\enjarify\*" "dist\SolisReel\runtimes\jvm\enjarify\" -Recurse -Force
           Copy-Item "runtimes\js\spider-js-bridge.mjs" "dist\SolisReel\runtimes\js\"
           Copy-Item "runtimes\python\spider_py_bridge.py" "dist\SolisReel\runtimes\python\"
 

@@ -71,15 +71,26 @@ impl RuntimeHost {
 
         let jvm_dir = runtimes_dir.join("jvm");
         std::fs::create_dir_all(&jvm_dir).context("create runtimes/jvm dir")?;
-        let target_jar = jvm_dir.join("spider-jvm-bridge.jar");
-        if !target_jar.is_file() {
-            if let Some(src_jar) = find_bundled_jvm_bridge_jar() {
+        if let Some(src_jar) = find_bundled_jvm_bridge_jar() {
+            let target_jar = jvm_dir.join("spider-jvm-bridge.jar");
+            if should_sync_file(&src_jar, &target_jar) {
                 if let Err(e) = std::fs::copy(&src_jar, &target_jar) {
                     self.logs.push(
                         "warn",
                         "runtime_host",
                         format!("copy {} failed: {e}", src_jar.display()),
                     );
+                }
+            }
+            if let Some(src_jvm_dir) = src_jar.parent() {
+                sync_file_if_changed(&src_jvm_dir.join("enjarify_cli.py"), &jvm_dir.join("enjarify_cli.py"));
+                sync_dir_recursive(&src_jvm_dir.join("libs"), &jvm_dir.join("libs"));
+                sync_dir_recursive(&src_jvm_dir.join("enjarify"), &jvm_dir.join("enjarify"));
+                if let Some(bundled_runtimes) = src_jvm_dir.parent() {
+                    let bundled_unidbg = bundled_runtimes.join("unidbg");
+                    if bundled_unidbg.is_dir() {
+                        sync_dir_recursive(&bundled_unidbg, &runtimes_dir.join("unidbg"));
+                    }
                 }
             }
         }
@@ -114,10 +125,38 @@ impl RuntimeHost {
                 let jar_path = resolve_jvm_bridge_jar(&runtimes_dir).ok_or_else(|| {
                     anyhow!("未找到 spider-jvm-bridge.jar，请确保便携版 runtimes/jvm/spider-jvm-bridge.jar 存在")
                 })?;
-                cmd.arg("-jar")
-                    .arg(jar_path)
+                let mut cp_entries = vec![jar_path.to_string_lossy().to_string()];
+                if let Some(jar_parent) = jar_path.parent() {
+                    let libs_dir = jar_parent.join("libs");
+                    if libs_dir.is_dir() {
+                        cp_entries.push(libs_dir.join("*").to_string_lossy().to_string());
+                    }
+                }
+                let runtime_libs = runtimes_dir.join("jvm").join("libs");
+                if runtime_libs.is_dir() {
+                    let entry = runtime_libs.join("*").to_string_lossy().to_string();
+                    if !cp_entries.contains(&entry) {
+                        cp_entries.push(entry);
+                    }
+                }
+                let unidbg_dir = runtimes_dir.join("unidbg");
+                if unidbg_dir.is_dir() {
+                    cp_entries.push(unidbg_dir.join("*").to_string_lossy().to_string());
+                }
+                let cp_sep = if cfg!(windows) { ";" } else { ":" };
+                let classpath = cp_entries.join(cp_sep);
+
+                cmd.arg("-Xverify:none")
+                    .arg("-cp")
+                    .arg(classpath)
+                    .arg("com.solisreel.bridge.BridgeServer")
                     .arg("--port")
                     .arg(port.to_string());
+
+                let py_portable = runtimes_dir.join("python").join("python.exe");
+                if py_portable.is_file() {
+                    cmd.env("SOLISREEL_PYTHON", py_portable);
+                }
 
                 let mut extra_paths: Vec<PathBuf> = Vec::new();
                 if let Some(jre_bin) = executable.parent() {
@@ -157,7 +196,8 @@ impl RuntimeHost {
             other => return Err(anyhow!("unsupported bridge runtime kind: {other}")),
         }
 
-        cmd.stdout(Stdio::piped())
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         #[cfg(windows)]
@@ -425,6 +465,48 @@ impl RuntimeHost {
 
                 Ok(format!("installed Python runtime at {}", py_dir.display()))
             }
+            "unidbg" => {
+                let unidbg_dir = runtimes_dir.join("unidbg");
+                tokio::fs::create_dir_all(&unidbg_dir).await?;
+                const UNIDBG_ARTIFACTS: &[&str] = &[
+                    "net/dongliu/apk-parser/2.6.10/apk-parser-2.6.10.jar",
+                    "com/github/zhkl0228/capstone/3.1.8/capstone-3.1.8.jar",
+                    "org/apache/commons/commons-collections4/4.5.0/commons-collections4-4.5.0.jar",
+                    "commons-io/commons-io/2.21.0/commons-io-2.21.0.jar",
+                    "com/github/zhkl0228/demumble/1.0.4/demumble-1.0.4.jar",
+                    "com/alibaba/fastjson/1.2.83/fastjson-1.2.83.jar",
+                    "net/java/dev/jna/jna/5.10.0/jna-5.10.0.jar",
+                    "com/github/zhkl0228/keystone/0.9.7/keystone-0.9.7.jar",
+                    "org/scijava/native-lib-loader/2.3.5/native-lib-loader-2.3.5.jar",
+                    "org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar",
+                    "com/github/zhkl0228/unidbg-android/0.9.9/unidbg-android-0.9.9.jar",
+                    "com/github/zhkl0228/unidbg-api/0.9.9/unidbg-api-0.9.9.jar",
+                    "com/github/zhkl0228/unidbg-dynarmic/0.9.9/unidbg-dynarmic-0.9.9.jar",
+                    "com/github/zhkl0228/unicorn/1.0.15/unicorn-1.0.15.jar",
+                ];
+                let mut downloaded = 0usize;
+                for rel in UNIDBG_ARTIFACTS {
+                    let filename = rel.rsplit('/').next().unwrap_or("dep.jar");
+                    let dest = unidbg_dir.join(filename);
+                    let tmp = unidbg_dir.join(format!("{filename}.part"));
+                    let aliyun_url = format!("https://maven.aliyun.com/repository/public/{rel}");
+                    let central_url = format!("https://repo1.maven.org/maven2/{rel}");
+                    if download_to_file(client, &aliyun_url, &tmp).await.is_err() {
+                        download_to_file(client, &central_url, &tmp)
+                            .await
+                            .with_context(|| format!("下载 {filename} 失败（阿里云与 Maven Central 均不可达）"))?;
+                    }
+                    if dest.exists() {
+                        let _ = tokio::fs::remove_file(&dest).await;
+                    }
+                    tokio::fs::rename(&tmp, &dest).await?;
+                    downloaded += 1;
+                }
+                Ok(format!(
+                    "已安装 {downloaded} 个 Unidbg 0.9.9 · Dynarmic 核心依赖到 {}",
+                    unidbg_dir.display()
+                ))
+            }
             other => Err(anyhow!("unsupported bridge runtime kind: {other}")),
         }
     }
@@ -667,6 +749,48 @@ fn resolve_jvm_bridge_jar(runtimes_dir: &Path) -> Option<PathBuf> {
         return Some(fallback);
     }
     None
+}
+
+fn should_sync_file(src: &Path, dst: &Path) -> bool {
+    if !src.is_file() {
+        return false;
+    }
+    let Ok(src_meta) = std::fs::metadata(src) else {
+        return false;
+    };
+    match std::fs::metadata(dst) {
+        Ok(dst_meta) => src_meta.len() != dst_meta.len(),
+        Err(_) => true,
+    }
+}
+
+fn sync_file_if_changed(src: &Path, dst: &Path) {
+    if should_sync_file(src, dst) {
+        if let Some(parent) = dst.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::copy(src, dst);
+    }
+}
+
+fn sync_dir_recursive(src: &Path, dst: &Path) {
+    let Ok(entries) = std::fs::read_dir(src) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(dst);
+    for entry in entries.flatten() {
+        let s_path = entry.path();
+        let d_path = dst.join(entry.file_name());
+        if s_path.is_dir() {
+            let name = entry.file_name();
+            if name == "__pycache__" {
+                continue;
+            }
+            sync_dir_recursive(&s_path, &d_path);
+        } else {
+            sync_file_if_changed(&s_path, &d_path);
+        }
+    }
 }
 
 fn find_file_recursive(root: &Path, filename: &str) -> Option<PathBuf> {

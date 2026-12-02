@@ -1,22 +1,59 @@
 package android.content;
 
+import android.content.pm.ApplicationInfo;
 import java.io.File;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Context {
+    private static final Map<String, SharedPreferences> PREFS = new ConcurrentHashMap<>();
+    private final ApplicationInfo applicationInfo = new ApplicationInfo();
+
     public Context getApplicationContext() {
         return this;
     }
 
+    public ApplicationInfo getApplicationInfo() {
+        if (applicationInfo.dataDir == null || applicationInfo.dataDir.isEmpty()) {
+            applicationInfo.dataDir = getFilesDir().getAbsolutePath();
+        }
+        return applicationInfo;
+    }
+
     public String getPackageName() {
-        return "com.solisreel.desktop";
+        return "com.github.tvbox.osc";
     }
 
     public File getCacheDir() {
-        return ensureDir(new File(System.getProperty("java.io.tmpdir"), "solisreel"));
+        return ensureDir(new File(System.getProperty("java.io.tmpdir"), "solisreel/cache"));
+    }
+
+    public File getCodeCacheDir() {
+        return getCacheDir();
     }
 
     public File getFilesDir() {
-        return ensureDir(new File(System.getProperty("java.io.tmpdir"), "solisreel"));
+        return ensureDir(new File(System.getProperty("java.io.tmpdir"), "solisreel/files"));
+    }
+
+    public File getExternalFilesDir(String type) {
+        return ensureDir(new File(getFilesDir(), type == null ? "ext" : type));
+    }
+
+    public SharedPreferences getSharedPreferences(String name, int mode) {
+        return PREFS.computeIfAbsent(name == null ? "default" : name, k -> new SharedPreferences.InMemory());
+    }
+
+    public ClassLoader getClassLoader() {
+        return Context.class.getClassLoader();
+    }
+
+    public Object getSystemService(String name) {
+        return null;
+    }
+
+    public int checkSelfPermission(String permission) {
+        return 0;
     }
 
     private static File ensureDir(File dir) {

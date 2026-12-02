@@ -975,16 +975,37 @@ async fn install_runtime_component(
         .install_runtime(&norm, &state.core.spider.runtimes_dir(), &state.core.client)
         .await
         .map_err(|e| e.to_string())?;
-    let final_msg = match state
-        .runtime_host
-        .start_runtime(&norm, &state.core.spider, &state.core.client)
-        .await
-    {
-        Ok(url) => {
-            set_runtime_autostart(&state.core.store, &norm, true).await;
-            format!("{msg}，并已自动启动 Bridge: {url}（后续启动软件将自动运行）")
+    let final_msg = if norm == "unidbg" {
+        let jvm_installed = state
+            .core
+            .spider
+            .inspect_components()
+            .into_iter()
+            .any(|c| c.kind == "jvm" && c.installed);
+        if jvm_installed {
+            match state
+                .runtime_host
+                .start_runtime("jvm", &state.core.spider, &state.core.client)
+                .await
+            {
+                Ok(url) => format!("{msg}，已自动重启 JVM Bridge ({url}) 使加固壳支持生效"),
+                Err(err) => format!("{msg}（自动重启 JVM 提示: {err}）"),
+            }
+        } else {
+            format!("{msg}，请确保已安装「JVM 运行时」即可自动启用")
         }
-        Err(err) => format!("{msg}（自动启动提示: {err}）"),
+    } else {
+        match state
+            .runtime_host
+            .start_runtime(&norm, &state.core.spider, &state.core.client)
+            .await
+        {
+            Ok(url) => {
+                set_runtime_autostart(&state.core.store, &norm, true).await;
+                format!("{msg}，并已自动启动 Bridge: {url}（后续启动软件将自动运行）")
+            }
+            Err(err) => format!("{msg}（自动启动提示: {err}）"),
+        }
     };
     let components = state.core.spider.inspect_components();
     Ok(serde_json::json!({ "message": final_msg, "components": components }))

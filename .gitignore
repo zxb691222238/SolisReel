@@ -8,6 +8,8 @@
 **/*.zip
 **/*.exe
 **/*.log
+**/__pycache__/
+*.pyc
 /solis_data/
 **/solis_data/
 portable.flag

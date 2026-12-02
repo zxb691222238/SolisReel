@@ -1,7 +1,11 @@
 package com.solisreel.bridge;
 
+import android.app.Application;
 import android.content.Context;
 import com.github.catvod.crawler.Spider;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -10,6 +14,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -17,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -133,23 +139,71 @@ public class BridgeServer {
             }
             File jvmJar = ensureJvmJar(new File(jarPath));
             URLClassLoader loader = LOADER_CACHE.get(jvmJar.getAbsolutePath());
+            Application appCtx = new Application();
             if (loader == null) {
                 loader = new URLClassLoader(
                         new URL[]{jvmJar.toURI().toURL()},
                         BridgeServer.class.getClassLoader()
                 );
                 LOADER_CACHE.put(jvmJar.getAbsolutePath(), loader);
+                initSpiderGlobals(loader, appCtx);
             }
             String simpleName = api.startsWith("csp_") ? api.substring(4) : api;
-            String className = simpleName.contains(".")
-                    ? simpleName
-                    : "com.github.catvod.spider." + simpleName;
-            Class<?> clazz = Class.forName(className, true, loader);
+            Class<?> clazz = resolveSpiderClass(loader, simpleName);
             Spider spider = (Spider) clazz.getDeclaredConstructor().newInstance();
             spider.siteKey = siteId;
-            spider.init(new Context(), ext);
+            spider.init(appCtx, ext);
             SPIDER_CACHE.put(cacheKey, spider);
             return spider;
+        }
+    }
+
+    private static void initSpiderGlobals(URLClassLoader loader, Context ctx) {
+        for (String initClsName : new String[]{"com.github.catvod.spider.InitOrigin", "com.github.catvod.spider.Init"}) {
+            try {
+                Class<?> initCls = Class.forName(initClsName, true, loader);
+                Method m = initCls.getMethod("init", Context.class);
+                m.invoke(null, ctx);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static Class<?> resolveSpiderClass(URLClassLoader loader, String simpleName) throws ClassNotFoundException {
+        if (!simpleName.contains(".") && simpleName.endsWith("Guard") && simpleName.length() > 5) {
+            String stripped = simpleName.substring(0, simpleName.length() - 5);
+            try {
+                return Class.forName("com.github.catvod.spider." + stripped, true, loader);
+            } catch (ClassNotFoundException ignored) {
+            }
+        }
+        String className = simpleName.contains(".")
+                ? simpleName
+                : "com.github.catvod.spider." + simpleName;
+        return Class.forName(className, true, loader);
+    }
+
+    private static boolean hasGuardEntries(File jarFile) {
+        try (ZipFile zip = new ZipFile(jarFile)) {
+            Enumeration<? extends ZipEntry> en = zip.entries();
+            while (en.hasMoreElements()) {
+                String name = en.nextElement().getName().toLowerCase();
+                if (name.endsWith(".guard") || name.contains("wexguard_") || name.endsWith(".so")) {
+                    return true;
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isUnidbgAvailable() {
+        try {
+            Class.forName("com.github.unidbg.AndroidEmulator", false, BridgeServer.class.getClassLoader());
+            return true;
+        } catch (Throwable t) {
+            return false;
         }
     }
 
@@ -166,10 +220,47 @@ public class BridgeServer {
             return jarFile;
         }
 
+        boolean guarded = hasGuardEntries(jarFile);
         String hash = sha256Hex(jarFile.getAbsolutePath() + ":" + jarFile.length() + ":" + jarFile.lastModified());
-        File cachedJar = new File(cacheDir, hash + ".jar");
+        File cachedJar = new File(cacheDir, hash + (guarded ? "_unpacked_v3.jar" : "_v3.jar"));
         if (cachedJar.exists() && cachedJar.length() > 0) {
             return cachedJar;
+        }
+
+        File dexSourceFile = jarFile;
+        if (guarded) {
+            if (!isUnidbgAvailable()) {
+                throw new IOException("未安装加固壳支持组件（Unidbg 0.9.9 · Dynarmic），请前往「设置 -> 蜘蛛组件」一键安装「加固壳支持」。");
+            }
+            File unpackedDex = new File(cacheDir, hash + "_unpacked.dex");
+            if (!unpackedDex.exists() || unpackedDex.length() == 0) {
+                Class<?> unpackerCls = Class.forName("com.solisreel.bridge.UnidbgGuardUnpacker", true, BridgeServer.class.getClassLoader());
+                Method unpackMethod = unpackerCls.getMethod("unpackToDex", File.class, File.class);
+                dexSourceFile = (File) unpackMethod.invoke(null, jarFile, unpackedDex);
+            } else {
+                dexSourceFile = unpackedDex;
+            }
+        }
+
+        File enjarifyCli = findEnjarifyCli();
+        String pythonExe = enjarifyCli != null ? findPythonExecutable() : null;
+        if (enjarifyCli != null && pythonExe != null) {
+            ProcessBuilder pb = new ProcessBuilder(
+                    pythonExe,
+                    enjarifyCli.getAbsolutePath(),
+                    "-f",
+                    "-o",
+                    cachedJar.getAbsolutePath(),
+                    dexSourceFile.getAbsolutePath()
+            );
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            String output = readAll(process.getInputStream());
+            int exitCode = process.waitFor();
+            if (exitCode == 0 && cachedJar.exists() && cachedJar.length() > 0) {
+                return cachedJar;
+            }
+            System.err.println("[BridgeServer] enjarify fallback to dex2jar (exit=" + exitCode + "): " + output);
         }
 
         String d2jCmd = findDex2JarCommand();
@@ -178,7 +269,7 @@ public class BridgeServer {
                 "-f",
                 "-o",
                 cachedJar.getAbsolutePath(),
-                jarFile.getAbsolutePath()
+                dexSourceFile.getAbsolutePath()
         );
         pb.redirectErrorStream(true);
         Process process = pb.start();
@@ -188,6 +279,77 @@ public class BridgeServer {
             throw new IOException("dex2jar failed (exit " + exitCode + "): " + output);
         }
         return cachedJar;
+    }
+
+    private static File getBridgeBaseDir() {
+        try {
+            File loc = new File(BridgeServer.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return loc.isFile() ? loc.getParentFile() : loc;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static File findEnjarifyCli() {
+        List<File> candidates = new ArrayList<>();
+        File baseDir = getBridgeBaseDir();
+        if (baseDir != null) {
+            candidates.add(new File(baseDir, "enjarify_cli.py"));
+            if (baseDir.getParentFile() != null) {
+                candidates.add(new File(baseDir.getParentFile(), "enjarify_cli.py"));
+            }
+        }
+        String envCli = System.getenv("SOLISREEL_ENJARIFY_CLI");
+        if (envCli != null && !envCli.trim().isEmpty()) {
+            candidates.add(new File(envCli.trim()));
+        }
+        candidates.add(new File("runtimes/jvm/enjarify_cli.py"));
+        candidates.add(new File("runtimes/jvm-bridge/enjarify_cli.py"));
+        for (File f : candidates) {
+            if (f.exists() && f.isFile()) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    private static String findPythonExecutable() {
+        List<String> explicit = new ArrayList<>();
+        String envPy = System.getenv("SOLISREEL_PYTHON");
+        if (envPy != null && !envPy.trim().isEmpty()) {
+            explicit.add(envPy.trim());
+        }
+        File baseDir = getBridgeBaseDir();
+        if (baseDir != null) {
+            if (baseDir.getParentFile() != null) {
+                explicit.add(new File(baseDir.getParentFile(), "python/python.exe").getAbsolutePath());
+                explicit.add(new File(baseDir.getParentFile(), "python/python3").getAbsolutePath());
+            }
+            explicit.add(new File(baseDir, "python/python.exe").getAbsolutePath());
+        }
+        for (String path : explicit) {
+            File f = new File(path);
+            if (f.exists() && f.isFile()) {
+                return f.getAbsolutePath();
+            }
+        }
+        boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        String[] names = isWindows ? new String[]{"python.exe", "python3.exe"} : new String[]{"python3", "python"};
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv != null) {
+            for (String dir : pathEnv.split(File.pathSeparator)) {
+                if (isWindows && dir.toLowerCase().contains("windowsapps")) {
+                    continue;
+                }
+                for (String name : names) {
+                    File f = new File(dir, name);
+                    if (f.exists() && f.isFile()) {
+                        return f.getAbsolutePath();
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static String findDex2JarCommand() throws IOException {
@@ -221,7 +383,8 @@ public class BridgeServer {
         switch (action) {
             case "home": {
                 boolean filter = asBoolean(params.get("filter"), true);
-                return spider.homeContent(filter);
+                String raw = spider.homeContent(filter);
+                return enrichHomeResult(spider, raw);
             }
             case "category": {
                 String tid = asString(params.get("tid"));
@@ -271,6 +434,61 @@ public class BridgeServer {
             }
             default:
                 throw new IllegalArgumentException("Unsupported action: " + action);
+        }
+    }
+
+    private static String enrichHomeResult(Spider spider, String rawHome) {
+        JsonObject root = tryParseJsonObject(rawHome);
+        if (root == null) {
+            root = new JsonObject();
+        }
+        JsonElement listEl = root.get("list");
+        boolean hasList = listEl != null && listEl.isJsonArray() && listEl.getAsJsonArray().size() > 0;
+        if (hasList) {
+            return root.toString();
+        }
+        try {
+            String hvRaw = spider.homeVideoContent();
+            JsonObject hvObj = tryParseJsonObject(hvRaw);
+            if (hvObj != null && hvObj.has("list") && hvObj.get("list").isJsonArray()
+                    && hvObj.getAsJsonArray("list").size() > 0) {
+                root.add("list", hvObj.get("list"));
+                return root.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            JsonElement clsEl = root.get("class");
+            if (clsEl != null && clsEl.isJsonArray()) {
+                JsonArray classes = clsEl.getAsJsonArray();
+                if (classes.size() > 0 && classes.get(0).isJsonObject()) {
+                    JsonObject firstCls = classes.get(0).getAsJsonObject();
+                    String tid = firstCls.has("type_id") ? firstCls.get("type_id").getAsString() : "";
+                    if (!tid.isEmpty()) {
+                        String catRaw = spider.categoryContent(tid, "1", false, new HashMap<>());
+                        JsonObject catObj = tryParseJsonObject(catRaw);
+                        if (catObj != null && catObj.has("list") && catObj.get("list").isJsonArray()
+                                && catObj.getAsJsonArray("list").size() > 0) {
+                            root.add("list", catObj.get("list"));
+                            return root.toString();
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return rawHome != null && !rawHome.trim().isEmpty() ? rawHome : root.toString();
+    }
+
+    private static JsonObject tryParseJsonObject(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            JsonElement el = com.google.gson.JsonParser.parseString(json.trim());
+            return el != null && el.isJsonObject() ? el.getAsJsonObject() : null;
+        } catch (Throwable t) {
+            return null;
         }
     }
 

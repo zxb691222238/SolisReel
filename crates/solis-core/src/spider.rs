@@ -125,7 +125,7 @@ impl SpiderRuntimeManager {
             ),
         ];
 
-        specs
+        let mut components: Vec<RuntimeComponentInfo> = specs
             .iter()
             .map(|(kind, name, exec_candidates, bridge_candidates)| {
                 let install_dir = self.runtimes_dir().join(kind);
@@ -159,7 +159,35 @@ impl SpiderRuntimeManager {
                     detail,
                 }
             })
-            .collect()
+            .collect();
+
+        let unidbg_dir = self.runtimes_dir().join("unidbg");
+        let core_jar = unidbg_dir.join("unidbg-android-0.9.9.jar");
+        let dynarmic_jar = unidbg_dir.join("unidbg-dynarmic-0.9.9.jar");
+        let unidbg_installed = core_jar.is_file() && dynarmic_jar.is_file();
+        let jvm_url = self.get_bridge("jvm");
+        let unidbg_running = unidbg_installed && jvm_url.is_some();
+        let unidbg_detail = if unidbg_installed {
+            if jvm_url.is_some() {
+                "ready (随 JVM 自动启用，支持 ARM 加固壳解包)".to_string()
+            } else {
+                "installed (随 JVM 自动启用)".to_string()
+            }
+        } else {
+            "not installed (点击「一键安装」后可运行 Guard/SO 加固源)".to_string()
+        };
+        components.push(RuntimeComponentInfo {
+            kind: "unidbg".to_string(),
+            name: "加固壳支持 (Unidbg 0.9.9 · Dynarmic)".to_string(),
+            installed: unidbg_installed,
+            running: unidbg_running,
+            bridge_url: if unidbg_running { jvm_url } else { None },
+            install_dir: unidbg_dir,
+            executable_path: unidbg_installed.then_some(core_jar),
+            detail: Some(unidbg_detail),
+        });
+
+        components
     }
 
     pub async fn ensure_jar_cached(&self, jar_url: &str, jar_md5: Option<&str>) -> Result<PathBuf> {
@@ -461,9 +489,12 @@ fn format_spider_failure(source: &SourceSite, jar_path: Option<&str>, raw_error:
     if source.source_type.trim() == "spider_jar" {
         if let Some(path) = jar_path {
             if let Some(guards) = detect_android_native_guard_jar(Path::new(path)) {
+                if raw_error.contains("加固壳支持") {
+                    return raw_error.to_string();
+                }
                 let joined = guards.join(", ");
                 return format!(
-                    "该爬虫源使用 Android 原生 ARM 加密壳（含 {joined}），Windows 桌面端 JVM 无法执行；请换用 TVBox T4 / MacCMS / JS / Python / 无原生壳的纯 Java 源，或在 Android 端使用。（底层错误: {raw_error}）"
+                    "该爬虫源使用 Android 原生 ARM 加密壳（含 {joined}），请前往「设置 -> 蜘蛛组件」一键安装「加固壳支持 (Unidbg 0.9.9 · Dynarmic)」后重试。（底层错误: {raw_error}）"
                 );
             }
         }
@@ -792,9 +823,13 @@ mod tests {
         std::fs::write(rt_dir.join("python/python.exe"), b"stub").unwrap();
         std::fs::write(rt_dir.join("python/spider_py_bridge.py"), b"stub").unwrap();
 
+        std::fs::create_dir_all(rt_dir.join("unidbg")).unwrap();
+        std::fs::write(rt_dir.join("unidbg/unidbg-android-0.9.9.jar"), b"stub").unwrap();
+        std::fs::write(rt_dir.join("unidbg/unidbg-dynarmic-0.9.9.jar"), b"stub").unwrap();
+
         let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
         let list = manager.inspect_components();
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.len(), 4);
         for item in &list {
             assert!(
                 item.installed,
@@ -927,7 +962,33 @@ mod tests {
         let err = manager.fetch_home(&src, 1).await.unwrap_err().to_string();
         assert!(err.contains("Android 原生 ARM 加密壳"), "unexpected err: {err}");
         assert!(err.contains("assets/wexguard_v8.so"), "unexpected err: {err}");
+        assert!(err.contains("加固壳支持"), "unexpected err: {err}");
         assert!(err.contains("InvocationTargetException"), "unexpected err: {err}");
+
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn test_inspect_components_includes_unidbg() {
+        let base_dir = std::env::temp_dir().join(format!("solis_spider_unidbg_comp_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        let unidbg_dir = base_dir.join("runtimes").join("unidbg");
+        std::fs::create_dir_all(&unidbg_dir).unwrap();
+
+        let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
+        let comps1 = manager.inspect_components();
+        assert_eq!(comps1.len(), 4);
+        let u1 = comps1.iter().find(|c| c.kind == "unidbg").expect("missing unidbg component");
+        assert!(!u1.installed);
+
+        std::fs::write(unidbg_dir.join("unidbg-android-0.9.9.jar"), b"jar1").unwrap();
+        std::fs::write(unidbg_dir.join("unidbg-dynarmic-0.9.9.jar"), b"jar2").unwrap();
+        manager.register_bridge("jvm", "http://127.0.0.1:12345".to_string());
+
+        let comps2 = manager.inspect_components();
+        let u2 = comps2.iter().find(|c| c.kind == "unidbg").expect("missing unidbg component");
+        assert!(u2.installed);
+        assert!(u2.running);
 
         let _ = std::fs::remove_dir_all(&base_dir);
     }
