@@ -1,5 +1,5 @@
 use crate::models::{
-    Episode, LiveChannel, LiveSource, ParseEndpoint, PlayRoute, ResolvedStream, SearchResponse,
+    Episode, HomeBundle, VodCategory, LiveChannel, LiveSource, ParseEndpoint, PlayRoute, ResolvedStream, SearchResponse,
     SourceHealth, SourceSite, VodDetail, VodItem,
 };
 use anyhow::{anyhow, Result};
@@ -1100,6 +1100,132 @@ pub async fn fetch_home(client: &Client, source: &SourceSite, page: u32) -> Resu
         build_cms_url(source, &[("pg", &page_str)])?
     } else {
         build_cms_url(source, &[("ac", "videolist"), ("pg", &page_str)])?
+    };
+    let start = Instant::now();
+    let body = client
+        .get(&req_url)
+        .header("User-Agent", TVBOX_USER_AGENT)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await?
+        .text()
+        .await?;
+    let latency = start.elapsed().as_millis() as u64;
+
+    if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
+        return Ok(parse_xml_vod_list(&body, source, latency));
+    }
+
+    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
+    Ok(parse_vod_list(&val, source, latency))
+}
+
+/// 从 MacCMS / TVBox T4 / Spider 首页 JSON 的 `class` 数组提取分类列表
+pub fn parse_vod_categories(val: &Value) -> Vec<VodCategory> {
+    let Some(arr) = val.get("class").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        let type_id = match item.get("type_id") {
+            Some(Value::String(s)) => s.trim().to_string(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        let type_name = item
+            .get("type_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !type_id.is_empty() && !type_name.is_empty() {
+            out.push(VodCategory { type_id, type_name });
+        }
+    }
+    out
+}
+
+/// 获取单个源首页分类标签与推荐列表（支持 MacCMS JSON/XML 与 TVBox T4）
+pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) -> Result<HomeBundle> {
+    if source.is_spider() {
+        return Err(anyhow!(
+            "源「{}」为 {} 蜘蛛源，需接入对应本地运行组件后使用",
+            source.name,
+            source.source_type
+        ));
+    }
+    let page_str = page.max(1).to_string();
+    let req_url = if source.source_type == "tvbox_t4" {
+        build_cms_url(source, &[("pg", &page_str)])?
+    } else {
+        build_cms_url(source, &[("ac", "videolist"), ("pg", &page_str)])?
+    };
+    let start = Instant::now();
+    let body = client
+        .get(&req_url)
+        .header("User-Agent", TVBOX_USER_AGENT)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await?
+        .text()
+        .await?;
+    let latency = start.elapsed().as_millis() as u64;
+
+    if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
+        return Ok(HomeBundle {
+            classes: Vec::new(),
+            items: parse_xml_vod_list(&body, source, latency),
+        });
+    }
+
+    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
+    let mut classes = parse_vod_categories(&val);
+    let items = parse_vod_list(&val, source, latency);
+
+    if classes.is_empty() && source.source_type != "tvbox_t4" {
+        if let Ok(list_url) = build_cms_url(source, &[("ac", "list"), ("pg", "1")]) {
+            if let Ok(resp) = client
+                .get(&list_url)
+                .header("User-Agent", TVBOX_USER_AGENT)
+                .timeout(Duration::from_secs(6))
+                .send()
+                .await
+            {
+                if let Ok(list_body) = resp.text().await {
+                    if !list_body.trim_start().starts_with('<') {
+                        if let Ok(list_val) =
+                            serde_json::from_str::<Value>(clean_json5(&list_body).trim())
+                        {
+                            classes = parse_vod_categories(&list_val);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(HomeBundle { classes, items })
+}
+
+/// 按分类拉取片单列表（支持 MacCMS JSON/XML 与 TVBox T4）
+pub async fn fetch_category(
+    client: &Client,
+    source: &SourceSite,
+    type_id: &str,
+    page: u32,
+) -> Result<Vec<VodItem>> {
+    if source.is_spider() {
+        return Err(anyhow!(
+            "源「{}」为 {} 蜘蛛源，需接入对应本地运行组件后使用",
+            source.name,
+            source.source_type
+        ));
+    }
+    let page_str = page.max(1).to_string();
+    let req_url = if source.source_type == "tvbox_t4" {
+        build_cms_url(source, &[("t", type_id), ("pg", &page_str)])?
+    } else {
+        build_cms_url(source, &[("ac", "videolist"), ("t", type_id), ("pg", &page_str)])?
     };
     let start = Instant::now();
     let body = client
