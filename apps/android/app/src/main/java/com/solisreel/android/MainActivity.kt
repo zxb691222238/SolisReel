@@ -84,6 +84,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -355,10 +356,28 @@ fun SolisMainApp(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showQuickSubDialog by remember { mutableStateOf(false) }
+    var quickSubName by remember { mutableStateOf("") }
+    var quickSubUrl by remember { mutableStateOf("") }
+    var importingQuickSub by remember { mutableStateOf(false) }
+    var homeRefreshTick by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            topBar = { TopAppBar(title = { Text("SolisReel 曜影") }) },
+            topBar = {
+                TopAppBar(
+                    title = { Text("SolisReel 曜影") },
+                    actions = {
+                        if (selectedTab == 0) {
+                            TextButton(onClick = { showQuickSubDialog = true }) {
+                                Text("+ 添加订阅")
+                            }
+                        }
+                    }
+                )
+            },
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
@@ -400,10 +419,12 @@ fun SolisMainApp(
                     .padding(innerPadding)
             ) {
                 when (selectedTab) {
-                    0 -> HomeScreen(
-                        posterColumns = posterColumns,
-                        onPlayVod = { session -> activePlayer = session }
-                    )
+                    0 -> key(homeRefreshTick) {
+                        HomeScreen(
+                            posterColumns = posterColumns,
+                            onPlayVod = { session -> activePlayer = session }
+                        )
+                    }
                     1 -> LiveScreen(
                         onPlayChannel = { channel ->
                             activePlayer = PlayerSession(
@@ -451,7 +472,92 @@ fun SolisMainApp(
             }
         }
 
-        activePlayer?.let { session ->
+        if (showQuickSubDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!importingQuickSub) showQuickSubDialog = false },
+            title = { Text("添加订阅") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = quickSubName,
+                        onValueChange = { quickSubName = it },
+                        label = { Text("订阅名称（可选）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = quickSubUrl,
+                        onValueChange = { quickSubUrl = it },
+                        label = { Text("订阅地址（TVBox 在线接口 / 多仓 / M3U / 本地路径）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !importingQuickSub && quickSubUrl.isNotBlank(),
+                    onClick = {
+                        val urlText = quickSubUrl.trim()
+                        val nameText = quickSubName.trim()
+                        scope.launch {
+                            importingQuickSub = true
+                            try {
+                                val res = withContext(Dispatchers.IO) {
+                                    SolisNative.call(
+                                        "import_subscription",
+                                        JSONObject().apply {
+                                            put("url", urlText)
+                                            if (nameText.isNotEmpty()) {
+                                                put("name", nameText)
+                                            }
+                                        }
+                                    ) as? JSONObject
+                                }
+                                val vodCount = res?.optInt(
+                                    "vodCount",
+                                    res.optInt("vod_count", res.optInt("source_count", 0))
+                                ) ?: 0
+                                val liveCount = res?.optInt(
+                                    "liveCount",
+                                    res.optInt("live_count", 0)
+                                ) ?: 0
+                                Toast.makeText(
+                                    context,
+                                    "导入成功：点播 " + vodCount + " / 直播 " + liveCount,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                quickSubName = ""
+                                quickSubUrl = ""
+                                showQuickSubDialog = false
+                                homeRefreshTick++
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "导入失败：" + (e.message ?: "未知错误"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } finally {
+                                importingQuickSub = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (importingQuickSub) "导入中..." else "导入")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !importingQuickSub,
+                    onClick = { showQuickSubDialog = false }
+                ) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    activePlayer?.let { session ->
             Media3PlayerOverlay(
                 session = session,
                 onClose = { activePlayer = null },
