@@ -44,6 +44,7 @@ struct SpiderInvokePayload<'a> {
     jar_path: Option<String>,
     base_url: Option<&'a str>,
     params: Value,
+    drive_cookies: HashMap<String, String>,
 }
 
 pub struct SpiderRuntimeManager {
@@ -51,6 +52,7 @@ pub struct SpiderRuntimeManager {
     client: Client,
     local_client: Client,
     endpoints: RwLock<HashMap<String, String>>,
+    drive_cookies: RwLock<HashMap<String, String>>,
 }
 
 impl SpiderRuntimeManager {
@@ -64,7 +66,21 @@ impl SpiderRuntimeManager {
             client,
             local_client,
             endpoints: RwLock::new(HashMap::new()),
+            drive_cookies: RwLock::new(HashMap::new()),
         }
+    }
+
+    pub fn set_drive_cookies(&self, cookies: HashMap<String, String>) {
+        if let Ok(mut map) = self.drive_cookies.write() {
+            *map = cookies;
+        }
+    }
+
+    pub fn get_drive_cookies(&self) -> HashMap<String, String> {
+        self.drive_cookies
+            .read()
+            .map(|map| map.clone())
+            .unwrap_or_default()
     }
 
     pub fn runtimes_dir(&self) -> PathBuf {
@@ -283,6 +299,7 @@ impl SpiderRuntimeManager {
             jar_path,
             base_url: source.base_url.as_deref(),
             params,
+            drive_cookies: self.get_drive_cookies(),
         };
 
         let endpoint = format!("{}/spider/invoke", bridge_base.trim_end_matches('/'));
