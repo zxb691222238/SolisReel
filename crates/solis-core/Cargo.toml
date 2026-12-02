@@ -6,9 +6,11 @@ license.workspace = true
 description = "Shared pure-Rust core business logic for SolisReel (CMS, Quark Netdisk, HTTP Range Relay, Local Store)"
 
 [dependencies]
+aes = "0.8"
 anyhow = "1"
 axum = { version = "0.7", features = ["http1", "tokio"] }
 bytes = "1"
+cbc = { version = "0.1", features = ["alloc"] }
 chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
