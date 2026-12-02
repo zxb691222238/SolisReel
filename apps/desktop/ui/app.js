@@ -51,7 +51,9 @@ const state = {
   autoNextTriggered: false,
   playbackStartedAt: 0,
   playbackSeenActive: false,
-  drawerOpen: true,
+  drawerOpen: false,
+  hudHideTimer: null,
+  hudLastMoveAt: 0,
   pickerGroup: '全部',
   pickerSearch: '',
   settingsGroup: '全部',
@@ -128,14 +130,43 @@ function enterPlayerVisualMode() {
   document.body.classList.toggle('player-embedded-active', isEmbedded);
   $('standalone-placeholder').classList.toggle('hidden', isEmbedded);
   switchView('player');
+  wakePlayerHud();
   syncViewportToNative();
   startTelemetryPolling();
 }
 
 function exitPlayerVisualMode() {
-  document.body.classList.remove('player-embedded-active', 'player-clean-hud');
+  clearPlayerHudTimer();
+  document.body.classList.remove('player-embedded-active', 'player-clean-hud', 'player-hud-hidden');
   stopTelemetryPolling();
   invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {});
+}
+
+function clearPlayerHudTimer() {
+  if (state.hudHideTimer) {
+    clearTimeout(state.hudHideTimer);
+    state.hudHideTimer = null;
+  }
+}
+
+function schedulePlayerHudAutoHide() {
+  clearPlayerHudTimer();
+  if (state.currentView !== 'player') return;
+  if (state.drawerOpen || state.seeking || document.body.classList.contains('player-clean-hud')) return;
+  state.hudHideTimer = setTimeout(() => {
+    if (state.currentView !== 'player' || state.drawerOpen || state.seeking) return;
+    document.body.classList.add('player-hud-hidden');
+    requestAnimationFrame(() => syncViewportToNative());
+  }, 5000);
+}
+
+function wakePlayerHud() {
+  const wasHidden = document.body.classList.contains('player-hud-hidden');
+  document.body.classList.remove('player-hud-hidden');
+  if (wasHidden) {
+    requestAnimationFrame(() => syncViewportToNative());
+  }
+  schedulePlayerHudAutoHide();
 }
 
 function syncViewportToNative() {
@@ -202,12 +233,24 @@ function syncSettingsForm() {
   $('drawer-vol-val').textContent = `${Math.round(s.default_volume ?? 100)}%`;
   $('drawer-interp-toggle').checked = s.interpolation_240hz;
   updateInterpChip(s.interpolation_240hz);
+  syncSpeedUi(s.default_speed ?? 1.0);
 }
 
 function updateInterpChip(enabled) {
   const chip = $('btn-quick-interp');
+  if (!chip) return;
   chip.classList.toggle('active', enabled);
-  chip.textContent = `240Hz 插值: ${enabled ? '开' : '关'}`;
+  chip.textContent = `240Hz:${enabled ? '开' : '关'}`;
+}
+
+function syncSpeedUi(speed) {
+  const spd = Number(speed || 1);
+  if ($('btn-bar-speed')) {
+    $('btn-bar-speed').textContent = `${spd.toFixed(2).replace(/\.?0+$/, '')}x`;
+  }
+  document.querySelectorAll('#drawer-speed-pills .pill-chip').forEach((b) => {
+    b.classList.toggle('active', Math.abs(Number(b.dataset.speed) - spd) < 0.02);
+  });
 }
 
 function getSourceTypeMeta(sourceType) {
@@ -586,6 +629,7 @@ function renderLiveChannels() {
 }
 
 function renderHeroBanner() {
+  if (!$('hero-banner')) return;
   const latest = state.history[0];
   if (!latest) {
     $('hero-badge').textContent = '4K 240Hz OLED · 运动平滑就绪';
@@ -1215,7 +1259,7 @@ function bindEvents() {
     $('mpv-progress-label').textContent = `${p.percent.toFixed(0)}% · ${p.message}`;
   });
 
-  $('btn-hero-play').addEventListener('click', () => {
+  $('btn-hero-play')?.addEventListener('click', () => {
     const latest = state.history[0];
     if (latest) {
       resumeHistoryRecord(latest);
@@ -1224,12 +1268,12 @@ function bindEvents() {
     }
   });
 
-  $('btn-hero-detail').addEventListener('click', () => {
+  $('btn-hero-detail')?.addEventListener('click', () => {
     const latest = state.history[0];
     if (latest) openVodDetail(latest.source_id, latest.vod_id);
   });
 
-  $('btn-hero-sources').addEventListener('click', () => switchView('settings'));
+  $('btn-hero-sources')?.addEventListener('click', () => switchView('settings'));
   $('home-source-select').addEventListener('change', () => {
     updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
     loadHomeGrid();
@@ -1312,6 +1356,50 @@ function bindEvents() {
   $('btn-quick-drawer').addEventListener('click', () => toggleDrawer());
   $('btn-close-drawer').addEventListener('click', () => toggleDrawer(false));
 
+  $('btn-toggle-telemetry')?.addEventListener('click', () => {
+    const cap = $('telemetry-capsule');
+    if (!cap) return;
+    const shown = cap.classList.toggle('hidden');
+    $('btn-toggle-telemetry').classList.toggle('active', !shown);
+    wakePlayerHud();
+    requestAnimationFrame(() => syncViewportToNative());
+  });
+
+  const openDrawerAndFocus = (focusId) => {
+    toggleDrawer(true);
+    setTimeout(() => $(focusId)?.focus(), 60);
+  };
+  $('btn-bar-sub')?.addEventListener('click', () => openDrawerAndFocus('drawer-sub-select'));
+  $('btn-bar-audio')?.addEventListener('click', () => openDrawerAndFocus('drawer-audio-select'));
+  $('btn-bar-intro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-intro'));
+  $('btn-bar-outro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-outro'));
+  $('btn-bar-fullscreen')?.addEventListener('click', () => {
+    invoke('window_toggle_fullscreen').catch(() => {});
+  });
+  $('player-video-canvas')?.addEventListener('dblclick', () => {
+    invoke('window_toggle_fullscreen').catch(() => {});
+  });
+  $('btn-bar-speed')?.addEventListener('click', async () => {
+    const presets = [1.0, 1.25, 1.5, 2.0, 0.75];
+    const cur = Number(state.settings?.default_speed || 1.0);
+    const idx = presets.findIndex((x) => Math.abs(x - cur) < 0.05);
+    const next = presets[(idx + 1) % presets.length];
+    const applied = await invoke('player_set_speed', { speed: next }).catch(() => next);
+    if (state.settings) state.settings.default_speed = applied;
+    syncSpeedUi(applied);
+    wakePlayerHud();
+  });
+
+  const vp = $('player-viewport');
+  vp?.addEventListener('mousemove', () => {
+    const now = Date.now();
+    if (now - state.hudLastMoveAt > 150) {
+      state.hudLastMoveAt = now;
+      wakePlayerHud();
+    }
+  });
+  vp?.addEventListener('mousedown', () => wakePlayerHud());
+
   $('btn-player-fullscreen').addEventListener('click', () => {
     invoke('window_toggle_fullscreen').catch(() => {});
   });
@@ -1360,9 +1448,9 @@ function bindEvents() {
   document.querySelectorAll('#drawer-speed-pills .pill-chip').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const spd = Number(btn.dataset.speed);
-      document.querySelectorAll('#drawer-speed-pills .pill-chip').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      await invoke('player_set_speed', { speed: spd }).catch(() => {});
+      const applied = await invoke('player_set_speed', { speed: spd }).catch(() => spd);
+      if (state.settings) state.settings.default_speed = applied;
+      syncSpeedUi(applied);
     });
   });
 
@@ -1441,6 +1529,7 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     if (state.currentView !== 'player') return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    wakePlayerHud();
     if (e.code === 'Space') {
       e.preventDefault();
       invoke('player_toggle_pause').catch(() => {});
@@ -1485,13 +1574,24 @@ function toggleCleanHud(force) {
     ? force
     : !document.body.classList.contains('player-clean-hud');
   document.body.classList.toggle('player-clean-hud', next);
-  if (next) showToast('已隐藏控制栏，按 H 或 Esc 恢复', 1800);
+  if (next) {
+    clearPlayerHudTimer();
+    showToast('已隐藏控制栏，按 H 或 Esc 恢复', 1800);
+  } else {
+    wakePlayerHud();
+  }
   requestAnimationFrame(() => syncViewportToNative());
 }
 
 function toggleDrawer(force) {
   state.drawerOpen = typeof force === 'boolean' ? force : !state.drawerOpen;
   $('player-drawer').classList.toggle('open', state.drawerOpen);
+  if (state.drawerOpen) {
+    clearPlayerHudTimer();
+    document.body.classList.remove('player-hud-hidden');
+  } else {
+    schedulePlayerHudAutoHide();
+  }
   requestAnimationFrame(() => syncViewportToNative());
 }
 function initStep3SettingsTools() {

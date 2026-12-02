@@ -121,26 +121,8 @@
         </div>
       </div>
 
-      <!-- 视图 A：首页（剧场级全宽继续观看大横幅 + 无边框 2:3 大圆角海报墙） -->
+      <!-- 视图 A：首页（紧凑搜索栏 + 站点切换 + 完整海报墙） -->
       <section id="view-home" class="view active"><form id="home-search-bar" class="home-search-bar" autocomplete="off"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg><input id="home-search-input" type="text" placeholder="搜索影视片名、演员，或粘贴直链播放..." autocomplete="off" /><button type="submit" class="btn-gold">搜索</button></form>
-        <div id="hero-banner" class="hero-banner">
-          <div id="hero-backdrop" class="hero-backdrop"></div>
-          <div class="hero-overlay"></div>
-          <div class="hero-content">
-            <div class="hero-badge" id="hero-badge">全分辨率 · 刷新率自适应渲染</div>
-            <h1 id="hero-title" class="hero-title">SolisReel 曜影影院</h1>
-            <p id="hero-meta" class="hero-meta">零撕裂 D3D11 + gpu-next 渲染 · 8MB 首段秒开 · 32MB 双片预读中继</p>
-            <div id="hero-progress-wrap" class="hero-progress hidden">
-              <div class="hero-progress-bar"><div id="hero-progress-fill" class="hero-progress-fill"></div></div>
-              <span id="hero-progress-text">00:00 / 00:00</span>
-            </div>
-            <div class="hero-actions">
-              <button id="btn-hero-play" class="btn-gold btn-lg">▶ 立即续播 / 4K 试映</button>
-              <button id="btn-hero-detail" class="btn-glass hidden">剧集详情</button>
-              <button id="btn-hero-sources" class="btn-glass">导入订阅源</button>
-            </div>
-          </div>
-        </div>
 
         <div class="section-header">
           <div class="section-title-group">
@@ -233,21 +215,24 @@
       <!-- 视图 F：播放页（三区无重叠布局：原生 HWND_TOP 视频舞台 + 底部控制栏 + 右侧毛玻璃抽屉） -->
       <section id="view-player" class="view player-view">
         <div id="player-viewport" class="player-viewport">
-          <!-- 顶部返回与片名条 -->
+          <!-- 顶部极简返回与片名条（5秒无操作自动隐藏） -->
           <div class="player-top-hud">
-            <button id="btn-player-back" class="btn-glass btn-sm">← 退出播放</button>
-            <div class="player-now-playing">
-              <span id="player-title-text" class="player-title-text">未加载视频</span>
-              <span id="player-episode-text" class="player-ep-text"></span>
+            <div class="player-top-left">
+              <button id="btn-player-back" class="hud-icon-btn" title="退出播放 [Esc]">←</button>
+              <div class="player-now-playing">
+                <span id="player-title-text" class="player-title-text">未加载视频</span>
+                <span id="player-episode-text" class="player-ep-text"></span>
+              </div>
             </div>
             <div class="player-top-right">
-              <button id="btn-clean-hud" class="btn-glass btn-sm" title="隐藏控制栏纯净观影 [H]">纯净画面 [H]</button>
-              <button id="btn-toggle-drawer" class="btn-glass btn-sm">播控抽屉 ☰</button>
-              <button id="btn-player-fullscreen" class="btn-glass btn-sm">全屏 [F]</button>
+              <button id="btn-toggle-telemetry" class="hud-icon-btn" title="显示/隐藏渲染遥测胶囊">参数</button>
+              <button id="btn-clean-hud" class="hud-icon-btn" title="锁定纯净画面 [H]">纯净 [H]</button>
+              <button id="btn-toggle-drawer" class="hud-icon-btn" title="选集与播控设置">设置 ☰</button>
+              <button id="btn-player-fullscreen" class="hud-icon-btn" title="全屏切换 [F]">⛶</button>
             </div>
           </div>
 
-          <!-- 中间主区：左侧原生视频舞台 + 右侧播控抽屉（互不遮挡） -->
+          <!-- 中间主区：原生视频舞台 + 右侧默认收起抽屉 -->
           <div class="player-middle-row">
             <div id="player-video-canvas" class="player-video-canvas">
               <div id="standalone-placeholder" class="standalone-placeholder hidden">
@@ -258,8 +243,8 @@
               </div>
             </div>
 
-            <!-- 右侧半透明毛玻璃播控抽屉 -->
-            <aside id="player-drawer" class="player-drawer open">
+            <!-- 右侧半透明毛玻璃播控抽屉（默认收起） -->
+            <aside id="player-drawer" class="player-drawer">
               <div class="drawer-header">
                 <span>极客播控台</span>
                 <button id="btn-close-drawer" class="icon-btn-sm">✕</button>
@@ -310,9 +295,9 @@
             </aside>
           </div>
 
-          <!-- 底部发烧级参数胶囊 + 播控栏 -->
+          <!-- 底部极简悬浮播控栏（5秒无操作自动隐藏） -->
           <div class="player-bottom-hud">
-            <div id="telemetry-capsule" class="telemetry-capsule">
+            <div id="telemetry-capsule" class="telemetry-capsule hidden">
               等待视频解码...
             </div>
 
@@ -324,20 +309,26 @@
 
             <div class="controls-row">
               <div class="controls-left">
-                <button id="btn-play-pause" class="ctrl-btn ctrl-primary" title="播放/暂停 [Space]">⏸</button>
-                <button id="btn-seek-back" class="ctrl-btn" title="后退 10 秒 [←]">-10s</button>
-                <button id="btn-seek-fwd" class="ctrl-btn" title="快进 10 秒 [→]">+10s</button>
-                <button id="btn-next-ep" class="ctrl-btn" title="下一集">⏭ 下一集</button>
-              </div>
-
-              <div class="controls-right">
+                <button id="btn-play-pause" class="hud-play-btn" title="播放/暂停 [Space]">⏸</button>
+                <button id="btn-seek-back" class="hud-text-btn" title="后退 10 秒 [←]">-10s</button>
+                <button id="btn-seek-fwd" class="hud-text-btn" title="快进 10 秒 [→]">+10s</button>
+                <button id="btn-next-ep" class="hud-text-btn" title="下一集">⏭ 下一集</button>
                 <div class="vol-group" title="原生音量 0%–200%">
-                  <button id="btn-mute" class="ctrl-btn">🔊</button>
+                  <button id="btn-mute" class="hud-text-btn">🔊</button>
                   <input id="volume-slider" type="range" min="0" max="200" step="1" value="100" class="vol-slider" />
                   <span id="volume-label" class="vol-label">100%</span>
                 </div>
-                <button id="btn-quick-interp" class="chip-btn active" title="一键开关 240Hz OLED 平滑插值">240Hz 插值: 开</button>
-                <button id="btn-quick-drawer" class="chip-btn">选集 · 倍速 · 音轨</button>
+              </div>
+
+              <div class="controls-right">
+                <button id="btn-bar-sub" class="hud-text-btn" title="切换字幕">字幕</button>
+                <button id="btn-bar-audio" class="hud-text-btn" title="切换音轨">音轨</button>
+                <button id="btn-bar-intro" class="hud-text-btn" title="设置片头跳过">片头</button>
+                <button id="btn-bar-outro" class="hud-text-btn" title="设置片尾跳过">片尾</button>
+                <button id="btn-quick-interp" class="hud-text-btn active" title="一键开关 240Hz OLED 平滑插值">240Hz:开</button>
+                <button id="btn-bar-speed" class="hud-text-btn" title="点击切换倍速">1.0x</button>
+                <button id="btn-quick-drawer" class="hud-text-btn" title="选集与更多设置">选集 · 设置</button>
+                <button id="btn-bar-fullscreen" class="hud-text-btn" title="全屏切换 [F]">⛶</button>
               </div>
             </div>
           </div>

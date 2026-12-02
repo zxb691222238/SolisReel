@@ -62,8 +62,14 @@ body.player-embedded-active #mpv-missing-banner {
 /* 纯净观影模式（按 H 键隐藏控制栏与抽屉，视频铺满全窗口） */
 body.player-clean-hud .player-top-hud,
 body.player-clean-hud .player-bottom-hud,
-body.player-clean-hud .player-drawer {
+body.player-clean-hud .player-drawer,
+body.player-hud-hidden .player-top-hud,
+body.player-hud-hidden .player-bottom-hud {
   display: none !important;
+}
+
+body.player-hud-hidden .player-viewport {
+  cursor: none;
 }
 
 #app-shell {
@@ -893,69 +899,100 @@ select optgroup {
 
 .player-top-hud {
   flex-shrink: 0;
-  height: 52px;
-  padding: 0 20px;
+  height: 46px;
+  padding: 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #0D0F16;
+  gap: 14px;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.96), rgba(10, 12, 18, 0.88));
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.player-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 .player-now-playing {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  flex-direction: column;
+  min-width: 0;
   color: #F3F5FA;
 }
 .player-title-text {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .player-ep-text {
-  font-size: 12px;
-  color: var(--accent-gold);
+  font-size: 11px;
+  color: rgba(243, 245, 250, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .player-top-right {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.hud-icon-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 5px 10px;
+  background: transparent;
+  color: rgba(243, 245, 250, 0.86);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.hud-icon-btn:hover,
+.hud-icon-btn.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
 .player-bottom-hud {
   flex-shrink: 0;
-  padding: 10px 20px 14px;
+  padding: 8px 18px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: #0D0F16;
+  gap: 6px;
+  background: linear-gradient(0deg, rgba(10, 12, 18, 0.96), rgba(10, 12, 18, 0.88));
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .telemetry-capsule {
   align-self: flex-start;
-  padding: 6px 14px;
+  padding: 4px 12px;
   border-radius: 999px;
-  background: rgba(12, 14, 21, 0.72);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 14, 21, 0.78);
   color: var(--accent-cyan);
   font-family: "Cascadia Code", "Consolas", monospace;
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.01em;
 }
 
 .seek-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .time-label {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: #D8DEEA;
-  min-width: 44px;
+  color: rgba(243, 245, 250, 0.82);
+  min-width: 42px;
 }
 .seek-slider {
   flex: 1;
-  accent-color: var(--accent-gold);
+  height: 4px;
+  accent-color: #ffffff;
   cursor: pointer;
 }
 
@@ -963,13 +1000,48 @@ select optgroup {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .controls-left, .controls-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.hud-play-btn {
+  border: none;
+  border-radius: 999px;
+  width: 30px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.hud-play-btn:hover {
+  background: var(--accent-gold);
+  color: #090A0E;
+}
+.hud-text-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: transparent;
+  color: rgba(243, 245, 250, 0.84);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.hud-text-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+.hud-text-btn.active {
+  color: var(--accent-cyan);
+  font-weight: 600;
 }
 .ctrl-btn {
   border: none;
@@ -993,10 +1065,10 @@ select optgroup {
 .vol-group {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 10px 2px 4px;
+  gap: 4px;
+  padding: 1px 8px 1px 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
 }
 .vol-slider {
   width: 96px;
