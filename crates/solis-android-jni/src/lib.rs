@@ -172,7 +172,7 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let lives = core.store.upsert_lives(bundle.lives).await?;
             let parses = core.store.upsert_parses(bundle.parses).await?;
             Ok(json!({
-                "source_count": source_count,
+         core.logs.push("info", "android.jni", format!("import_subscription ok: sources={} lives={} parses={} jar={} js={} py={}", source_count, live_count, parse_count, spider_jar_count, spider_js_count, spider_py_count));        "source_count": source_count,
                 "live_count": live_count,
                 "parse_count": parse_count,
                 "spider_jar_count": spider_jar_count,
@@ -207,7 +207,7 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         }
 
         "cms_home" => {
-            let source_id = opt_str(&payload, "source_id");
+            let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key"));
             let page = payload
                 .get("page")
                 .and_then(Value::as_u64)
@@ -233,7 +233,7 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             Ok(serde_json::to_value(home)?)
         }
         "cms_home_bundle" => {
-            let source_id = opt_str(&payload, "source_id");
+            let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key"));
 let page = payload.get("page").and_then(Value::as_u64).map(|p| p as u32).unwrap_or(1);
 let sources = cms::sort_sources_by_health(&core.store.list_sources().await);
 let src = if let Some(sid) = source_id {
@@ -252,7 +252,7 @@ cms::fetch_home_bundle(&core.client, &src, page).await?
 Ok(serde_json::to_value(bundle)?)
         }
         "cms_category" => {
-    let source_id = req_str(&payload, "source_id")?;
+    let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key")).ok_or_else(|| anyhow!("missing string field 'source_id'"))?;
     let type_id = opt_str(&payload, "type_id")
         .or_else(|| opt_str(&payload, "tid"))
         .ok_or_else(|| anyhow!("missing string field 'type_id'"))?
@@ -276,8 +276,8 @@ Ok(serde_json::to_value(bundle)?)
         }
         
         "cms_detail" => {
-            let source_id = req_str(&payload, "source_id")?;
-            let vod_id = req_str(&payload, "vod_id")?;
+            let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key")).ok_or_else(|| anyhow!("missing string field 'source_id'"))?;
+            let vod_id = opt_str(&payload, "vod_id").or_else(|| opt_str(&payload, "vodId")).ok_or_else(|| anyhow!("missing string field 'vod_id'"))?;
             let sources = core.store.list_sources().await;
             let src = sources
                 .into_iter()
@@ -288,7 +288,7 @@ Ok(serde_json::to_value(bundle)?)
             } else {
                 cms::fetch_detail(&core.client, &src, vod_id).await?
             };
-            Ok(serde_json::to_value(detail)?)
+          core.logs.push("info", "android.jni", format!("cms_detail ok: source={} vod_id={} spider={}", src.id, vod_id, src.is_spider()));   Ok(serde_json::to_value(detail)?)
         }
 
         "cms_search" => {
@@ -326,8 +326,8 @@ Ok(serde_json::to_value(bundle)?)
         }
 
         "resolve_play" => {
-            let source_id = opt_str(&payload, "source_id");
-            let route_name = opt_str(&payload, "route_name").unwrap_or("");
+            let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key"));
+            let route_name = opt_str(&payload, "route_name".or_else(|| opt_str(&payload, "flag"))).unwrap_or("");
             let url = req_str(&payload, "url")?;
             let sources = core.store.list_sources().await;
             let src = source_id.and_then(|sid| sources.iter().find(|s| s.id == sid));
@@ -363,7 +363,7 @@ Ok(serde_json::to_value(bundle)?)
                         headers.extend(resolved.headers);
                     }
                 }
-            }
+            }            core.logs.push("info", "android.jni", format!("resolve_play: source={} flag={} needs_sniff={} url={}", source_id.unwrap_or(""), route_name, needs_sniff, resolved_url));
 
             Ok(json!({
                 "url": resolved_url,
@@ -515,7 +515,7 @@ Ok(serde_json::to_value(bundle)?)
         "register_bridge" => {
             let kind = opt_str(&payload, "kind").or_else(|| opt_str(&payload, "runtime")).or_else(|| opt_str(&payload, "type")).map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing string field 'kind'/'runtime'/'type'"))?.to_ascii_lowercase();
             let endpoint = opt_str(&payload, "bridge_url").or_else(|| opt_str(&payload, "endpoint")).or_else(|| opt_str(&payload, "url")).map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing string field 'bridge_url'/'endpoint'/'url'"))?.to_string();
-            core.spider.register_bridge(&kind, endpoint);
+            core.spider.register_bridge(&kind, endpoint); core.logs.push("info", "android.jni", format!("register_bridge: kind={} endpoint={:?}", kind, endpoint));
             Ok(serde_json::to_value(core.spider.inspect_components())?)
         }
 
