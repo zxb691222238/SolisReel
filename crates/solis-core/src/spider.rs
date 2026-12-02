@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::cms::parse_play_routes;
-use crate::models::{PlayRoute, SourceHealth, SourceSite, VodDetail, VodItem};
+use crate::models::{PlayRoute, HomeBundle, SourceHealth, SourceSite, VodDetail, VodItem};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeComponentInfo {
@@ -336,6 +336,34 @@ impl SpiderRuntimeManager {
     pub async fn fetch_home(&self, source: &SourceSite, page: u32) -> Result<Vec<VodItem>> {
         let (body, latency_ms) = self
             .invoke(source, "home", json!({ "page": page }), None)
+            .await?;
+
+        Ok(extract_vod_items(&body, source, latency_ms))
+    }
+
+    pub async fn fetch_home_bundle(&self, source: &SourceSite, page: u32) -> Result<HomeBundle> {
+        let (body, latency_ms) = self
+            .invoke(source, "home", json!({ "page": page }), None)
+            .await?;
+
+        let classes = crate::cms::parse_vod_categories(&body);
+        let items = extract_vod_items(&body, source, latency_ms);
+        Ok(HomeBundle { classes, items })
+    }
+
+    pub async fn fetch_category(
+        &self,
+        source: &SourceSite,
+        type_id: &str,
+        page: u32,
+    ) -> Result<Vec<VodItem>> {
+        let (body, latency_ms) = self
+            .invoke(
+                source,
+                "category",
+                json!({ "tid": type_id, "pg": page.max(1) }),
+                None,
+            )
             .await?;
 
         Ok(extract_vod_items(&body, source, latency_ms))
