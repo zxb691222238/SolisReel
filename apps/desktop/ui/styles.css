@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-root: #090A0E;
   --bg-surface: #11131B;
   --bg-card: rgba(20, 23, 33, 0.72);
@@ -19,6 +20,7 @@
 }
 
 html[data-theme="light"] {
+  color-scheme: light;
   --bg-root: #F4F6F9;
   --bg-surface: #FFFFFF;
   --bg-card: rgba(255, 255, 255, 0.92);
@@ -627,6 +629,16 @@ html[data-theme="light"] .hero-overlay {
   background: var(--bg-elevated);
   color: var(--text-primary);
   font-size: 13px;
+}
+.pill-select {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+select,
+select option,
+select optgroup {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
 }
 .quark-cookie-row .input-pill {
   flex: 1;

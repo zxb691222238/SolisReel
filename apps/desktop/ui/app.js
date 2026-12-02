@@ -49,6 +49,8 @@ const state = {
   telemetryTimer: null,
   seeking: false,
   autoNextTriggered: false,
+  playbackStartedAt: 0,
+  playbackSeenActive: false,
   drawerOpen: true,
 };
 
@@ -208,6 +210,7 @@ async function refreshSources() {
   state.sources = await invoke('list_sources');
   state.lives = await invoke('list_lives').catch(() => []);
   const select = $('home-source-select');
+  const prevSelected = select.value;
   select.innerHTML = '';
   const enabledSources = state.sources.filter((s) => s.enabled);
   if (enabledSources.length === 0) {
@@ -222,6 +225,17 @@ async function refreshSources() {
       opt.textContent = `${s.name} (${s.avg_latency_ms}ms)`;
       select.appendChild(opt);
     });
+    if (prevSelected && enabledSources.some((s) => s.id === prevSelected)) {
+      select.value = prevSelected;
+    } else {
+      const preferred =
+        enabledSources.find((s) => s.source_type === 'maccms' || s.source_type === 'tvbox_t4')
+        || enabledSources.find((s) => s.searchable !== false && s.id !== 'push_agent')
+        || enabledSources[0];
+      if (preferred) {
+        select.value = preferred.id;
+      }
+    }
   }
 
   const listEl = $('sources-list');
@@ -560,6 +574,8 @@ async function playDetailEpisode(routeIdx, epIdx, startPos = 0) {
 async function startPlayback(req, episodeList = []) {
   try {
     state.autoNextTriggered = false;
+    state.playbackStartedAt = Date.now();
+    state.playbackSeenActive = false;
     state.playerContext = { req, episodeList };
 
     $('player-title-text').textContent = req.vod_name;
@@ -730,6 +746,8 @@ function renderQuarkList() {
 async function playQuarkItem(item, playlist, epIdx) {
   try {
     state.autoNextTriggered = false;
+    state.playbackStartedAt = Date.now();
+    state.playbackSeenActive = false;
     const req = {
       key: `quark:${item.fid}`,
       vod_id: item.fid,
@@ -874,10 +892,22 @@ function renderTelemetry(t) {
   syncTrackSelect('drawer-audio-select', t.audio_tracks, '音轨', t.current_aid);
   syncTrackSelect('drawer-sub-select', t.subtitle_tracks, '字幕', t.current_sid, true);
 
-  // 片尾跳过或 EOF 自动连播下一集
+  // 直播流禁止自动跳台；点播需确认已真正进入活跃播放或缓冲窗口已过后再响应片尾跳过/EOF连播
+  const isLive = state.playerContext?.req?.source_id === 'live';
+  if (!t.eof && (t.playing || t.time_pos > 0.5 || t.video_width > 0)) {
+    state.playbackSeenActive = true;
+  }
   const outro = Number($('drawer-skip-outro').value || 0);
   const nearOutro = outro > 0 && t.duration > outro + 10 && t.time_pos >= t.duration - outro;
-  if ((t.eof || nearOutro) && !state.autoNextTriggered && state.settings?.auto_next && state.playerContext?.episodeList?.length > 1) {
+  const readyForAutoNext =
+    !isLive && (state.playbackSeenActive || Date.now() - (state.playbackStartedAt || 0) > 4000);
+  if (
+    readyForAutoNext &&
+    (t.eof || nearOutro) &&
+    !state.autoNextTriggered &&
+    state.settings?.auto_next &&
+    state.playerContext?.episodeList?.length > 1
+  ) {
     state.autoNextTriggered = true;
     playNextEpisode();
   }

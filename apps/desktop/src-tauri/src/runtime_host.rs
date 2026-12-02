@@ -17,6 +17,7 @@ const PY_BRIDGE_SCRIPT: &str = include_str!("../../../../runtimes/python/spider_
 
 pub struct RuntimeHost {
     children: Mutex<HashMap<String, Child>>,
+    start_lock: Mutex<()>,
     logs: Arc<AppLogBuffer>,
 }
 
@@ -24,8 +25,35 @@ impl RuntimeHost {
     pub fn new(logs: Arc<AppLogBuffer>) -> Self {
         Self {
             children: Mutex::new(HashMap::new()),
+            start_lock: Mutex::new(()),
             logs,
         }
+    }
+
+    /// 若对应爬虫桥接尚未运行且本地组件已安装，则加锁后按需自动拉起。
+    pub async fn ensure_runtime_running(
+        &self,
+        kind: &str,
+        spider: &SpiderRuntimeManager,
+        client: &Client,
+    ) -> Result<String> {
+        if let Some(url) = spider.get_bridge(kind) {
+            return Ok(url);
+        }
+        let _guard = self.start_lock.lock().await;
+        if let Some(url) = spider.get_bridge(kind) {
+            return Ok(url);
+        }
+        let _ = self.ensure_bridge_scripts(&spider.runtimes_dir());
+        let installed = spider
+            .inspect_components()
+            .into_iter()
+            .find(|c| c.kind == kind)
+            .is_some_and(|c| c.installed);
+        if !installed {
+            return Err(anyhow!("未安装 {kind} 运行组件，请前往「设置 -> 蜘蛛组件」一键安装"));
+        }
+        self.start_runtime(kind, spider, client).await
     }
 
     pub fn ensure_bridge_scripts(&self, runtimes_dir: &Path) -> Result<()> {
@@ -88,17 +116,27 @@ impl RuntimeHost {
                     .arg(jar_path)
                     .arg("--port")
                     .arg(port.to_string());
+
+                let mut extra_paths: Vec<PathBuf> = Vec::new();
+                if let Some(jre_bin) = executable.parent() {
+                    extra_paths.push(jre_bin.to_path_buf());
+                    if let Some(jre_home) = jre_bin.parent() {
+                        cmd.env("JAVA_HOME", jre_home);
+                    }
+                }
                 let dex2jar_root = runtimes_dir.join("jvm").join("dex2jar");
                 if dex2jar_root.exists() {
                     if let Some(d2j_bat) = find_file_recursive(&dex2jar_root, "d2j-dex2jar.bat") {
                         if let Some(d2j_dir) = d2j_bat.parent() {
-                            let current_path = std::env::var_os("PATH").unwrap_or_default();
-                            let mut paths = vec![d2j_dir.to_path_buf()];
-                            paths.extend(std::env::split_paths(&current_path));
-                            if let Ok(joined) = std::env::join_paths(paths) {
-                                cmd.env("PATH", joined);
-                            }
+                            extra_paths.push(d2j_dir.to_path_buf());
                         }
+                    }
+                }
+                if !extra_paths.is_empty() {
+                    let current_path = std::env::var_os("PATH").unwrap_or_default();
+                    extra_paths.extend(std::env::split_paths(&current_path));
+                    if let Ok(joined) = std::env::join_paths(extra_paths) {
+                        cmd.env("PATH", joined);
                     }
                 }
             }
@@ -148,9 +186,14 @@ impl RuntimeHost {
         }
 
         let health_url = format!("{base_url}/health");
+        let health_client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap_or_else(|_| client.clone());
         let mut ready = false;
         for _ in 0..50 {
-            if let Ok(resp) = client.get(&health_url).send().await {
+            if let Ok(resp) = health_client.get(&health_url).send().await {
                 if resp.status().is_success() {
                     ready = true;
                     break;

@@ -49,14 +49,20 @@ struct SpiderInvokePayload<'a> {
 pub struct SpiderRuntimeManager {
     base_dir: PathBuf,
     client: Client,
+    local_client: Client,
     endpoints: RwLock<HashMap<String, String>>,
 }
 
 impl SpiderRuntimeManager {
     pub fn new(base_dir: PathBuf, client: Client) -> Self {
+        let local_client = Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| client.clone());
         Self {
             base_dir,
             client,
+            local_client,
             endpoints: RwLock::new(HashMap::new()),
         }
     }
@@ -236,6 +242,7 @@ impl SpiderRuntimeManager {
             None => None,
         };
 
+        let jar_path_str = jar_path.clone();
         let payload = SpiderInvokePayload {
             action,
             site_id: &source.id,
@@ -252,7 +259,12 @@ impl SpiderRuntimeManager {
 
         let endpoint = format!("{}/spider/invoke", bridge_base.trim_end_matches('/'));
         let started = Instant::now();
-        let mut req = self.client.post(&endpoint).json(&payload);
+        let http = if endpoint.contains("://127.0.0.1") || endpoint.contains("://localhost") {
+            &self.local_client
+        } else {
+            &self.client
+        };
+        let mut req = http.post(&endpoint).json(&payload);
         if let Some(dur) = timeout {
             req = req.timeout(dur);
         }
@@ -260,13 +272,21 @@ impl SpiderRuntimeManager {
         let resp = req
             .send()
             .await
-            .with_context(|| format!("failed to invoke spider bridge at {endpoint}"))?
-            .error_for_status()
-            .with_context(|| format!("spider bridge returned error status at {endpoint}"))?;
+            .with_context(|| format!("failed to invoke spider bridge at {endpoint}"))?;
+        let status = resp.status();
+        let raw_text = resp.text().await.unwrap_or_default();
 
-        let body: Value = resp
-            .json()
-            .await
+        if !status.is_success() {
+            let server_err = extract_bridge_error_message(&raw_text)
+                .unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(anyhow!(format_spider_failure(
+                source,
+                jar_path_str.as_deref(),
+                &server_err,
+            )));
+        }
+
+        let body: Value = serde_json::from_str(&raw_text)
             .context("failed to decode spider bridge JSON response")?;
         let latency_ms = started.elapsed().as_millis() as u64;
 
@@ -275,7 +295,11 @@ impl SpiderRuntimeManager {
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("spider bridge returned ok=false");
-            return Err(anyhow!(err_msg.to_string()));
+            return Err(anyhow!(format_spider_failure(
+                source,
+                jar_path_str.as_deref(),
+                err_msg,
+            )));
         }
 
         Ok((body, latency_ms))
@@ -414,6 +438,107 @@ impl SpiderRuntimeManager {
 fn is_http_url(url: &str) -> bool {
     url.split_once("://")
         .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+}
+
+fn extract_bridge_error_message(raw_text: &str) -> Option<String> {
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(msg) = val.get("error").and_then(Value::as_str) {
+            let clean = msg.trim();
+            if !clean.is_empty() {
+                return Some(clean.to_string());
+            }
+        }
+    }
+    let preview: String = trimmed.chars().take(300).collect();
+    Some(preview)
+}
+
+fn format_spider_failure(source: &SourceSite, jar_path: Option<&str>, raw_error: &str) -> String {
+    if source.source_type.trim() == "spider_jar" {
+        if let Some(path) = jar_path {
+            if let Some(guards) = detect_android_native_guard_jar(Path::new(path)) {
+                let joined = guards.join(", ");
+                return format!(
+                    "该爬虫源使用 Android 原生 ARM 加密壳（含 {joined}），Windows 桌面端 JVM 无法执行；请换用 TVBox T4 / MacCMS / JS / Python / 无原生壳的纯 Java 源，或在 Android 端使用。（底层错误: {raw_error}）"
+                );
+            }
+        }
+    }
+    raw_error.to_string()
+}
+
+/// 扫描 ZIP Central Directory 条目名，识别 Android 原生 `.so` / `.guard` 加密壳。
+pub fn detect_android_native_guard_jar(path: &Path) -> Option<Vec<String>> {
+    let bytes = std::fs::read(path).ok()?;
+    let entries = parse_zip_entry_names(&bytes);
+    let mut guards = Vec::new();
+    for name in entries {
+        let lower = name.to_ascii_lowercase();
+        let is_so = lower.ends_with(".so")
+            && (lower.starts_with("assets/")
+                || lower.starts_with("lib/")
+                || lower.contains("guard")
+                || lower.contains("dex"));
+        let is_guard = lower.ends_with(".guard");
+        if (is_so || is_guard) && !guards.contains(&name) {
+            guards.push(name);
+            if guards.len() >= 4 {
+                break;
+            }
+        }
+    }
+    (!guards.is_empty()).then_some(guards)
+}
+
+fn parse_zip_entry_names(bytes: &[u8]) -> Vec<String> {
+    if bytes.len() < 22 {
+        return Vec::new();
+    }
+    let min_eocd = bytes.len().saturating_sub(65_557);
+    let mut eocd_pos = None;
+    let mut i = bytes.len() - 22;
+    loop {
+        if bytes[i..].starts_with(b"PK\x05\x06") {
+            eocd_pos = Some(i);
+            break;
+        }
+        if i <= min_eocd {
+            break;
+        }
+        i -= 1;
+    }
+
+    let mut names = Vec::new();
+    if let Some(pos) = eocd_pos {
+        let cd_size = u32::from_le_bytes(bytes[pos + 12..pos + 16].try_into().unwrap_or([0; 4])) as usize;
+        let cd_offset = u32::from_le_bytes(bytes[pos + 16..pos + 20].try_into().unwrap_or([0; 4])) as usize;
+        if cd_offset < pos && cd_offset.saturating_add(cd_size) <= pos {
+            let mut cur = cd_offset;
+            let end = cd_offset + cd_size;
+            while cur + 46 <= end {
+                if !bytes[cur..].starts_with(b"PK\x01\x02") {
+                    break;
+                }
+                let name_len = u16::from_le_bytes([bytes[cur + 28], bytes[cur + 29]]) as usize;
+                let extra_len = u16::from_le_bytes([bytes[cur + 30], bytes[cur + 31]]) as usize;
+                let comment_len = u16::from_le_bytes([bytes[cur + 32], bytes[cur + 33]]) as usize;
+                let header_end = cur + 46 + name_len;
+                if header_end > end {
+                    break;
+                }
+                if let Ok(name) = std::str::from_utf8(&bytes[cur + 46..header_end]) {
+                    names.push(name.to_string());
+                }
+                cur = header_end + extra_len + comment_len;
+            }
+            return names;
+        }
+    }
+    names
 }
 
 fn find_first_existing(dir: &Path, candidates: &[&str]) -> Option<PathBuf> {
@@ -677,6 +802,132 @@ mod tests {
                 item.kind, item.detail
             );
         }
+
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    fn build_test_zip(entry_names: &[&str]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut cd = Vec::new();
+        for name in entry_names {
+            let local_offset = out.len() as u32;
+            let name_bytes = name.as_bytes();
+            let name_len = name_bytes.len() as u16;
+            // Local file header (empty stored file)
+            out.extend_from_slice(b"PK\x03\x04");
+            out.extend_from_slice(&20u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&name_len.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(name_bytes);
+
+            // Central directory header
+            cd.extend_from_slice(b"PK\x01\x02");
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&name_len.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&local_offset.to_le_bytes());
+            cd.extend_from_slice(name_bytes);
+        }
+        let cd_offset = out.len() as u32;
+        let cd_size = cd.len() as u32;
+        let count = entry_names.len() as u16;
+        out.extend_from_slice(&cd);
+        // End of central directory record
+        out.extend_from_slice(b"PK\x05\x06");
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    #[tokio::test]
+    async fn test_spider_invoke_surfaces_http_500_error_body() {
+        let app = Router::new().route(
+            "/spider/invoke",
+            post(|| async {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "boom detail" })),
+                )
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let temp_dir = std::env::temp_dir().join(format!("solis_spider_err500_{}", std::process::id()));
+        let manager = SpiderRuntimeManager::new(temp_dir, Client::new());
+        manager.register_bridge("jvm", format!("{}://{addr}", "http"));
+
+        let err = manager
+            .fetch_home(&sample_source(), 1)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("boom detail"), "unexpected err: {err}");
+    }
+
+    #[tokio::test]
+    async fn test_detect_android_native_guard_jar() {
+        let base_dir = std::env::temp_dir().join(format!("solis_spider_guard_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        std::fs::create_dir_all(&base_dir).unwrap();
+        let zip_path = base_dir.join("guarded.jar");
+        let zip_bytes = build_test_zip(&["classes.dex", "assets/wexguard_v8.so", "assets/wex.guard"]);
+        std::fs::write(&zip_path, zip_bytes).unwrap();
+
+        let detected = detect_android_native_guard_jar(&zip_path).expect("should detect .so guard");
+        assert!(detected.iter().any(|n| n == "assets/wexguard_v8.so"));
+
+        let app = Router::new().route(
+            "/spider/invoke",
+            post(|| async {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "InvocationTargetException" })),
+                )
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
+        manager.register_bridge("jvm", format!("{}://{addr}", "http"));
+        let mut src = sample_source();
+        src.jar_url = Some(zip_path.to_string_lossy().to_string());
+
+        let err = manager.fetch_home(&src, 1).await.unwrap_err().to_string();
+        assert!(err.contains("Android 原生 ARM 加密壳"), "unexpected err: {err}");
+        assert!(err.contains("assets/wexguard_v8.so"), "unexpected err: {err}");
+        assert!(err.contains("InvocationTargetException"), "unexpected err: {err}");
 
         let _ = std::fs::remove_dir_all(&base_dir);
     }

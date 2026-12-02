@@ -99,9 +99,25 @@ public class BridgeServer {
             }
             sendJson(exchange, 200, result);
         } catch (Throwable t) {
-            String msg = t.getMessage() != null ? t.getMessage() : t.getClass().getName();
-            sendJson(exchange, 500, "{\"error\":\"" + escapeJson(msg) + "\"}");
+            Throwable root = unwrapThrowable(t);
+            String msg = root.getMessage();
+            String full = (msg != null && !msg.isEmpty())
+                    ? root.getClass().getName() + ": " + msg
+                    : root.getClass().getName();
+            sendJson(exchange, 500, "{\"error\":\"" + escapeJson(full) + "\"}");
         }
+    }
+
+    private static Throwable unwrapThrowable(Throwable t) {
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && cur.getCause() != null && depth < 8
+                && (cur instanceof java.lang.reflect.InvocationTargetException
+                || cur instanceof ExceptionInInitializerError)) {
+            cur = cur.getCause();
+            depth++;
+        }
+        return cur != null ? cur : t;
     }
 
     private static Spider getOrCreateSpider(String siteId, String jarPath, String api, String ext) throws Exception {

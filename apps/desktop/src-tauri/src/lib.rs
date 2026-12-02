@@ -180,13 +180,20 @@ async fn player_play(
                     }
                 }
             }
-            else if src.is_spider() {if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
+            else if src.is_spider() {
+                if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+                    let _ = state
+                        .runtime_host
+                        .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                        .await;
+                }
+                if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
                     if resolved.needs_sniff && (resolved.url.starts_with("http://") || resolved.url.starts_with("https://")) {
                         if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &resolved.url, 12).await {
                             req.url = sniffed.url;
                             for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
                         }
-                        } else {
+                    } else {
                         req.url = resolved.url;
                     }
                     for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); }
@@ -560,6 +567,13 @@ async fn cms_home(
         return Ok(Vec::new());
     };
     if src.is_spider() {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            state
+                .runtime_host
+                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         state
             .core
             .spider
@@ -570,7 +584,7 @@ async fn cms_home(
         cms::fetch_home(&state.core.client, &src, page.unwrap_or(1))
             .await
             .map_err(|e| e.to_string())
-    }        
+    }
 }
 
 #[tauri::command]
@@ -584,9 +598,25 @@ async fn cms_detail(
         .into_iter()
         .find(|s| s.id == source_id)
         .ok_or_else(|| format!("未找到源 {}", source_id))?;
-    if src.is_spider() { state.core.spider.fetch_detail(&src, &vod_id).await.map_err(|e| e.to_string()) } else { cms::fetch_detail(&state.core.client, &src, &vod_id)
-        .await
-        .map_err(|e| e.to_string()) }
+    if src.is_spider() {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            state
+                .runtime_host
+                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        state
+            .core
+            .spider
+            .fetch_detail(&src, &vod_id)
+            .await
+            .map_err(|e| e.to_string())
+    } else {
+        cms::fetch_detail(&state.core.client, &src, &vod_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -605,9 +635,23 @@ async fn cms_search(
     .await;
     for src in sources.iter().filter(|s| s.enabled && s.searchable && s.is_spider()) {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
-            if state.core.spider.get_bridge(kind).is_some() {
-               let (s_items, s_health) = state.core.spider.search_single(src, &keyword, settings.search_timeout_secs).await;
-              res.items.extend(s_items); res.sources.push(s_health); } } } res.items.sort_by_key(|item| item.latency_ms);  
+            if state
+                .runtime_host
+                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                .await
+                .is_ok()
+            {
+                let (s_items, s_health) = state
+                    .core
+                    .spider
+                    .search_single(src, &keyword, settings.search_timeout_secs)
+                    .await;
+                res.items.extend(s_items);
+                res.sources.push(s_health);
+            }
+        }
+    }
+    res.items.sort_by_key(|item| item.latency_ms);  
     let metrics: Vec<(String, u64, bool)> = res
         .sources
         .iter()
