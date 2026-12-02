@@ -156,8 +156,8 @@ pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeCall(
 async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result<Value> {
     match method {
         "import_subscription" => {
-            let input = req_str(&payload, "input")?.to_string();
-            let custom_name = opt_str(&payload, "custom_name").map(str::to_string);
+            let input = opt_str(&payload, "input").or_else(|| opt_str(&payload, "url")).ok_or_else(|| anyhow!("missing string field 'input'/'url'"))?.to_string();
+            let custom_name = opt_str(&payload, "custom_name").or_else(|| opt_str(&payload, "name")).map(str::to_string);
             let bundle =
                 cms::import_subscription_bundle(&core.client, &input, custom_name.as_deref())
                     .await?;
@@ -429,8 +429,8 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         }
 
         "save_drive_cookie" => {
-            let provider = req_str(&payload, "provider")?;
-            let cookie = req_str(&payload, "cookie")?;
+            let provider = opt_str(&payload, "provider").or_else(|| opt_str(&payload, "drive")).ok_or_else(|| anyhow!("missing string field 'provider'/'drive'"))?;
+            let cookie = opt_str(&payload, "cookie").or_else(|| opt_str(&payload, "token")).ok_or_else(|| anyhow!("missing string field 'cookie'/'token'"))?;
             let mut settings = core.store.get_settings().await;
             settings.drive_cookies.insert(provider.to_string(), cookie.to_string());
             if provider == "quark" {
