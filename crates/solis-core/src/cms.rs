@@ -824,6 +824,7 @@ let base = url::Url::from_file_path(&path).ok().map(|u| u.to_string());
 return parse_subscription_bundle_with_base(&content, base.as_deref());
 }
 }
+    }
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
         return Err(anyhow!("订阅地址必须以 http:// 或 https:// 开头"));
     }
