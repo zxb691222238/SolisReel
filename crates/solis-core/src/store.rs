@@ -122,7 +122,10 @@ impl LocalStore {
                 existing.jar_md5 = src.jar_md5;
                 existing.searchable = src.searchable;
                 existing.quick_search = src.quick_search;
-                existing.base_url = src.base_url;
+                existing.base_url = src.base_url; 
+                if src.group_name.is_some() {
+                    existing.group_name = src.group_name.clone();
+                }
             } else {
                 let mut item = src;
                 item.api = normalized_api;
@@ -148,7 +151,26 @@ impl LocalStore {
         self.flush_locked(&guard).await?;
         Ok(guard.sources.clone())
     }
-
+    pub async fn rename_source_group(&self, old_group: &str, new_group: &str) -> Result<Vec<SourceSite>> {
+        let mut guard = self.data.write().await;
+        let next_group = new_group.trim().to_string();
+        for s in guard.sources.iter_mut() {
+            if s.group_name.as_deref().unwrap_or("默认分组") == old_group {
+              s.group_name = Some(next_group.clone());
+            }
+        }
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+    pub async fn remove_source_group(&self, group_name: &str) -> Result<Vec<SourceSite>> {
+        let mut guard = self.data.write().await;
+        guard.sources.retain(|s| s.group_name.as_deref().unwrap_or("默认分组") != group_name);
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+    pub async fn set_source_enabled(&self, id: &str, enabled: bool) -> Result<Vec<SourceSite>> {
+        self.toggle_source(id, enabled).await
+    }
     pub async fn record_source_results(&self, results: &[(String, u64, bool)]) -> Result<()> {
         let mut guard = self.data.write().await;
         let now = Utc::now().timestamp();
