@@ -39,6 +39,21 @@ impl RuntimeHost {
         std::fs::write(py_dir.join("spider_py_bridge.py"), PY_BRIDGE_SCRIPT)
             .context("write spider_py_bridge.py")?;
 
+        let jvm_dir = runtimes_dir.join("jvm");
+        std::fs::create_dir_all(&jvm_dir).context("create runtimes/jvm dir")?;
+        let target_jar = jvm_dir.join("spider-jvm-bridge.jar");
+        if !target_jar.is_file() {
+            if let Some(src_jar) = find_bundled_jvm_bridge_jar() {
+                if let Err(e) = std::fs::copy(&src_jar, &target_jar) {
+                    self.logs.push(
+                        "warn",
+                        "runtime_host",
+                        format!("copy {} failed: {e}", src_jar.display()),
+                    );
+                }
+            }
+        }
+
         Ok(())
     }
 
@@ -66,7 +81,9 @@ impl RuntimeHost {
         let mut cmd = Command::new(&executable);
         match kind {
             "jvm" | "java" => {
-                let jar_path = runtimes_dir.join("java").join("spider-jvm-bridge.jar");
+                let jar_path = resolve_jvm_bridge_jar(&runtimes_dir).ok_or_else(|| {
+                    anyhow!("未找到 spider-jvm-bridge.jar，请确保便携版 runtimes/jvm/spider-jvm-bridge.jar 存在")
+                })?;
                 cmd.arg("-jar")
                     .arg(jar_path)
                     .arg("--port")
@@ -179,10 +196,14 @@ fn find_runtime_executable(kind: &str, runtimes_dir: &Path) -> Result<PathBuf> {
     let (portable_candidates, system_candidates): (Vec<PathBuf>, &[&str]) = match kind {
         "jvm" | "java" => (
             vec![
-                runtimes_dir.join("java").join("bin").join("java.exe"),
-                runtimes_dir.join("java").join("bin").join("java"),
+                runtimes_dir.join("jvm").join("jre").join("bin").join("java.exe"),
+                runtimes_dir.join("jvm").join("jre").join("bin").join("java"),
                 runtimes_dir.join("jvm").join("bin").join("java.exe"),
                 runtimes_dir.join("jvm").join("bin").join("java"),
+                runtimes_dir.join("java").join("jre").join("bin").join("java.exe"),
+                runtimes_dir.join("java").join("jre").join("bin").join("java"),
+                runtimes_dir.join("java").join("bin").join("java.exe"),
+                runtimes_dir.join("java").join("bin").join("java"),
             ],
             &["java"],
         ),
@@ -250,6 +271,7 @@ impl RuntimeHost {
         match kind {
             "jvm" => {
                 let jvm_dir = runtimes_dir.join("jvm");
+                tokio::fs::create_dir_all(&jvm_dir).await?;
                 let jre_zip = jvm_dir.join("_jre.zip");
                 let jre_tmp = jvm_dir.join("_jre_tmp");
                 let jre_dest = jvm_dir.join("jre");
@@ -298,6 +320,7 @@ impl RuntimeHost {
                     }
                 }
 
+                let _ = self.ensure_bridge_scripts(runtimes_dir);
                 Ok(format!("installed JVM runtime (JRE 17) at {}", jre_dest.display()))
             }
             "js" => {
@@ -463,6 +486,36 @@ async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+fn find_bundled_jvm_bridge_jar() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("runtimes").join("jvm").join("spider-jvm-bridge.jar"));
+            candidates.push(dir.join("spider-jvm-bridge.jar"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("runtimes").join("jvm").join("spider-jvm-bridge.jar"));
+        candidates.push(cwd.join("spider-jvm-bridge.jar"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn resolve_jvm_bridge_jar(runtimes_dir: &Path) -> Option<PathBuf> {
+    let primary = runtimes_dir.join("jvm").join("spider-jvm-bridge.jar");
+    if primary.is_file() {
+        return Some(primary);
+    }
+    if let Some(bundled) = find_bundled_jvm_bridge_jar() {
+        return Some(bundled);
+    }
+    let fallback = runtimes_dir.join("java").join("spider-jvm-bridge.jar");
+    if fallback.is_file() {
+        return Some(fallback);
+    }
+    None
 }
 
 fn find_file_recursive(root: &Path, filename: &str) -> Option<PathBuf> {

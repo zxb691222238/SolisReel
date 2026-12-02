@@ -868,8 +868,46 @@ async fn start_runtime_component(state: State<'_, AppState>, kind: String) -> Re
 #[tauri::command]
 async fn stop_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.stop_runtime(&kind, &state.core.spider).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
 #[tauri::command]
-async fn install_runtime_component(state: State<'_, AppState>, kind: String) -> Result<serde_json::Value, String> { let msg = state.runtime_host.install_runtime(&kind, &state.core.spider.runtimes_dir(), &state.core.client).await.map_err(|e| e.to_string())?; let components = state.core.spider.inspect_components(); Ok(serde_json::json!({ "message": msg, "components": components, })) }
-#[tauri::command] async fn list_runtime_components(state: State<'_, AppState>) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { Ok(state.core.spider.inspect_components()) } #[tauri::command] async fn register_runtime_bridge(state: State<'_, AppState>, kind: String, bridge_url: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.core.spider.register_bridge(&kind, bridge_url); Ok(state.core.spider.inspect_components()) }
+async fn install_runtime_component(
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<serde_json::Value, String> {
+    let msg = state
+        .runtime_host
+        .install_runtime(&kind, &state.core.spider.runtimes_dir(), &state.core.client)
+        .await
+        .map_err(|e| e.to_string())?;
+    let final_msg = match state
+        .runtime_host
+        .start_runtime(&kind, &state.core.spider, &state.core.client)
+        .await
+    {
+        Ok(url) => format!("{msg}，并已自动启动 Bridge: {url}"),
+        Err(err) => format!("{msg}（自动启动提示: {err}）"),
+    };
+    let components = state.core.spider.inspect_components();
+    Ok(serde_json::json!({ "message": final_msg, "components": components }))
+}
+
+#[tauri::command]
+async fn list_runtime_components(
+    state: State<'_, AppState>,
+) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> {
+    let _ = state
+        .runtime_host
+        .ensure_bridge_scripts(&state.core.spider.runtimes_dir());
+    Ok(state.core.spider.inspect_components())
+}
+
+#[tauri::command]
+async fn register_runtime_bridge(
+    state: State<'_, AppState>,
+    kind: String,
+    bridge_url: String,
+) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> {
+    state.core.spider.register_bridge(&kind, bridge_url);
+    Ok(state.core.spider.inspect_components())
+}
 #[tauri::command]
 async fn export_app_logs(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let sources_len = state.core.store.list_sources().await.len();

@@ -103,19 +103,19 @@ impl SpiderRuntimeManager {
                 "jvm",
                 "JVM Spider Runtime",
                 &["bin/java", "bin/java.exe", "jre/bin/java", "jre/bin/java.exe", "java", "java.exe"],
-                &["bridge.jar", "spider-bridge.jar", "bridge/spider-bridge.jar"],
+                &["spider-jvm-bridge.jar", "bridge.jar", "spider-bridge.jar", "bridge/spider-bridge.jar"],
             ),
             (
                 "js",
                 "JS/CatVod Spider Runtime",
                 &["node", "node.exe", "bin/node", "bin/node.exe", "bun", "bun.exe", "deno", "deno.exe"],
-                &["bridge.js", "index.js", "server.js"],
+                &["spider-js-bridge.mjs", "bridge.js", "index.js", "server.js"],
             ),
             (
                 "python",
                 "Python Spider Runtime",
                 &["python3", "python", "python.exe", "bin/python3", "bin/python", "Scripts/python.exe"],
-                &["bridge.py", "main.py", "server.py"],
+                &["spider_py_bridge.py", "bridge.py", "main.py", "server.py"],
             ),
         ];
 
@@ -643,5 +643,41 @@ mod tests {
             play.headers.get("Referer").map(String::as_str),
             Some(format!("{}://127.0.0.1/", "http").as_str())
         );
+    }
+
+    #[test]
+    fn test_inspect_components_detects_installed_runtimes() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "solis_inspect_rt_{}_{}",
+            std::process::id(),
+            crate::cms::TVBOX_USER_AGENT.len()
+        ));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        let rt_dir = base_dir.join("runtimes");
+
+        std::fs::create_dir_all(rt_dir.join("jvm/jre/bin")).unwrap();
+        std::fs::write(rt_dir.join("jvm/jre/bin/java.exe"), b"stub").unwrap();
+        std::fs::write(rt_dir.join("jvm/spider-jvm-bridge.jar"), b"stub").unwrap();
+
+        std::fs::create_dir_all(rt_dir.join("js")).unwrap();
+        std::fs::write(rt_dir.join("js/node.exe"), b"stub").unwrap();
+        std::fs::write(rt_dir.join("js/spider-js-bridge.mjs"), b"stub").unwrap();
+
+        std::fs::create_dir_all(rt_dir.join("python")).unwrap();
+        std::fs::write(rt_dir.join("python/python.exe"), b"stub").unwrap();
+        std::fs::write(rt_dir.join("python/spider_py_bridge.py"), b"stub").unwrap();
+
+        let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
+        let list = manager.inspect_components();
+        assert_eq!(list.len(), 3);
+        for item in &list {
+            assert!(
+                item.installed,
+                "component {} should be installed, detail={:?}",
+                item.kind, item.detail
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

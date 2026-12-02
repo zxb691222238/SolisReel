@@ -1250,12 +1250,24 @@ function initStep3SettingsTools() {
       return;
     }
     container.innerHTML = items.map((item) => `
-      <div class="runtime-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><div>
-        <div><strong>${esc(item.name || item.kind || '')}</strong></div>
-        <div>状态: ${item.installed ? '已安装' : '未安装'} / ${item.running ? '运行中' : '未运行'}</div>
-        <div>Bridge: ${esc(item.bridge_url || '-')}</div>
-        <div>目录: ${esc(item.install_dir || '-')}</div>
-        ${item.detail ? `<div>说明: ${esc(item.detail)}</div>` : ''}</div><div class="runtime-actions" style="display:flex;gap:8px;flex-shrink:0;">${!item.running ? `<button type="button" class="btn btn-sm" data-runtime-start="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">启动</button>` : ''}${item.running ? `<button type="button" class="btn btn-sm" data-runtime-stop="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">停止</button>` : ''}<button type="button" class="btn btn-sm" data-install-kind="${escapeHtml(item.kind)}" data-runtime-name="${esc(item.name || item.kind || '')}">${item.installed ? '重装' : '一键安装'}</button></div>
+      <div class="runtime-card">
+        <div class="runtime-card-main">
+          <div class="runtime-card-title-row">
+            <strong>${esc(item.name || item.kind || '')}</strong>
+            <span class="status-badge ${item.installed ? 'ok' : 'warn'}">${item.installed ? '已安装' : '未安装'}</span>
+            <span class="status-badge ${item.running ? 'ok' : 'idle'}">${item.running ? '运行中' : '未运行'}</span>
+          </div>
+          <div class="runtime-card-meta">
+            <span>Bridge: <code>${esc(item.bridge_url || '未启动')}</code></span>
+            <span title="${esc(item.install_dir || '-')}">目录: <code>${esc(item.install_dir || '-')}</code></span>
+          </div>
+          ${item.detail ? `<div class="runtime-card-detail">${esc(item.detail)}</div>` : ''}
+        </div>
+        <div class="runtime-actions">
+          ${!item.running ? `<button type="button" class="btn-glass btn-sm" data-runtime-start="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">启动</button>` : ''}
+          ${item.running ? `<button type="button" class="btn-glass btn-sm" data-runtime-stop="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">停止</button>` : ''}
+          <button type="button" class="btn-gold btn-sm" data-install-kind="${escapeHtml(item.kind)}" data-runtime-name="${esc(item.name || item.kind || '')}">${item.installed ? '重装' : '一键安装'}</button>
+        </div>
       </div>
     `).join(''); container.querySelectorAll('[data-runtime-start]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-start'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('start_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已启动 ${name}`); } catch (e) { showToast(`启动失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-runtime-stop]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-stop'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('stop_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已停止 ${name}`); } catch (e) { showToast(`停止失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-install-kind]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-install-kind'); const name = btn.getAttribute('data-runtime-name') || kind; const origText = btn.textContent; btn.disabled = true; btn.textContent = '下载安装中...'; showToast(`正在下载安装 ${name}，请稍候...`, 5000); try { const res = await invoke('install_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(res?.message || '组件安装完成'); } catch (e) { btn.disabled = false; btn.textContent = origText; showToast(`安装失败: ${e}`, 4500); } }); });
   }

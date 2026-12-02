@@ -404,30 +404,36 @@
 
           </div><div class="settings-pane" data-settings-pane="sources"><div class="glass-card settings-card"><h3>TVBox 在线接口 / T4 / MacCMS / 直播源管理</h3>
             <div class="import-box">
-              <input id="sub-name-input" type="text" class="input-pill" placeholder="可选源名称（单源时使用）" />
+              <div class="inline-form-row">
+                <input id="sub-name-input" type="text" class="input-pill" placeholder="可选源名称（单源时使用）" />
+                <button id="btn-import-sub" class="btn-gold">导入订阅源</button>
+              </div>
               <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 TVBox 在线接口（支持 T4 / 多仓 / lives / parses）、MacCMS JSON/XML 接口、或 M3U/TXT 直播链接..."></textarea>
-              <button id="btn-import-sub" class="btn-gold">导入订阅源</button>
             </div>
+            <h4 class="sub-list-title">点播源列表</h4>
             <div id="sources-list" class="sources-list"></div>
             <h4 class="sub-list-title">已导入直播源 (IPTV)</h4>
             <div id="lives-list" class="sources-list"></div>
           </div> 
-          </div><div class="settings-pane" data-settings-pane="runtimes"><div class="glass-card settings-card"><h3>蜘蛛运行组件管理 (JVM / JS / Python)</h3>
-           <div id="runtime-components-list" class="sources-list"></div>
-<div class="import-box">
-<select id="rt-kind-select" class="pill-select">
+          </div><div class="settings-pane" data-settings-pane="runtimes"><div class="glass-card settings-card"><div class="card-head-row"><div><h3>蜘蛛运行组件管理</h3><p class="card-subtitle">为桌面端运行 TVBox / CatVod / Python 爬虫插件提供本地 Bridge 环境</p></div><button id="btn-refresh-runtimes" type="button" class="btn-glass btn-sm">刷新状态</button></div>
+           <div id="runtime-components-list" class="runtime-cards"></div>
+<div class="bridge-bind-box">
+<h4 class="sub-list-title" style="margin-top:0;">手动绑定外部 Bridge</h4>
+<div class="inline-form-row">
+<select id="rt-kind-select" class="pill-select pill-select-sm">
 <option value="jvm">jvm</option>
 <option value="js">js</option>
 <option value="python">python</option>
 </select>
-<input id="rt-bridge-url" type="text" class="input-pill" placeholder="输入本地 Bridge 地址" />
-<button id="btn-bind-bridge" class="btn-gold">绑定本地 Bridge</button>
-<button id="btn-refresh-runtimes" class="btn-ghost">刷新状态</button>
+<input id="rt-bridge-url" type="text" class="input-pill" placeholder="输入本地 Bridge 地址，例如 http://127.0.0.1:4559" />
+<button id="btn-bind-bridge" type="button" class="btn-gold">绑定本地 Bridge</button>
+</div>
 </div>
           </div>
           </div><div class="settings-pane" data-settings-pane="tools"><div class="glass-card settings-card"><h3>网盘账号与配置通道</h3>
 <div class="import-box">
-<select id="drive-provider-select" class="pill-select">
+<div class="inline-form-row">
+<select id="drive-provider-select" class="pill-select pill-select-sm">
 <option value="quark">quark</option>
 <option value="uc">uc</option>
 <option value="baidu">baidu</option>
@@ -435,18 +441,22 @@
 <option value="aliyun">aliyun</option>
 </select>
 <input id="drive-login-url" type="text" class="input-pill" placeholder="网盘登录 URL（可选）" />
+</div>
 <textarea id="drive-cookie-input" rows="3" class="textarea-pill" placeholder="粘贴网盘 Cookie / 配置"></textarea>
-<button id="btn-open-drive-login" class="btn-ghost">打开网盘窗口</button>
-<button id="btn-save-drive-cookie" class="btn-gold">保存配置</button>
+<div class="btn-row">
+<button id="btn-open-drive-login" type="button" class="btn-glass">打开网盘窗口</button>
+<button id="btn-save-drive-cookie" type="button" class="btn-gold">保存配置</button>
+</div>
 </div>
 <div id="drive-cookie-status" class="sub-list-title"></div>
           </div>
           <div class="glass-card settings-card">
 <h3>运行日志导出与备份恢复</h3>
-<div class="import-box">
-<button id="btn-export-logs" class="btn-ghost">导出日志</button>
-<button id="btn-export-backup" class="btn-gold">导出备份</button>
-<button id="btn-import-backup-file" class="btn-ghost">导入恢复</button>
+<p class="card-subtitle">导出现场运行日志排查问题，或一键备份/恢复全部订阅源、历史与设置</p>
+<div class="btn-row">
+<button id="btn-export-logs" type="button" class="btn-glass">导出日志</button>
+<button id="btn-export-backup" type="button" class="btn-gold">导出备份</button>
+<button id="btn-import-backup-file" type="button" class="btn-glass">导入恢复</button>
 <input id="backup-file-input" type="file" accept=".json" style="display:none;" />
 </div>
 <div id="tools-status-msg" class="sub-list-title"></div>
