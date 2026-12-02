@@ -106,6 +106,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.solisreel.android.core.SolisNative
@@ -124,7 +126,8 @@ import kotlin.math.roundToInt
 data class VodSource(
     val key: String,
     val name: String,
-    val type: String = ""
+    val type: String = "",
+    val group: String = "默认"
 )
 
 data class VodItem(
@@ -554,19 +557,118 @@ loadHome(selectedSourceKey)
         }
 
         if (sources.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(sources) { src ->
-                    FilterChip(
-                        selected = src.key == selectedSourceKey,
-                        onClick = {
-                         selectedTypeId = null
-if (selectedSourceKey == src.key) loadHome(src.key) else selectedSourceKey = src.key
-                        },
-                        label = { Text(src.name) }
+                Spacer(modifier = Modifier.height(8.dp))
+                var showSourcePicker by remember { mutableStateOf(false) }
+                val currentSource = sources.find { it.key == selectedSourceKey } ?: sources.first()
+                OutlinedButton(
+                    onClick = { showSourcePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "当前线路：${currentSource.name} (共 ${sources.size} 源) ▼",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-      }
-            }          }
+                }
+                if (showSourcePicker) {
+                    val groups = remember(sources) {
+                        listOf("全部") + sources.map { it.group }.distinct()
+                    }
+                    var selectedGroup by remember(showSourcePicker) {
+                        mutableStateOf(
+                            currentSource.group.takeIf { it in groups } ?: "全部"
+                        )
+                    }
+                    val filteredSources = remember(sources, selectedGroup) {
+                        if (selectedGroup == "全部") sources else sources.filter { it.group == selectedGroup }
+                    }
+                    AlertDialog(
+                        onDismissRequest = { showSourcePicker = false },
+                        title = { Text("选择线路 (${filteredSources.size}/${sources.size})") },
+                        text = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(groups) { grp ->
+                                        FilterChip(
+                                            selected = grp == selectedGroup,
+                                            onClick = { selectedGroup = grp },
+                                            label = { Text(grp) }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(360.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(filteredSources) { src ->
+                                        val isSelected = src.key == selectedSourceKey
+                                        Surface(
+                                            onClick = {
+                                                selectedTypeId = null
+                                                if (selectedSourceKey == src.key) loadHome(src.key) else selectedSourceKey = src.key
+                                                showSourcePicker = false
+                                            },
+                                            shape = MaterialTheme.shapes.small,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = src.name,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                                if (src.type.isNotBlank()) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Surface(
+                                                        shape = MaterialTheme.shapes.extraSmall,
+                                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                                    ) {
+                                                        Text(
+                                                            text = src.type,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showSourcePicker = false }) {
+                                Text("关闭")
+                            }
+                        }
+                    )
+                }
+            }
+          
           
 if (vodClasses.isNotEmpty()) {
 Spacer(modifier = Modifier.height(6.dp))
@@ -1451,6 +1553,7 @@ var showEpisodePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(session.directUrl, session.currentIndex, session.isLive) {
         resolving = true
+        val headerMap = mutableMapOf<String, String>()
         val finalUrl = if (session.isLive) {
             session.directUrl
         } else {
@@ -1465,18 +1568,38 @@ var showEpisodePicker by remember { mutableStateOf(false) }
                     }
                 )
                 when (res) {
-                    is JSONObject -> res.optString("url").ifBlank { session.directUrl }
+                    is JSONObject -> {
+                        val hObj = res.optJSONObject("headers")
+                        if (hObj != null) {
+                            val keys = hObj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val v = hObj.optString(k)
+                                if (v.isNotBlank()) headerMap[k] = v
+                            }
+                        }
+                        res.optString("url").ifBlank { session.directUrl }
+                    }
                     is String -> res.ifBlank { session.directUrl }
                     else -> session.directUrl
                 }
             }.getOrDefault(session.directUrl)
         }
+        if (headerMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            headerMap["User-Agent"] = "okhttp/3.15"
+        }
         resolvedUrl = finalUrl
         resolving = false
         if (finalUrl.isNotBlank()) {
-            exoPlayer.setMediaItem(MediaItem.fromUri(finalUrl))
+           val dsFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(headerMap)
+            val mediaSource = DefaultMediaSourceFactory(dsFactory)
+                .createMediaSource(MediaItem.fromUri(finalUrl))
+            exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
+            exoPlayer.play()
             exoPlayer.setPlaybackSpeed(speed)
         }
     }
@@ -1689,10 +1812,27 @@ private suspend fun loadVodSources(): List<VodSource> {
             val key = obj.optString("key").ifBlank { obj.optString("id") }
             val name = obj.optString("name", key)
             if (key.isNotBlank()) {
-                add(VodSource(key = key, name = name, type = obj.optString("type")))
+               val type = obj.optString("source_type").ifBlank { obj.optString("type") }
+                val baseUrl = obj.optString("base_url")
+                val group = extractSourceGroup(baseUrl)
+                add(VodSource(key = key, name = name, type = type, group = group))
             }
         }
     }
+}
+
+private fun extractSourceGroup(baseUrl: String): String {
+    val lower = baseUrl.trim().lowercase()
+    if (lower.isBlank()) return "默认分组"
+    if (lower.startsWith("file://") || lower.startsWith("/")) return "本地源"
+    if (lower.contains("newwex") || lower.contains("wex")) return "王二小"
+    if (lower.contains("饭太硬") || lower.contains("fty")) return "饭太硬"
+    if (lower.contains("肥猫")) return "肥猫"
+    if (lower.contains("fish")) return "摸鱼儿"
+    if (lower.contains("xiaosa") || lower.contains("one.json")) return "潇洒"
+    if (lower.contains("subhub")) return "subHub"
+    val host = runCatching { android.net.Uri.parse(baseUrl).host }.getOrNull()
+    return host?.takeIf { it.isNotBlank() } ?: "默认分组"
 }
 
 private fun cleanPosterUrl(raw: String): String = raw.substringBefore("@").trim()
