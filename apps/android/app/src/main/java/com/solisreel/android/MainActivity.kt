@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -69,6 +70,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -374,12 +376,18 @@ fun SolisMainApp(
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.VideoLibrary, contentDescription = "片库") },
-                        label = { Text("片库") }
+                        icon = { Icon(Icons.Default.History, contentDescription = "历史") },
+                        label = { Text("历史") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 3,
                         onClick = { selectedTab = 3 },
+                        icon = { Icon(Icons.Default.VideoLibrary, contentDescription = "片库") },
+                        label = { Text("片库") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 4,
+                        onClick = { selectedTab = 4 },
                         icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
                         label = { Text("设置") }
                     )
@@ -405,7 +413,20 @@ fun SolisMainApp(
                             )
                         }
                     )
-                    2 -> LibraryScreen(
+                        2 -> HistoryScreen(
+                            onResumeVod = { entry ->
+                                activePlayer = PlayerSession(
+                                    title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
+                                    isLive = false,
+                                    sourceKey = entry.sourceKey,
+                                    vodId = entry.id,
+                                    episodes = listOf(VodEpisode(entry.episodeName.ifBlank { "正片" }, entry.playUrl)),
+                                    currentIndex = 0,
+                                    directUrl = entry.playUrl
+                                )
+                            }
+                        )
+                    3 -> LibraryScreen(
                         onResumeVod = { entry ->
                             activePlayer = PlayerSession(
                                 title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
@@ -418,7 +439,7 @@ fun SolisMainApp(
                             )
                         }
                     )
-                    3 -> SettingsScreen(
+                    4 -> SettingsScreen(
                         themeName = themeName,
                         fontScale = fontScale,
                         posterColumns = posterColumns,
@@ -460,6 +481,7 @@ fun HomeScreen(
     var sources by remember { mutableStateOf<List<VodSource>>(emptyList()) }
     var selectedSourceKey by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
+    var searchHistory by remember { mutableStateOf(loadSearchHistory(context)) }
     var vodItems by remember { mutableStateOf<List<VodItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var vodClasses by remember { mutableStateOf<List<VodClass>>(emptyList()) }
@@ -519,6 +541,9 @@ loadHome(selectedSourceKey)
                 onClick = {
                     val kw = searchQuery.trim()
                     if (kw.isEmpty()) return@Button
+                        val updated = (listOf(kw) + searchHistory.filterNot { it == kw }).take(30)
+                        searchHistory = updated
+                        saveSearchHistory(context, updated)
                     scope.launch {
                         loading = true
                         try {
@@ -553,6 +578,71 @@ loadHome(selectedSourceKey)
                 }
             ) {
                 Icon(Icons.Default.Search, contentDescription = "搜索")
+            }
+        }
+        if (searchHistory.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "历史搜索",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = {
+                        searchHistory = emptyList()
+                        saveSearchHistory(context, emptyList())
+                    }
+                ) {
+                    Text("清空", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(searchHistory) { term ->
+                    SuggestionChip(
+                        onClick = {
+                            searchQuery = term
+                            val updated = (listOf(term) + searchHistory.filterNot { it == term }).take(30)
+                            searchHistory = updated
+                            saveSearchHistory(context, updated)
+                            scope.launch {
+                                loading = true
+                                try {
+                                    val targetSources = sources.ifEmpty {
+                                        listOf(VodSource(selectedSourceKey, "默认源"))
+                                    }.filter { it.key.isNotBlank() }
+                                    val results = coroutineScope {
+                                        targetSources.map { src ->
+                                            async(Dispatchers.IO) {
+                                                runCatching {
+                                                    val res = SolisNative.call(
+                                                        "cms_search",
+                                                        JSONObject().apply {
+                                                            put("sourceKey", src.key)
+                                                            put("keyword", term)
+                                                            put("page", 1)
+                                                        }
+                                                    )
+                                                    parseVodItems(res, src.key, src.name)
+                                                }.getOrDefault(emptyList())
+                                            }
+                                        }.awaitAll().flatten()
+                                    }
+                                    vodItems = results
+                                } catch (e: Throwable) {
+                                    Toast.makeText(context, "搜索失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        },
+                        label = { Text(term, maxLines = 1) }
+                    )
+                }
             }
         }
 
@@ -978,6 +1068,101 @@ fun LiveScreen(
                                 }
                             }
                             Icon(Icons.Default.PlayArrow, contentDescription = "播放")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HistoryScreen(
+    onResumeVod: (LibraryEntry) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var history by remember { mutableStateOf<List<LibraryEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            try {
+                val res = withContext(Dispatchers.IO) { SolisNative.call("list_history") }
+                history = parseLibraryEntries(res)
+            } catch (e: Throwable) {
+                Toast.makeText(context, "加载历史失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("历史记录", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (history.isNotEmpty()) {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) { SolisNative.call("clear_history") }
+                            }
+                            history = emptyList()
+                        }
+                    }
+                ) {
+                    Text("清空历史")
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (history.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("暂无播放历史", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(history) { entry ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onResumeVod(entry) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.title, fontWeight = FontWeight.Medium)
+                                val sec = entry.positionMs / 1000L
+                                val progressText = if (sec > 0) "已播 %02d:%02d".format(sec / 60, sec % 60) else "刚刚观看"
+                                val sub = if (entry.episodeName.isNotBlank()) "${entry.episodeName} · $progressText" else progressText
+                                Text(
+                                    sub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = "续播")
                         }
                     }
                 }
@@ -1983,4 +2168,33 @@ private fun parseLibraryEntries(raw: Any?): List<LibraryEntry> {
             }
         }
     }
+}
+
+private const val PREFS_NAME = "solis_prefs"
+private const val KEY_SEARCH_HISTORY = "search_history"
+
+private fun loadSearchHistory(context: Context): List<String> {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(KEY_SEARCH_HISTORY, null) ?: return emptyList()
+    return try {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i).trim()
+                if (item.isNotEmpty() && !contains(item)) add(item)
+            }
+        }.take(30)
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveSearchHistory(context: Context, list: List<String>) {
+    val cleaned = list.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(30)
+    val arr = JSONArray()
+    cleaned.forEach { arr.put(it) }
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_SEARCH_HISTORY, arr.toString())
+        .apply()
 }
