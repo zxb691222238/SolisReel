@@ -169,7 +169,7 @@ function schedulePlayerHudAutoHide() {
 }
 
 function wakePlayerHud() {
-  const wasHidden = document.body.classList.contains('player-hud-hidden');
+  const wasHidden = document.body.classList.contains('player-hud-hidden') || document.body.classList.contains('player-clean-hud'); document.body.classList.remove('player-clean-hud');
   document.body.classList.remove('player-hud-hidden');
   if (wasHidden) {
     requestAnimationFrame(() => syncViewportToNative());
@@ -662,6 +662,7 @@ function renderHeroBanner() {
   $('btn-hero-detail').classList.toggle('hidden', latest.is_quark || latest.source_id === 'direct' || latest.source_id === 'demo');
 }
 
+function cleanPosterUrl(raw) { return String(raw || '').split('@')[0].trim(); }
 function renderPosterGrid(container, items, emptyText) {
   container.innerHTML = '';
   if (!items || items.length === 0) {
@@ -672,7 +673,7 @@ function renderPosterGrid(container, items, emptyText) {
     const card = document.createElement('div');
     card.className = 'poster-card';
     card.innerHTML = `
-      <img class="poster-thumb" loading="lazy" src="${escapeHtml(item.vod_pic || '')}" alt="${escapeHtml(item.vod_name)}" />
+      <img class="poster-thumb" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(cleanPosterUrl(item.vod_pic))}" alt="${escapeHtml(item.vod_name)}" />
       ${item.vod_remarks ? `<span class="poster-badge">${escapeHtml(item.vod_remarks)}</span>` : ''}
       <div class="poster-body">
         <div class="poster-name">${escapeHtml(item.vod_name)}</div>
@@ -684,6 +685,7 @@ function renderPosterGrid(container, items, emptyText) {
   });
 }
 
+function renderHomeCategoryBar(bar, grid, sid, classes, homeItems) { if (!bar) return; if (!classes || classes.length === 0) { bar.innerHTML = ''; bar.classList.add('hidden'); return; } bar.classList.remove('hidden'); bar.innerHTML = ''; const makePill = (label, active, onClick) => { const btn = document.createElement('button'); btn.type = 'button'; btn.className = `category-pill${active ? ' active' : ''}`; btn.textContent = label; btn.addEventListener('click', () => { bar.querySelectorAll('.category-pill').forEach((el) => el.classList.remove('active')); btn.classList.add('active'); onClick(); }); bar.appendChild(btn); }; makePill('推荐', true, () => renderPosterGrid(grid, homeItems, '该源首页暂无片单')); classes.forEach((c) => { makePill(c.type_name || String(c.type_id), false, async () => { try { const list = await invoke('cms_category', { sourceId: sid, typeId: c.type_id, page: 1 }); renderPosterGrid(grid, list, '该分类暂无片单'); } catch (err) { renderPosterGrid(grid, [], `加载分类失败: ${err}`); } }); }); }
 async function loadHomeGrid() {
   const grid = $('home-poster-grid');
   if (state.sources.filter((s) => s.enabled).length === 0) {
@@ -692,7 +694,7 @@ async function loadHomeGrid() {
   }
   try {
     const sid = $('home-source-select').value || null;
-    const items = await invoke('cms_home', { sourceId: sid, page: 1 });
+    let items = []; let classes = []; try { const bundle = await invoke('cms_home_bundle', { sourceId: sid, page: 1 }); items = bundle?.items || []; classes = bundle?.classes || []; } catch (_) { items = await invoke('cms_home', { sourceId: sid, page: 1 }); } renderHomeCategoryBar($('home-category-bar'), grid, sid, classes, items);
     renderPosterGrid(grid, items, '该源首页暂无片单');
   } catch (err) {
     renderPosterGrid(grid, [], `加载片单失败: ${err}`);
@@ -754,7 +756,7 @@ async function openVodDetail(sourceId, vodId) {
     state.detailRouteIdx = 0;
 
     $('detail-backdrop').style.backgroundImage = detail.vod_pic ? `url("${detail.vod_pic}")` : '';
-    $('detail-poster').src = detail.vod_pic || '';
+    $('detail-poster').setAttribute('referrerpolicy', 'no-referrer'); $('detail-poster').referrerPolicy = 'no-referrer'; $('detail-poster').src = cleanPosterUrl(detail.vod_pic);
     $('detail-source-tag').textContent = `${detail.source_name} · ${detail.vod_remarks || '高清'}`;
     $('detail-title').textContent = detail.vod_name;
     $('detail-meta').textContent = [detail.vod_year, detail.vod_area, detail.vod_director, detail.vod_actor]
@@ -781,7 +783,7 @@ function renderDetailRoutes() {
   epEl.innerHTML = '';
 
   if (!detail?.routes?.length) {
-    epEl.innerHTML = '<div class="empty-state">暂无可播放线路</div>';
+    const title = (detail?.vod_name || '').trim(); epEl.innerHTML = '<div class="empty-state">暂无可播放线路</div>'; if (title) { const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn-gold'; btn.style.marginTop = '12px'; btn.textContent = `全网聚合搜索《${title}》`; btn.addEventListener('click', () => { const input = $('global-search-input'); if (input) input.value = title; runGlobalSearch(title); }); epEl.appendChild(btn); }
     return;
   }
 
@@ -892,6 +894,7 @@ function renderDrawerEpisodes(episodes, activeIdx) {
   });
 }
 
+async function playPrevEpisode() { if (!state.playerContext) return; const { req, episodeList } = state.playerContext; if (!episodeList || episodeList.length === 0) return; const curIdx = episodeList.findIndex((e) => (req.is_quark && e.fid ? e.fid === req.fid : e.url === req.url)); const prevIdx = (curIdx >= 0 ? curIdx : (req.episode_index || 0)) - 1; if (prevIdx < 0) { showToast('已经是第一集了'); return; } const ep = episodeList[prevIdx]; if (req.is_quark && ep.fid) { await playQuarkItem({ fid: ep.fid, file_name: ep.name }, episodeList, prevIdx); } else { const isLive = req.source_id === 'live'; const custom_headers = isLive ? (ep.ua ? { 'User-Agent': ep.ua } : {}) : (req.custom_headers || {}); await startPlayback({ ...req, vod_name: isLive ? ep.name : req.vod_name, episode_index: prevIdx, episode_name: ep.name, url: ep.url, start_pos_secs: 0, custom_headers, use_relay: isLive ? false : !ep.url.includes('.m3u8') }, episodeList); } }async function reloadCurrentPlayback() { if (!state.playerContext?.req) { showToast('当前没有正在播放的视频'); return; } const { req, episodeList } = state.playerContext; showToast('正在重载当前播放流...'); try { if (req.is_quark && req.fid) { await playQuarkItem({ fid: req.fid, file_name: req.episode_name || req.vod_name }, episodeList || [], req.episode_index || 0); } else { await startPlayback(req, episodeList || []); } } catch (err) { showToast(`重载失败: ${err}`); } }
 async function playNextEpisode() {
   const ctx = state.playerContext;
   if (!ctx?.episodeList?.length) return;
@@ -1134,7 +1137,7 @@ function renderTelemetry(t) {
   const demuxCache = t.demuxer_cache_duration > 0 ? ` · 缓冲 ${t.demuxer_cache_duration.toFixed(0)}s` : '';
   $('telemetry-capsule').textContent = `${res} ${codec} · ${fps} · ${interp} · ${speedStr} · ${cacheStr}${demuxCache}`;
 
-  $('btn-play-pause').textContent = t.paused ? '▶' : '⏸';
+  $('btn-play-pause').textContent = t.paused ? '▶' : '⏸'; if ($('btn-center-play')) $('btn-center-play').textContent = t.paused ? '▶' : '⏸';
   if (!state.seeking && t.duration > 0) {
     $('seek-slider').max = t.duration;
     $('seek-slider').value = t.time_pos;
@@ -2133,10 +2136,12 @@ setTimeout(() => { scrollLock = false; }, 1000);
 }
 }, { passive: true });
 }
+function initDriveAutoRefresh() { let busy = false; const syncDrives = async (fromEvent) => { if (busy) return; busy = true; try { const before = JSON.stringify(state.driveConfig || {}); if (typeof refreshDriveConfig === 'function') await refreshDriveConfig(); if (typeof renderDriveAccountsList === 'function') renderDriveAccountsList(); const after = JSON.stringify(state.driveConfig || {}); if (fromEvent || (before !== '{}' && before !== after)) showToast('网盘已自动登录成功'); } catch (_) {} finally { busy = false; } }; if (window.__TAURI__?.event?.listen) { window.__TAURI__.event.listen('drive-cookie-updated', () => syncDrives(true)); } window.addEventListener('focus', () => syncDrives(false)); }
+function initMisaPlayerControls() { const wake = () => { if (typeof wakePlayerHud === 'function') wakePlayerHud(); }; $('btn-center-prev')?.addEventListener('click', () => { wake(); if (typeof playPrevEpisode === 'function') playPrevEpisode(); else $('btn-prev-ep')?.click(); }); $('btn-center-play')?.addEventListener('click', () => { wake(); if ($('btn-play-pause')) $('btn-play-pause').click(); else invoke('player_toggle_pause').catch(() => {}); }); $('btn-center-next')?.addEventListener('click', () => { wake(); if (typeof playNextEpisode === 'function') playNextEpisode(); else $('btn-next-ep')?.click(); }); $('btn-player-reload')?.addEventListener('click', () => { wake(); if (typeof reloadCurrentPlayback === 'function') reloadCurrentPlayback(); }); const panels = ['volume', 'sub', 'audio', 'intro', 'outro', 'speed']; panels.forEach((name) => { const btn = $('btn-bar-' + name); if (!btn) return; btn.addEventListener('click', (e) => { const pop = $('player-popover'); if (!pop) return; e.stopImmediatePropagation(); wake(); const same = !pop.classList.contains('hidden') && pop.dataset.panel === name; pop.classList.toggle('hidden', same); pop.dataset.panel = same ? '' : name; panels.forEach((p) => { $('btn-bar-' + p)?.classList.toggle('active', !same && p === name); }); pop.querySelectorAll('[data-panel], [data-popover], [id^="popover-"]').forEach((el) => { const key = el.dataset.panel || el.dataset.popover || el.id; const match = key === name || key === 'popover-' + name || key === 'popover-panel-' + name; el.classList.toggle('hidden', same || !match); }); }, { capture: true }); }); ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); }); }
 
 window.addEventListener('DOMContentLoaded', () => {
   bindEvents();
   initStep3SettingsTools();
-initStep6AppearanceAndSettings();
+initStep6AppearanceAndSettings(); initDriveAutoRefresh(); initMisaPlayerControls();
   loadInitialData().catch((e) => showToast(`初始化失败: ${e}`));
 });
