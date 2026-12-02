@@ -339,7 +339,7 @@ fun SolisTheme(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 fun SolisMainApp(
     themeName: String,
     fontScale: Float,
@@ -1673,6 +1673,7 @@ FilterChip(selected = isLandscape, onClick = { isLandscape = !isLandscape; activ
             )
         }
     }
+}
 }
 
 private suspend fun loadVodSources(): List<VodSource> {
