@@ -171,8 +171,9 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let sources = core.store.upsert_sources(bundle.sources).await?;
             let lives = core.store.upsert_lives(bundle.lives).await?;
             let parses = core.store.upsert_parses(bundle.parses).await?;
+            core.logs.push("info", "android.jni", format!("import_subscription ok: sources={} lives={} parses={} jar={} js={} py={}", source_count, live_count, parse_count, spider_jar_count, spider_js_count, spider_py_count);
             Ok(json!({
-         core.logs.push("info", "android.jni", format!("import_subscription ok: sources={} lives={} parses={} jar={} js={} py={}", source_count, live_count, parse_count, spider_jar_count, spider_js_count, spider_py_count));        "source_count": source_count,
+                "source_count": source_count,
                 "live_count": live_count,
                 "parse_count": parse_count,
                 "spider_jar_count": spider_jar_count,
@@ -327,7 +328,9 @@ Ok(serde_json::to_value(bundle)?)
 
         "resolve_play" => {
             let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key"));
-            let route_name = opt_str(&payload, "route_name".or_else(|| opt_str(&payload, "flag"))).unwrap_or("");
+            let route_name = opt_str(&payload, "route_name")
+                .or_else(|| opt_str(&payload, "flag"))
+                .unwrap_or("");
             let url = req_str(&payload, "url")?;
             let sources = core.store.list_sources().await;
             let src = source_id.and_then(|sid| sources.iter().find(|s| s.id == sid));
