@@ -41,7 +41,12 @@ jobs:
       - name: Build Rust JNI library (arm64-v8a)
         run: |
           cargo ndk -t arm64-v8a -o apps/android/app/src/main/jniLibs build --release --manifest-path crates/solis-android-jni/Cargo.toml
-
+      - name: Cache persistent debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: solisreel-fixed-debug-keystore-v1
+        
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
