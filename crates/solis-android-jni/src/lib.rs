@@ -202,10 +202,30 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         }
 
         "remove_source" => {
-            let id = req_str(&payload, "id")?;
+            let id = opt_str(&payload, "id").or_else(|| opt_str(&payload, "source_id")).or_else(|| opt_str(&payload, "key")).ok_or_else(|| anyhow!("missing string field 'id'"))?;
             let sources = core.store.remove_source(id).await?;
             Ok(serde_json::to_value(sources)?)
         }
+
+"rename_source_group" => {
+let old_group = opt_str(&payload, "old_group").or_else(|| opt_str(&payload, "old_name")).ok_or_else(|| anyhow!("missing string field 'old_group'"))?;
+let new_group = opt_str(&payload, "new_group").or_else(|| opt_str(&payload, "new_name")).ok_or_else(|| anyhow!("missing string field 'new_group'"))?;
+let res = core.store.rename_source_group(old_group, new_group).await?;
+Ok(serde_json::to_value(res)?)
+}
+
+"remove_source_group" => {
+let group_name = opt_str(&payload, "group_name").or_else(|| opt_str(&payload, "group")).or_else(|| opt_str(&payload, "name")).ok_or_else(|| anyhow!("missing string field 'group_name'"))?;
+let res = core.store.remove_source_group(group_name).await?;
+Ok(serde_json::to_value(res)?)
+}
+
+"set_source_enabled" => {
+let id = opt_str(&payload, "id").or_else(|| opt_str(&payload, "source_id")).or_else(|| opt_str(&payload, "key")).ok_or_else(|| anyhow!("missing string field 'id'"))?;
+let enabled = payload.get("enabled").and_then(Value::as_bool).ok_or_else(|| anyhow!("missing bool field 'enabled'"))?;
+let sources = core.store.set_source_enabled(id, enabled).await?;
+Ok(serde_json::to_value(sources)?)
+}
 
         "cms_home" => {
             let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key"));
@@ -278,7 +298,7 @@ Ok(serde_json::to_value(bundle)?)
         
         "cms_detail" => {
             let source_id = opt_str(&payload, "source_id").or_else(|| opt_str(&payload, "sourceKey")).or_else(|| opt_str(&payload, "source_key")).ok_or_else(|| anyhow!("missing string field 'source_id'"))?;
-            let vod_id = opt_str(&payload, "vod_id").or_else(|| opt_str(&payload, "vodId")).ok_or_else(|| anyhow!("missing string field 'vod_id'"))?;
+            let vod_id = opt_str(&payload, "vod_id").or_else(|| opt_str(&payload, "vodId")).or_else(|| opt_str(&payload, "id")).ok_or_else(|| anyhow!("missing string field 'vod_id'"))?;
             let sources = core.store.list_sources().await;
             let src = sources
                 .into_iter()
@@ -393,18 +413,13 @@ Ok(serde_json::to_value(bundle)?)
         }
 
         "live_fetch_channels" => {
-            let live_id = req_str(&payload, "live_id")?;
-            let lives = core.store.list_lives().await;
-            let live = lives
-                .into_iter()
-                .find(|l| l.id == live_id)
-                .ok_or_else(|| anyhow!("live source not found: {live_id}"))?;
+            let live_id = opt_str(&payload, "live_id").or_else(|| opt_str(&payload, "id")).or_else(|| opt_str(&payload, "key")).or_else(|| opt_str(&payload, "liveId")); let url = opt_str(&payload, "url"); let lives = core.store.list_lives().await; let live = if let Some(ref id) = live_id { lives.iter().find(|l| l.id == *id).cloned() } else { None }.or_else(|| url.as_ref().and_then(|u| lives.iter().find(|l| l.url == *u).cloned())).or_else(|| url.as_ref().map(|u| solis_core::models::LiveSource { id: live_id.clone().unwrap_or_default(), name: opt_str(&payload, "name").unwrap_or_else(|| "temp".to_string()), url: u.clone(), ua: opt_str(&payload, "ua"), enabled: true })).ok_or_else(|| anyhow!("live source not found: {}", live_id.as_deref().unwrap_or("")))?;
             let channels = cms::fetch_live_channels(&core.client, &live).await?;
             Ok(serde_json::to_value(channels)?)
         }
 
         "remove_live" => {
-            let id = req_str(&payload, "id")?;
+            let id = opt_str(&payload, "id").or_else(|| opt_str(&payload, "live_id")).or_else(|| opt_str(&payload, "key")).ok_or_else(|| anyhow!("missing string field 'id'"))?;
             let lives = core.store.remove_live(id).await?;
             Ok(serde_json::to_value(lives)?)
         }
