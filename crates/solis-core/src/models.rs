@@ -81,6 +81,18 @@ pub struct VodItem {
     #[serde(default)]
     pub latency_ms: u64,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VodCategory {
+    pub type_id: String,
+    pub type_name: String,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HomeBundle {
+    #[serde(default)]
+    pub classes: Vec<VodCategory>,
+    #[serde(default)]
+    pub items: Vec<VodItem>,
+}
 
 /// 单个播放集数
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
