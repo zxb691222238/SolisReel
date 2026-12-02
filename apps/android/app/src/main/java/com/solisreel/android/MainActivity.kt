@@ -472,7 +472,8 @@ fun SolisMainApp(
                         posterColumns = posterColumns,
                         onThemeChange = onThemeChange,
                         onFontScaleChange = onFontScaleChange,
-                        onPosterColumnsChange = onPosterColumnsChange
+                        onPosterColumnsChange = onPosterColumnsChange,
+                        onSourcesUpdated = { homeRefreshTick++ }
                     )
                 }
             }
@@ -1404,7 +1405,8 @@ fun SettingsScreen(
     posterColumns: Int,
     onThemeChange: (String) -> Unit,
     onFontScaleChange: (Float) -> Unit,
-    onPosterColumnsChange: (Int) -> Unit
+    onPosterColumnsChange: (Int) -> Unit,
+    onSourcesUpdated: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -1445,14 +1447,14 @@ fun SettingsScreen(
                             }
                         }
                     ) as? JSONObject
-                    val vodCount = res?.optInt("vodCount", res.optInt("vod_count", 0)) ?: 0
-                    val spiderCount = res?.optInt("spiderCount", res.optInt("spider_count", 0)) ?: 0
-                    val liveCount = res?.optInt("liveCount", res.optInt("live_count", 0)) ?: 0
+                    val obj = res ?: JSONObject(); val totalSources = obj.optInt("source_count", obj.optInt("sources_added", 0))
+                    val spiders = obj.optInt("spider_jar_count", 0) + obj.optInt("spider_js_count", 0) + obj.optInt("spider_py_count", 0)
+                    val lives = obj.optInt("live_count", obj.optInt("lives_added", 0))
                     Toast.makeText(
                         context,
-                        "导入成功：点播 $vodCount / 蜘蛛 $spiderCount / 直播 $liveCount",
+                        "导入成功：点播 $totalSources（含蜘蛛 $spiders）/ 直播 $lives",
                         Toast.LENGTH_LONG
-                    ).show()
+                    ).show(); onSourcesUpdated()
                 }.onFailure {
                     Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                 }
@@ -1590,14 +1592,14 @@ fun SettingsScreen(
                                 }
                             }
                         ) as? JSONObject
-                        val vodCount = res?.optInt("vodCount", res.optInt("vod_count", 0)) ?: 0
-                        val spiderCount = res?.optInt("spiderCount", res.optInt("spider_count", 0)) ?: 0
-                        val liveCount = res?.optInt("liveCount", res.optInt("live_count", 0)) ?: 0
+                        val obj = res ?: JSONObject(); val totalSources = obj.optInt("source_count", obj.optInt("sources_added", 0))
+                        val spiders = obj.optInt("spider_jar_count", 0) + obj.optInt("spider_js_count", 0) + obj.optInt("spider_py_count", 0)
+                        val lives = obj.optInt("live_count", obj.optInt("lives_added", 0))
                         Toast.makeText(
                             context,
-                            "导入成功：点播 $vodCount / 蜘蛛 $spiderCount / 直播 $liveCount",
+                            "导入成功：点播 $totalSources（含蜘蛛 $spiders）/ 直播 $lives",
                             Toast.LENGTH_LONG
-                        ).show()
+                        ).show(); onSourcesUpdated()
                     }.onFailure {
                         Toast.makeText(context, "订阅导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
@@ -2223,7 +2225,7 @@ private suspend fun loadVodSources(): List<VodSource> {
     }
     return buildList {
         for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
+            val obj = array.optJSONObject(i) ?: continue; if (!obj.optBoolean("enabled", true)) continue
             val key = obj.optString("key").ifBlank { obj.optString("id") }
             val name = obj.optString("name", key)
             if (key.isNotBlank()) {
