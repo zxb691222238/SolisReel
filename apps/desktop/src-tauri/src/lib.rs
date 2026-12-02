@@ -1229,6 +1229,7 @@ async fn persist_drive_cookie(
         .save_settings(settings)
         .await
         .map_err(|e| e.to_string())?;
+    core.spider.set_drive_cookies(updated.drive_cookies.clone());
     core.logs
         .push("INFO", "drive", format!("updated cookie for {}", key));
     Ok(updated.drive_cookies)
