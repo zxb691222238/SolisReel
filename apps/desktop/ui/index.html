@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
   <title>SolisReel 曜影</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -132,7 +133,7 @@
           </div>
           <button id="btn-refresh-home" class="btn-ghost btn-sm">刷新片单</button>
         </div>
-
+      <div id="home-category-bar" class="category-bar hidden"></div>
         <div id="home-poster-grid" class="poster-grid"></div>
       </section>
 
@@ -223,8 +224,6 @@
             <div class="player-top-right">
               <button id="btn-toggle-telemetry" class="hud-icon-btn" title="显示/隐藏渲染遥测胶囊">参数</button>
               <button id="btn-clean-hud" class="hud-icon-btn" title="锁定纯净画面 [H]">纯净 [H]</button>
-              <button id="btn-toggle-drawer" class="hud-icon-btn" title="选集与播控设置">设置 ☰</button>
-              <button id="btn-player-fullscreen" class="hud-icon-btn" title="全屏切换 [F]">⛶</button>
             </div>
           </div>
 
@@ -238,52 +237,15 @@
                 </div>
               </div>
             </div>
+            <div id="player-center-controls" class="player-center-controls"><button id="btn-center-prev" class="center-ctrl-btn" title="上一集">⏮</button><button id="btn-center-play" class="center-ctrl-btn center-play-btn" title="播放/暂停 [Space]">▶</button><button id="btn-center-next" class="center-ctrl-btn" title="下一集">⏭</button></div><div id="player-wake-strip" class="player-wake-strip"></div>iv>
 
             <!-- 右侧半透明毛玻璃播控抽屉（默认收起） -->
             <aside id="player-drawer" class="player-drawer">
               <div class="drawer-header">
-                <span>极客播控台</span>
+                <span>选集与换源</span>
                 <button id="btn-close-drawer" class="icon-btn-sm">✕</button>
               </div>
-
-              <div class="drawer-section">
-                <label class="drawer-label">倍速播放</label>
-                <div class="speed-pills" id="drawer-speed-pills">
-                  <button class="pill-chip" data-speed="0.75">0.75×</button>
-                  <button class="pill-chip active" data-speed="1">1.0×</button>
-                  <button class="pill-chip" data-speed="1.25">1.25×</button>
-                  <button class="pill-chip" data-speed="1.5">1.5×</button>
-                  <button class="pill-chip" data-speed="2">2.0×</button>
-                </div>
-              </div>
-
-              <div class="drawer-section">
-                <label class="drawer-label">240Hz OLED 运动平滑与音量</label>
-                <div class="drawer-row">
-                  <span>display-resample + oversample</span>
-                  <input id="drawer-interp-toggle" type="checkbox" checked />
-                </div>
-                <div class="drawer-row">
-                  <span>原生音量上限 200%</span>
-                  <span id="drawer-vol-val">100%</span>
-                </div>
-              </div>
-
-              <div class="drawer-section">
-                <label class="drawer-label">片头 / 片尾跳过（秒）</label>
-                <div class="drawer-row-inputs">
-                  <label>片头 <input id="drawer-skip-intro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
-                  <label>片尾 <input id="drawer-skip-outro" type="number" min="0" max="600" value="0" class="mini-input" /></label>
-                  <button id="btn-save-skip" class="btn-ghost btn-sm">应用</button>
-                </div>
-              </div>
-
-              <div class="drawer-section">
-                <label class="drawer-label">音轨与字幕</label>
-                <select id="drawer-audio-select" class="drawer-select"></select>
-                <select id="drawer-sub-select" class="drawer-select"></select>
-              </div>
-
+    
               <div class="drawer-section drawer-episodes-wrap">
                 <label class="drawer-label">剧集选集</label>
                 <div id="drawer-episode-list" class="drawer-episodes"></div>
@@ -303,31 +265,7 @@
               <span id="time-duration" class="time-label">00:00</span>
             </div>
 
-            <div class="controls-row">
-              <div class="controls-left">
-                <button id="btn-play-pause" class="hud-play-btn" title="播放/暂停 [Space]">⏸</button>
-                <button id="btn-seek-back" class="hud-text-btn" title="后退 10 秒 [←]">-10s</button>
-                <button id="btn-seek-fwd" class="hud-text-btn" title="快进 10 秒 [→]">+10s</button>
-                <button id="btn-next-ep" class="hud-text-btn" title="下一集">⏭ 下一集</button>
-                <div class="vol-group" title="原生音量 0%–200%">
-                  <button id="btn-mute" class="hud-text-btn">🔊</button>
-                  <input id="volume-slider" type="range" min="0" max="200" step="1" value="100" class="vol-slider" />
-                  <span id="volume-label" class="vol-label">100%</span>
-                </div>
-              </div>
-
-              <div class="controls-right">
-                <button id="btn-bar-sub" class="hud-text-btn" title="切换字幕">字幕</button>
-                <button id="btn-bar-audio" class="hud-text-btn" title="切换音轨">音轨</button>
-                <button id="btn-bar-intro" class="hud-text-btn" title="设置片头跳过">片头</button>
-                <button id="btn-bar-outro" class="hud-text-btn" title="设置片尾跳过">片尾</button>
-                <button id="btn-quick-interp" class="hud-text-btn active" title="一键开关 240Hz OLED 平滑插值">240Hz:开</button>
-                <button id="btn-bar-speed" class="hud-text-btn" title="点击切换倍速">1.0x</button>
-                <button id="btn-quick-drawer" class="hud-text-btn" title="选集与更多设置">选集 · 设置</button>
-                <button id="btn-bar-fullscreen" class="hud-text-btn" title="全屏切换 [F]">⛶</button>
-              </div>
-            </div>
-          </div>
+          <div id="player-popover" class="player-popover hidden"><div id="popover-panel-volume" class="popover-panel hidden"><span class="popover-title">音量</span><button id="btn-mute" class="player-bar-btn" title="静音">🔊</button><input id="volume-slider" type="range" min="0" max="200" step="1" value="100" class="vol-slider" /><span id="volume-label" class="vol-label">100%</span></div><div id="popover-panel-speed" class="popover-panel hidden"><span class="popover-title">倍速</span><div id="drawer-speed-pills" class="pill-group"><button class="pill-btn" data-speed="0.75">0.75x</button><button class="pill-btn active" data-speed="1">1.0x</button><button class="pill-btn" data-speed="1.25">1.25x</button><button class="pill-btn" data-speed="1.5">1.5x</button><button class="pill-btn" data-speed="2">2.0x</button></div></div><div id="popover-panel-skip" class="popover-panel hidden"><span class="popover-title">片头 / 片尾跳过 (秒)</span><div class="skip-inputs-row"><input id="drawer-skip-intro" type="number" min="0" max="600" value="0" placeholder="片头(秒)" class="input-sm" /><input id="drawer-skip-outro" type="number" min="0" max="600" value="0" placeholder="片尾(秒)" class="input-sm" /><button id="btn-save-skip" class="btn-primary btn-xs">保存</button></div></div><div id="popover-panel-audio" class="popover-panel hidden"><span class="popover-title">音轨</span><select id="drawer-audio-select" class="pill-select"><option value="">默认音轨</option></select></div><div id="popover-panel-sub" class="popover-panel hidden"><span class="popover-title">字幕</span><select id="drawer-sub-select" class="pill-select"><option value="">内嵌 / 关闭字幕</option></select></div></div><div class="player-bottom-row"><div class="controls-left"><button id="btn-player-reload" class="player-bar-btn" title="重载">重载</button><button id="btn-bar-volume" class="player-bar-btn" title="音量 0-200%">音量 100%</button></div><div class="controls-right"><button id="btn-bar-sub" class="player-bar-btn" title="切换字幕">字幕</button><button id="btn-bar-audio" class="player-bar-btn" title="切换音轨">音轨</button><button id="btn-bar-intro" class="player-bar-btn" title="设置片头跳过">片头</button><button id="btn-bar-outro" class="player-bar-btn" title="设置片尾跳过">片尾</button><button id="btn-toggle-drawer" class="player-bar-btn" title="选集">选集</button><button id="btn-bar-speed" class="player-bar-btn" title="点击切换倍速">倍速 1x</button><button id="btn-fullscreen" class="player-bar-btn" title="全屏切换 [F]">全屏</button></div></div>
         </div>
       </section>
 
