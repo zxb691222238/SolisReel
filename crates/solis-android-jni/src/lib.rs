@@ -479,6 +479,7 @@ Ok(serde_json::to_value(bundle)?)
                 settings.quark_cookie = cookie.to_string();
             }
             let updated = core.store.save_settings(settings).await?;
+            core.spider.set_drive_cookies(updated.drive_cookies.clone());
             Ok(serde_json::to_value(updated.drive_cookies)?)
         }
 
