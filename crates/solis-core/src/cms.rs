@@ -2,6 +2,7 @@ use crate::models::{
     Episode, HomeBundle, HomeFeed, LiveChannel, LiveSource, ParseEndpoint, PlayRoute,
     ResolvedStream, SearchResponse, SourceHealth, SourceSite, VodCategory, VodDetail, VodItem,
 };
+use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde_json::Value;
@@ -235,6 +236,91 @@ fn decode_base64_bytes(input: &str) -> Option<Vec<u8>> {
     }
 }
 
+fn decode_embedded_base64_payload(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let is_b64 = |b: u8| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=';
+    let mut end = bytes.len();
+    while end > 0 {
+        while end > 0 && !is_b64(bytes[end - 1]) {
+            end -= 1;
+        }
+        if end == 0 {
+            break;
+        }
+        let mut start = end;
+        while start > 0 && is_b64(bytes[start - 1]) {
+            start -= 1;
+        }
+        let seg_len = end - start;
+        if seg_len >= 64 {
+            let aligned_len = (seg_len / 4) * 4;
+            if aligned_len >= 64 {
+                if let Ok(seg) = std::str::from_utf8(&bytes[start..start + aligned_len]) {
+                    if let Some(decoded_bytes) = decode_base64_bytes(seg) {
+                        let decoded = String::from_utf8_lossy(&decoded_bytes);
+                        if decoded.contains('{')
+                            && (decoded.contains("\"sites\"") || decoded.contains("\"urls\""))
+                        {
+                            return Some(decoded.into_owned());
+                        }
+                    }
+                }
+            }
+        }
+        end = start;
+    }
+    None
+}
+
+fn decode_cbc_payload(raw: &str) -> Option<String> {
+    let hex_str: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    if hex_str.len() < 64 || hex_str.len() % 2 != 0 || !hex_str.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut data = Vec::with_capacity(hex_str.len() / 2);
+    for chunk in hex_str.as_bytes().chunks_exact(2) {
+        let hi = (chunk[0] as char).to_digit(16)? as u8;
+        let lo = (chunk[1] as char).to_digit(16)? as u8;
+        data.push((hi << 4) | lo);
+    }
+    if !data.starts_with(&[0x24, 0x23]) {
+        return None;
+    }
+    let sep_rel = data[2..].windows(2).position(|w| w == [0x23, 0x24])?;
+    let sep_idx = 2 + sep_rel;
+    let key_bytes = &data[2..sep_idx];
+    if key_bytes.is_empty() || key_bytes.len() > 16 || !key_bytes.iter().all(|b| b.is_ascii()) {
+        return None;
+    }
+    let rest = &data[sep_idx + 2..];
+    if rest.len() < 13 + 16 {
+        return None;
+    }
+    let cipher_len = rest.len() - 13;
+    if cipher_len == 0 || cipher_len % 16 != 0 {
+        return None;
+    }
+    let cipher_bytes = &rest[..cipher_len];
+    let iv_bytes = &rest[cipher_len..];
+
+    let mut key = [0x30u8; 16];
+    key[..key_bytes.len()].copy_from_slice(key_bytes);
+    let mut iv = [0x30u8; 16];
+    iv[..iv_bytes.len()].copy_from_slice(iv_bytes);
+
+    let decrypted = cbc::Decryptor::<aes::Aes128>::new_from_slices(&key, &iv)
+        .ok()?
+        .decrypt_padded_vec_mut::<Pkcs7>(cipher_bytes)
+        .ok()?;
+    let text = String::from_utf8(decrypted).ok()?;
+    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        Some(text)
+    } else {
+        None
+    }
+}
+
 pub fn extract_tvbox_json_text(raw: &str) -> String {
     let cleaned = clean_json5(raw);
     let trimmed = cleaned.trim();
@@ -251,6 +337,20 @@ pub fn extract_tvbox_json_text(raw: &str) -> String {
                     return ct.to_string();
                 }
             }
+        }
+    }
+    if let Some(decoded) = decode_embedded_base64_payload(raw) {
+        let c = clean_json5(&decoded);
+        let ct = c.trim();
+        if ct.starts_with('{') || ct.starts_with('[') {
+            return ct.to_string();
+        }
+    }
+    if let Some(decoded) = decode_cbc_payload(raw) {
+        let c = clean_json5(&decoded);
+        let ct = c.trim();
+        if ct.starts_with('{') || ct.starts_with('[') {
+            return ct.to_string();
         }
     }
     if let Some(bytes) = decode_base64_bytes(raw.trim()) {
@@ -658,7 +758,8 @@ async fn fetch_text_tvbox(client: &Client, url: &str) -> Result<String> {
     if !resp.status().is_success() {
         return Err(anyhow!("请求在线订阅返回状态码 {}", resp.status()));
     }
-    Ok(resp.text().await.unwrap_or_default())
+    let bytes = resp.bytes().await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn try_resolve_local_path(input: &str) -> Option<std::path::PathBuf> {
