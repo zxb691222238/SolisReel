@@ -2,20 +2,37 @@
 """Zero-dependency Python 3 TVBox spider HTTP bridge."""
 
 import argparse
+import gzip
 import hashlib
+import http.cookiejar
 import importlib.util
 import inspect
 import json
 import os
+import ssl
 import sys
 import tempfile
 import types
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DEFAULT_UA = "okhttp/3.15"
 _SPIDER_CACHE = {}
 _CACHE_DIR = os.path.join(tempfile.gettempdir(), "solisreel_py_spiders")
+
+
+def _ensure_site_packages_on_path():
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    for cand in (
+        os.path.join(exe_dir, "Lib", "site-packages"),
+        os.path.join(exe_dir, "site-packages"),
+    ):
+        if os.path.isdir(cand) and cand not in sys.path:
+            sys.path.insert(0, cand)
+
+
+_ensure_site_packages_on_path()
 
 
 class BaseSpider:
@@ -68,6 +85,216 @@ def _inject_base_spider_module():
 
 _inject_base_spider_module()
 
+
+def _install_requests_fallback_if_missing():
+    if "requests" in sys.modules or importlib.util.find_spec("requests") is not None:
+        return
+
+    mod = types.ModuleType("requests")
+
+    class RequestException(Exception):
+        pass
+
+    class HTTPError(RequestException):
+        def __init__(self, message="", response=None):
+            super().__init__(message)
+            self.response = response
+
+    class _CookieJar(dict):
+        def get_dict(self):
+            return dict(self)
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    class Response:
+        def __init__(self, status_code, content, headers, url, cookies=None):
+            self.status_code = status_code
+            self.content = content
+            self.headers = headers or {}
+            self.url = url
+            self.cookies = cookies if cookies is not None else _CookieJar()
+            self.encoding = None
+
+        @property
+        def ok(self):
+            return 200 <= self.status_code < 400
+
+        @property
+        def apparent_encoding(self):
+            return "utf-8"
+
+        @property
+        def text(self):
+            enc = self.encoding or "utf-8"
+            return self.content.decode(enc, errors="replace")
+
+        def json(self, **kwargs):
+            return json.loads(self.text, **kwargs)
+
+        def raise_for_status(self):
+            if 400 <= self.status_code < 600:
+                raise HTTPError(f"{self.status_code} Error for url: {self.url}", response=self)
+
+    def _do_request(
+        method,
+        url,
+        params=None,
+        data=None,
+        json_data=None,
+        headers=None,
+        cookies=None,
+        timeout=15,
+        allow_redirects=True,
+        verify=True,
+        session_cookies=None,
+        **kwargs,
+    ):
+        if params:
+            parsed = urllib.parse.urlsplit(url)
+            q_items = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+            if isinstance(params, dict):
+                for k, v in params.items():
+                    if v is not None:
+                        q_items.append((str(k), str(v)))
+            else:
+                q_items.extend(params)
+            new_query = urllib.parse.urlencode(q_items)
+            url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
+
+        req_headers = {"User-Agent": DEFAULT_UA}
+        if headers:
+            for k, v in headers.items():
+                if v is not None:
+                    req_headers[str(k)] = str(v)
+
+        merged_cookies = _CookieJar()
+        if session_cookies:
+            merged_cookies.update(session_cookies)
+        if cookies:
+            merged_cookies.update(cookies)
+        if merged_cookies and "Cookie" not in req_headers and "cookie" not in req_headers:
+            req_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in merged_cookies.items())
+
+        body = None
+        if json_data is not None:
+            body = json.dumps(json_data, ensure_ascii=False).encode("utf-8")
+            req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
+        elif data is not None:
+            if isinstance(data, dict):
+                body = urllib.parse.urlencode(data).encode("utf-8")
+                req_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+            elif isinstance(data, str):
+                body = data.encode("utf-8")
+            else:
+                body = data
+
+        if isinstance(timeout, (tuple, list)):
+            eff_timeout = max(float(x) for x in timeout if x) if any(timeout) else 15.0
+        else:
+            eff_timeout = float(timeout) if timeout else 15.0
+
+        req = urllib.request.Request(url, data=body, headers=req_headers, method=method.upper())
+        handlers = []
+        if not verify:
+            ctx = ssl._create_unverified_context()
+            handlers.append(urllib.request.HTTPSHandler(context=ctx))
+        if not allow_redirects:
+            handlers.append(_NoRedirect())
+        cj = http.cookiejar.CookieJar()
+        handlers.append(urllib.request.HTTPCookieProcessor(cj))
+        opener = urllib.request.build_opener(*handlers)
+
+        try:
+            with opener.open(req, timeout=eff_timeout) as resp:
+                raw = resp.read()
+                resp_headers = dict(resp.info().items())
+                status = resp.getcode()
+                final_url = resp.geturl()
+        except urllib.error.HTTPError as he:
+            raw = he.read()
+            resp_headers = dict(he.headers.items()) if he.headers else {}
+            status = he.code
+            final_url = he.geturl() or url
+        except Exception as exc:
+            raise RequestException(str(exc)) from exc
+
+        if resp_headers.get("Content-Encoding", "").lower() == "gzip" or (len(raw) >= 2 and raw[:2] == b"\x1f\x8b"):
+            try:
+                raw = gzip.decompress(raw)
+            except Exception:
+                pass
+
+        resp_cookies = _CookieJar(merged_cookies)
+        for c in cj:
+            resp_cookies[c.name] = c.value
+        if session_cookies is not None:
+            session_cookies.update(resp_cookies)
+
+        return Response(status, raw, resp_headers, final_url, resp_cookies)
+
+    class Session:
+        def __init__(self):
+            self.headers = {}
+            self.cookies = _CookieJar()
+            self.proxies = {}
+            self.verify = True
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+        def close(self):
+            pass
+
+        def request(self, method, url, **kwargs):
+            h = dict(self.headers)
+            if kwargs.get("headers"):
+                h.update(kwargs["headers"])
+            kwargs["headers"] = h
+            kwargs.setdefault("verify", self.verify)
+            json_data = kwargs.pop("json", None)
+            return _do_request(method, url, json_data=json_data, session_cookies=self.cookies, **kwargs)
+
+        def get(self, url, **kwargs):
+            return self.request("GET", url, **kwargs)
+
+        def post(self, url, data=None, json=None, **kwargs):
+            return self.request("POST", url, data=data, json=json, **kwargs)
+
+        def put(self, url, data=None, **kwargs):
+            return self.request("PUT", url, data=data, **kwargs)
+
+        def delete(self, url, **kwargs):
+            return self.request("DELETE", url, **kwargs)
+
+        def head(self, url, **kwargs):
+            kwargs.setdefault("allow_redirects", False)
+            return self.request("HEAD", url, **kwargs)
+
+    def _request_fn(method, url, **kwargs):
+        json_data = kwargs.pop("json", None)
+        return _do_request(method, url, json_data=json_data, **kwargs)
+
+    mod.Response = Response
+    mod.Session = Session
+    mod.session = Session
+    mod.RequestException = RequestException
+    mod.HTTPError = HTTPError
+    mod.request = _request_fn
+    mod.get = lambda url, **kw: _request_fn("GET", url, **kw)
+    mod.post = lambda url, data=None, json=None, **kw: _request_fn("POST", url, data=data, json=json, **kw)
+    mod.put = lambda url, data=None, **kw: _request_fn("PUT", url, data=data, **kw)
+    mod.delete = lambda url, **kw: _request_fn("DELETE", url, **kw)
+    mod.head = lambda url, **kw: _request_fn("HEAD", url, allow_redirects=kw.pop("allow_redirects", False), **kw)
+    sys.modules["requests"] = mod
+
+
+_install_requests_fallback_if_missing()
+
 def _resolve_spider_path(api):
     if api.startswith("http://") or api.startswith("https://"):
         os.makedirs(_CACHE_DIR, exist_ok=True)
@@ -89,6 +316,9 @@ def _load_spider_instance(site_id, api, ext):
         return _SPIDER_CACHE[cache_key]
 
     file_path = _resolve_spider_path(api)
+    script_dir = os.path.dirname(os.path.abspath(file_path))
+    if script_dir and script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
     mod_name = "spider_" + hashlib.sha256(cache_key.encode("utf-8")).hexdigest()[:16]
     spec = importlib.util.spec_from_file_location(mod_name, file_path)
     if spec is None or spec.loader is None:
@@ -136,25 +366,37 @@ def _invoke_spider(payload):
     inst = _load_spider_instance(site_id, api, ext)
 
     if action in ("home", "homeContent"):
-        res = inst.homeContent(True)
+        res = _normalize_result(inst.homeContent(True))
+        if not res.get("list"):
+            if hasattr(inst, "homeVideoContent") and callable(getattr(inst, "homeVideoContent")):
+                hv = _normalize_result(inst.homeVideoContent())
+                if isinstance(hv, dict) and hv.get("list"):
+                    res["list"] = hv["list"]
+            if not res.get("list") and isinstance(res.get("class"), list) and res["class"]:
+                first_tid = res["class"][0].get("type_id") if isinstance(res["class"][0], dict) else None
+                if first_tid:
+                    cat = _normalize_result(inst.categoryContent(str(first_tid), "1", False, {}))
+                    if isinstance(cat, dict) and cat.get("list"):
+                        res["list"] = cat["list"]
+        return res
     elif action in ("category", "categoryContent"):
-        tid = str(params.get("tid", ""))
-        pg = str(params.get("pg", "1"))
+        tid = str(params.get("tid") or params.get("t") or "")
+        pg = str(params.get("pg") or "1")
         flt = bool(params.get("filter", True))
         extend = params.get("extend", {})
         res = inst.categoryContent(tid, pg, flt, extend)
     elif action in ("detail", "detailContent"):
-        ids = params.get("ids", params.get("id", ""))
+        ids = params.get("ids") or params.get("vod_id") or params.get("id") or ""
         id_list = [str(x) for x in ids] if isinstance(ids, list) else [str(ids)]
         res = inst.detailContent(id_list)
     elif action in ("search", "searchContent"):
-        wd = str(params.get("wd", params.get("key", "")))
+        wd = str(params.get("wd") or params.get("keyword") or params.get("key") or "")
         quick = bool(params.get("quick", False))
         res = inst.searchContent(wd, quick)
-    elif action in ("player", "playerContent"):
-        flag = str(params.get("flag", ""))
-        vid = str(params.get("id", ""))
-        res = inst.playerContent(flag, vid, [])
+    elif action in ("play", "player", "playerContent"):
+        flag = str(params.get("flag") or params.get("route_name") or "")
+        vid = str(params.get("id") or params.get("url") or "")
+        res = inst.playerContent(flag, vid, params.get("vipFlags") or [])
     else:
         raise ValueError(f"Unsupported action: {action}")
 
@@ -194,7 +436,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             result = _invoke_spider(payload)
             self._send_json(200, result)
         except Exception as e:
-            self._send_json(500, {"error": str(e)})
+            self._send_json(500, {"error": f"{type(e).__name__}: {e}"})
 
 
 def main():

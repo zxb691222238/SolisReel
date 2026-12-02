@@ -145,7 +145,12 @@
         <div class="section-header">
           <div class="section-title-group">
             <h2>影院推荐</h2>
-            <select id="home-source-select" class="pill-select" title="切换首页推荐源"></select>
+            <select id="home-source-select" class="hidden" title="切换首页推荐源"></select>
+            <button id="btn-open-site-picker" type="button" class="site-picker-trigger" title="点击切换点播站点">
+              <span id="home-source-badge" class="site-type-pill">源</span>
+              <span id="home-source-label">加载中...</span>
+              <span class="site-picker-caret">▾</span>
+            </button>
           </div>
           <button id="btn-refresh-home" class="btn-ghost btn-sm">刷新片单</button>
         </div>
@@ -418,7 +423,17 @@
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="all">任意本地源文件</button>
               </div>
             </div>
-            <h4 class="sub-list-title">点播源列表</h4>
+            <h4 class="sub-list-title">点播源列表 <span id="settings-sources-count" class="site-count-sub"></span></h4>
+            <div class="site-filter-bar">
+              <div id="settings-source-groups" class="site-group-pills"></div>
+              <div class="site-search-box">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+                </svg>
+                <input id="settings-source-search" type="text" placeholder="搜索站点名称" autocomplete="off" />
+              </div>
+            </div>
             <div id="sources-list" class="sources-list"></div>
             <h4 class="sub-list-title">已导入直播源 (IPTV)</h4>
             <div id="lives-list" class="sources-list"></div>
@@ -485,6 +500,30 @@
         <div id="live-channel-grid" class="live-grid"></div>
       </section>
     </main>
+  </div>
+
+  <div id="site-picker-modal" class="site-modal hidden" aria-hidden="true">
+    <div id="site-picker-backdrop" class="site-modal-backdrop"></div>
+    <div class="site-modal-sheet" role="dialog" aria-modal="true" aria-labelledby="site-picker-title">
+      <div class="site-modal-handle"></div>
+      <div class="site-modal-header">
+        <h3 id="site-picker-title">选择站点</h3>
+        <div class="site-modal-header-right">
+          <span id="site-picker-count" class="site-picker-count">0 个可用 / 0 已导入</span>
+          <button id="btn-close-site-picker" type="button" class="icon-btn-sm" title="关闭">✕</button>
+        </div>
+      </div>
+      <div class="site-modal-section-label">点播订阅</div>
+      <div id="site-picker-groups" class="site-group-pills"></div>
+      <div class="site-search-box">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+        </svg>
+        <input id="site-picker-search" type="text" placeholder="搜索站点名称" autocomplete="off" />
+      </div>
+      <div id="site-picker-list" class="site-picker-list"></div>
+    </div>
   </div>
 
   <div id="toast-container" class="toast-container"></div>

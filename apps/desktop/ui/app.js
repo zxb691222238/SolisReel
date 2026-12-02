@@ -52,6 +52,10 @@ const state = {
   playbackStartedAt: 0,
   playbackSeenActive: false,
   drawerOpen: true,
+  pickerGroup: '全部',
+  pickerSearch: '',
+  settingsGroup: '全部',
+  settingsSearch: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -206,6 +210,233 @@ function updateInterpChip(enabled) {
   chip.textContent = `240Hz 插值: ${enabled ? '开' : '关'}`;
 }
 
+function getSourceTypeMeta(sourceType) {
+  switch ((sourceType || '').trim()) {
+    case 'spider_jar':
+      return { label: 'JAR', cls: 'jar' };
+    case 'spider_py':
+      return { label: 'PY', cls: 'py' };
+    case 'spider_js':
+    case 'spider_catvod':
+      return { label: 'JS', cls: 'js' };
+    case 'tvbox_t4':
+      return { label: 'T4', cls: 't4' };
+    default:
+      return { label: 'CMS', cls: 'cms' };
+  }
+}
+
+function getSourceGroupName(source) {
+  const base = (source?.base_url || '').trim();
+  if (base) {
+    try {
+      const url = new URL(base);
+      const seg = url.pathname.split('/').filter(Boolean).pop() || url.hostname;
+      return seg.replace(/\.(json5?|txt)$/i, '') || url.hostname;
+    } catch {
+      const cleaned = base.split(/[\\/]/).filter(Boolean).pop() || base;
+      return cleaned.replace(/\.(json5?|txt)$/i, '') || '在线订阅';
+    }
+  }
+  const st = (source?.source_type || '').trim();
+  if (st === 'spider_py') return 'Python 本地源';
+  if (st === 'spider_js' || st === 'spider_catvod') return 'JS 本地源';
+  if (st === 'spider_jar') return 'JAR 本地源';
+  return '独立订阅';
+}
+
+function buildSourceGroupCounts(sources) {
+  const map = new Map();
+  sources.forEach((s) => {
+    const g = getSourceGroupName(s);
+    map.set(g, (map.get(g) || 0) + 1);
+  });
+  return ['全部', ...Array.from(map.keys())];
+}
+
+function renderGroupPills(container, groups, activeGroup, onSelect) {
+  if (!container) return;
+  container.innerHTML = '';
+  groups.forEach((g) => {
+    const isActive = g === activeGroup;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `site-group-pill ${isActive ? 'active' : ''}`;
+    btn.textContent = isActive ? `✓ ${g}` : g;
+    btn.addEventListener('click', () => onSelect(g));
+    container.appendChild(btn);
+  });
+}
+
+function updateHomeSiteTrigger(sources) {
+  const select = $('home-source-select');
+  const badge = $('home-source-badge');
+  const label = $('home-source-label');
+  if (!select || !badge || !label) return;
+  const current = sources.find((s) => s.id === select.value);
+  if (!current) {
+    badge.className = 'site-type-pill';
+    badge.textContent = '源';
+    label.textContent = '暂无点播源 (点击设置导入)';
+    return;
+  }
+  const meta = getSourceTypeMeta(current.source_type);
+  badge.className = `site-type-pill ${meta.cls}`;
+  badge.textContent = meta.label;
+  label.textContent = current.name;
+}
+
+function renderSitePickerModal() {
+  const countEl = $('site-picker-count');
+  const groupsEl = $('site-picker-groups');
+  const listEl = $('site-picker-list');
+  if (!listEl) return;
+
+  const totalCount = state.sources.length;
+  const enabledSources = state.sources.filter((s) => s.enabled);
+  if (countEl) {
+    countEl.textContent = `${enabledSources.length} 个可用 / ${totalCount} 已导入`;
+  }
+
+  const groups = buildSourceGroupCounts(enabledSources);
+  if (!groups.includes(state.pickerGroup)) {
+    state.pickerGroup = '全部';
+  }
+  renderGroupPills(groupsEl, groups, state.pickerGroup, (g) => {
+    state.pickerGroup = g;
+    renderSitePickerModal();
+  });
+
+  const kw = (state.pickerSearch || '').trim().toLowerCase();
+  const filtered = enabledSources.filter((s) => {
+    if (state.pickerGroup !== '全部' && getSourceGroupName(s) !== state.pickerGroup) {
+      return false;
+    }
+    if (!kw) return true;
+    return (
+      (s.name || '').toLowerCase().includes(kw) ||
+      (s.id || '').toLowerCase().includes(kw) ||
+      (s.api || '').toLowerCase().includes(kw)
+    );
+  });
+
+  const selectedId = $('home-source-select')?.value || '';
+  listEl.innerHTML = '';
+  if (filtered.length === 0) {
+    listEl.innerHTML = '<div class="empty-state">暂无匹配的点播站点</div>';
+    return;
+  }
+
+  filtered.forEach((s) => {
+    const meta = getSourceTypeMeta(s.source_type);
+    const active = s.id === selectedId;
+    const card = document.createElement('div');
+    card.className = `site-card-item ${active ? 'active' : ''}`;
+    card.innerHTML = `
+      <span class="site-card-icon ${meta.cls}">${meta.label}</span>
+      <div class="site-card-body">
+        <div class="site-card-name">${escapeHtml(s.name)}</div>
+        <div class="site-card-sub">${meta.label} · ${escapeHtml(s.id)}</div>
+      </div>
+      ${active ? '<span class="site-card-check">✓</span>' : ''}
+    `;
+    card.addEventListener('click', async () => {
+      $('home-source-select').value = s.id;
+      updateHomeSiteTrigger(enabledSources);
+      closeSitePickerModal();
+      await loadHomeGrid();
+    });
+    listEl.appendChild(card);
+  });
+}
+
+function openSitePickerModal() {
+  const modal = $('site-picker-modal');
+  if (!modal) return;
+  renderSitePickerModal();
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  $('site-picker-search')?.focus();
+}
+
+function closeSitePickerModal() {
+  const modal = $('site-picker-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+function renderSettingsSourcesList() {
+  const listEl = $('sources-list');
+  const groupsEl = $('settings-source-groups');
+  const countEl = $('settings-sources-count');
+  if (!listEl) return;
+
+  const enabledCount = state.sources.filter((s) => s.enabled).length;
+  if (countEl) {
+    countEl.textContent = `${enabledCount} 个可用 / ${state.sources.length} 已导入`;
+  }
+
+  const groups = buildSourceGroupCounts(state.sources);
+  if (!groups.includes(state.settingsGroup)) {
+    state.settingsGroup = '全部';
+  }
+  renderGroupPills(groupsEl, groups, state.settingsGroup, (g) => {
+    state.settingsGroup = g;
+    renderSettingsSourcesList();
+  });
+
+  const kw = (state.settingsSearch || '').trim().toLowerCase();
+  const filtered = state.sources.filter((s) => {
+    if (state.settingsGroup !== '全部' && getSourceGroupName(s) !== state.settingsGroup) {
+      return false;
+    }
+    if (!kw) return true;
+    return (
+      (s.name || '').toLowerCase().includes(kw) ||
+      (s.id || '').toLowerCase().includes(kw) ||
+      (s.api || '').toLowerCase().includes(kw)
+    );
+  });
+
+  listEl.innerHTML = '';
+  if (state.sources.length === 0) {
+    listEl.innerHTML = '<div class="empty-state">尚未导入点播源，支持 TVBox 在线接口、MacCMS 与本地 JSON/JS/Python/JAR 文件。</div>';
+    return;
+  }
+  if (filtered.length === 0) {
+    listEl.innerHTML = '<div class="empty-state">当前分类或搜索下无匹配站点</div>';
+    return;
+  }
+
+  filtered.forEach((s) => {
+    const meta = getSourceTypeMeta(s.source_type);
+    const row = document.createElement('div');
+    row.className = 'site-card-item';
+    row.style.cursor = 'default';
+    row.innerHTML = `
+      <span class="site-card-icon ${meta.cls}">${meta.label}</span>
+      <div class="site-card-body">
+        <div class="site-card-name">${escapeHtml(s.name)}</div>
+        <div class="site-card-sub">${meta.label} · ${escapeHtml(s.id)} · ${s.avg_latency_ms}ms · 失败${s.failure_count}</div>
+      </div>
+      <div class="source-row-actions">
+        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" />
+        <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
+      </div>
+    `;
+    row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
+      await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
+      await refreshSources();
+    });
+    row.querySelector('[data-remove-id]').addEventListener('click', async () => {
+      await invoke('remove_source', { id: s.id });
+      await refreshSources();
+    });
+    listEl.appendChild(row);
+  });
+}
+
 async function refreshSources() {
   state.sources = await invoke('list_sources');
   state.lives = await invoke('list_lives').catch(() => []);
@@ -229,7 +460,8 @@ async function refreshSources() {
       select.value = prevSelected;
     } else {
       const preferred =
-        enabledSources.find((s) => s.source_type === 'maccms' || s.source_type === 'tvbox_t4')
+        enabledSources.find((s) => s.source_type === 'maccms_v10' || s.source_type === 'maccms_xml' || s.source_type === 'maccms' || s.source_type === 'tvbox_t4')
+        || enabledSources.find((s) => s.source_type === 'spider_py' || s.source_type === 'spider_js' || s.source_type === 'spider_catvod')
         || enabledSources.find((s) => s.searchable !== false && s.id !== 'push_agent')
         || enabledSources[0];
       if (preferred) {
@@ -237,34 +469,8 @@ async function refreshSources() {
       }
     }
   }
-
-  const listEl = $('sources-list');
-  listEl.innerHTML = '';
-  if (state.sources.length === 0) {
-    listEl.innerHTML = '<div class="empty-state">尚未导入点播源，支持 TVBox T4 / 多仓、MacCMS JSON/XML 接口。</div>';
-  } else {
-    state.sources.forEach((s) => {
-      const row = document.createElement('div');
-      row.className = 'source-row';
-      row.innerHTML = `
-        <div class="source-meta">
-          <div class="source-name">${escapeHtml(s.name)} <small style="color:var(--text-secondary)">[${escapeHtml(s.source_type)}] ${s.avg_latency_ms}ms · 失败${s.failure_count}</small></div>
-          <div class="source-api">${escapeHtml(s.api)}</div>
-        </div>
-        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" />
-        <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
-      `;
-      row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
-        await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
-        await refreshSources();
-      });
-      row.querySelector('[data-remove-id]').addEventListener('click', async () => {
-        await invoke('remove_source', { id: s.id });
-        await refreshSources();
-      });
-      listEl.appendChild(row);
-    });
-  }
+  updateHomeSiteTrigger(enabledSources);
+  renderSettingsSourcesList();
 
   // 渲染已导入的 IPTV 直播源（设置页 + 直播页下拉框）
   const liveSel = $('live-source-select');
@@ -1024,7 +1230,21 @@ function bindEvents() {
   });
 
   $('btn-hero-sources').addEventListener('click', () => switchView('settings'));
-  $('home-source-select').addEventListener('change', () => loadHomeGrid());
+  $('home-source-select').addEventListener('change', () => {
+    updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
+    loadHomeGrid();
+  });
+  $('btn-open-site-picker')?.addEventListener('click', () => openSitePickerModal());
+  $('btn-close-site-picker')?.addEventListener('click', () => closeSitePickerModal());
+  $('site-picker-backdrop')?.addEventListener('click', () => closeSitePickerModal());
+  $('site-picker-search')?.addEventListener('input', (e) => {
+    state.pickerSearch = e.target.value || '';
+    renderSitePickerModal();
+  });
+  $('settings-source-search')?.addEventListener('input', (e) => {
+    state.settingsSearch = e.target.value || '';
+    renderSettingsSourcesList();
+  });
   $('btn-refresh-home').addEventListener('click', () => loadHomeGrid());
 
   // 夸克

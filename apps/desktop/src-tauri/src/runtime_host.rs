@@ -404,11 +404,113 @@ impl RuntimeHost {
                 extract_zip(&py_zip, &py_dir).await?;
                 let _ = tokio::fs::remove_file(&py_zip).await;
 
+                if let Err(err) = enable_python_embed_site_packages(&py_dir).await {
+                    self.logs.push(
+                        "warn",
+                        "runtime_installer",
+                        format!("enable site-packages skipped: {err}"),
+                    );
+                }
+
+                let py_exe = py_dir.join("python.exe");
+                if py_exe.is_file() {
+                    if let Err(err) = install_python_spider_deps(client, &py_dir, &py_exe).await {
+                        self.logs.push(
+                            "warn",
+                            "runtime_installer",
+                            format!("python spider deps install skipped: {err}"),
+                        );
+                    }
+                }
+
                 Ok(format!("installed Python runtime at {}", py_dir.display()))
             }
             other => Err(anyhow!("unsupported bridge runtime kind: {other}")),
         }
     }
+}
+
+async fn enable_python_embed_site_packages(py_dir: &Path) -> Result<()> {
+    let mut entries = tokio::fs::read_dir(py_dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let path = entry.path();
+        let is_pth = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with("._pth"));
+        if !is_pth {
+            continue;
+        }
+        let raw = tokio::fs::read_to_string(&path).await?;
+        let mut lines: Vec<String> = raw
+            .lines()
+            .map(|l| {
+                if l.trim() == "#import site" {
+                    "import site".to_string()
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect();
+        if !lines.iter().any(|l| l.trim().eq_ignore_ascii_case("Lib\\site-packages")) {
+            lines.push("Lib\\site-packages".to_string());
+        }
+        if !lines.iter().any(|l| l.trim() == "import site") {
+            lines.push("import site".to_string());
+        }
+        tokio::fs::write(&path, format!("{}\r\n", lines.join("\r\n"))).await?;
+    }
+    Ok(())
+}
+
+async fn install_python_spider_deps(
+    client: &reqwest::Client,
+    py_dir: &Path,
+    py_exe: &Path,
+) -> Result<()> {
+    let get_pip = py_dir.join("_get-pip.py");
+    download_to_file(client, "https://bootstrap.pypa.io/get-pip.py", &get_pip).await?;
+
+    let mut pip_cmd = Command::new(py_exe);
+    pip_cmd
+        .arg(&get_pip)
+        .arg("--no-warn-script-location")
+        .current_dir(py_dir);
+    #[cfg(windows)]
+    pip_cmd.creation_flags(CREATE_NO_WINDOW);
+    let pip_out = pip_cmd.output().await.context("run get-pip.py")?;
+    let _ = tokio::fs::remove_file(&get_pip).await;
+    if !pip_out.status.success() {
+        return Err(anyhow!(
+            "get-pip failed ({}): {}",
+            pip_out.status,
+            String::from_utf8_lossy(&pip_out.stderr).trim()
+        ));
+    }
+
+    let mut pkg_cmd = Command::new(py_exe);
+    pkg_cmd
+        .args([
+            "-m",
+            "pip",
+            "install",
+            "--no-warn-script-location",
+            "requests",
+            "pycryptodome",
+            "beautifulsoup4",
+        ])
+        .current_dir(py_dir);
+    #[cfg(windows)]
+    pkg_cmd.creation_flags(CREATE_NO_WINDOW);
+    let pkg_out = pkg_cmd.output().await.context("pip install spider deps")?;
+    if !pkg_out.status.success() {
+        return Err(anyhow!(
+            "pip install failed ({}): {}",
+            pkg_out.status,
+            String::from_utf8_lossy(&pkg_out.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 async fn install_dex2jar(
