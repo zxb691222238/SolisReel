@@ -232,7 +232,49 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             };
             Ok(serde_json::to_value(home)?)
         }
-
+        "cms_home_bundle" => {
+            let source_id = opt_str(&payload, "source_id");
+let page = payload.get("page").and_then(Value::as_u64).map(|p| p as u32).unwrap_or(1);
+let sources = cms::sort_sources_by_health(&core.store.list_sources().await);
+let src = if let Some(sid) = source_id {
+sources.into_iter().find(|s| s.id == sid).ok_or_else(|| anyhow!("source not found: {sid}"))?
+} else {
+match sources.into_iter().find(|s| s.enabled && (s.is_direct_http() || s.is_spider())) {
+Some(s) => s,
+None => return Ok(serde_json::to_value(solis_core::HomeBundle::default())?),
+}
+};
+let bundle = if src.is_spider() {
+core.spider.fetch_home_bundle(&src, page).await?
+} else {
+cms::fetch_home_bundle(&core.client, &src, page).await?
+};
+Ok(serde_json::to_value(bundle)?)
+        }
+        "cms_category" => {
+    let source_id = req_str(&payload, "source_id")?;
+    let type_id = opt_str(&payload, "type_id")
+        .or_else(|| opt_str(&payload, "tid"))
+        .ok_or_else(|| anyhow!("missing string field 'type_id'"))?
+        .to_string();
+    let page = payload
+        .get("page")
+        .and_then(Value::as_u64)
+        .map(|p| p as u32)
+        .unwrap_or(1);
+    let sources = core.store.list_sources().await;
+    let src = sources
+        .into_iter()
+        .find(|s| s.id == source_id)
+        .ok_or_else(|| anyhow!("source not found: {source_id}"))?;
+    let cat = if src.is_spider() {
+        core.spider.fetch_category(&src, &type_id, page).await?
+    } else {
+        cms::fetch_category(&core.client, &src, &type_id, page).await?
+    };
+    Ok(serde_json::to_value(cat)?)
+        }
+        
         "cms_detail" => {
             let source_id = req_str(&payload, "source_id")?;
             let vod_id = req_str(&payload, "vod_id")?;
