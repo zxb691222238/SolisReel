@@ -785,8 +785,10 @@ async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String>
 #[tauri::command]
 async fn save_settings(
     state: State<'_, AppState>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    let current = state.core.store.get_settings().await;
+    settings.auto_start_runtimes = current.auto_start_runtimes;
     let saved = state
         .core
         .store
@@ -907,26 +909,81 @@ pub async fn run_cli_verification() -> Result<()> {
     println!("=== SolisReel（曜影）端到端实测全部通过 ===");
     Ok(())
 }
+fn normalize_runtime_kind(kind: &str) -> String {
+    let trimmed = kind.trim().to_ascii_lowercase();
+    if trimmed == "java" {
+        "jvm".to_string()
+    } else {
+        trimmed
+    }
+}
+
+async fn set_runtime_autostart(store: &solis_core::LocalStore, kind: &str, enabled: bool) {
+    let norm = normalize_runtime_kind(kind);
+    if norm.is_empty() {
+        return;
+    }
+    let mut settings = store.get_settings().await;
+    if enabled {
+        if !settings.auto_start_runtimes.iter().any(|k| k == &norm) {
+            settings.auto_start_runtimes.push(norm);
+        }
+    } else {
+        settings.auto_start_runtimes.retain(|k| k != &norm);
+    }
+    let _ = store.save_settings(settings).await;
+}
+
 #[tauri::command]
-async fn start_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.start_runtime(&kind, &state.core.spider, &state.core.client).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
+async fn start_runtime_component(
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> {
+    let norm = normalize_runtime_kind(&kind);
+    state
+        .runtime_host
+        .start_runtime(&norm, &state.core.spider, &state.core.client)
+        .await
+        .map_err(|e| e.to_string())?;
+    set_runtime_autostart(&state.core.store, &norm, true).await;
+    Ok(state.core.spider.inspect_components())
+}
+
 #[tauri::command]
-async fn stop_runtime_component(state: State<'_, AppState>, kind: String) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> { state.runtime_host.stop_runtime(&kind, &state.core.spider).await.map_err(|e| e.to_string())?; Ok(state.core.spider.inspect_components()) }
+async fn stop_runtime_component(
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<Vec<solis_core::RuntimeComponentInfo>, String> {
+    let norm = normalize_runtime_kind(&kind);
+    state
+        .runtime_host
+        .stop_runtime(&norm, &state.core.spider)
+        .await
+        .map_err(|e| e.to_string())?;
+    set_runtime_autostart(&state.core.store, &norm, false).await;
+    Ok(state.core.spider.inspect_components())
+}
+
 #[tauri::command]
 async fn install_runtime_component(
     state: State<'_, AppState>,
     kind: String,
 ) -> Result<serde_json::Value, String> {
+    let norm = normalize_runtime_kind(&kind);
     let msg = state
         .runtime_host
-        .install_runtime(&kind, &state.core.spider.runtimes_dir(), &state.core.client)
+        .install_runtime(&norm, &state.core.spider.runtimes_dir(), &state.core.client)
         .await
         .map_err(|e| e.to_string())?;
     let final_msg = match state
         .runtime_host
-        .start_runtime(&kind, &state.core.spider, &state.core.client)
+        .start_runtime(&norm, &state.core.spider, &state.core.client)
         .await
     {
-        Ok(url) => format!("{msg}，并已自动启动 Bridge: {url}"),
+        Ok(url) => {
+            set_runtime_autostart(&state.core.store, &norm, true).await;
+            format!("{msg}，并已自动启动 Bridge: {url}（后续启动软件将自动运行）")
+        }
         Err(err) => format!("{msg}（自动启动提示: {err}）"),
     };
     let components = state.core.spider.inspect_components();
@@ -1207,6 +1264,42 @@ async fn report_sniffed_url(
                     }
                 }
             }
+            let app_handle = app.handle().clone();
+            let state = app.state::<AppState>();
+            let boot_core = state.core.clone();
+            let boot_host = state.runtime_host.clone();
+            tauri::async_runtime::spawn(async move {
+                let settings = boot_core.store.get_settings().await;
+                if settings.auto_start_runtimes.is_empty() {
+                    return;
+                }
+                for kind in settings.auto_start_runtimes {
+                    let norm = normalize_runtime_kind(&kind);
+                    match boot_host
+                        .ensure_runtime_running(&norm, &boot_core.spider, &boot_core.client)
+                        .await
+                    {
+                        Ok(url) => {
+                            boot_core.logs.push(
+                                "INFO",
+                                "runtime_autostart",
+                                format!("auto-started {norm} bridge at {url}"),
+                            );
+                            let _ = app_handle.emit(
+                                "runtime-components-updated",
+                                boot_core.spider.inspect_components(),
+                            );
+                        }
+                        Err(err) => {
+                            boot_core.logs.push(
+                                "WARN",
+                                "runtime_autostart",
+                                format!("auto-start {norm} skipped/failed: {err}"),
+                            );
+                        }
+                    }
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

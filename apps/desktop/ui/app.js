@@ -1299,7 +1299,7 @@ function initStep3SettingsTools() {
           <button type="button" class="btn-gold btn-sm" data-install-kind="${escapeHtml(item.kind)}" data-runtime-name="${esc(item.name || item.kind || '')}">${item.installed ? '重装' : '一键安装'}</button>
         </div>
       </div>
-    `).join(''); container.querySelectorAll('[data-runtime-start]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-start'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('start_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已启动 ${name}`); } catch (e) { showToast(`启动失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-runtime-stop]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-stop'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('stop_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已停止 ${name}`); } catch (e) { showToast(`停止失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-install-kind]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-install-kind'); const name = btn.getAttribute('data-runtime-name') || kind; const origText = btn.textContent; btn.disabled = true; btn.textContent = '下载安装中...'; showToast(`正在下载安装 ${name}，请稍候...`, 5000); try { const res = await invoke('install_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(res?.message || '组件安装完成'); } catch (e) { btn.disabled = false; btn.textContent = origText; showToast(`安装失败: ${e}`, 4500); } }); });
+    `).join(''); container.querySelectorAll('[data-runtime-start]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-start'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('start_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已启动 ${name}（下次重启将自动启动）`); } catch (e) { showToast(`启动失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-runtime-stop]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-stop'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('stop_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已停止 ${name}（已取消自动启动）`); } catch (e) { showToast(`停止失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-install-kind]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-install-kind'); const name = btn.getAttribute('data-runtime-name') || kind; const origText = btn.textContent; btn.disabled = true; btn.textContent = '下载安装中...'; showToast(`正在下载安装 ${name}，请稍候...`, 5000); try { const res = await invoke('install_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(res?.message || '组件安装完成'); } catch (e) { btn.disabled = false; btn.textContent = origText; showToast(`安装失败: ${e}`, 4500); } }); });
   }
 
   const DRIVE_DEFAULTS = {
@@ -1431,6 +1431,9 @@ function initStep3SettingsTools() {
     }
   });
 
+  listenEvent('runtime-components-updated', () => {
+    refreshRuntimeComponents().catch(() => {});
+  });
   refreshRuntimeComponents().catch(() => {});
   refreshDriveConfig().catch(() => {});
 }

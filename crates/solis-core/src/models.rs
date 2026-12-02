@@ -214,6 +214,9 @@ pub struct AppSettings {
     pub pagination_mode: String,
     pub auto_resume: bool,
     pub player_buttons: HashMap<String, bool>,
+    /// 启动一次后记住自启的蜘蛛运行组件列表（"jvm" | "js" | "python"）
+    #[serde(default)]
+    pub auto_start_runtimes: Vec<String>,
 }    
 
 impl Default for AppSettings {
@@ -244,6 +247,7 @@ impl Default for AppSettings {
             pagination_mode: "buttons".to_string(),
             auto_resume: true,
             player_buttons: HashMap::new(),
+            auto_start_runtimes: Vec::new(),
         }
     }
 }

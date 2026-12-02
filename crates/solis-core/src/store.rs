@@ -352,6 +352,7 @@ mod tests {
         let mut settings = store.get_settings().await;
         settings.theme = "light".to_string();
         settings.default_volume = 150.0;
+        settings.auto_start_runtimes = vec!["jvm".to_string(), "js".to_string()];
         store.save_settings(settings).await.unwrap();
 
         let h1 = HistoryRecord {
@@ -382,8 +383,13 @@ mod tests {
         store.upsert_history(h2).await.unwrap();
 
         let reloaded = LocalStore::load_or_init(&path).await.unwrap();
-        assert_eq!(reloaded.get_settings().await.theme, "light");
-        assert_eq!(reloaded.get_settings().await.default_volume, 150.0);
+        let reloaded_settings = reloaded.get_settings().await;
+        assert_eq!(reloaded_settings.theme, "light");
+        assert_eq!(reloaded_settings.default_volume, 150.0);
+        assert_eq!(
+            reloaded_settings.auto_start_runtimes,
+            vec!["jvm".to_string(), "js".to_string()]
+        );
         let hist = reloaded.list_history().await;
         assert_eq!(hist.len(), 1);
         assert_eq!(hist[0].position_secs, 420.0);
