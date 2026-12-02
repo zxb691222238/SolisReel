@@ -970,6 +970,11 @@ async fn install_runtime_component(
     kind: String,
 ) -> Result<serde_json::Value, String> {
     let norm = normalize_runtime_kind(&kind);
+    let stop_kind = if norm == "unidbg" { "jvm" } else { norm.as_str() };
+    let _ = state
+        .runtime_host
+        .stop_runtime(stop_kind, &state.core.spider)
+        .await;
     let msg = state
         .runtime_host
         .install_runtime(&norm, &state.core.spider.runtimes_dir(), &state.core.client)

@@ -738,11 +738,14 @@ fn find_bundled_jvm_bridge_jar() -> Option<PathBuf> {
 
 fn resolve_jvm_bridge_jar(runtimes_dir: &Path) -> Option<PathBuf> {
     let primary = runtimes_dir.join("jvm").join("spider-jvm-bridge.jar");
-    if primary.is_file() {
+    if let Some(bundled) = find_bundled_jvm_bridge_jar() {
+        if !primary.is_file() || should_sync_file(&bundled, &primary) {
+            return Some(bundled);
+        }
         return Some(primary);
     }
-    if let Some(bundled) = find_bundled_jvm_bridge_jar() {
-        return Some(bundled);
+    if primary.is_file() {
+        return Some(primary);
     }
     let fallback = runtimes_dir.join("java").join("spider-jvm-bridge.jar");
     if fallback.is_file() {

@@ -104,23 +104,31 @@ function switchView(viewName) {
   if (viewName !== 'player' && state.currentView === 'player') {
     exitPlayerVisualMode();
   }
-  if (viewName !== 'player') {
-    state.previousView = viewName;
+  const actualView = viewName === 'history' ? 'library' : viewName;
+  if (actualView !== 'player') {
+    state.previousView = actualView;
   }
-  state.currentView = viewName;
+  state.currentView = actualView;
 
   document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-  $(`view-${viewName}`)?.classList.add('active');
+  $(`view-${actualView}`)?.classList.add('active');
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
 
-  if (viewName === 'library') {
+  if (viewName === 'history' || viewName === 'library') {
+    const targetTab = viewName === 'history' ? 'history' : 'favorites';
+    document.querySelectorAll('#view-library .tab-pill').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === targetTab);
+    });
+    const isHist = targetTab === 'history';
+    $('library-history-list')?.classList.toggle('hidden', !isHist);
+    $('library-favorites-grid')?.classList.toggle('hidden', isHist);
     refreshLibrary();
-  } else if (viewName === 'quark' && state.quarkItems.length === 0) {
+  } else if (actualView === 'quark' && state.quarkItems.length === 0) {
     loadQuarkDir('0', '根目录', true);
-  } else if (viewName === 'live' && state.liveChannels.length === 0) {
+  } else if (actualView === 'live' && state.liveChannels.length === 0) {
     loadLiveChannels();
   }
 }
@@ -1652,22 +1660,170 @@ function initStep3SettingsTools() {
     }).join(''); container.querySelectorAll('[data-runtime-start]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-start'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('start_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已启动 ${name}（下次重启将自动启动）`); } catch (e) { showToast(`启动失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-runtime-stop]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-stop'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('stop_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已停止 ${name}（已取消自动启动）`); } catch (e) { showToast(`停止失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-install-kind]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-install-kind'); const name = btn.getAttribute('data-runtime-name') || kind; const origText = btn.textContent; btn.disabled = true; btn.textContent = '下载安装中...'; showToast(`正在下载安装 ${name}，请稍候...`, 5000); try { const res = await invoke('install_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(res?.message || '组件安装完成'); } catch (e) { btn.disabled = false; btn.textContent = origText; showToast(`安装失败: ${e}`, 4500); } }); });
   }
 
-  const DRIVE_DEFAULTS = {
-    quark: 'https://' + 'pan.quark.cn/',
-    uc: 'https://' + 'drive.uc.cn/',
-    baidu: 'https://' + 'pan.' + 'baidu.com/',
-    pan115: 'https://' + '115.com/',
-    aliyun: 'https://' + 'www.alipan.com/',
-  };
+  const DRIVE_PROVIDERS = [
+    {
+      id: 'quark',
+      name: '夸克网盘',
+      loginUrl: 'https://' + 'pan.quark.cn/',
+      hint: '粘贴 pan.quark.cn 完整 Cookie（含 _puus / __pus），保存后同步用于夸克页面和网盘蜘蛛源。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
+    },
+    {
+      id: 'uc',
+      name: 'UC 网盘',
+      loginUrl: 'https://' + 'drive.uc.cn/',
+      tvKey: 'uc_tv',
+      hint: '粘贴 drive.uc.cn Cookie，或点击「TV 授权」填写 UC TV Token。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6.5 18h11a4 4 0 0 0 .7-7.9A5.4 5.4 0 0 0 7.4 8.8 4 4 0 0 0 6.5 18z"/></svg>',
+    },
+    {
+      id: 'baidu',
+      name: '百度网盘',
+      loginUrl: 'https://' + 'pan.' + 'baidu.com/',
+      hint: '粘贴百度网盘完整 Cookie（含 BDUSS / STOKEN）。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/><path d="M9.5 13l1.7 1.7 3.3-3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    },
+    {
+      id: 'pan115',
+      name: '115 网盘',
+      loginUrl: 'https://' + '115.com/',
+      hint: '粘贴 115 网盘 Cookie（含 UID / CID / SEID / KID）。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9h18"/><path d="M12 12l.8 1.6 1.7.2-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.2z" stroke-width="1.2"/></svg>',
+    },
+    {
+      id: 'bilibili',
+      name: '哔哩哔哩',
+      loginUrl: 'https://' + 'www.bilibili.com/',
+      hint: '粘贴 B 站 Cookie（含 SESSDATA / bili_jct / DedeUserID）用于高画质与大会员取流。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M8 3l3 3M16 3l-3 3" stroke-linecap="round"/><path d="M10.5 10.5l4 2-4 2v-4z" fill="currentColor" stroke="none"/></svg>',
+    },
+    {
+      id: 'xunlei',
+      name: '迅雷云盘',
+      loginUrl: 'https://' + 'pan.xunlei.com/',
+      hint: '粘贴迅雷云盘 Cookie 或授权 Token。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z" stroke-linejoin="round"/></svg>',
+    },
+    {
+      id: 'guangya',
+      name: '光鸭云盘',
+      loginUrl: 'https://' + 'www.123pan.com/',
+      hint: '粘贴光鸭 / 123 云盘 Cookie 或 Token。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4a8 8 0 0 1 7.4 5M20 4v5h-5M12 20a8 8 0 0 1-7.4-5M4 20v-5h5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    },
+    {
+      id: 'aliyun',
+      name: '阿里云盘',
+      loginUrl: 'https://' + 'www.alipan.com/',
+      hint: '粘贴阿里云盘 Refresh Token（32位十六进制或 JWT 字符串）或 Cookie。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
+    },
+  ];
   let driveCookiesCache = {};
+  let activeDriveModal = null;
 
-  function syncDriveFields() {
-    const provider = $('drive-provider-select')?.value || 'quark';
-    const saved = driveCookiesCache[provider];
-    const cookieVal = typeof saved === 'string' ? saved : (saved?.cookie || '');
-    const loginVal = (typeof saved === 'object' && (saved?.loginUrl || saved?.login_url)) || DRIVE_DEFAULTS[provider] || '';
-    if ($('drive-login-url')) $('drive-login-url').value = loginVal;
-    if ($('drive-cookie-input')) $('drive-cookie-input').value = cookieVal;
+  function getSavedDriveValue(key) {
+    const v = driveCookiesCache[key];
+    return typeof v === 'string' ? v.trim() : ((v && v.cookie) || '').trim();
+  }
+
+  function openDriveCookieModal(providerMeta, overrideKey = null) {
+    const key = overrideKey || providerMeta.id;
+    const isTv = Boolean(overrideKey && overrideKey === providerMeta.tvKey);
+    activeDriveModal = { key, meta: providerMeta, isTv };
+    const modal = $('drive-cookie-modal');
+    if (!modal) return;
+    $('drive-modal-title').textContent = isTv ? `${providerMeta.name} · TV Token 授权` : `${providerMeta.name} · 手动 Cookie`;
+    $('drive-modal-hint').textContent = isTv
+      ? '粘贴 UC TV 客户端 Refresh Token 或认证凭据（保存于 uc_tv），保存后可一键切换为「TV 已授权」。'
+      : providerMeta.hint;
+    if ($('drive-modal-login-url')) $('drive-modal-login-url').value = providerMeta.loginUrl;
+    if ($('drive-modal-input')) $('drive-modal-input').value = getSavedDriveValue(key);
+    if ($('btn-drive-modal-login')) $('btn-drive-modal-login').classList.toggle('hidden', isTv);
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+    setTimeout(() => $('drive-modal-input')?.focus(), 50);
+  }
+
+  function closeDriveCookieModal() {
+    const modal = $('drive-cookie-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+    activeDriveModal = null;
+  }
+
+  function renderDriveAccountsList() {
+    const container = $('drive-accounts-list');
+    if (!container) return;
+    container.innerHTML = DRIVE_PROVIDERS.map((p) => {
+      const configured = getSavedDriveValue(p.id).length > 0;
+      const tvConfigured = p.tvKey ? getSavedDriveValue(p.tvKey).length > 0 : false;
+      return `
+        <div class="drive-account-row">
+          <div class="drive-row-left">
+            <span class="drive-row-icon">${p.icon}</span>
+            <span class="drive-row-name">${esc(p.name)}</span>
+            <span class="drive-dot ${configured ? 'ok' : 'off'}" title="${configured ? '已配置' : '未配置'}"></span>
+          </div>
+          <div class="drive-row-actions">
+            ${configured
+              ? `<button type="button" class="drive-action-link" data-drive-logout="${esc(p.id)}" data-drive-name="${esc(p.name)}">退出</button>`
+              : ''}
+            ${p.tvKey
+              ? `<button type="button" class="${tvConfigured ? 'drive-action-link' : 'drive-action-pill'}" data-drive-tv="${esc(p.id)}">${tvConfigured ? 'TV 已授权' : 'TV 授权'}</button>`
+              : ''}
+            <button type="button" class="${configured ? 'drive-action-link' : 'drive-action-pill'}" data-drive-login="${esc(p.id)}">${configured ? '重登' : '登录'}</button>
+            <button type="button" class="drive-action-link" data-drive-manual="${esc(p.id)}">手动 Cookie</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('[data-drive-logout]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const provider = btn.getAttribute('data-drive-logout');
+        const name = btn.getAttribute('data-drive-name') || provider;
+        try {
+          await invoke('save_drive_cookie', { provider, cookie: '' });
+          if (provider === 'quark' && state.settings) {
+            state.settings.quark_cookie = '';
+            if ($('quark-cookie-input')) $('quark-cookie-input').value = '';
+          }
+          await refreshDriveConfig();
+          showToast(`已清除 ${name} 凭据`);
+        } catch (e) {
+          showToast(`清除失败: ${e}`);
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-drive-tv]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const meta = DRIVE_PROVIDERS.find((it) => it.id === btn.getAttribute('data-drive-tv'));
+        if (meta && meta.tvKey) openDriveCookieModal(meta, meta.tvKey);
+      });
+    });
+
+    container.querySelectorAll('[data-drive-login]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const meta = DRIVE_PROVIDERS.find((it) => it.id === btn.getAttribute('data-drive-login'));
+        if (!meta) return;
+        try {
+          await invoke('open_drive_login_window', { provider: meta.id, loginUrl: meta.loginUrl });
+          showToast(`已打开 ${meta.name} 登录窗口，登录完成后点击「手动 Cookie」粘贴即可`, 4000);
+        } catch (e) {
+          showToast(`打开登录窗口失败: ${e}`);
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-drive-manual]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const meta = DRIVE_PROVIDERS.find((it) => it.id === btn.getAttribute('data-drive-manual'));
+        if (meta) openDriveCookieModal(meta);
+      });
+    });
   }
 
   async function refreshDriveConfig() {
@@ -1680,15 +1836,7 @@ function initStep3SettingsTools() {
     } else {
       driveCookiesCache = {};
     }
-    syncDriveFields();
-    const statusEl = $('drive-cookie-status');
-    if (statusEl) {
-      const configured = Object.keys(driveCookiesCache).filter((k) => {
-        const v = driveCookiesCache[k];
-        return typeof v === 'string' ? v.trim().length > 0 : Boolean(v && (v.cookie || '').trim());
-      });
-      statusEl.textContent = configured.length ? `已配置网盘: ${configured.join(', ')}` : '已配置网盘: 无';
-    }
+    renderDriveAccountsList();
   }
 
   $('btn-refresh-runtimes')?.addEventListener('click', () => {
@@ -1707,28 +1855,36 @@ function initStep3SettingsTools() {
     }
   });
 
-  $('drive-provider-select')?.addEventListener('change', () => syncDriveFields());
-
-  $('btn-open-drive-login')?.addEventListener('click', async () => {
+  $('drive-modal-backdrop')?.addEventListener('click', closeDriveCookieModal);
+  $('btn-close-drive-modal')?.addEventListener('click', closeDriveCookieModal);
+  $('btn-drive-modal-login')?.addEventListener('click', async () => {
+    if (!activeDriveModal) return;
+    const loginUrl = ($('drive-modal-login-url')?.value || '').trim() || activeDriveModal.meta.loginUrl;
     try {
-      const provider = $('drive-provider-select')?.value || 'quark';
-      const loginUrl = ($('drive-login-url')?.value || '').trim() || DRIVE_DEFAULTS[provider] || '';
-      await invoke('open_drive_login_window', { provider, loginUrl });
-      showToast('已打开网盘登录窗口');
+      await invoke('open_drive_login_window', { provider: activeDriveModal.meta.id, loginUrl });
+      showToast(`已打开 ${activeDriveModal.meta.name} 登录窗口`);
     } catch (e) {
-      showToast(`打开网盘登录失败: ${e}`);
+      showToast(`打开登录窗口失败: ${e}`);
     }
   });
-
-  $('btn-save-drive-cookie')?.addEventListener('click', async () => {
+  $('btn-drive-modal-clear')?.addEventListener('click', () => {
+    if ($('drive-modal-input')) $('drive-modal-input').value = '';
+  });
+  $('btn-drive-modal-save')?.addEventListener('click', async () => {
+    if (!activeDriveModal) return;
+    const { key, meta, isTv } = activeDriveModal;
+    const cookie = ($('drive-modal-input')?.value || '').trim();
     try {
-      const provider = $('drive-provider-select')?.value || 'quark';
-      const cookie = ($('drive-cookie-input')?.value || '').trim();
-      await invoke('save_drive_cookie', { provider, cookie });
+      await invoke('save_drive_cookie', { provider: key, cookie });
+      if (key === 'quark' && state.settings) {
+        state.settings.quark_cookie = cookie;
+        if ($('quark-cookie-input')) $('quark-cookie-input').value = cookie;
+      }
       await refreshDriveConfig();
-      showToast('网盘 Cookie 已保存');
+      closeDriveCookieModal();
+      showToast(cookie ? `${meta.name}${isTv ? ' TV Token' : ' Cookie'} 已保存` : `已清空 ${meta.name} 凭据`);
     } catch (e) {
-      showToast(`保存网盘 Cookie 失败: ${e}`);
+      showToast(`保存失败: ${e}`);
     }
   });
 

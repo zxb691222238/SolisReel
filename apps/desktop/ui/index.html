@@ -50,6 +50,14 @@
           <span>直播</span>
         </button>
 
+        <button class="nav-item" data-view="history" title="历史播放记录">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 7v5l3.5 2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>历史</span>
+        </button>
+
         <button class="nav-item" data-view="library" title="历史与收藏">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M12 20.5l-7-5.1A4.7 4.7 0 0 1 12 8.9a4.7 4.7 0 0 1 7 6.5l-7 5.1z"/>
@@ -432,25 +440,10 @@
 </div>
 </div>
           </div>
-          </div><div class="settings-pane" data-settings-pane="tools"><div class="glass-card settings-card"><h3>网盘账号与配置通道</h3>
-<div class="import-box">
-<div class="inline-form-row">
-<select id="drive-provider-select" class="pill-select pill-select-sm">
-<option value="quark">quark</option>
-<option value="uc">uc</option>
-<option value="baidu">baidu</option>
-<option value="pan115">pan115</option>
-<option value="aliyun">aliyun</option>
-</select>
-<input id="drive-login-url" type="text" class="input-pill" placeholder="网盘登录 URL（可选）" />
-</div>
-<textarea id="drive-cookie-input" rows="3" class="textarea-pill" placeholder="粘贴网盘 Cookie / 配置"></textarea>
-<div class="btn-row">
-<button id="btn-open-drive-login" type="button" class="btn-glass">打开网盘窗口</button>
-<button id="btn-save-drive-cookie" type="button" class="btn-gold">保存配置</button>
-</div>
-</div>
-<div id="drive-cookie-status" class="sub-list-title"></div>
+          </div><div class="settings-pane" data-settings-pane="tools"><div class="glass-card settings-card">
+<h3>网盘账户</h3>
+<div id="drive-accounts-list" class="drive-accounts-list"></div>
+<p class="drive-footer-note">凭据保存在本机应用配置中，仅用于网盘直连与蜘蛛源取流；导出备份或换机时请注意妥善保管。</p>
           </div>
           <div class="glass-card settings-card">
 <h3>运行日志导出与备份恢复</h3>
@@ -502,6 +495,28 @@
         <input id="site-picker-search" type="text" placeholder="搜索站点名称" autocomplete="off" />
       </div>
       <div id="site-picker-list" class="site-picker-list"></div>
+    </div>
+  </div>
+
+  <div id="drive-cookie-modal" class="site-modal hidden" aria-hidden="true">
+    <div id="drive-modal-backdrop" class="site-modal-backdrop"></div>
+    <div class="site-modal-sheet drive-modal-sheet" role="dialog" aria-modal="true" aria-labelledby="drive-modal-title">
+      <div class="site-modal-header">
+        <h3 id="drive-modal-title">手动配置 Cookie</h3>
+        <button id="btn-close-drive-modal" type="button" class="icon-btn-sm" title="关闭">✕</button>
+      </div>
+      <div class="drive-modal-body">
+        <p id="drive-modal-hint" class="drive-modal-hint"></p>
+        <input id="drive-modal-login-url" type="text" class="input-pill" placeholder="登录页面地址（https://...）" />
+        <textarea id="drive-modal-input" rows="5" class="textarea-pill" placeholder="粘贴完整 Cookie 或授权 Token..."></textarea>
+      </div>
+      <div class="drive-modal-footer">
+        <button id="btn-drive-modal-login" type="button" class="btn-glass btn-sm">网页登录</button>
+        <div class="drive-modal-footer-right">
+          <button id="btn-drive-modal-clear" type="button" class="btn-ghost btn-sm">清空</button>
+          <button id="btn-drive-modal-save" type="button" class="btn-gold btn-sm">保存</button>
+        </div>
+      </div>
     </div>
   </div>
 
