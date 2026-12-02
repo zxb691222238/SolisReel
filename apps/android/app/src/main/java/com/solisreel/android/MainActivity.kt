@@ -3,6 +3,10 @@ package com.solisreel.android
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.content.pm.ActivityInfo
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
@@ -1366,6 +1370,33 @@ fun LibraryScreen(
     }
 }
 
+private fun saveTextToDownloads(context: Context, fileName: String, content: String, mimeType: String = "text/plain"): String {
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+val values = ContentValues().apply {
+put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+put(MediaStore.Downloads.MIME_TYPE, mimeType)
+put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SolisReel")
+put(MediaStore.Downloads.IS_PENDING, 1)
+}
+val resolver = context.contentResolver
+val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Failed to create MediaStore entry")
+resolver.openOutputStream(uri)?.use { out ->
+out.write(content.toByteArray())
+} ?: throw IllegalStateException("Failed to open output stream")
+values.clear()
+values.put(MediaStore.Downloads.IS_PENDING, 0)
+resolver.update(uri, values, null, null)
+return "Download/SolisReel/$fileName"
+} else {
+@Suppress("DEPRECATION")
+val file = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "SolisReel/$fileName")
+file.parentFile?.mkdirs()
+file.writeText(content)
+return "Download/SolisReel/$fileName"
+}
+}
+
+
 @Composable
 fun SettingsScreen(
     themeName: String,
@@ -1652,14 +1683,13 @@ fun SettingsScreen(
             onClick = {
                 scope.launch {
                     runCatching {
-                        val logs = SolisNative.call("export_logs")
-                        val logText = logs?.toString() ?: ""
-                        val outDir = context.getExternalFilesDir(null) ?: context.filesDir
-                        val logFile = File(outDir, "solisreel_logs_${System.currentTimeMillis()}.txt")
-                        withContext(Dispatchers.IO) {
-                            logFile.writeText(logText)
-                        }
-                        Toast.makeText(context, "日志已导出至: ${logFile.absolutePath}", Toast.LENGTH_LONG).show()
+                      val res = SolisNative.call("export_logs")
+val logText = (res as? JSONObject)?.optString("content")?.ifBlank { res.toString() } ?: res?.toString() ?: ""
+val fileName = "SolisReel-log-${System.currentTimeMillis()}.log"
+val savedPath = withContext(Dispatchers.IO) {
+saveTextToDownloads(context, fileName, logText, "text/plain")
+}
+Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG).show()
                     }.onFailure {
                         Toast.makeText(context, "导出日志失败: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
@@ -1680,13 +1710,12 @@ fun SettingsScreen(
                         runCatching {
                             val data = SolisNative.call("export_backup")
                             backupJson = data?.toString() ?: "{}"
-                            val outDir = context.getExternalFilesDir(null) ?: context.filesDir
-                            val backupFile = File(outDir, "solisreel_backup.json")
-                            withContext(Dispatchers.IO) {
-                                backupFile.writeText(backupJson)
-                            }
-                            showBackupDialog = true
-                            Toast.makeText(context, "备份已导出至: ${backupFile.absolutePath}", Toast.LENGTH_SHORT).show()
+                           val fileName = "solisreel_backup_${System.currentTimeMillis()}.json"
+val savedPath = withContext(Dispatchers.IO) {
+saveTextToDownloads(context, fileName, backupJson, "application/json")
+}
+showBackupDialog = true
+Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHORT).show()
                         }.onFailure {
                             Toast.makeText(context, "导出备份失败: ${it.message}", Toast.LENGTH_SHORT).show()
                         }
