@@ -2,6 +2,7 @@
 package com.solisreel.android
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
@@ -61,6 +62,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1438,7 +1440,7 @@ fun SettingsScreen(
     var manualDriveName by remember { mutableStateOf("夸克网盘") }
 
     LaunchedEffect(Unit) {
-        SolisNative.call("get_drive_cookies").onSuccess { res ->
+       runCatching {  SolisNative.call("get_drive_cookies") }.onSuccess { res ->
             val obj = (res as? JSONObject)?.optJSONObject("cookies") ?: (res as? JSONObject)
             if (obj != null) {
                 val map = mutableMapOf<String, String>()
@@ -2391,7 +2393,7 @@ private fun loadSearchHistory(context: Context): List<String> {
 private fun saveSearchHistory(context: Context, list: List<String>) {
     val cleaned = list.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(30)
     val arr = JSONArray()
-    cleaned.forEach { arr.put(it) }
+    cleaned.forEach { item: String -> arr.put(item) }
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(KEY_SEARCH_HISTORY, arr.toString())
