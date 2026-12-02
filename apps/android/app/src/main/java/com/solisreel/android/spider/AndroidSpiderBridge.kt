@@ -147,6 +147,7 @@ class AndroidSpiderBridge(private val context: Context) {
                     }
                     adapter.detail(ids)
                 }
+                "category" -> { val ext = HashMap<String, String>(); (params.optJSONObject("extend") ?: params.optJSONObject("ext"))?.let { o -> o.keys().forEach { k -> ext[k] = o.optString(k, "") } }; adapter.category(params.optString("tid", params.optString("t", "")), params.optString("pg", "1"), params.optBoolean("filter", true), ext) }
                 "search" -> adapter.search(
                     params.optString("keyword", params.optString("key", "")),
                     params.optBoolean("quick", false),
@@ -217,9 +218,11 @@ class AndroidSpiderBridge(private val context: Context) {
         private val clazz: Class<*>
     ) {
         fun home(filter: Boolean): String {
-            return invokeString("homeContent", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(filter))
+            return mergeHomeVideo(invokeString("homeContent", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(filter)))
         }
-
+        private fun mergeHomeVideo(raw: String): String = runCatching { val json = JSONObject(raw); val list = json.optJSONArray("list"); if (list == null || list.length() == 0) { val v = runCatching { invokeString("homeVideoContent", emptyArray(), emptyArray()) }.getOrNull(); if (!v.isNullOrBlank()) { val vl = JSONObject(v).optJSONArray("list"); if (vl != null && vl.length() > 0) json.put("list", vl) } }; json.toString() }.getOrDefault(raw)
+                fun category(tid: String, pg: String, filter: Boolean, extend: HashMap<String, String>): String = invokeString("categoryContent", arrayOf(String::class.java, String::class.java, Boolean::class.javaPrimitiveType!!, HashMap::class.java), arrayOf(tid, pg, filter, extend))
+                
         fun detail(ids: List<String>): String {
             return invokeString("detailContent", arrayOf(List::class.java), arrayOf(ids))
         }
@@ -268,13 +271,14 @@ class AndroidSpiderBridge(private val context: Context) {
                 val jarFile = File(jarPath)
                 require(jarFile.exists()) { "Spider jar not found: $jarPath" }
 
-                val optimizedDir = File(context.codeCacheDir, "spider_dex").apply { mkdirs() }
+                val optimizedDir = File(context.codeCacheDir, "spider_opt").apply { mkdirs() }
                 val classLoader = DexClassLoader(
                     jarFile.absolutePath,
                     optimizedDir.absolutePath,
                     null,
                     context.classLoader
                 )
+                runCatching { classLoader.loadClass("com.github.catvod.spider.Init").getMethod("init", Context::class.java).invoke(null, context) }
 
                 val className = if (api.startsWith("csp_")) {
                     "com.github.catvod.spider.${api.removePrefix("csp_")}"
@@ -284,6 +288,7 @@ class AndroidSpiderBridge(private val context: Context) {
 
                 val clazz = classLoader.loadClass(className)
                 val instance = clazz.getDeclaredConstructor().newInstance()
+                runCatching { (runCatching { clazz.getField("siteKey") }.getOrNull() ?: clazz.getDeclaredField("siteKey")).apply { isAccessible = true }.set(instance, siteId) }
 
                 try {
                     clazz.getMethod("init", Context::class.java, String::class.java)
