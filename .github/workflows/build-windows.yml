@@ -50,6 +50,22 @@ jobs:
           Copy-Item "runtimes\jvm-bridge\enjarify\*" "dist\SolisReel\runtimes\jvm\enjarify\" -Recurse -Force
           Copy-Item "runtimes\js\spider-js-bridge.mjs" "dist\SolisReel\runtimes\js\"
           Copy-Item "runtimes\python\spider_py_bridge.py" "dist\SolisReel\runtimes\python\"
+          New-Item -ItemType Directory -Force -Path "dist\SolisReel\runtimes\jvm\libs" | Out-Null
+          $mavenJars = @(
+            "com/squareup/okhttp3/okhttp/3.14.9/okhttp-3.14.9.jar",
+            "com/squareup/okio/okio/1.17.5/okio-1.17.5.jar",
+            "com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+            "org/jsoup/jsoup/1.17.2/jsoup-1.17.2.jar",
+            "org/json/json/20180813/json-20180813.jar",
+            "org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar",
+            "org/slf4j/slf4j-simple/2.0.16/slf4j-simple-2.0.16.jar",
+            "org/bouncycastle/bcprov-jdk18on/1.78.1/bcprov-jdk18on-1.78.1.jar",
+            "org/xerial/sqlite-jdbc/3.46.1.0/sqlite-jdbc-3.46.1.0.jar"
+          )
+          foreach ($jar in $mavenJars) {
+            $fileName = Split-Path $jar -Leaf
+            Invoke-WebRequest -Uri "https://repo1.maven.org/maven2/$jar" -OutFile "dist\SolisReel\runtimes\jvm\libs\$fileName"
+          }
 
       - name: Download latest libmpv-2.dll from shinchiro/mpv-winbuild-cmake
         shell: pwsh
