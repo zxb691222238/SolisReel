@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.solisreel.android
 
 import android.app.Activity
@@ -1037,7 +1038,6 @@ fun SettingsScreen(
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
     var showBackupDialog by remember { mutableStateOf(false) }
-    var showDriveWebDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1612,7 +1612,6 @@ Text("下一集", color = Color.White)
                                 label = { Text("${spd}x") }
                             )
                         }
-                    }
 item {
 Row(verticalAlignment = Alignment.CenterVertically) {
 Text("音量 ${loudnessPercent.roundToInt()}%", color = Color.White, style = MaterialTheme.typography.bodySmall)
