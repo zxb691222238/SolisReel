@@ -361,6 +361,7 @@ fun SolisMainApp(
     onPosterColumnsChange: (Int) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -395,20 +396,20 @@ fun SolisMainApp(
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Default.LiveTv, contentDescription = "直播") },
-                        label = { Text("直播") }
+                       icon = { Icon(Icons.Default.Search, contentDescription = "搜索") },
+                        label = { Text("搜索") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.History, contentDescription = "历史") },
-                        label = { Text("历史") }
+                       icon = { Icon(Icons.Default.LiveTv, contentDescription = "直播") },
+                        label = { Text("直播") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 3,
                         onClick = { selectedTab = 3 },
-                        icon = { Icon(Icons.Default.VideoLibrary, contentDescription = "片库") },
-                        label = { Text("片库") }
+                       icon = { Icon(Icons.Default.History, contentDescription = "历史") },
+                        label = { Text("历史") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 4,
@@ -428,10 +429,17 @@ fun SolisMainApp(
                     0 -> key(homeRefreshTick) {
                         HomeScreen(
                             posterColumns = posterColumns,
-                            onPlayVod = { session -> activePlayer = session }
+                            onPlayVod = { session -> activePlayer = session },
+                            onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
                         )
                     }
-                    1 -> LiveScreen(
+                    1 -> SearchScreen(
+                            posterColumns = posterColumns,
+                            initialQuery = pendingSearchQuery,
+                            onConsumeInitialQuery = { pendingSearchQuery = null },
+                            onPlayVod = { session -> activePlayer = session }
+                        )
+                    2 -> LiveScreen(
                         onPlayChannel = { channel ->
                             activePlayer = PlayerSession(
                                 title = channel.name,
@@ -440,7 +448,7 @@ fun SolisMainApp(
                             )
                         }
                     )
-                        2 -> HistoryScreen(
+                        3 -> HistoryScreen(
                             onResumeVod = { entry ->
                                 activePlayer = PlayerSession(
                                     title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
@@ -453,19 +461,6 @@ fun SolisMainApp(
                                 )
                             }
                         )
-                    3 -> LibraryScreen(
-                        onResumeVod = { entry ->
-                            activePlayer = PlayerSession(
-                                title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
-                                isLive = false,
-                                sourceKey = entry.sourceKey,
-                                vodId = entry.id,
-                                episodes = listOf(VodEpisode(entry.episodeName.ifBlank { "正片" }, entry.playUrl)),
-                                currentIndex = 0,
-                                directUrl = entry.playUrl
-                            )
-                        }
-                    )
                     4 -> SettingsScreen(
                         themeName = themeName,
                         fontScale = fontScale,
@@ -587,7 +582,8 @@ fun SolisMainApp(
 @Composable
 fun HomeScreen(
     posterColumns: Int,
-    onPlayVod: (PlayerSession) -> Unit
+    onPlayVod: (PlayerSession) -> Unit,
+    onNavigateToSearch: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -597,6 +593,7 @@ fun HomeScreen(
     var searchHistory by remember { mutableStateOf(loadSearchHistory(context)) }
     var vodItems by remember { mutableStateOf<List<VodItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    var homeError by remember { mutableStateOf<String?>(null) }
     var vodClasses by remember { mutableStateOf<List<VodClass>>(emptyList()) }
     var selectedTypeId by remember { mutableStateOf<String?>(null) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
@@ -614,7 +611,8 @@ if (sid.isBlank()) return
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 scope.launch {
 loading = true
-val bundleOk = runCatching {
+homeError = null
+    val bundleOk = runCatching {
 val res = SolisNative.call("cms_home_bundle", JSONObject().apply { put("source_id", sid); put("page", 1) })
 vodClasses = parseVodClasses(res)
 vodItems = parseVodItems(res, sid, sname)
@@ -624,7 +622,7 @@ runCatching {
 val res = SolisNative.call("cms_home", JSONObject().apply { put("sourceKey", sid); put("page", 1) })
 vodClasses = emptyList()
 vodItems = parseVodItems(res, sid, sname)
-}
+}.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("scope", "android.home"); put("message", "loadHome($sid): ${e.message}") }) }
 }
 loading = false
 }
@@ -638,126 +636,7 @@ loadHome(selectedSourceKey)
 }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("多源并发搜索影片...") },
-                singleLine = true
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    val kw = searchQuery.trim()
-                    if (kw.isEmpty()) return@Button
-                        val updated = (listOf(kw) + searchHistory.filterNot { it == kw }).take(30)
-                        searchHistory = updated
-                        saveSearchHistory(context, updated)
-                    scope.launch {
-                        loading = true
-                        try {
-                            val targetSources = sources.ifEmpty {
-                                listOf(VodSource(selectedSourceKey, "默认源"))
-                            }.filter { it.key.isNotBlank() }
-
-                            val results = coroutineScope {
-                                targetSources.map { src ->
-                                    async(Dispatchers.IO) {
-                                        runCatching {
-                                            val res = SolisNative.call(
-                                                "cms_search",
-                                                JSONObject().apply {
-                                                    put("sourceKey", src.key)
-                                                    put("keyword", kw)
-                                                    put("page", 1)
-                                                }
-                                            )
-                                            parseVodItems(res, src.key, src.name)
-                                        }.getOrDefault(emptyList())
-                                    }
-                                }.awaitAll().flatten()
-                            }
-                            vodItems = results
-                        } catch (e: Throwable) {
-                            Toast.makeText(context, "搜索失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                        } finally {
-                            loading = false
-                        }
-                    }
-                }
-            ) {
-                Icon(Icons.Default.Search, contentDescription = "搜索")
-            }
-        }
-        if (searchHistory.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "历史搜索",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(
-                    onClick = {
-                        searchHistory = emptyList()
-                        saveSearchHistory(context, emptyList())
-                    }
-                ) {
-                    Text("清空", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(searchHistory) { term ->
-                    SuggestionChip(
-                        onClick = {
-                            searchQuery = term
-                            val updated = (listOf(term) + searchHistory.filterNot { it == term }).take(30)
-                            searchHistory = updated
-                            saveSearchHistory(context, updated)
-                            scope.launch {
-                                loading = true
-                                try {
-                                    val targetSources = sources.ifEmpty {
-                                        listOf(VodSource(selectedSourceKey, "默认源"))
-                                    }.filter { it.key.isNotBlank() }
-                                    val results = coroutineScope {
-                                        targetSources.map { src ->
-                                            async(Dispatchers.IO) {
-                                                runCatching {
-                                                    val res = SolisNative.call(
-                                                        "cms_search",
-                                                        JSONObject().apply {
-                                                            put("sourceKey", src.key)
-                                                            put("keyword", term)
-                                                            put("page", 1)
-                                                        }
-                                                    )
-                                                    parseVodItems(res, src.key, src.name)
-                                                }.getOrDefault(emptyList())
-                                            }
-                                        }.awaitAll().flatten()
-                                    }
-                                    vodItems = results
-                                } catch (e: Throwable) {
-                                    Toast.makeText(context, "搜索失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                                } finally {
-                                    loading = false
-                                }
-                            }
-                        },
-                        label = { Text(term, maxLines = 1) }
-                    )
-                }
-            }
-        }
+     
 
         if (sources.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -894,11 +773,11 @@ selectedTypeId = c.typeId
 val sid = selectedSourceKey
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 scope.launch {
-loading = true
+loading = true; homeError = null
 runCatching {
 val res = SolisNative.call("cms_category", JSONObject().apply { put("source_id", sid); put("type_id", c.typeId); put("page", 1) })
 vodItems = parseVodItems(res, sid, sname)
-}
+}.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("message", "cms_category fail: ${e.message}") }) }
 loading = false
 }
 },
@@ -914,7 +793,7 @@ label = { Text(c.typeName) }
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-        } else if (vodItems.isEmpty()) {
+        } else if (vodItems.isEmpty() && homeError != null) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(homeError ?: "加载失败", color = MaterialTheme.colorScheme.error); Button(onClick = { loadHome(selectedSourceKey) }) { Text("重试") } } } } else if (vodItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("输入关键词搜索或切换点播源浏览")
             }
@@ -1037,31 +916,7 @@ label = { Text(c.typeName) }
                     } else {
                         Text("暂无可播放线路")
 Spacer(modifier = Modifier.height(8.dp))
-Button(onClick = {
-val kw = detail.title.trim()
-detailData = null
-if (kw.isNotEmpty()) {
-searchQuery = kw
-scope.launch {
-loading = true
-val aggregated = runCatching {
-coroutineScope {
-val targetSources = sources.ifEmpty { listOf(VodSource(selectedSourceKey, "默认源")) }.filter { it.key.isNotBlank() }
-targetSources.map { src ->
-async(Dispatchers.IO) {
-runCatching {
-val res = SolisNative.call("cms_search", JSONObject().apply { put("sourceKey", src.key); put("keyword", kw); put("page", 1) })
-parseVodItems(res, src.key, src.name)
-}.getOrDefault(emptyList())
-}
-}.awaitAll().flatten()
-}
-}.getOrDefault(emptyList())
-vodItems = aggregated
-loading = false
-}
-}
-}) {
+Button(onClick ={  detailData = null; onNavigateToSearch(detail.title) }) {
 Text("全网聚合搜索")
 }
                     }
