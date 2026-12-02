@@ -1,0 +1,671 @@
+package com.solisreel.android
+
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.request.ImageRequest
+import com.solisreel.android.core.SolisNative
+import java.net.URI
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+private const val DEFAULT_MOBILE_CHROME_UA =
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+
+fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
+    val trimmed = rawUrl.trim()
+    val parts = trimmed.split("@")
+    val cleanUrl = parts.firstOrNull()?.trim().orEmpty()
+
+    var referer: String? = null
+    var userAgent: String? = null
+    for (i in 1 until parts.size) {
+        val segment = parts[i].trim()
+        val eqIndex = segment.indexOf('=')
+        if (eqIndex > 0) {
+            val key = segment.substring(0, eqIndex).trim().lowercase()
+            val value = segment.substring(eqIndex + 1).trim()
+            if (value.isNotEmpty()) {
+                when (key) {
+                    "referer" -> referer = value
+                    "user-agent", "useragent", "ua" -> userAgent = value
+                }
+            }
+        }
+    }
+
+    if (referer == null && cleanUrl.contains("doubanio.com", ignoreCase = true)) {
+        referer = "https://movie.douban.com/"
+    }
+
+    val builder = ImageRequest.Builder(context)
+        .data(cleanUrl)
+        .crossfade(true)
+        .addHeader("User-Agent", userAgent ?: DEFAULT_MOBILE_CHROME_UA)
+
+    if (!referer.isNullOrBlank()) {
+        builder.addHeader("Referer", referer)
+    }
+
+    return builder.build()
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun LocalImportModeDialog(
+    fileName: String,
+    existingGroups: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val defaultGroupName = remember(fileName) {
+        fileName.substringBeforeLast('.').trim().ifBlank { fileName.trim() }
+    }
+    var createNewMode by remember { mutableStateOf(true) }
+    var newGroupName by remember(defaultGroupName) { mutableStateOf(defaultGroupName) }
+    var selectedExistingGroup by remember(existingGroups) {
+        mutableStateOf(existingGroups.firstOrNull().orEmpty())
+    }
+    val isPythonFile = remember(fileName) {
+        fileName.trim().endsWith(".py", ignoreCase = true)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导入本地源") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "文件：$fileName",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { createNewMode = true },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = createNewMode,
+                        onClick = { createNewMode = true }
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("创建新订阅", style = MaterialTheme.typography.bodyMedium)
+                }
+
+                if (createNewMode) {
+                    OutlinedTextField(
+                        value = newGroupName,
+                        onValueChange = { newGroupName = it },
+                        label = { Text("订阅名称") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = existingGroups.isNotEmpty()) {
+                            createNewMode = false
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = !createNewMode,
+                        onClick = { if (existingGroups.isNotEmpty()) createNewMode = false },
+                        enabled = existingGroups.isNotEmpty()
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (existingGroups.isNotEmpty()) "加入已有订阅" else "加入已有订阅（暂无现有分组）",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (existingGroups.isNotEmpty()) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+
+                if (!createNewMode && existingGroups.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        existingGroups.forEach { group ->
+                            FilterChip(
+                                selected = selectedExistingGroup == group,
+                                onClick = { selectedExistingGroup = group },
+                                label = { Text(group) }
+                            )
+                        }
+                    }
+                }
+
+                if (isPythonFile) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "提示：该 .py 文件将加入订阅列表，Android 端目前原生运行 JAR 蜘蛛。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val targetGroup = if (createNewMode) newGroupName.trim() else selectedExistingGroup.trim()
+            TextButton(
+                onClick = { onConfirm(targetGroup) },
+                enabled = targetGroup.isNotEmpty()
+            ) {
+                Text("确认导入")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+private data class ManagedSourceItem(
+    val id: String,
+    val name: String,
+    val groupName: String,
+    val baseUrl: String,
+    val enabled: Boolean
+)
+
+private data class ManagedLiveItem(
+    val id: String,
+    val name: String,
+    val url: String
+)
+
+private fun resolveSourceGroupName(groupName: String, baseUrl: String): String {
+    val trimmedGroup = groupName.trim()
+    if (trimmedGroup.isNotEmpty()) return trimmedGroup
+    val host = runCatching {
+        URI(baseUrl.trim()).host?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+    return host ?: "默认分组"
+}
+
+private fun parseSourceItems(raw: Any?): List<ManagedSourceItem> {
+    val arr = raw as? JSONArray ?: return emptyList()
+    val result = ArrayList<ManagedSourceItem>(arr.length())
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val id = obj.optString("id").ifBlank { obj.optString("source_id") }
+        val name = obj.optString("name").ifBlank { id.ifBlank { "未命名线路" } }
+        val baseUrl = obj.optString("base_url").ifBlank { obj.optString("url") }
+        val rawGroup = obj.optString("group_name")
+        val enabled = obj.optBoolean("enabled", true)
+        result.add(
+            ManagedSourceItem(
+                id = id,
+                name = name,
+                groupName = resolveSourceGroupName(rawGroup, baseUrl),
+                baseUrl = baseUrl,
+                enabled = enabled
+            )
+        )
+    }
+    return result
+}
+
+private fun parseLiveItems(raw: Any?): List<ManagedLiveItem> {
+    val arr = raw as? JSONArray ?: return emptyList()
+    val result = ArrayList<ManagedLiveItem>(arr.length())
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val id = obj.optString("id").ifBlank { obj.optString("live_id") }
+        val name = obj.optString("name").ifBlank { id.ifBlank { "未命名直播源" } }
+        val url = obj.optString("url")
+        result.add(ManagedLiveItem(id = id, name = name, url = url))
+    }
+    return result
+}
+
+@Composable
+fun SubscriptionManagerSection(
+    refreshKey: Int = 0,
+    onSourcesChanged: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var sources by remember { mutableStateOf<List<ManagedSourceItem>>(emptyList()) }
+    var lives by remember { mutableStateOf<List<ManagedLiveItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var renameTargetGroup by remember { mutableStateOf<String?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var deleteGroupTarget by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reloadAll() {
+        isLoading = true
+        try {
+            sources = parseSourceItems(SolisNative.call("list_sources"))
+            lives = parseLiveItems(SolisNative.call("list_lives"))
+        } finally {
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(refreshKey) {
+        reloadAll()
+    }
+
+    val groupedSources = remember(sources) {
+        sources.groupBy { it.groupName }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "已导入订阅 (${groupedSources.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+            }
+        }
+
+        if (groupedSources.isEmpty() && !isLoading) {
+            Text(
+                text = "暂无已导入的视频源订阅",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            groupedSources.forEach { (groupName, groupItems) ->
+                val isExpanded = expandedGroups.contains(groupName)
+                val enabledCount = groupItems.count { it.enabled }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        expandedGroups = if (isExpanded) {
+                                            expandedGroups - groupName
+                                        } else {
+                                            expandedGroups + groupName
+                                        }
+                                    }
+                            ) {
+                                Text(
+                                    text = groupName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "共 ${groupItems.size} 条线路 · 已启用 $enabledCount 条",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    renameTargetGroup = groupName
+                                    renameInput = groupName
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "重命名订阅分组"
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { deleteGroupTarget = groupName }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "删除整组",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    expandedGroups = if (isExpanded) {
+                                        expandedGroups - groupName
+                                    } else {
+                                        expandedGroups + groupName
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpanded) {
+                                        Icons.Default.ExpandLess
+                                    } else {
+                                        Icons.Default.ExpandMore
+                                    },
+                                    contentDescription = if (isExpanded) "收起" else "展开"
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HorizontalDivider()
+                                groupItems.forEach { item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (item.baseUrl.isNotBlank()) {
+                                                Text(
+                                                    text = item.baseUrl,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        Switch(
+                                            checked = item.enabled,
+                                            onCheckedChange = { checked ->
+                                                scope.launch {
+                                                    SolisNative.call(
+                                                        "set_source_enabled",
+                                                        JSONObject()
+                                                            .put("id", item.id)
+                                                            .put("enabled", checked)
+                                                    )
+                                                    reloadAll()
+                                                    onSourcesChanged()
+                                                }
+                                            }
+                                        )
+
+                                        Spacer(modifier = Modifier.width(4.dp))
+
+                                        TextButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    SolisNative.call(
+                                                        "remove_source",
+                                                        JSONObject().put("id", item.id)
+                                                    )
+                                                    reloadAll()
+                                                    onSourcesChanged()
+                                                }
+                                            },
+                                            colors = ButtonDefaults.textButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error
+                                            )
+                                        ) {
+                                            Text("删除")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "已导入直播源 (${lives.size})",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        if (lives.isEmpty() && !isLoading) {
+            Text(
+                text = "暂无已导入的直播源",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lives.forEach { live ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = live.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (live.url.isNotBlank()) {
+                                    Text(
+                                        text = live.url,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        SolisNative.call(
+                                            "remove_live",
+                                            JSONObject().put("id", live.id)
+                                        )
+                                        reloadAll()
+                                        onSourcesChanged()
+                                    }
+                                },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text("删除")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    renameTargetGroup?.let { oldGroup ->
+        AlertDialog(
+            onDismissRequest = { renameTargetGroup = null },
+            title = { Text("重命名订阅分组") },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("新分组名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                val trimmed = renameInput.trim()
+                TextButton(
+                    onClick = {
+                        renameTargetGroup = null
+                        scope.launch {
+                            SolisNative.call(
+                                "rename_source_group",
+                                JSONObject()
+                                    .put("old_name", oldGroup)
+                                    .put("new_name", trimmed)
+                            )
+                            if (expandedGroups.contains(oldGroup)) {
+                                expandedGroups = (expandedGroups - oldGroup) + trimmed
+                            }
+                            reloadAll()
+                            onSourcesChanged()
+                        }
+                    },
+                    enabled = trimmed.isNotEmpty() && trimmed != oldGroup
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTargetGroup = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    deleteGroupTarget?.let { groupToDelete ->
+        AlertDialog(
+            onDismissRequest = { deleteGroupTarget = null },
+            title = { Text("删除整组") },
+            text = { Text("确定要删除订阅分组「$groupToDelete」及其包含的所有线路吗？") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteGroupTarget = null
+                        scope.launch {
+                            SolisNative.call(
+                                "remove_source_group",
+                                JSONObject().put("group_name", groupToDelete)
+                            )
+                            expandedGroups = expandedGroups - groupToDelete
+                            reloadAll()
+                            onSourcesChanged()
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("确认删除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteGroupTarget = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+}
