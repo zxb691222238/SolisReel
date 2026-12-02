@@ -109,7 +109,7 @@ class AndroidSpiderBridge(private val context: Context) {
                     }
                 }
             } catch (e: Exception) {
-                val err = JSONObject().put("error", e.message ?: e.javaClass.simpleName).toString()
+                val err = JSONObject().put("error", formatExceptionError(e)).toString()
                 try {
                     writeJsonResponse(client, 500, err)
                 } catch (_: Exception) {
@@ -165,10 +165,15 @@ class AndroidSpiderBridge(private val context: Context) {
 
             result
         } catch (e: Exception) {
-            JSONObject().put("error", e.message ?: e.javaClass.simpleName).toString()
+            JSONObject().put("error", formatExceptionError(e)).toString()
         }
     }
-
+    private fun formatExceptionError(e: Throwable): String {
+        val main = "${e.javaClass.name}: ${e.message ?: "unknown error"}"
+        val cause = e.cause?.let { " | cause: ${it.javaClass.name}: ${it.message ?: "unknown"}" } ?: ""
+        return main + cause
+    }
+        
     private fun readLine(input: BufferedInputStream): String? {
         val sb = StringBuilder()
         var b = input.read()
@@ -268,12 +273,22 @@ class AndroidSpiderBridge(private val context: Context) {
                 require(jarPath.isNotBlank()) { "jar_path is required for site $siteId" }
                 require(api.isNotBlank()) { "api is required for site $siteId" }
 
-                val jarFile = File(jarPath)
-                require(jarFile.exists()) { "Spider jar not found: $jarPath" }
+                fun prepareReadOnlyJar(rawPath: String): File {
+                    val src = File(rawPath)
+                    require(src.exists()) { "Spider jar not found: $rawPath" }
+                    val target = File(context.codeCacheDir, "spider_jars/${src.name}_${src.length()}.jar")
+                    target.parentFile?.mkdirs()
+                    if (target.exists()) target.delete()
+                    src.copyTo(target, overwrite = true)
+                    target.setWritable(false, false)
+                    target.setReadOnly()
+                    return target
+                }
+                val target = prepareReadOnlyJar(jarPath)
 
                 val optimizedDir = File(context.codeCacheDir, "spider_opt").apply { mkdirs() }
                 val classLoader = DexClassLoader(
-                    jarFile.absolutePath,
+                    target.absolutePath,
                     optimizedDir.absolutePath,
                     null,
                     context.classLoader
