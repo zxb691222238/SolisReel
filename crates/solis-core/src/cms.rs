@@ -909,7 +909,13 @@ enabled: true,
 }
 _ => {
 let content = tokio::fs::read_to_string(&path).await?;
-if content.contains("#EXTM3U") || content.contains(",#genre#") {
+let base = url::Url::from_file_path(&path).ok().map(|u| u.to_string());
+if let Ok(bundle) = parse_subscription_bundle_with_base(&content, base.as_deref()) {
+    if !bundle.sources.is_empty() || !bundle.lives.is_empty() || !bundle.parses.is_empty() || !bundle.sub_repo_urls.is_empty() || bundle.skipped_android_dex > 0 {
+            return Ok(bundle);
+    }
+}
+    if content.contains("#EXTM3U") || content.contains(",#genre#") {
 return Ok(ParsedBundle {
 lives: vec![LiveSource {
 id: stable_id("live", &path_str),
@@ -932,25 +938,6 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
 
     let text = fetch_text_tvbox(client, trimmed).await?;
     let trimmed_text = text.trim();
-
-    // 1. 如果是 M3U / TXT 直播文件，直接导入为直播源
-    if trimmed_text.starts_with("#EXTM3U") || trimmed_text.contains(",#genre#") {
-        let name = custom_name
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("在线直播源")
-            .to_string();
-        return Ok(ParsedBundle {
-            lives: vec![LiveSource {
-                id: stable_id("live", trimmed),
-                name,
-                url: trimmed.to_string(),
-                ua: Some(TVBOX_USER_AGENT.to_string()),
-                enabled: true,
-            }],
-            ..Default::default()
-        });
-    }
 
     // 2. 尝试 JSON / JSON5（TVBox 单仓或多仓）
     if let Ok(mut bundle) = parse_subscription_bundle_with_base(&text, Some(trimmed)) {
@@ -978,6 +965,25 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
         }
     }
 
+
+    // 1. 如果是 M3U / TXT 直播文件，直接导入为直播源
+    if trimmed_text.starts_with("#EXTM3U") || trimmed_text.contains(",#genre#") {
+        let name = custom_name
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("在线直播源")
+            .to_string();
+        return Ok(ParsedBundle {
+            lives: vec![LiveSource {
+                id: stable_id("live", trimmed),
+                name,
+                url: trimmed.to_string(),
+                ua: Some(TVBOX_USER_AGENT.to_string()),
+                enabled: true,
+            }],
+            ..Default::default()
+        });
+    }
     // 3. 判定单个 MacCMS XML / JSON 或 T4 HTTP 源
     let source_type = if trimmed_text.starts_with("<?xml") || trimmed_text.contains("<rss") {
         "maccms_xml".to_string()
