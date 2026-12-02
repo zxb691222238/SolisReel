@@ -143,14 +143,19 @@ impl RuntimeHost {
                 if unidbg_dir.is_dir() {
                     cp_entries.push(unidbg_dir.join("*").to_string_lossy().to_string());
                 }
-                let cp_sep = if cfg!(windows) { ";" } else { ":" };
-                let classpath = cp_entries.join(cp_sep);
-
-                cmd.arg("-Xverify:none")
-                    .arg("-cp")
-                    .arg(classpath)
-                    .arg("com.solisreel.bridge.BridgeServer")
-                    .arg("--port")
+                        if cp_entries.len() > 1 {
+                    let cp_sep = if cfg!(windows) { ";" } else { ":" };
+                    let classpath = cp_entries.join(cp_sep);
+                    cmd.arg("-Xverify:none")
+                        .arg("-cp")
+                        .arg(classpath)
+                        .arg("com.solisreel.bridge.BridgeServer");
+                } else {
+                    cmd.arg("-Xverify:none")
+                        .arg("-jar")
+                        .arg(&jar_path);
+                }
+                cmd.arg("--port")
                     .arg(port.to_string());
 
                 let py_portable = runtimes_dir.join("python").join("python.exe");
