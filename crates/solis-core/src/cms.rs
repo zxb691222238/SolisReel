@@ -271,6 +271,7 @@ pub fn resolve_relative_url(raw: &str, base_url: Option<&str>) -> String {
         || trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
         || trimmed.starts_with("clan://")
+        || trimmed.starts_with("file://")
     {
         return trimmed.to_string();
     }
@@ -660,6 +661,29 @@ async fn fetch_text_tvbox(client: &Client, url: &str) -> Result<String> {
     Ok(resp.text().await.unwrap_or_default())
 }
 
+fn try_resolve_local_path(input: &str) -> Option<std::path::PathBuf> {
+
+let trimmed = input.trim();
+if let Some(rest) = trimmed.strip_prefix("file://") {
+let rest = if rest.starts_with('/') && rest.as_bytes().get(2) == Some(&b':') { &rest[1..] } else { rest };
+if rest.is_empty() { return None; }
+return Some(std::path::PathBuf::from(rest));
+}
+if let Some(rest) = trimmed.strip_prefix("clan://localhost/") {
+let cleaned = rest.trim_start_matches('/');
+if cleaned.is_empty() { return None; }
+return Some(std::path::PathBuf::from(format!("/sdcard/{cleaned}")));
+}
+if trimmed.starts_with('/') {
+return Some(std::path::PathBuf::from(trimmed));
+}
+let bytes = trimmed.as_bytes();
+if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
+return Some(std::path::PathBuf::from(trimmed));
+}
+None
+}
+
 /// 智能导入在线订阅（支持 TVBox 单仓/多仓、T4 远程源、MacCMS JSON/XML、M3U/TXT 直播源）
 pub async fn import_subscription_bundle(
     client: &Client,
@@ -675,6 +699,131 @@ pub async fn import_subscription_bundle(
         return parse_subscription_bundle(trimmed);
     }
 
+
+
+    if trimmed.starts_with("#EXTM3U") || trimmed.contains(",#genre#") {
+let temp_path = std::env::temp_dir().join(format!("solis_local_live_{}.m3u", stable_id("live", trimmed)));
+tokio::fs::write(&temp_path, trimmed).await?;
+let name = custom_name.filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).unwrap_or_else(|| "本地直播源".to_string());
+return Ok(ParsedBundle {
+lives: vec![LiveSource {
+id: stable_id("live", trimmed),
+name,
+url: temp_path.display().to_string(),
+ua: Some(TVBOX_USER_AGENT.to_string()),
+enabled: true,
+}],
+..Default::default()
+});
+}
+
+if trimmed.contains("**") {
+return parse_subscription_bundle(trimmed);
+}
+
+if let Some(path) = try_resolve_local_path(trimmed) {
+let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+let path_str = path.display().to_string();
+let default_name = path.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("本地源").to_string();
+let name = custom_name.filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).unwrap_or(default_name);
+match ext.as_str() {
+"js" => {
+return Ok(ParsedBundle {
+sources: vec![SourceSite {
+id: stable_id("src", &path_str),
+name,
+api: path_str,
+enabled: true,
+avg_latency_ms: 800,
+failure_count: 0,
+last_ok_at: None,
+source_type: "spider_js".to_string(),
+ext: None,
+jar_url: None,
+jar_md5: None,
+searchable: true,
+quick_search: true,
+base_url: None,
+}],
+spider_js_count: 1,
+..Default::default()
+});
+}
+"py" => {
+return Ok(ParsedBundle {
+sources: vec![SourceSite {
+id: stable_id("src", &path_str),
+name,
+api: path_str,
+enabled: true,
+avg_latency_ms: 800,
+failure_count: 0,
+last_ok_at: None,
+source_type: "spider_py".to_string(),
+ext: None,
+jar_url: None,
+jar_md5: None,
+searchable: true,
+quick_search: true,
+base_url: None,
+}],
+spider_py_count: 1,
+..Default::default()
+});
+}
+"jar" => {
+return Ok(ParsedBundle {
+sources: vec![SourceSite {
+id: stable_id("src", &path_str),
+name,
+api: "csp_LocalJar".to_string(),
+enabled: true,
+avg_latency_ms: 800,
+failure_count: 0,
+last_ok_at: None,
+source_type: "spider_jar".to_string(),
+ext: None,
+jar_url: Some(path_str.clone()),
+jar_md5: None,
+searchable: true,
+quick_search: true,
+base_url: None,
+}],
+spider_jar_url: Some(path_str),
+spider_jar_count: 1,
+..Default::default()
+});
+}
+"m3u" | "m3u8" => {
+return Ok(ParsedBundle {
+lives: vec![LiveSource {
+id: stable_id("live", &path_str),
+name,
+url: path_str,
+ua: Some(TVBOX_USER_AGENT.to_string()),
+enabled: true,
+}],
+..Default::default()
+});
+}
+_ => {
+let content = tokio::fs::read_to_string(&path).await?;
+if content.contains("#EXTM3U") || content.contains(",#genre#") {
+return Ok(ParsedBundle {
+lives: vec![LiveSource {
+id: stable_id("live", &path_str),
+name,
+url: path_str,
+ua: Some(TVBOX_USER_AGENT.to_string()),
+enabled: true,
+}],
+..Default::default()
+});
+}
+let base = url::Url::from_file_path(&path).ok().map(|u| u.to_string());
+return parse_subscription_bundle_with_base(&content, base.as_deref());
+}
+}
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
         return Err(anyhow!("订阅地址必须以 http:// 或 https:// 开头"));
     }
@@ -1215,6 +1364,10 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
 
 /// 拉取并解析指定 IPTV 直播源频道列表
 pub async fn fetch_live_channels(client: &Client, live: &LiveSource) -> Result<Vec<LiveChannel>> {
+if let Some(path) = try_resolve_local_path(&live.url) {
+let text = tokio::fs::read_to_string(&path).await?;
+return Ok(parse_live_channels(&text, live.ua.as_deref()));
+}
     let ua = live.ua.as_deref().unwrap_or(TVBOX_USER_AGENT);
     let text = client
         .get(&live.url)
