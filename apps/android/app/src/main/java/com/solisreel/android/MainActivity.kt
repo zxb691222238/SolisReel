@@ -4,9 +4,15 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -93,6 +99,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -975,11 +983,61 @@ fun SettingsScreen(
     val context = LocalContext.current
     val themes = listOf("dark", "midnight", "twilight", "emerald", "light")
 
+    var subscriptionName by remember { mutableStateOf("") }
+    var showDriveWebDialog by remember { mutableStateOf(false) }
+    val localSourceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    var displayName = "source_${System.currentTimeMillis()}.json"
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                val name = cursor.getString(idx)
+                                if (!name.isNullOrBlank()) displayName = name
+                            }
+                        }
+                    }
+                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val dir = File(context.filesDir, "local_sources").apply { mkdirs() }
+                    val targetFile = File(dir, safeName)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        targetFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    } ?: error("无法读取所选文件")
+                    val res = SolisNative.call(
+                        "import_subscription",
+                        JSONObject().apply {
+                            put("url", targetFile.absolutePath)
+                            if (subscriptionName.isNotBlank()) {
+                                put("name", subscriptionName.trim())
+                            }
+                        }
+                    ) as? JSONObject
+                    val vodCount = res?.optInt("vodCount", res.optInt("vod_count", 0)) ?: 0
+                    val spiderCount = res?.optInt("spiderCount", res.optInt("spider_count", 0)) ?: 0
+                    val liveCount = res?.optInt("liveCount", res.optInt("live_count", 0)) ?: 0
+                    Toast.makeText(
+                        context,
+                        "导入成功：点播 $vodCount / 蜘蛛 $spiderCount / 直播 $liveCount",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure {
+                    Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var subscriptionUrl by remember { mutableStateOf("") }
     var driveType by remember { mutableStateOf("quark") }
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
     var showBackupDialog by remember { mutableStateOf(false) }
+    var showDriveWebDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1042,9 +1100,16 @@ fun SettingsScreen(
 
         Text("订阅管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         OutlinedTextField(
+            value = subscriptionName,
+            onValueChange = { subscriptionName = it },
+            label = { Text("订阅名称（可选）") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedTextField(
             value = subscriptionUrl,
             onValueChange = { subscriptionUrl = it },
-            label = { Text("订阅配置地址 (JSON / M3U)") },
+            label = { Text("TVBox 在线接口 / 多仓 / T4 / MacCMS / M3U / 本地路径") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -1053,11 +1118,23 @@ fun SettingsScreen(
                 if (subscriptionUrl.isBlank()) return@Button
                 scope.launch {
                     runCatching {
-                        SolisNative.call(
+                        val res = SolisNative.call(
                             "import_subscription",
-                            JSONObject().apply { put("url", subscriptionUrl.trim()) }
-                        )
-                        Toast.makeText(context, "订阅导入成功", Toast.LENGTH_SHORT).show()
+                            JSONObject().apply {
+                                put("url", subscriptionUrl.trim())
+                                if (subscriptionName.isNotBlank()) {
+                                    put("name", subscriptionName.trim())
+                                }
+                            }
+                        ) as? JSONObject
+                        val vodCount = res?.optInt("vodCount", res.optInt("vod_count", 0)) ?: 0
+                        val spiderCount = res?.optInt("spiderCount", res.optInt("spider_count", 0)) ?: 0
+                        val liveCount = res?.optInt("liveCount", res.optInt("live_count", 0)) ?: 0
+                        Toast.makeText(
+                            context,
+                            "导入成功：点播 $vodCount / 蜘蛛 $spiderCount / 直播 $liveCount",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }.onFailure {
                         Toast.makeText(context, "订阅导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
@@ -1067,8 +1144,23 @@ fun SettingsScreen(
         ) {
             Text("导入订阅")
         }
+        OutlinedButton(
+            onClick = { localSourceLauncher.launch(arrayOf("*/*")) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("从本地文件导入")
+        }
 
         Text("网盘配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("quark", "uc", "baidu", "pan115", "aliyun")) { p ->
+                FilterChip(
+                    selected = driveType == p,
+                    onClick = { driveType = p },
+                    label = { Text(p) }
+                )
+            }
+        }
         OutlinedTextField(
             value = driveType,
             onValueChange = { driveType = it },
@@ -1090,7 +1182,7 @@ fun SettingsScreen(
                         SolisNative.call(
                             "save_drive_cookie",
                             JSONObject().apply {
-                                put("drive", driveType.trim())
+                                put("provider", driveType.trim())
                                 put("cookie", driveCookie.trim())
                             }
                         )
@@ -1103,6 +1195,12 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("保存网盘配置")
+        }
+        OutlinedButton(
+            onClick = { showDriveWebDialog = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("内置网页/扫码提取 Cookie")
         }
 
         Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1164,6 +1262,114 @@ fun SettingsScreen(
         }
     }
 
+    if (showDriveWebDialog) {
+        val defaultUrl = when (driveType.trim().lowercase()) {
+            "uc" -> "https://drive.uc.cn"
+            "baidu" -> "https://pan." + "baidu.com"
+            "pan115" -> "https://115.com"
+            "aliyun" -> "https://www.alipan.com"
+            else -> "https://pan.quark.cn"
+        }
+        var urlInput by remember(driveType) { mutableStateOf(defaultUrl) }
+        var currentUrl by remember(driveType) { mutableStateOf(defaultUrl) }
+        var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+        Dialog(
+            onDismissRequest = { showDriveWebDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = { urlInput = it },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            label = { Text("网盘登录网址") }
+                        )
+                        Button(onClick = {
+                            val target = urlInput.trim().let {
+                                if (it.startsWith("http://") || it.startsWith("https://")) it else "https://" + it
+                            }
+                            currentUrl = target
+                            webViewRef?.loadUrl(target)
+                        }) {
+                            Text("前往")
+                        }
+                        TextButton(onClick = { showDriveWebDialog = false }) {
+                            Text("关闭")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val targetUrl = webViewRef?.url ?: currentUrl
+                                val cookie = CookieManager.getInstance().getCookie(targetUrl).orEmpty()
+                                if (cookie.isBlank()) {
+                                    Toast.makeText(context, "未获取到 Cookie，请先完成登录", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    driveCookie = cookie
+                                    scope.launch {
+                                        runCatching {
+                                            SolisNative.call(
+                                                "save_drive_cookie",
+                                                JSONObject().apply {
+                                                    put("provider", driveType.trim())
+                                                    put("cookie", cookie.trim())
+                                                }
+                                            )
+                                            showDriveWebDialog = false
+                                            Toast.makeText(context, "已提取并保存 Cookie", Toast.LENGTH_SHORT).show()
+                                        }.onFailure {
+                                            Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("一键提取并保存")
+                        }
+                    }
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                CookieManager.getInstance().setAcceptCookie(true)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        if (!url.isNullOrBlank()) {
+                                            currentUrl = url
+                                            urlInput = url
+                                        }
+                                    }
+                                }
+                                loadUrl(currentUrl)
+                                webViewRef = this
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+            }
+        }
+    }
     if (showBackupDialog) {
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
@@ -1347,7 +1553,7 @@ var showEpisodePicker by remember { mutableStateOf(false) }
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 player = exoPlayer
-                                useController = true
+                                useController = false
                             }
                         },
                         update = { view ->
@@ -1384,6 +1590,8 @@ Text("下一集", color = Color.White)
 }
 }
             }
+            if (showControls) {
+            
 
             Column(
                 modifier = Modifier
@@ -1429,7 +1637,41 @@ FilterChip(selected = isLandscape, onClick = { isLandscape = !isLandscape; activ
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
-             
+            }
+        }
+        if (showEpisodePicker && session.episodes.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = { showEpisodePicker = false },
+                title = { Text("选择剧集") },
+                text = {
+                    LazyColumn(
+                        modifier = Modifier.height(320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(session.episodes.indices.toList()) { idx ->
+                            val ep = session.episodes[idx]
+                            val isCurrent = idx == session.currentIndex
+                            OutlinedButton(
+                                onClick = {
+                                    showEpisodePicker = false
+                                    onSwitchEpisode(idx)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (isCurrent) "${ep.name}（当前）" else ep.name,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showEpisodePicker = false }) {
+                        Text("关闭")
+                    }
+                }
+            )
         }
     }
 }
