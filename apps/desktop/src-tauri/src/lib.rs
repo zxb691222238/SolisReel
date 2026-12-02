@@ -588,6 +588,76 @@ async fn cms_home(
 }
 
 #[tauri::command]
+async fn cms_home_bundle(
+    state: State<'_, AppState>,
+    source_id: Option<String>,
+    page: Option<u32>,
+) -> Result<solis_core::HomeBundle, String> {
+    let sources = state.core.store.list_sources().await;
+    let ordered = cms::sort_sources_by_health(&sources);
+    let target = if let Some(sid) = source_id {
+        ordered.into_iter().find(|s| s.id == sid)
+    } else {
+        ordered.iter().find(|s| s.is_direct_http()).cloned().or_else(|| ordered.into_iter().next())
+    };
+
+    let Some(src) = target else {
+        return Ok(solis_core::HomeBundle::default());
+    };
+    if src.is_spider() {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            state
+                .runtime_host
+                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        state
+            .core
+            .spider
+            .fetch_home_bundle(&src, page.unwrap_or(1))
+            .await
+            .map_err(|e| e.to_string())
+    } else {
+        cms::fetch_home_bundle(&state.core.client, &src, page.unwrap_or(1))
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+async fn cms_category(
+    state: State<'_, AppState>,
+    source_id: String,
+    type_id: String,
+    page: Option<u32>,
+) -> Result<Vec<VodItem>, String> {
+    let sources = state.core.store.list_sources().await;
+    let src = sources
+        .into_iter()
+        .find(|s| s.id == source_id)
+        .ok_or_else(|| format!("未找到源 {}", source_id))?;
+    if src.is_spider() {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            state
+                .runtime_host
+                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        state
+            .core
+            .spider
+            .fetch_category(&src, &type_id, page.unwrap_or(1))
+            .await
+            .map_err(|e| e.to_string())
+    } else {
+        cms::fetch_category(&state.core.client, &src, &type_id, page.unwrap_or(1))
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+#[tauri::command]
 async fn cms_detail(
     state: State<'_, AppState>,
     source_id: String,
@@ -1167,11 +1237,74 @@ async fn open_drive_login_window(
         return Ok(format!("已聚焦 {} 登录窗口", key));
     }
     let parsed = tauri::Url::parse(trimmed_url).map_err(|e| e.to_string())?;
-    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(parsed))
+    let _win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(parsed.clone()))
         .title(format!("{} 网盘登录 - 获取 Cookie", key.to_uppercase()))
         .inner_size(1024.0, 720.0)
         .build()
         .map_err(|e| format!("打开登录窗口失败: {}", e))?;
+    let app_handle = app.clone();
+    let core = state.core.clone();
+    let key_clone = key.clone();
+    let label_clone = label.clone();
+    let url_clone = parsed.clone();
+    tokio::spawn(async move {
+        for _ in 0..180 {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let Some(w) = app_handle.get_webview_window(&label_clone) else {
+                break;
+            };
+            if let Ok(cookies) = w.cookies_for_url(url_clone.clone()) {
+                let cookie_str = cookies
+                    .iter()
+                    .map(|c| format!("{}={}", c.name(), c.value()))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let has_cookie = |name: &str| cookies.iter().any(|c| c.name() == name);
+                let logged_in = match key_clone.as_str() {
+                    "quark" | "uc" => {
+                        has_cookie("__pus") || has_cookie("b-user-id") || has_cookie("kps")
+                    }
+                    "baidu" => has_cookie("BDUSS"),
+                    "pan115" => has_cookie("UID"),
+                    "bilibili" => has_cookie("SESSDATA"),
+                    _ => {
+                        cookies
+                            .iter()
+                            .any(|c| c.name().to_ascii_lowercase().contains("token"))
+                            || (cookies.len() >= 3 && cookie_str.len() > 60)
+                    }
+                };
+                if logged_in && !cookie_str.is_empty() {
+                    let mut settings = core.store.get_settings().await;
+                    let prev = settings
+                        .drive_cookies
+                        .get(&key_clone)
+                        .cloned()
+                        .unwrap_or_default();
+                    if prev != cookie_str {
+                        settings
+                            .drive_cookies
+                            .insert(key_clone.clone(), cookie_str.clone());
+                        if key_clone == "quark" {
+                            settings.quark_cookie = cookie_str.clone();
+                        }
+                        if core.store.save_settings(settings).await.is_ok() {
+                            core.logs.push(
+                                "INFO",
+                                "drive",
+                                format!("auto-captured cookie for {}", key_clone),
+                            );
+                            let _ = tauri::Emitter::emit(
+                                &app_handle,
+                                "drive-cookie-updated",
+                                serde_json::json!({ "provider": key_clone }),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
     state
         .core
         .logs
@@ -1439,6 +1572,8 @@ async fn report_sniffed_url(
             live_fetch_channels,
             list_parses,
             cms_home,
+cms_home_bundle,
+cms_category,
             cms_detail,
             cms_search,
             pick_local_source_file,
