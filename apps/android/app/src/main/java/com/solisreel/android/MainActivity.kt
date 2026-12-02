@@ -737,7 +737,7 @@ loadHome(selectedSourceKey)
                                                         color = MaterialTheme.colorScheme.secondaryContainer
                                                     ) {
                                                         Text(
-                                                            text = src.type,
+                                                            text = when (src.type) { "spider_jar" -> "JAR 蜘蛛"; "spider_js" -> "JS 蜘蛛"; "spider_py" -> "PY 蜘蛛"; "tvbox_t4" -> "T4 远程"; "maccms_v10" -> "官采直连"; "maccms_xml" -> "XML 直连"; else -> src.type },
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1325,6 +1325,27 @@ fun SettingsScreen(
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
     var showBackupDialog by remember { mutableStateOf(false) }
+    var settingsTab by remember { mutableIntStateOf(0) }
+    var driveCookiesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var showManualDriveDialog by remember { mutableStateOf(false) }
+    var manualDriveKey by remember { mutableStateOf("quark") }
+    var manualDriveName by remember { mutableStateOf("夸克网盘") }
+
+    LaunchedEffect(Unit) {
+        SolisNative.call("get_drive_cookies").onSuccess { res ->
+            val obj = (res as? JSONObject)?.optJSONObject("cookies") ?: (res as? JSONObject)
+            if (obj != null) {
+                val map = mutableMapOf<String, String>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "")
+                    if (v.isNotBlank()) map[k] = v
+                }
+                driveCookiesMap = map
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1333,13 +1354,27 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("外观与排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        val tabTitles = listOf("外观排版", "订阅与源", "网盘账户", "数据与日志")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tabTitles.size) { idx ->
+                FilterChip(
+                    selected = settingsTab == idx,
+                    onClick = { settingsTab = idx },
+                    label = { Text(tabTitles[idx]) },
+                    shape = RoundedCornerShape(50)
+                )
+            }
+        }
+        HorizontalDivider()
+        when (settingsTab) {
+            0 -> {
+        Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(themes) { t ->
                 FilterChip(
                     selected = themeName == t,
                     onClick = { onThemeChange(t) },
-                    label = { Text(t) }
+                    label = { Text(when (t) { "dark" -> "深邃暗黑"; "midnight" -> "午夜深蓝"; "twilight" -> "暮光星紫"; "emerald" -> "松石暗绿"; "light" -> "极简浅色"; else -> t }) }
                 )
             }
         }
@@ -1385,7 +1420,9 @@ fun SettingsScreen(
             Text("保存外观设置")
         }
 
-        Text("订阅管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+            1 -> {
+        Text("订阅与源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         OutlinedTextField(
             value = subscriptionName,
             onValueChange = { subscriptionName = it },
@@ -1396,7 +1433,7 @@ fun SettingsScreen(
         OutlinedTextField(
             value = subscriptionUrl,
             onValueChange = { subscriptionUrl = it },
-            label = { Text("TVBox 在线接口 / 多仓 / T4 / MacCMS / M3U / 本地路径") },
+            label = { Text("订阅配置地址（在线接口 / 本地文件）") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -1438,59 +1475,71 @@ fun SettingsScreen(
             Text("从本地文件导入")
         }
 
-        Text("网盘配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("quark", "uc", "baidu", "pan115", "aliyun")) { p ->
-                FilterChip(
-                    selected = driveType == p,
-                    onClick = { driveType = p },
-                    label = { Text(p) }
-                )
             }
-        }
-        OutlinedTextField(
-            value = driveType,
-            onValueChange = { driveType = it },
-            label = { Text("网盘类型 (如 quark / aliyun / uc)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-        OutlinedTextField(
-            value = driveCookie,
-            onValueChange = { driveCookie = it },
-            label = { Text("网盘 Cookie / Token") },
-            modifier = Modifier.fillMaxWidth(),
-            maxLines = 3
-        )
-        Button(
-            onClick = {
-                scope.launch {
-                    runCatching {
-                        SolisNative.call(
-                            "save_drive_cookie",
-                            JSONObject().apply {
-                                put("provider", driveType.trim())
-                                put("cookie", driveCookie.trim())
+            2 -> {
+                val driveAccounts = listOf(
+                    "quark" to "夸克网盘",
+                    "uc" to "UC 网盘",
+                    "baidu" to "百度网盘",
+                    "pan115" to "115 网盘",
+                    "bilibili" to "哔哩哔哩",
+                    "xunlei" to "迅雷云盘",
+                    "guangya" to "光鸭云盘",
+                    "aliyun" to "阿里云盘"
+                )
+                Text("网盘账户", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                driveAccounts.forEach { (key, label) ->
+                    val configured = !driveCookiesMap[key].isNullOrBlank()
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        tonalElevation = 2.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(10.dp),
+                                shape = RoundedCornerShape(50),
+                                color = if (configured) Color(0xFF22C55E) else Color(0xFFEF4444)
+                            ) {}
+                            Text(
+                                text = label,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    driveType = key
+                                    driveCookie = driveCookiesMap[key].orEmpty()
+                                    showDriveWebDialog = true
+                                }
+                            ) {
+                                Text("网页登录")
                             }
-                        )
-                        Toast.makeText(context, "网盘配置已保存", Toast.LENGTH_SHORT).show()
-                    }.onFailure {
-                        Toast.makeText(context, "保存网盘配置失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                            OutlinedButton(
+                                onClick = {
+                                    manualDriveKey = key
+                                    manualDriveName = label
+                                    driveType = key
+                                    driveCookie = driveCookiesMap[key].orEmpty()
+                                    showManualDriveDialog = true
+                                }
+                            ) {
+                                Text("手动填写")
+                            }
+                        }
                     }
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("保存网盘配置")
-        }
-        OutlinedButton(
-            onClick = { showDriveWebDialog = true },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("内置网页/扫码提取 Cookie")
-        }
 
-        Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            3 -> {
+                Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         OutlinedButton(
             onClick = {
                 scope.launch {
@@ -1545,6 +1594,8 @@ fun SettingsScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Text("恢复配置备份")
+            }
+        }
             }
         }
     }
@@ -1618,6 +1669,7 @@ fun SettingsScreen(
                                                 }
                                             )
                                             showDriveWebDialog = false
+                                            driveCookiesMap = driveCookiesMap + (driveType.trim() to cookie.trim())
                                             Toast.makeText(context, "已提取并保存 Cookie", Toast.LENGTH_SHORT).show()
                                         }.onFailure {
                                             Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
@@ -1656,6 +1708,47 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+    if (showManualDriveDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualDriveDialog = false },
+            title = { Text("手动填写 - " + manualDriveName) },
+            text = {
+                OutlinedTextField(
+                    value = driveCookie,
+                    onValueChange = { driveCookie = it },
+                    label = { Text("凭据内容（Cookie 或 Token）") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch {
+                        runCatching {
+                            SolisNative.call(
+                                "save_drive_cookie",
+                                JSONObject().apply {
+                                    put("provider", manualDriveKey.trim())
+                                    put("cookie", driveCookie.trim())
+                                }
+                            )
+                            driveCookiesMap = driveCookiesMap + (manualDriveKey.trim() to driveCookie.trim())
+                            showManualDriveDialog = false
+                            Toast.makeText(context, "已保存 " + manualDriveName + " 凭据", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualDriveDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
     if (showBackupDialog) {
         AlertDialog(
