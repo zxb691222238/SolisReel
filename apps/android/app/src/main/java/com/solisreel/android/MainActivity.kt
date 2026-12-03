@@ -1,5 +1,6 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.solisreel.android
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.media.AudioManager
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -220,8 +221,10 @@ data class PlayerSession(
 class MainActivity : ComponentActivity() {
     private var spiderBridge: AndroidSpiderBridge? = null
 
+    override fun onResume() { super.onResume(); AndroidSpiderBridge.updateCurrentActivity(this) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AndroidSpiderBridge.updateCurrentActivity(this)
         val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
@@ -386,7 +389,7 @@ fun SolisMainApp(
     onFontScaleChange: (Float) -> Unit,
     onPosterColumnsChange: (Int) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
     val context = LocalContext.current
