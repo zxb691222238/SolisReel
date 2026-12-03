@@ -1278,6 +1278,10 @@ fun SettingsScreen(
 
     var subscriptionName by remember { mutableStateOf("") }
     var showDriveWebDialog by remember { mutableStateOf(false) }
+    var managerRefreshKey by remember { mutableIntStateOf(0) }
+    var pendingLocalFile by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var existingGroups by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(managerRefreshKey) { existingGroups = loadVodSources().map { it.group }.distinct() }
     val localSourceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -1302,29 +1306,40 @@ fun SettingsScreen(
                             input.copyTo(output)
                         }
                     } ?: error("无法读取所选文件")
-                    val res = SolisNative.call(
-                        "import_subscription",
-                        JSONObject().apply {
-                            put("url", targetFile.absolutePath)
-                            if (subscriptionName.isNotBlank()) {
-                                put("name", subscriptionName.trim())
-                            }
-                        }
-                    ) as? JSONObject
-                    val obj = res ?: JSONObject(); val totalSources = obj.optInt("source_count", obj.optInt("sources_added", 0))
-                    val spiders = obj.optInt("spider_jar_count", 0) + obj.optInt("spider_js_count", 0) + obj.optInt("spider_py_count", 0)
-                    val lives = obj.optInt("live_count", obj.optInt("lives_added", 0))
-                    Toast.makeText(
-                        context,
-                        "导入成功：点播 $totalSources（含蜘蛛 $spiders）/ 直播 $lives",
-                        Toast.LENGTH_LONG
-                    ).show(); onSourcesUpdated()
+                   pendingLocalFile = Pair(displayName, targetFile.absolutePath)
                 }.onFailure {
                     Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
+pendingLocalFile?.let { (fileName, localPath) ->
+        LocalImportModeDialog(
+fileName = fileName,
+existingGroups = existingGroups,
+onDismiss = { pendingLocalFile = null },
+onConfirm = { targetGroup ->
+pendingLocalFile = null
+scope.launch {
+runCatching {
+val res = SolisNative.call("import_subscription", JSONObject().apply {
+put("input", localPath)
+if (!targetGroup.isNullOrBlank()) { put("custom_name", targetGroup) }
+}) as? JSONObject
+val obj = res ?: JSONObject()
+val totalSources = obj.optInt("source_count", obj.optInt("sources_added", 0))
+val spiders = obj.optInt("spider_jar_count", 0) + obj.optInt("spider_js_count", 0) + obj.optInt("spider_py_count", 0)
+val lives = obj.optInt("live_count", obj.optInt("lives_added", 0))
+Toast.makeText(context, "导入成功：点播 $totalSources（含蜘蛛 $spiders）/ 直播 $lives", Toast.LENGTH_LONG).show()
+managerRefreshKey++
+onSourcesUpdated()
+}.onFailure {
+Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+}
+}
+}
+)
+}
     var subscriptionUrl by remember { mutableStateOf("") }
     var driveType by remember { mutableStateOf("quark") }
     var driveCookie by remember { mutableStateOf("") }
@@ -1463,7 +1478,7 @@ fun SettingsScreen(
                             context,
                             "导入成功：点播 $totalSources（含蜘蛛 $spiders）/ 直播 $lives",
                             Toast.LENGTH_LONG
-                        ).show(); onSourcesUpdated()
+                        ).show(); managerRefreshKey++; onSourcesUpdated()
                     }.onFailure {
                         Toast.makeText(context, "订阅导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
@@ -1479,6 +1494,14 @@ fun SettingsScreen(
         ) {
             Text("从本地文件导入")
         }
+HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+SubscriptionManagerSection(
+refreshKey = managerRefreshKey,
+onSourcesChanged = {
+managerRefreshKey++
+onSourcesUpdated()
+}
+)
 
             }
             2 -> {
