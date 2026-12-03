@@ -19,6 +19,7 @@ import com.github.unidbg.linux.android.dvm.VM;
 import com.github.unidbg.linux.android.dvm.VaList;
 import com.github.unidbg.linux.android.dvm.VarArg;
 import com.github.unidbg.linux.android.dvm.array.ByteArray;
+import com.github.unidbg.linux.android.dvm.array.IntArray;
 import com.github.unidbg.linux.android.dvm.jni.ProxyDvmObject;
 import com.github.unidbg.linux.file.SimpleFileIO;
 import com.github.unidbg.memory.Memory;
@@ -48,6 +49,93 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
     private static final String VIRTUAL_CACHE_DIR = "/data/user/0/com.github.tvbox.osc/cache";
     private static final String VIRTUAL_FILES_DIR = "/data/user/0/com.github.tvbox.osc/files";
     private static final String VIRTUAL_PKG = "com.github.tvbox.osc";
+    private static final Map<String, NativeSession> NATIVE_SESSIONS = new HashMap<>();
+
+    private static final class NativeSession {
+        final AndroidEmulator emulator;
+        final VM vm;
+        final UnidbgGuardUnpacker unpacker;
+
+        NativeSession(AndroidEmulator emulator, VM vm, UnidbgGuardUnpacker unpacker) {
+            this.emulator = emulator;
+            this.vm = vm;
+            this.unpacker = unpacker;
+        }
+    }
+
+    private static synchronized NativeSession getOrCreateNativeSession(File guardedJar) throws Exception {
+        if (guardedJar == null || !guardedJar.isFile()) {
+            throw new IOException("Guarded jar not found for native session");
+        }
+        String key = guardedJar.getAbsolutePath();
+        NativeSession existing = NATIVE_SESSIONS.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        File sandbox = new File(System.getProperty("java.io.tmpdir"), "solis_unidbg_nat_" + Math.abs(key.hashCode()));
+        UnidbgGuardUnpacker unpacker = new UnidbgGuardUnpacker(guardedJar, sandbox);
+        GuardSoCandidate soEntry = unpacker.findGuardSoEntry();
+        if (soEntry == null) {
+            throw new IOException("No native guard .so found in " + guardedJar.getName());
+        }
+        String soPath = soEntry.name;
+        byte[] soBytes = soEntry.bytes;
+        boolean is64 = soEntry.is64Bit;
+        AndroidEmulatorBuilder builder = is64
+                ? AndroidEmulatorBuilder.for64Bit()
+                : AndroidEmulatorBuilder.for32Bit();
+        AndroidEmulator emulator = builder
+                .setProcessName(VIRTUAL_PKG)
+                .addBackendFactory(new DynarmicFactory(true))
+                .build();
+        emulator.getSyscallHandler().addIOResolver(unpacker);
+        Memory memory = emulator.getMemory();
+        memory.setLibraryResolver(new AndroidResolver(23));
+        VM vm = emulator.createDalvikVM();
+        unpacker.vm = vm;
+        vm.setJni(unpacker);
+        vm.setVerbose(Boolean.getBoolean("solis.unidbg.verbose"));
+        String fileName = soPath.contains("/") ? soPath.substring(soPath.lastIndexOf('/') + 1) : soPath;
+        String baseName = fileName.replaceFirst("^lib", "").replaceFirst("\\.so$", "");
+        String soName = baseName.replaceAll("(_v[78]|-v[78])$", "");
+        if (soName.isEmpty()) soName = "guard";
+        DalvikModule dm = vm.loadLibrary(soName, soBytes, false);
+        dm.callJNI_OnLoad(emulator);
+        NativeSession session = new NativeSession(emulator, vm, unpacker);
+        NATIVE_SESSIONS.put(key, session);
+        return session;
+    }
+
+    public static synchronized String callStaticStringJni(File guardedJar, String className, String signature, Object... args) throws Exception {
+        NativeSession s = getOrCreateNativeSession(guardedJar);
+        DvmClass cls = s.vm.resolveClass(className);
+        Object[] wrapped = new Object[args.length];
+        for (int i = 0; i < args.length; i++) {
+            Object a = args[i];
+            if (a instanceof String) {
+                wrapped[i] = new StringObject(s.vm, (String) a);
+            } else if (a instanceof int[]) {
+                wrapped[i] = new IntArray(s.vm, (int[]) a);
+            } else if (a instanceof byte[]) {
+                wrapped[i] = new ByteArray(s.vm, (byte[]) a);
+            } else {
+                wrapped[i] = a;
+            }
+        }
+        DvmObject<?> res = cls.callStaticJniMethodObject(s.emulator, signature, wrapped);
+        return res == null || res.getValue() == null ? "" : String.valueOf(res.getValue());
+    }
+
+    public static synchronized int[] callStaticIntArrayJni(File guardedJar, String className, String signature, int[] input) throws Exception {
+        NativeSession s = getOrCreateNativeSession(guardedJar);
+        DvmClass cls = s.vm.resolveClass(className);
+        IntArray arr = new IntArray(s.vm, input == null ? new int[0] : input);
+        DvmObject<?> res = cls.callStaticJniMethodObject(s.emulator, signature, arr);
+        if (res != null && res.getValue() instanceof int[]) {
+            return (int[]) res.getValue();
+        }
+        return new int[0];
+    }
 
     private final File guardedJar;
     private final File sandboxRoot;

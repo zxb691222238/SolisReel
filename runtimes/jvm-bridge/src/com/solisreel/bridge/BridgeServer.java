@@ -137,7 +137,8 @@ public class BridgeServer {
             if (existing != null) {
                 return existing;
             }
-            File jvmJar = ensureJvmJar(new File(jarPath));
+            File rawJarFile = new File(jarPath);
+            File jvmJar = ensureJvmJar(rawJarFile);
             URLClassLoader loader = LOADER_CACHE.get(jvmJar.getAbsolutePath());
             Application appCtx = new Application();
             if (loader == null) {
@@ -146,7 +147,9 @@ public class BridgeServer {
                         BridgeServer.class.getClassLoader()
                 );
                 LOADER_CACHE.put(jvmJar.getAbsolutePath(), loader);
-                initSpiderGlobals(loader, appCtx);
+                initSpiderGlobals(loader, appCtx, rawJarFile);
+            } else {
+                com.github.catvod.spider.DexNative.bindJar(rawJarFile);
             }
             String simpleName = api.startsWith("csp_") ? api.substring(4) : api;
             Class<?> clazz = resolveSpiderClass(loader, simpleName);
@@ -158,10 +161,16 @@ public class BridgeServer {
         }
     }
 
-    private static void initSpiderGlobals(URLClassLoader loader, Context ctx) {
+    private static void initSpiderGlobals(URLClassLoader loader, Context ctx, File sourceJar) {
+        com.github.catvod.spider.DexNative.bindJar(sourceJar);
         for (String initClsName : new String[]{"com.github.catvod.spider.InitOrigin", "com.github.catvod.spider.Init"}) {
             try {
                 Class<?> initCls = Class.forName(initClsName, true, loader);
+                try {
+                    Method setCls = initCls.getMethod("setClass", Class.class);
+                    setCls.invoke(null, com.github.catvod.spider.DexNative.class);
+                } catch (Throwable ignored) {
+                }
                 Method m = initCls.getMethod("init", Context.class);
                 m.invoke(null, ctx);
                 return;
@@ -221,8 +230,10 @@ public class BridgeServer {
         }
 
         boolean guarded = hasGuardEntries(jarFile);
+        boolean preferDex2Jar = hasFtyGuardEntries(jarFile);
         String hash = sha256Hex(jarFile.getAbsolutePath() + ":" + jarFile.length() + ":" + jarFile.lastModified());
-        File cachedJar = new File(cacheDir, hash + (guarded ? "_unpacked_v3.jar" : "_v3.jar"));
+        String suffix = preferDex2Jar ? "_fty_d2j_v5.jar" : (guarded ? "_unpacked_v4.jar" : "_v4.jar");
+        File cachedJar = new File(cacheDir, hash + suffix);
         if (cachedJar.exists() && cachedJar.length() > 0) {
             return cachedJar;
         }
@@ -242,31 +253,91 @@ public class BridgeServer {
             }
         }
 
-        File enjarifyCli = findEnjarifyCli();
-        String pythonExe = enjarifyCli != null ? findPythonExecutable() : null;
-        if (enjarifyCli != null && pythonExe != null) {
-            ProcessBuilder pb = new ProcessBuilder(
-                    pythonExe,
-                    enjarifyCli.getAbsolutePath(),
-                    "--fast",
-                    "-f",
-                    "-o",
-                    cachedJar.getAbsolutePath(),
-                    dexSourceFile.getAbsolutePath()
-            );
-            pb.redirectErrorStream(true);
-            Process process = pb.start();
-            String output = readAll(process.getInputStream());
-            int exitCode = process.waitFor();
-            if (exitCode == 0 && cachedJar.exists() && cachedJar.length() > 0) {
+        if (preferDex2Jar) {
+            if (runDex2Jar(dexSourceFile, cachedJar)) {
                 return cachedJar;
             }
-            System.err.println("[BridgeServer] enjarify fallback to dex2jar (exit=" + exitCode + "): " + output);
+            if (runEnjarify(dexSourceFile, cachedJar)) {
+                return cachedJar;
+            }
+        } else {
+            if (runEnjarify(dexSourceFile, cachedJar)) {
+                return cachedJar;
+            }
+            if (runDex2Jar(dexSourceFile, cachedJar)) {
+                return cachedJar;
+            }
         }
 
+        throw new IOException("Neither dex2jar nor enjarify is available to translate DEX");
+    }
+
+    private static boolean hasFtyGuardEntries(File jarFile) {
+        try (ZipFile zip = new ZipFile(jarFile)) {
+            Enumeration<? extends ZipEntry> en = zip.entries();
+            while (en.hasMoreElements()) {
+                String name = en.nextElement().getName().toLowerCase();
+                if (name.contains("ftyguard") || name.contains("ftyshinidie")) {
+                    return true;
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return false;
+    }
+
+    private static boolean runDex2Jar(File dexSourceFile, File cachedJar) throws IOException, InterruptedException {
         String d2jCmd = findDex2JarCommand();
+        if (d2jCmd == null) {
+            return false;
+        }
         ProcessBuilder pb = new ProcessBuilder(
                 d2jCmd,
+                "-f",
+                "-o",
+                cachedJar.getAbsolutePath(),
+                dexSourceFile.getAbsolutePath()
+        );
+        String javaHome = System.getProperty("java.home");
+        if (javaHome != null && !javaHome.isEmpty()) {
+            Map<String, String> env = pb.environment();
+            env.put("JAVA_HOME", javaHome);
+            String javaBin = new File(javaHome, "bin").getAbsolutePath();
+            String pathKey = "PATH";
+            for (String k : env.keySet()) {
+                if ("path".equalsIgnoreCase(k)) {
+                    pathKey = k;
+                    break;
+                }
+            }
+            String oldPath = env.get(pathKey);
+            env.put(pathKey, oldPath == null || oldPath.isEmpty() ? javaBin : javaBin + File.pathSeparator + oldPath);
+        }
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+        String output = readAll(process.getInputStream());
+        int exitCode = process.waitFor();
+        if (exitCode == 0 && cachedJar.exists() && cachedJar.length() > 0) {
+            int fixed = D2jFix.patchJar(cachedJar);
+            if (fixed > 0) {
+                System.err.println("[BridgeServer] D2jFix patched " + fixed + " classes in " + cachedJar.getName());
+            }
+            return true;
+        }
+        System.err.println("[BridgeServer] dex2jar failed (exit=" + exitCode + "): " + output);
+        return false;
+    }
+
+    private static boolean runEnjarify(File dexSourceFile, File cachedJar) throws IOException, InterruptedException {
+        File enjarifyCli = findEnjarifyCli();
+        String pythonExe = enjarifyCli != null ? findPythonExecutable() : null;
+        if (enjarifyCli == null || pythonExe == null) {
+            return false;
+        }
+        ProcessBuilder pb = new ProcessBuilder(
+                pythonExe,
+                enjarifyCli.getAbsolutePath(),
+                "--fast",
                 "-f",
                 "-o",
                 cachedJar.getAbsolutePath(),
@@ -276,10 +347,15 @@ public class BridgeServer {
         Process process = pb.start();
         String output = readAll(process.getInputStream());
         int exitCode = process.waitFor();
-        if (exitCode != 0 || !cachedJar.exists()) {
-            throw new IOException("dex2jar failed (exit " + exitCode + "): " + output);
+        if (exitCode == 0 && cachedJar.exists() && cachedJar.length() > 0) {
+            int fixed = D2jFix.patchJar(cachedJar);
+            if (fixed > 0) {
+                System.err.println("[BridgeServer] D2jFix patched " + fixed + " classes in " + cachedJar.getName());
+            }
+            return true;
         }
-        return cachedJar;
+        System.err.println("[BridgeServer] enjarify failed (exit=" + exitCode + "): " + output);
+        return false;
     }
 
     private static File getBridgeBaseDir() {
@@ -353,8 +429,22 @@ public class BridgeServer {
         return null;
     }
 
-    private static String findDex2JarCommand() throws IOException {
+    private static String findDex2JarCommand() {
         boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        String targetName = isWindows ? "d2j-dex2jar.bat" : "d2j-dex2jar.sh";
+        File baseDir = getBridgeBaseDir();
+        if (baseDir != null) {
+            File found = findFileInSubdir(new File(baseDir, "dex2jar"), targetName, 3);
+            if (found != null) {
+                return found.getAbsolutePath();
+            }
+            if (baseDir.getParentFile() != null) {
+                found = findFileInSubdir(new File(baseDir.getParentFile(), "dex2jar"), targetName, 3);
+                if (found != null) {
+                    return found.getAbsolutePath();
+                }
+            }
+        }
         String[] candidates = isWindows
                 ? new String[]{"d2j-dex2jar.bat", "d2j-dex2jar"}
                 : new String[]{"d2j-dex2jar.sh", "d2j-dex2jar"};
@@ -363,7 +453,30 @@ public class BridgeServer {
                 return cmd;
             }
         }
-        throw new IOException("dex2jar executable not found in PATH (tried d2j-dex2jar.bat / d2j-dex2jar.sh)");
+        return null;
+    }
+
+    private static File findFileInSubdir(File dir, String targetName, int maxDepth) {
+        if (dir == null || !dir.isDirectory() || maxDepth < 0) {
+            return null;
+        }
+        File direct = new File(dir, targetName);
+        if (direct.isFile()) {
+            return direct;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return null;
+        }
+        for (File child : children) {
+            if (child.isDirectory()) {
+                File found = findFileInSubdir(child, targetName, maxDepth - 1);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean isCommandAvailable(String cmd) {
