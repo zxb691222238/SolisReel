@@ -37,7 +37,7 @@ class AndroidSpiderBridge(private val context: Context) {
                 try {
                     val client = socket.accept()
                     executor?.execute { handleClient(client) }
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     if (!running.get()) break
                 }
             }
@@ -54,7 +54,7 @@ class AndroidSpiderBridge(private val context: Context) {
         running.set(false)
         try {
             serverSocket?.close()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         serverSocket = null
         acceptThread?.interrupt()
@@ -108,11 +108,11 @@ class AndroidSpiderBridge(private val context: Context) {
                         writeJsonResponse(client, 404, JSONObject().put("error", "Not found").toString())
                     }
                 }
-            } catch (e: Exception) {
-                val err = JSONObject().put("error", formatExceptionError(e)).toString()
+            } catch (t: Throwable) {
+                val err = JSONObject().put("ok", false).put("error", formatExceptionError(t)).toString()
                 try {
                     writeJsonResponse(client, 500, err)
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -167,8 +167,8 @@ class AndroidSpiderBridge(private val context: Context) {
 
             val raw = result.trim()
             if (raw.isBlank() || (!raw.startsWith("{") && !raw.startsWith("["))) "{}" else raw
-        } catch (e: Exception) {
-            JSONObject().put("error", formatExceptionError(e)).toString()
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("error", formatExceptionError(t)).toString()
         }
     }
     private fun formatExceptionError(e: Throwable): String {
