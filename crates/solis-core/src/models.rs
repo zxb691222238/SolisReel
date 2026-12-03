@@ -97,15 +97,19 @@ pub struct HomeBundle {
     pub classes: Vec<VodCategory>,
     #[serde(default)]
     pub items: Vec<VodItem>,
+    #[serde(default)]
+    pub filters: serde_json::Value,
 }
 
-/// 首页片单聚合返回（包含分类列表与影片列表）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 首页片单聚合返回（包含分类列表、动态筛选条件与影片列表）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HomeFeed {
     #[serde(default)]
     pub classes: Vec<VodCategory>,
     #[serde(default)]
     pub list: Vec<VodItem>,
+    #[serde(default)]
+    pub filters: serde_json::Value,
 }
 
 /// 单个播放集数

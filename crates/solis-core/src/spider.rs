@@ -366,6 +366,7 @@ impl SpiderRuntimeManager {
         Ok(HomeFeed {
             classes: extract_vod_categories(&body),
             list: extract_vod_items(&body, source, latency_ms),
+            filters: body.get("filters").cloned().unwrap_or(Value::Null),
         })
     }
 
@@ -374,14 +375,25 @@ impl SpiderRuntimeManager {
     }
 
     pub async fn fetch_category(&self, source: &SourceSite, type_id: &str, page: u32) -> Result<Vec<VodItem>> {
+        self.fetch_category_with_filters(source, type_id, page, None).await
+    }
+
+    pub async fn fetch_category_with_filters(
+        &self,
+        source: &SourceSite,
+        type_id: &str,
+        page: u32,
+        extend: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<VodItem>> {
         let pg = page.max(1).to_string();
+        let mut payload = json!({ "tid": type_id, "pg": pg, "filter": true });
+        if let Some(ext_map) = extend {
+            if !ext_map.is_empty() {
+                payload["extend"] = serde_json::to_value(ext_map).unwrap_or(Value::Null);
+            }
+        }
         let (body, latency_ms) = self
-            .invoke(
-                source,
-                "category",
-                json!({ "tid": type_id, "pg": pg, "filter": true }),
-                None,
-            )
+            .invoke(source, "category", payload, None)
             .await?;
 
         Ok(extract_vod_items(&body, source, latency_ms))
@@ -392,6 +404,7 @@ impl SpiderRuntimeManager {
         Ok(HomeBundle {
             classes: feed.classes,
             items: feed.list,
+            filters: feed.filters,
         })
     }
 

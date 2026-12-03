@@ -1269,6 +1269,7 @@ pub async fn fetch_home_feed(client: &Client, source: &SourceSite, page: u32) ->
     Ok(HomeFeed {
         classes: bundle.classes,
         list: bundle.items,
+        filters: bundle.filters,
     })
 }
 
@@ -1354,6 +1355,7 @@ pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) 
         return Ok(HomeBundle {
             classes: parse_xml_vod_categories(&body),
             items: parse_xml_vod_list(&body, source, latency),
+            filters: Value::Null,
         });
     }
 
@@ -1383,7 +1385,8 @@ pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) 
         }
     }
 
-    Ok(HomeBundle { classes, items })
+    let filters = val.get("filters").cloned().unwrap_or(Value::Null);
+    Ok(HomeBundle { classes, items, filters })
 }
 
 /// 按分类拉取片单列表（支持 MacCMS JSON/XML 与 TVBox T4）

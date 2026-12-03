@@ -133,8 +133,15 @@
           </div>
           <button id="btn-refresh-home" class="btn-ghost btn-sm">刷新片单</button>
         </div>
-        <div id="home-category-bar" class="home-category-bar hidden" aria-label="站点分类"></div>
+        <div class="home-cat-row">
+          <div id="home-category-bar" class="home-category-bar hidden" aria-label="站点分类"></div>
+          <button id="btn-toggle-home-filters" type="button" class="btn-glass btn-sm hidden" title="展开/收起分类筛选">筛选 ▾</button>
+        </div>
+        <div id="home-filter-panel" class="home-filter-panel hidden" aria-label="分类筛选条件"></div>
         <div id="home-poster-grid" class="poster-grid"></div>
+        <div id="home-load-more-wrap" class="home-load-more-wrap hidden">
+          <button id="btn-home-load-more" type="button" class="btn-glass">加载更多</button>
+        </div>
       </section>
 
       <!-- 视图 B：快源并发搜索 -->
@@ -194,16 +201,25 @@
               <div class="detail-source-tag" id="detail-source-tag"></div>
               <h1 id="detail-title"></h1>
               <div class="detail-meta" id="detail-meta"></div>
+              <div class="detail-credits hidden" id="detail-credits"></div>
               <p class="detail-desc" id="detail-desc"></p>
               <div class="detail-actions">
                 <button id="btn-detail-play" class="btn-gold btn-lg">▶ 立即播放</button>
                 <button id="btn-detail-fav" class="btn-glass">☆ 收藏</button>
+                <button id="btn-detail-cross-search" type="button" class="btn-glass" title="在其他订阅源中搜索同名影片">换源搜索</button>
               </div>
             </div>
           </div>
 
           <div class="detail-routes">
-            <div id="detail-route-tabs" class="tab-pills"></div>
+            <div class="detail-routes-header">
+              <div id="detail-route-tabs" class="tab-pills"></div>
+              <div id="detail-ep-tools" class="detail-ep-tools hidden">
+                <span id="detail-ep-count" class="site-count-sub"></span>
+                <input id="detail-ep-search" type="text" class="mini-input detail-ep-search" placeholder="筛选集数..." autocomplete="off" />
+                <button id="btn-detail-ep-reverse" type="button" class="btn-glass btn-sm" title="切换选集正序/倒序">正序 ⇅</button>
+              </div>
+            </div>
             <div id="detail-episode-grid" class="episode-grid"></div>
           </div>
         </div>

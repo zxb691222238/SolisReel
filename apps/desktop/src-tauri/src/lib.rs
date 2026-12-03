@@ -683,10 +683,7 @@ async fn cms_home_feed(
     };
 
     let Some(src) = target else {
-        return Ok(HomeFeed {
-            classes: Vec::new(),
-            list: Vec::new(),
-        });
+        return Ok(HomeFeed::default());
     };
     if src.is_spider() {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
@@ -753,6 +750,7 @@ async fn cms_category(
     source_id: String,
     type_id: String,
     page: Option<u32>,
+    extend: Option<HashMap<String, String>>,
 ) -> Result<Vec<VodItem>, String> {
     let sources = state.core.store.list_sources().await;
     let src = sources
@@ -770,7 +768,7 @@ async fn cms_category(
         state
             .core
             .spider
-            .fetch_category(&src, &type_id, page.unwrap_or(1))
+            .fetch_category_with_filters(&src, &type_id, page.unwrap_or(1), extend.as_ref())
             .await
             .map_err(|e| e.to_string())
     } else {
