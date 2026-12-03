@@ -24,7 +24,8 @@ object PlayerPrefs {
     private const val KEY_AUTO_NEXT = "auto_next"
     private const val KEY_GESTURES_ENABLED = "gestures_enabled"
     private const val KEY_FAVORITES = "favorites_json"
-
+    private const val KEY_LAST_SOURCE_KEY = "last_source_key"
+    
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -71,7 +72,12 @@ object PlayerPrefs {
         prefs(ctx).edit().putBoolean(KEY_GESTURES_ENABLED, enabled).apply()
     }
 
-    fun listFavorites(ctx: Context): List<FavoriteVod> {
+        fun getLastSourceKey(ctx: Context): String =
+            prefs(ctx).getString(KEY_LAST_SOURCE_KEY, "")?.trim().orEmpty()
+        fun setLastSourceKey(ctx: Context, key: String) {
+            prefs(ctx).edit().putString(KEY_LAST_SOURCE_KEY, key.trim()).apply()
+        }
+        fun listFavorites(ctx: Context): List<FavoriteVod> {
         val raw = prefs(ctx).getString(KEY_FAVORITES, null) ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
