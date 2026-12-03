@@ -324,18 +324,43 @@ Ok(serde_json::to_value(bundle)?)
             )
             .await;
 
-            for src in sources.iter().filter(|s| s.enabled && s.searchable && s.is_spider()) {
-                if let Some(kind) = SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
-                    if core.spider.get_bridge(kind).is_some() {
-                        let (s_items, s_health) = core
-                            .spider
-                            .search_single(src, keyword, settings.search_timeout_secs)
-                            .await;
+                    let mut spider_sources: Vec<_> = sources
+                .iter()
+                .filter(|s| {
+                    s.enabled
+                        && s.searchable
+                        && s.is_spider()
+                        && SpiderRuntimeManager::kind_for_source_type(&s.source_type)
+                            .map(|kind| core.spider.get_bridge(kind).is_some())
+                            .unwrap_or(false)
+                })
+                .cloned()
+                .collect();
+            spider_sources.sort_by_key(|s| s.avg_latency_ms);
+            spider_sources.truncate(32);
+
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+            let mut join_set = tokio::task::JoinSet::new();
+            let kw = keyword.to_string();
+            for src in spider_sources {
+                let sem = sem.clone();
+                let core = core.clone();
+                let kw = kw.clone();
+                join_set.spawn(async move {
+                    let _permit = sem.acquire_owned().await;
+                    core.spider.search_single(&src, &kw, 4).await
+                });
+            }
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while let Some(joined) = join_set.join_next().await {
+                    if let Ok((s_items, s_health)) = joined {
                         res.items.extend(s_items);
                         res.sources.push(s_health);
                     }
                 }
-            }
+            })
+            .await;
+            join_set.abort_all();
             res.items.sort_by_key(|item| item.latency_ms);
             let metrics: Vec<(String, u64, bool)> = res
                 .sources
