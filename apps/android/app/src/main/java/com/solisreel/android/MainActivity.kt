@@ -264,7 +264,9 @@ var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_col
                             put("url", bridgeUrl)
                         }
                     )
-
+                        runCatching { if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(applicationContext)) }
+                        SolisNative.call("register_bridge", JSONObject().apply { put("runtime", "python"); put("url", bridgeUrl) })
+                        SolisNative.call("register_bridge", JSONObject().apply { put("runtime", "js"); put("url", bridgeUrl) })
                     val settingsObj = runCatching {
                         SolisNative.call("get_settings") as? JSONObject
                     }.getOrNull()
