@@ -158,9 +158,9 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
         "import_subscription" => {
             let input = opt_str(&payload, "input").or_else(|| opt_str(&payload, "url")).ok_or_else(|| anyhow!("missing string field 'input'/'url'"))?.to_string();
             let custom_name = opt_str(&payload, "custom_name").or_else(|| opt_str(&payload, "name")).map(str::to_string);
-            let bundle =
-                cms::import_subscription_bundle(&core.client, &input, custom_name.as_deref())
-                    .await?;
+            let trimmed = input.trim();
+            let normalized_input = if let Some(rest) = trimmed.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).and_then(|_| trimmed.get(8..)) { format!("https://{rest}") } else if let Some(rest) = trimmed.get(..7).filter(|p| p.eq_ignore_ascii_case("http://")).and_then(|_| trimmed.get(7..)) { format!("http://{rest}") } else { trimmed.to_string() };
+            let bundle = match cms::import_subscription_bundle(&core.client, &normalized_input, custom_name.as_deref()).await { Ok(b) => b, Err(e) => { core.logs.push("error", "android.jni", format!("import_subscription failed: input={} err={:#}", normalized_input, e)); return Err(e); } };
             let spider_jar_count = bundle.spider_jar_count;
             let spider_js_count = bundle.spider_js_count;
             let spider_py_count = bundle.spider_py_count;
