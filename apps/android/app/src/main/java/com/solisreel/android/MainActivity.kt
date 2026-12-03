@@ -486,7 +486,8 @@ fun SolisMainApp(
                                     currentIndex = 0,
                                     directUrl = entry.playUrl
                                 )
-                            }
+                            },
+                            onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
                         )
                     4 -> SettingsScreen(
                         themeName = themeName,
@@ -1169,12 +1170,14 @@ fun LiveScreen(
 
 @Composable
 fun HistoryScreen(
-    onResumeVod: (LibraryEntry) -> Unit
+    onResumeVod: (LibraryEntry) -> Unit,
+    onNavigateToSearch: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var history by remember { mutableStateOf<List<LibraryEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    var subTab by remember { mutableStateOf(0) }
 
     fun refresh() {
         scope.launch {
@@ -1218,8 +1221,11 @@ fun HistoryScreen(
                 }
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("观看历史") }); FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("我的收藏") }) }
         Spacer(modifier = Modifier.height(8.dp))
-        if (loading) {
+        if (subTab == 1) {
+            FavoritesListSection(onQuickSearch = onNavigateToSearch)
+            } else if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -1488,7 +1494,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val tabTitles = listOf("外观排版", "订阅与源", "网盘账户", "数据与日志")
+        val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tabTitles.size) { idx ->
                 FilterChip(
@@ -1553,7 +1559,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         ) {
             Text("保存外观设置")
         }
-
+            MobilePlayerSettingsCard()
                     }
             1 -> {
         Text("订阅与源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1787,6 +1793,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
             }
         }
             }
+            MobileCacheManagementCard()
         }
     }
 
