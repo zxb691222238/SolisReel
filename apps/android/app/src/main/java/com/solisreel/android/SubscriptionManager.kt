@@ -83,15 +83,15 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
     if (referer == null && cleanUrl.contains("doubanio.com", ignoreCase = true)) {
         referer = "https://movie.douban.com/"
     }
-
+    fun sanitizeHeaderValue(raw: String): String = raw.filter { ch -> ch in '\u0020'..'\u007E' }.trim()
+    
     val builder = ImageRequest.Builder(context)
         .data(cleanUrl)
         .crossfade(true)
-        .addHeader("User-Agent", userAgent ?: DEFAULT_MOBILE_CHROME_UA)
-
-    if (!referer.isNullOrBlank()) {
-        builder.addHeader("Referer", referer)
-    }
+    val safeUa = sanitizeHeaderValue(userAgent ?: DEFAULT_MOBILE_CHROME_UA).ifEmpty { DEFAULT_MOBILE_CHROME_UA }
+    runCatching { builder.addHeader("User-Agent", safeUa) }
+    val safeReferer = referer?.let(::sanitizeHeaderValue)
+    if (!safeReferer.isNullOrBlank()) { runCatching { builder.addHeader("Referer", safeReferer) } }
 
     return builder.build()
 }
