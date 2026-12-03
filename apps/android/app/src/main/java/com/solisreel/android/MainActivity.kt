@@ -1851,7 +1851,17 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
 val initialSession = remember(showDriveWebDialog, driveType) {
 CookieManager.getInstance().getCookie(defaultUrl).orEmpty()
 }
-LaunchedEffect(showDriveWebDialog, driveType) {
+fun isLoggedInForProvider(provider: String, cookieStr: String): Boolean {
+    return when (provider.trim().lowercase()) {
+        "quark", "uc" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus=")
+        "baidu" -> cookieStr.contains("BDUSS=") && cookieStr.contains("STOKEN=")
+        "pan115" -> cookieStr.contains("UID=") && cookieStr.contains("CID=") && cookieStr.contains("SEID=")
+        "bilibili" -> cookieStr.contains("SESSDATA=") && cookieStr.contains("DedeUserID=")
+        "xunlei" -> cookieStr.contains("sessionid=")
+        else -> false
+    }
+}
+        LaunchedEffect(showDriveWebDialog, driveType) {
 val initialPairs = initialSession.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 while (showDriveWebDialog) {
 kotlinx.coroutines.delay(1500L)
@@ -1859,7 +1869,7 @@ val driveWebUrl = webViewRef?.url ?: currentUrl
 val currentCookie = CookieManager.getInstance().getCookie(driveWebUrl).orEmpty().trim()
 val currentPairs = currentCookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 val hasNewPairs = currentPairs.any { it !in initialPairs }
-if (currentCookie.isNotBlank() && currentCookie.length > 40 && currentCookie != initialSession.trim() && hasNewPairs) {
+if (isLoggedInForProvider(driveType, currentCookie)) {
 runCatching {
 val provider = driveType.trim()
 SolisNative.call(
