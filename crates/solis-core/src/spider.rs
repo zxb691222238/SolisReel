@@ -321,6 +321,12 @@ impl SpiderRuntimeManager {
         let status = resp.status();
         let raw_text = resp.text().await.unwrap_or_default();
 
+        let unidbg_installed = self
+            .runtimes_dir()
+            .join("unidbg")
+            .join("unidbg-android-0.9.9.jar")
+            .is_file();
+
         if !status.is_success() {
             let server_err = extract_bridge_error_message(&raw_text)
                 .unwrap_or_else(|| format!("HTTP {status}"));
@@ -328,6 +334,7 @@ impl SpiderRuntimeManager {
                 source,
                 jar_path_str.as_deref(),
                 &server_err,
+                unidbg_installed,
             )));
         }
 
@@ -344,6 +351,7 @@ impl SpiderRuntimeManager {
                 source,
                 jar_path_str.as_deref(),
                 err_msg,
+                unidbg_installed,
             )));
         }
 
@@ -531,12 +539,20 @@ fn extract_bridge_error_message(raw_text: &str) -> Option<String> {
     Some(preview)
 }
 
-fn format_spider_failure(source: &SourceSite, jar_path: Option<&str>, raw_error: &str) -> String {
+fn format_spider_failure(
+    source: &SourceSite,
+    jar_path: Option<&str>,
+    raw_error: &str,
+    unidbg_installed: bool,
+) -> String {
     if source.source_type.trim() == "spider_jar" {
         if let Some(path) = jar_path {
             if let Some(guards) = detect_android_native_guard_jar(Path::new(path)) {
                 if raw_error.contains("加固壳支持") {
                     return raw_error.to_string();
+                }
+                if unidbg_installed {
+                    return format!("加固源已解包但爬虫运行异常: {raw_error}");
                 }
                 let joined = guards.join(", ");
                 return format!(

@@ -23,8 +23,9 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
-    CS_DBLCLKS, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CS_DBLCLKS, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PARENTNOTIFY, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS,
 };
 
 static MPV_EVENT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
@@ -169,9 +170,11 @@ impl RawMpvInstance {
                 }
             };
 
-            // 核心 4K 240Hz OLED 参数
-            set_opt("vo", "gpu-next");
+            // 核心 4K 240Hz OLED 参数（优先 gpu 后端并关闭 flip swapchain 以兼容 --wid 嵌入式叠层）
+            set_opt("vo", "gpu,gpu-next,direct3d");
             set_opt("gpu-api", "d3d11");
+            set_opt("d3d11-flip", "no");
+            set_opt("vid", "auto");
             set_opt("hwdec", &settings.hwdec);
             set_opt("volume-max", "200");
             set_opt("volume", &format!("{:.0}", settings.default_volume.clamp(0.0, 200.0)));
@@ -421,6 +424,13 @@ unsafe extern "system" fn mpv_child_wnd_proc(
             }
             return 0;
         }
+        WM_PARENTNOTIFY => {
+            if (wparam & 0xFFFF) as u32 == WM_LBUTTONDOWN {
+                if let Some(app) = MPV_EVENT_APP.get() {
+                    let _ = app.emit("mpv-canvas-click", ());
+                }
+            }
+        }
         WM_LBUTTONDBLCLK => {
             if let Some(app) = MPV_EVENT_APP.get() {
                 let _ = app.emit("mpv-canvas-dblclick", ());
@@ -489,9 +499,8 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
                 y,
                 w,
                 h,
-                SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
-            ShowWindow(target, SW_SHOWNOACTIVATE);
         } else {
             ShowWindow(target, SW_HIDE);
         }

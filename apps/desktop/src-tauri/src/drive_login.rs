@@ -460,45 +460,49 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
 }
 
 async fn exchange_uctv_token(client: &reqwest::Client, device_id: &str, code: &str) -> Result<String> {
-    let mut last_err = String::new();
-    for path in ["/token", "/oauth/token"] {
-        let body = serde_json::json!({
-            "req_id": uuid_like(),
-            "app_ver": "1.6.5",
-            "device_id": device_id,
-            "device_brand": "Xiaomi",
-            "platform": "tv",
-            "device_name": "M2004J7AC",
-            "device_model": "M2004J7AC",
-            "build_device": "M2004J7AC",
-            "build_product": "M2004J7AC",
-            "device_gpu": "Adreno (TM) 550",
-            "activity_rect": "{}",
-            "channel": "UCTVOFFICIALWEB",
-            "client_id": UCTV_CLIENT_ID,
-            "code": code,
-            "grant_type": "authorization_code",
-        });
-        let mut req = client.post(format!("{UCTV_API}{path}")).json(&body);
-        for (k, v) in uctv_headers("POST", path) {
-            req = req.header(k, v);
-        }
-        match req.send().await {
-            Ok(resp) => {
-                let val: Value = resp.json().await.unwrap_or(Value::Null);
-                let refresh = val
-                    .get("refresh_token")
-                    .or_else(|| val.pointer("/data/refresh_token"))
-                    .and_then(Value::as_str);
-                if let Some(rt) = refresh {
-                    return Ok(rt.to_string());
-                }
-                last_err = val.to_string();
-            }
-            Err(e) => last_err = e.to_string(),
-        }
+    let body = serde_json::json!({
+        "req_id": uuid_like(),
+        "app_ver": "1.6.5",
+        "device_id": device_id,
+        "device_brand": "Xiaomi",
+        "platform": "tv",
+        "device_name": "M2004J7AC",
+        "device_model": "M2004J7AC",
+        "build_device": "M2004J7AC",
+        "build_product": "M2004J7AC",
+        "device_gpu": "Adreno (TM) 550",
+        "activity_rect": "{}",
+        "channel": "UCTVOFFICIALWEB",
+        "client_id": UCTV_CLIENT_ID,
+        "code": code,
+        "grant_type": "authorization_code",
+    });
+    let resp = client
+        .post("https://api.extscreen.com/ucdrive/token")
+        .header("User-Agent", TV_UA)
+        .json(&body)
+        .send()
+        .await?;
+    let val: Value = resp.json().await.unwrap_or(Value::Null);
+    if let Some(rt) = val
+        .pointer("/data/refresh_token")
+        .or_else(|| val.get("refresh_token"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(rt.to_string());
     }
-    Err(anyhow!(last_err))
+    let err_msg = val
+        .pointer("/data/error_info")
+        .or_else(|| val.get("error_info"))
+        .or_else(|| val.get("message"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| val.to_string());
+    Err(anyhow!(err_msg))
 }
 
 /// 网页登录窗口中判定“已登录”的关键 Cookie 名

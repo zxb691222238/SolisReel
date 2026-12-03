@@ -137,14 +137,18 @@ async fn download_libmpv(
 
 #[tauri::command]
 async fn player_set_viewport(
-    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
     visible: bool,
 ) -> Result<(), String> {
-    state.mpv.set_viewport(x, y, w, h, visible);
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let state = win_handle.state::<AppState>();
+        state.mpv.set_viewport(x, y, w, h, visible);
+    });
     Ok(())
 }
 

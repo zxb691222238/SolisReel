@@ -156,6 +156,8 @@ function enterPlayerVisualMode() {
   switchView('player');
   wakePlayerHud();
   syncViewportToNative();
+  requestAnimationFrame(() => syncViewportToNative());
+  setTimeout(() => syncViewportToNative(), 150);
   startTelemetryPolling();
 }
 

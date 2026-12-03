@@ -294,7 +294,7 @@ async function loadSpiderModule(api) {
     const mod = await import(`${pathToFileURL(localPath).href}?t=${Date.now()}`);
     if (typeof mod.__jsEvalReturn === 'function') {
       const evaluated = await mod.__jsEvalReturn();
-      return maybeAdaptSpider(typeof evaluated === 'function' ? new evaluated() : evaluated;)
+      return maybeAdaptSpider(typeof evaluated === 'function' ? new evaluated() : evaluated);
     }
     const raw = mod.default || mod;
     const instance = typeof raw === 'function' ? new raw() : raw;
@@ -340,7 +340,7 @@ throw new Error('Fallback to VM sandbox');
     } else if (sandbox.rule !== undefined) {
       raw = sandbox.rule;
     }
-    return maybeAdaptSpider(typeof raw === 'function' ? new raw() : raw;)
+    return maybeAdaptSpider(typeof raw === 'function' ? new raw() : raw);
   }
 }
 
