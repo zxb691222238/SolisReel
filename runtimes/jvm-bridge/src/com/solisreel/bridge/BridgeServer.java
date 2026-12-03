@@ -547,10 +547,76 @@ public class BridgeServer {
                 String flag = asString(params.get("flag"));
                 String id = asString(params.get("id"));
                 List<String> vipFlags = asStringList(params.get("vipFlags"));
+                skipDriveLoginGuard(spider, flag);
                 return spider.playerContent(flag, id, vipFlags);
             }
             default:
                 throw new IllegalArgumentException("Unsupported action: " + action);
+        }
+    }
+
+    private static void skipDriveLoginGuard(Spider spider, String flag) {
+        try {
+            List<ClassLoader> loaders = new ArrayList<>();
+            if (spider != null && spider.getClass().getClassLoader() != null) {
+                loaders.add(spider.getClass().getClassLoader());
+            }
+            ClassLoader tc = Thread.currentThread().getContextClassLoader();
+            if (tc != null && !loaders.contains(tc)) {
+                loaders.add(tc);
+            }
+            String[] guardClasses = {
+                    "com.github.catvod.spider.Cloud_quark",
+                    "com.github.catvod.spider.Cloud_uc",
+                    "com.github.catvod.spider.Cloud_ucpan",
+                    "com.github.catvod.spider.Cloud_baidu",
+                    "com.github.catvod.spider.Cloud_115",
+                    "com.github.catvod.spider.Cloud_ali",
+                    "com.github.catvod.spider.Cloud_thunder",
+                    "com.github.catvod.spider.Cloud_guangya"
+            };
+            for (String clsName : guardClasses) {
+                for (ClassLoader cl : loaders) {
+                    try {
+                        Class<?> cq = Class.forName(clsName, true, cl);
+                        java.lang.reflect.Field f = cq.getDeclaredField("tF");
+                        if (f.getType() != boolean.class) {
+                            continue;
+                        }
+                        f.setAccessible(true);
+                        f.setBoolean(null, true);
+                        break;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (flag == null || flag.isEmpty()) {
+                return;
+            }
+            String[] owners = {
+                    "com.github.catvod.spider.Cloud_quark",
+                    "com.github.catvod.spider.merge.QB",
+                    "com.github.catvod.spider.Cloud_uc",
+                    "com.github.catvod.spider.Cloud_ucpan",
+                    "com.github.catvod.spider.Cloud_baidu"
+            };
+            String[] fields = {"N", "G4", "N", "N", "N"};
+            for (int i = 0; i < owners.length; i++) {
+                for (ClassLoader cl : loaders) {
+                    try {
+                        Class<?> c = Class.forName(owners[i], true, cl);
+                        java.lang.reflect.Field f = c.getDeclaredField(fields[i]);
+                        if (f.getType() != String.class) {
+                            continue;
+                        }
+                        f.setAccessible(true);
+                        f.set(null, flag);
+                        break;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 
