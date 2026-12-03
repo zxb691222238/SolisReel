@@ -121,6 +121,7 @@ class AndroidSpiderBridge(private val context: Context) {
     private fun handleInvoke(bodyText: String): String {
         return try {
             val req = if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
+syncDriveCookies(req.optJSONObject("drive_cookies"))
             val siteId = req.optString("site_id", req.optString("siteId", ""))
             val jarPath = req.optString("jar_path", req.optString("jarPath", ""))
             val api = req.optString("api", "")
@@ -221,6 +222,69 @@ class AndroidSpiderBridge(private val context: Context) {
         out.flush()
     }
 
+    private fun syncDriveCookies(driveCookies: JSONObject?) {
+        if (driveCookies == null) return
+        runCatching {
+            val targetDirs = mutableListOf(
+                context.filesDir,
+                File(context.filesDir, "TV")
+            )
+            context.getExternalFilesDir(null)?.let { targetDirs.add(File(it, "TV")) }
+            val mapping = listOf(
+                "quark" to listOf("quark_cookie.txt"),
+                "uc" to listOf("uc_cookie.txt"),
+                "aliyun" to listOf("ali_token.txt", "token.txt"),
+                "baidu" to listOf("baidu_cookie.txt"),
+                "pan115" to listOf("115_cookie.txt"),
+                "pan123" to listOf("123_cookie.txt"),
+                "guangya" to listOf("123_cookie.txt"),
+                "xunlei" to listOf("xunlei_cookie.txt")
+            )
+            for ((key, fileNames) in mapping) {
+                val value = driveCookies.optString(key, "").trim()
+                if (value.isEmpty()) continue
+                for (fileName in fileNames) {
+                    if (syncedDriveCookiesCache[fileName] == value) continue
+                    var allOk = true
+                    for (dir in targetDirs) {
+                        val ok = runCatching {
+                            if (!dir.exists()) dir.mkdirs()
+                            File(dir, fileName).writeText(value)
+                            true
+                        }.getOrDefault(false)
+                        if (!ok) allOk = false
+                    }
+                    if (allOk) {
+                        syncedDriveCookiesCache[fileName] = value
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        private val loaderCache = ConcurrentHashMap<String, DexClassLoader>()
+        private val initializedJars = ConcurrentHashMap.newKeySet<String>()
+        private val jarLoadLock = Any()
+        private val syncedDriveCookiesCache = ConcurrentHashMap<String, String>()
+
+        @Volatile
+        private var currentActivityRef: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+        @JvmStatic
+        fun updateCurrentActivity(activity: android.app.Activity?) {
+            currentActivityRef = activity?.let { java.lang.ref.WeakReference(it) }
+            for (loader in loaderCache.values) {
+                runCatching {
+                    val initClass = loader.loadClass("com.github.catvod.spider.Init")
+                    val setActivityMethod = initClass.getMethod("setActivity", android.app.Activity::class.java)
+                    setActivityMethod.invoke(null, activity)
+                }
+            }
+        }
+        private const val LOOPBACK_HOST = "127.0.0.1"
+    }
+
     private class LocalSpiderAdapter(
         private val instance: Any,
         private val clazz: Class<*>
@@ -276,28 +340,52 @@ class AndroidSpiderBridge(private val context: Context) {
                 require(jarPath.isNotBlank()) { "jar_path is required for site $siteId" }
                 require(api.isNotBlank()) { "api is required for site $siteId" }
 
-                fun prepareReadOnlyJar(rawPath: String): File {
-                    val src = File(rawPath)
-                    require(src.exists()) { "Spider jar not found: $rawPath" }
-                    val target = File(context.codeCacheDir, "spider_jars/${src.name}_${src.length()}.jar")
-                    target.parentFile?.mkdirs()
-                    if (target.exists()) target.delete()
-                    src.copyTo(target, overwrite = true)
-                    target.setWritable(false, false)
-                    target.setReadOnly()
+               fun prepareReadOnlyJar(rawPath: String): File {
+                val src = File(rawPath)
+                require(src.exists()) { "Spider jar not found: $rawPath" }
+                val target = File(context.codeCacheDir, "spider_jars/${src.name}_${src.length()}.jar")
+                target.parentFile?.mkdirs()
+                if (target.exists() && target.length() == src.length()) {
+                    if (target.canWrite()) {
+                        target.setWritable(false, false)
+                        target.setReadOnly()
+                    }
                     return target
                 }
-                val target = prepareReadOnlyJar(jarPath)
+                if (target.exists() && !target.canWrite()) {
+                    target.setWritable(true, false)
+                }
+                src.copyTo(target, overwrite = true)
+                target.setWritable(false, false)
+                target.setReadOnly()
+                return target
+            }
 
-                val optimizedDir = File(context.codeCacheDir, "spider_opt").apply { mkdirs() }
-                val classLoader = DexClassLoader(
-                    target.absolutePath,
-                    optimizedDir.absolutePath,
-                    null,
-                    context.classLoader
-                )
-                runCatching { classLoader.loadClass("com.github.catvod.spider.Init").getMethod("init", Context::class.java).invoke(null, context) }
-
+            val classLoader = synchronized(jarLoadLock) {
+                loaderCache.getOrPut(jarPath) {
+                    val target = prepareReadOnlyJar(jarPath)
+                    val optimizedDir = File(context.codeCacheDir, "spider_opt").apply { mkdirs() }
+                    DexClassLoader(
+                        target.absolutePath,
+                        optimizedDir.absolutePath,
+                        null,
+                        context.classLoader
+                    )
+                }
+            }
+            if (initializedJars.add(jarPath)) {
+                runCatching {
+                    val initClass = classLoader.loadClass("com.github.catvod.spider.Init")
+                    runCatching {
+                        val app = context.applicationContext as? android.app.Application
+                        if (app != null) {
+                            initClass.getMethod("set", android.app.Application::class.java).invoke(null, app)
+                        }
+                    }
+                    val initTarget: Context = currentActivityRef?.get() ?: context
+                    initClass.getMethod("init", Context::class.java).invoke(null, initTarget)
+                }
+            }
                 val className = if (api.startsWith("csp_")) {
                     "com.github.catvod.spider.${api.removePrefix("csp_")}"
                 } else {
@@ -323,7 +411,5 @@ class AndroidSpiderBridge(private val context: Context) {
         }
     }
 
-    companion object {
-        private const val LOOPBACK_HOST = "127.0.0.1"
-    }
+   
 }
