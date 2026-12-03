@@ -1467,7 +1467,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     var driveType by remember { mutableStateOf("quark") }
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
-    var showBackupDialog by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }; val backupFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: "" }.onSuccess { text -> if (text.isNotBlank()) { backupJson = text; Toast.makeText(context, "已读取备份文件", Toast.LENGTH_SHORT).show() } }.onFailure { Toast.makeText(context, "读取备份文件失败: ${it.message}", Toast.LENGTH_SHORT).show() } } }
     var settingsTab by remember { mutableIntStateOf(0) }
     var driveCookiesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var showManualDriveDialog by remember { mutableStateOf(false) }
@@ -1771,7 +1771,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG
                     scope.launch {
                         runCatching {
                             val data = SolisNative.call("export_backup")
-                            backupJson = data?.toString() ?: "{}"
+                            val exported = (data as? JSONObject)?.optString("content")?.takeIf { it.isNotBlank() } ?: data?.toString() ?: "{}"; backupJson = exported
                            val fileName = "solisreel_backup_${System.currentTimeMillis()}.json"
 val savedPath = withContext(Dispatchers.IO) {
 saveTextToDownloads(context, fileName, backupJson, "application/json")
@@ -1991,13 +1991,14 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
             title = { Text("配置备份 / 恢复") },
-            text = {
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { backupFilePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("从本地备份文件选择 (.json)") }
+            
                 OutlinedTextField(
                     value = backupJson,
                     onValueChange = { backupJson = it },
                     label = { Text("备份 JSON 内容") },
                     modifier = Modifier.fillMaxWidth().height(200.dp)
-                )
+                ) }
             },
             confirmButton = {
                 Button(
@@ -2006,10 +2007,10 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                             runCatching {
                                 SolisNative.call(
                                     "import_backup",
-                                    JSONObject().apply { put("data", backupJson) }
+                                    JSONObject().apply { put("raw_json", backupJson); put("data", backupJson) }
                                 )
                                 Toast.makeText(context, "配置备份已恢复", Toast.LENGTH_SHORT).show()
-                                showBackupDialog = false
+                                showBackupDialog = false; managerRefreshKey++; onSourcesUpdated()
                             }.onFailure {
                                 Toast.makeText(context, "恢复失败: ${it.message}", Toast.LENGTH_SHORT).show()
                             }
