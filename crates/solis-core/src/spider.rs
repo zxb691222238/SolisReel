@@ -775,6 +775,7 @@ mod tests {
             searchable: true,
             quick_search: true,
             base_url: Some(format!("{}://127.0.0.1", "http")),
+            group_name: None,
         }
     }
 
