@@ -163,6 +163,74 @@ async fn window_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, 
     Ok(next)
 }
 
+#[tauri::command]
+async fn trigger_boss_key(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let _ = state.mpv.set_pause(true);
+    let _ = window.minimize();
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CacheClearResult {
+    deleted_files: u64,
+    freed_bytes: u64,
+}
+
+fn clear_dir_contents(dir: &PathBuf) -> (u64, u64) {
+    let mut files = 0u64;
+    let mut bytes = 0u64;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let (f, b) = clear_dir_contents(&path);
+            files += f;
+            bytes += b;
+            let _ = std::fs::remove_dir(&path);
+        } else if path.is_file() {
+            let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if std::fs::remove_file(&path).is_ok() {
+                files += 1;
+                bytes += sz;
+            }
+        }
+    }
+    (files, bytes)
+}
+
+#[tauri::command]
+async fn clear_app_caches() -> Result<CacheClearResult, String> {
+    let mut deleted_files = 0u64;
+    let mut freed_bytes = 0u64;
+
+    let tmp = std::env::temp_dir();
+    let jvm_cache = tmp.join("solisreel-jvm-cache");
+    if jvm_cache.exists() {
+        let (f, b) = clear_dir_contents(&jvm_cache);
+        deleted_files += f;
+        freed_bytes += b;
+    }
+
+    if let Some(parent) = resolve_store_path().parent() {
+        let jar_cache = parent.join("jar_cache");
+        if jar_cache.exists() {
+            let (f, b) = clear_dir_contents(&jar_cache);
+            deleted_files += f;
+            freed_bytes += b;
+        }
+    }
+
+    Ok(CacheClearResult {
+        deleted_files,
+        freed_bytes,
+    })
+}
+
 // ---------- 播放控制与遥测 Commands ----------
 
 #[tauri::command]
@@ -1815,6 +1883,8 @@ async fn report_sniffed_url(
             download_libmpv,
             player_set_viewport,
             window_toggle_fullscreen,
+            trigger_boss_key,
+            clear_app_caches,
             player_play,
             player_stop,
             report_sniffed_url,

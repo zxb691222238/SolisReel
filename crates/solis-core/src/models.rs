@@ -256,6 +256,15 @@ pub struct AppSettings {
     /// 播放视频时阻止系统息屏/休眠
     #[serde(default = "default_true_val")]
     pub prevent_sleep: bool,
+    /// 内容过滤屏蔽关键词（逗号或换行分隔，匹配片名/备注）
+    #[serde(default)]
+    pub blocked_keywords: String,
+    /// 自定义直播全局默认 User-Agent（频道未指定 UA 时生效）
+    #[serde(default)]
+    pub live_user_agent: String,
+    /// 是否启用老板键（Alt+Q 一键暂停并最小化窗口）
+    #[serde(default = "default_true_val")]
+    pub boss_key_enabled: bool,
 }
 
 fn default_aspect_mode_val() -> String {
@@ -298,6 +307,9 @@ impl Default for AppSettings {
             default_aspect_mode: "auto".to_string(),
             external_player_path: String::new(),
             prevent_sleep: true,
+            blocked_keywords: String::new(),
+            live_user_agent: String::new(),
+            boss_key_enabled: true,
         }
     }
 }

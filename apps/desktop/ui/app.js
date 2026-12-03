@@ -918,7 +918,8 @@ function renderLiveChannels() {
       <div class="live-group">${escapeHtml(ch.group || '默认频道')}</div>
     `;
     card.addEventListener('click', () => {
-      const custom_headers = ch.ua ? { 'User-Agent': ch.ua } : {};
+      const effectiveUa = (ch.ua || state.settings?.live_user_agent || '').trim();
+      const custom_headers = effectiveUa ? { 'User-Agent': effectiveUa } : {};
       startPlayback({
         key: `live:${ch.url}`,
         vod_id: ch.url,
@@ -966,14 +967,33 @@ function renderHeroBanner() {
   $('btn-hero-detail')?.classList.toggle('hidden', latest.is_quark || latest.source_id === 'direct' || latest.source_id === 'demo');
 }
 
+function getBlockedKeywordList() {
+  const raw = state.settings?.blocked_keywords || '';
+  return String(raw)
+    .split(/[,，\n\r]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function filterBlockedVodItems(items) {
+  if (!Array.isArray(items) || items.length === 0) return items || [];
+  const kws = getBlockedKeywordList();
+  if (kws.length === 0) return items;
+  return items.filter((item) => {
+    const hay = `${item.vod_name || ''} ${item.vod_remarks || ''}`.toLowerCase();
+    return !kws.some((kw) => hay.includes(kw));
+  });
+}
+
 function cleanPosterUrl(raw) { return String(raw || '').split('@')[0].trim(); }
 function renderPosterGrid(container, items, emptyText) {
   container.innerHTML = '';
-  if (!items || items.length === 0) {
+  const visibleItems = filterBlockedVodItems(items);
+  if (!visibleItems || visibleItems.length === 0) {
     container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     return;
   }
-  items.forEach((item) => {
+  visibleItems.forEach((item) => {
     const card = document.createElement('div');
     card.className = 'poster-card';
     const picUrl = proxyPosterUrl(item.vod_pic || '');
@@ -2969,6 +2989,9 @@ auto_resume: $('set-auto-resume') ? Boolean($('set-auto-resume').checked) : Bool
 default_aspect_mode: $('set-default-aspect')?.value || base.default_aspect_mode || 'auto',
 prevent_sleep: $('set-prevent-sleep') ? Boolean($('set-prevent-sleep').checked) : (base.prevent_sleep !== false),
 external_player_path: ($('set-external-player')?.value || '').trim(),
+boss_key_enabled: $('set-boss-key') ? Boolean($('set-boss-key').checked) : (base.boss_key_enabled !== false),
+blocked_keywords: ($('set-blocked-keywords')?.value || '').trim(),
+live_user_agent: ($('set-live-ua')?.value || '').trim(),
 player_buttons: playerButtons,
 };
 const timeoutEl = $('set-search-timeout');
@@ -3000,6 +3023,9 @@ if ($('set-auto-resume')) $('set-auto-resume').checked = Boolean(s.auto_resume);
 if ($('set-default-aspect')) $('set-default-aspect').value = s.default_aspect_mode || 'auto';
 if ($('set-prevent-sleep')) $('set-prevent-sleep').checked = s.prevent_sleep !== false;
 if ($('set-external-player')) $('set-external-player').value = s.external_player_path || '';
+if ($('set-boss-key')) $('set-boss-key').checked = s.boss_key_enabled !== false;
+if ($('set-blocked-keywords')) $('set-blocked-keywords').value = s.blocked_keywords || '';
+if ($('set-live-ua')) $('set-live-ua').value = s.live_user_agent || '';
 document.querySelectorAll('#drawer-aspect-pills [data-aspect]').forEach((b) => {
   b.classList.toggle('active', b.dataset.aspect === (s.default_aspect_mode || 'auto'));
 });
@@ -3109,6 +3135,30 @@ function initMisaPlayerControls() {
       const restore = state._prevSpeedBeforeBoost || 1.0;
       invoke('player_set_speed', { speed: restore }).catch(() => {});
       if ($('btn-bar-speed')) $('btn-bar-speed').textContent = `倍速 ${restore}x`;
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && (e.code === 'KeyQ' || e.key === 'q' || e.key === 'Q')) {
+      if (state.settings?.boss_key_enabled !== false) {
+        e.preventDefault();
+        invoke('trigger_boss_key').catch(() => {});
+      }
+    }
+  });
+  $('btn-save-tools-settings')?.addEventListener('click', () => {
+    $('btn-save-settings')?.click();
+  });
+  $('btn-clear-caches')?.addEventListener('click', async () => {
+    const statusEl = $('tools-status-msg');
+    try {
+      const res = await invoke('clear_app_caches');
+      const mb = ((res?.freed_bytes || 0) / (1024 * 1024)).toFixed(2);
+      const msg = `已清理 ${res?.deleted_files || 0} 个缓存文件，释放 ${mb} MB（订阅/收藏/历史均未受影响）`;
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg, 4000);
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `清理缓存失败: ${err}`;
+      showToast(`清理缓存失败: ${err}`, 4000);
     }
   });
 }

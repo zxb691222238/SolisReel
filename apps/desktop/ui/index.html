@@ -438,9 +438,18 @@
 <p class="drive-footer-note">凭据保存在本机应用配置中，仅用于网盘直连与蜘蛛源取流；导出备份或换机时请注意妥善保管。</p>
           </div>
           <div class="glass-card settings-card">
-<h3>运行日志导出与备份恢复</h3>
-<p class="card-subtitle">导出现场运行日志排查问题，或一键备份/恢复全部订阅源、历史与设置</p>
+<h3>隐私、内容过滤与直播增强</h3>
+<p class="card-subtitle">屏蔽不感兴趣的关键词、启用一键老板键，或为 IPTV 直播设置全局默认 User-Agent</p>
+<div class="setting-row"><div><strong>老板键（Alt + Q）</strong><p>按下 Alt + Q 立即暂停播放并最小化窗口</p></div><input id="set-boss-key" type="checkbox" checked /></div>
+<div class="setting-row setting-row-col"><div><strong>内容过滤屏蔽关键词</strong><p>用逗号或换行分隔，匹配片名或备注时自动在首页和聚合搜索中隐藏（例如：伦理,福利,解说）</p></div><textarea id="set-blocked-keywords" rows="2" class="textarea-pill" placeholder="输入需要屏蔽的关键词，逗号分隔..."></textarea></div>
+<div class="setting-row setting-row-col"><div><strong>自定义直播全局默认 User-Agent</strong><p>当直播源频道未单独指定 UA 时自动附带（留空使用默认）</p></div><input id="set-live-ua" type="text" class="input-pill" placeholder="例如 okHttp/Mod-1.4.0.0 或 Mozilla/5.0 ..." /></div>
+<div class="setting-actions"><button id="btn-save-tools-settings" type="button" class="btn-gold">保存工具设置</button></div>
+          </div>
+          <div class="glass-card settings-card">
+<h3>运行日志、缓存清理与备份恢复</h3>
+<p class="card-subtitle">导出现场运行日志排查问题、清理爬虫与 DEX 临时缓存（不影响订阅/收藏/历史），或一键备份恢复</p>
 <div class="btn-row">
+<button id="btn-clear-caches" type="button" class="btn-glass">清空爬虫与 DEX 缓存</button>
 <button id="btn-export-logs" type="button" class="btn-glass">导出日志</button>
 <button id="btn-export-backup" type="button" class="btn-gold">导出备份</button>
 <button id="btn-import-backup-file" type="button" class="btn-glass">导入恢复</button>
