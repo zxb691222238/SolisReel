@@ -67,4 +67,27 @@ public abstract class Spider {
     public String getProxyUrl() {
         return "";
     }
+
+private static volatile okhttp3.OkHttpClient sharedClient;
+
+public static okhttp3.Dns safeDns() {
+return okhttp3.Dns.SYSTEM;
+}
+
+    public static okhttp3.OkHttpClient client() {
+        if (sharedClient == null) {
+            synchronized (Spider.class) {
+                if (sharedClient == null) {
+                    sharedClient = new okhttp3.OkHttpClient.Builder()
+                            .dns(safeDns())
+                            .build();
+                }
+            }
+        }
+        return sharedClient;
+    }
+
+    public static okhttp3.OkHttpClient safeClient() {
+        return client();
+    }
 }
