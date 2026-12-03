@@ -272,7 +272,7 @@ fun SearchScreen(
                     ) {
                         Column {
                             AsyncImage(
-                                model = item.poster,
+                                model = buildPosterRequest(context, item.poster),
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
