@@ -1792,8 +1792,9 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                 Text("恢复配置备份")
             }
         }
-            }
+           
             MobileCacheManagementCard()
+            }
         }
     }
 
