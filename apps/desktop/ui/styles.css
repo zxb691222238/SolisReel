@@ -2485,3 +2485,102 @@ html[data-theme="light"] .home-cat-pill.active {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ===== Source Health Check, Import Diagnostics & Site Picker Polish ===== */
+.import-diag-banner {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+}
+.import-diag-banner.ok {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(16, 185, 129, 0.1);
+  color: #6ee7b7;
+}
+.import-diag-banner.err {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+}
+.site-filter-row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+.health-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.health-action-bar {
+  margin-bottom: 8px;
+}
+.health-action-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.health-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.health-dot.ok {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+}
+.health-dot.fail {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.45);
+}
+.health-dot.probing {
+  background: #fbbf24;
+  animation: healthPulse 1s infinite ease-in-out;
+}
+.health-dot.untested {
+  background: rgba(148, 163, 184, 0.45);
+}
+@keyframes healthPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+.health-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 500;
+  margin-left: 6px;
+}
+.health-badge.ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+.health-badge.fail {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+.health-badge.probing {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+}
+.site-card-item.kb-focus {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 2px var(--accent-gold-glow);
+  background: rgba(245, 185, 66, 0.08);
+}

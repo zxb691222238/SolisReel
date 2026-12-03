@@ -587,6 +587,82 @@ async fn toggle_source(
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct SourceProbeResult {
+    id: String,
+    ok: bool,
+    latency_ms: u64,
+    item_count: usize,
+    category_count: usize,
+    error: Option<String>,
+}
+
+#[tauri::command]
+async fn probe_source_health(
+    state: State<'_, AppState>,
+    id: String,
+    timeout_secs: Option<u64>,
+) -> Result<SourceProbeResult, String> {
+    let sources = state.core.store.list_sources().await;
+    let Some(src) = sources.into_iter().find(|s| s.id == id) else {
+        return Err(format!("未找到点播源: {id}"));
+    };
+    let timeout = std::time::Duration::from_secs(timeout_secs.unwrap_or(8).clamp(3, 25));
+    let started = std::time::Instant::now();
+
+    let fut = async {
+        if src.is_spider() {
+            if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+                state
+                    .runtime_host
+                    .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            state
+                .core
+                .spider
+                .fetch_home_bundle(&src, 1)
+                .await
+                .map_err(|e| e.to_string())
+        } else {
+            cms::fetch_home_bundle(&state.core.client, &src, 1)
+                .await
+                .map_err(|e| e.to_string())
+        }
+    };
+
+    let (ok, item_count, category_count, error) = match tokio::time::timeout(timeout, fut).await {
+        Ok(Ok(bundle)) => {
+            let items = bundle.items.len();
+            let cats = bundle.classes.len();
+            if items > 0 || cats > 0 {
+                (true, items, cats, None)
+            } else {
+                (false, 0, 0, Some("返回空片单与空分类".to_string()))
+            }
+        }
+        Ok(Err(e)) => (false, 0, 0, Some(e)),
+        Err(_) => (false, 0, 0, Some(format!("探测超时 ({}s)", timeout.as_secs()))),
+    };
+
+    let latency_ms = started.elapsed().as_millis().max(1) as u64;
+    let _ = state
+        .core
+        .store
+        .record_source_results(&[(id.clone(), latency_ms, ok)])
+        .await;
+
+    Ok(SourceProbeResult {
+        id,
+        ok,
+        latency_ms,
+        item_count,
+        category_count,
+        error,
+    })
+}
+
 #[tauri::command]
 async fn get_relay_base_url(state: State<'_, AppState>) -> Result<String, String> {
     Ok(state.core.relay.base_url())
@@ -1671,6 +1747,7 @@ async fn report_sniffed_url(
             remove_source,
             remove_sources_batch,
             toggle_source,
+            probe_source_health,
             list_lives,
             remove_live,
             remove_lives_batch,

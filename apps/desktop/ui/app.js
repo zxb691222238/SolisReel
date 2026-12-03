@@ -56,8 +56,15 @@ const state = {
   hudLastMoveAt: 0,
   pickerGroup: '全部',
   pickerSearch: '',
+  pickerOnlyOk: false,
+  pickerKbIndex: -1,
+  pickerFiltered: [],
   settingsGroup: '全部',
   settingsSearch: '',
+  settingsHealthFilter: 'all',
+  sourceHealthMap: new Map(),
+  probeRunning: false,
+  probeAbortFlag: false,
   selectedSourceIds: new Set(),
   selectedLiveIds: new Set(),
   filteredSettingsSources: [],
@@ -361,16 +368,51 @@ function updateHomeSiteTrigger(sources) {
   label.textContent = current.name;
 }
 
+function getSourceHealthInfo(s) {
+  const live = state.sourceHealthMap.get(s.id);
+  if (live) return live;
+  if ((s.failure_count || 0) > 0) {
+    return { status: 'fail', latency_ms: s.avg_latency_ms || 0, error: `历史失败 ${s.failure_count} 次` };
+  }
+  if ((s.avg_latency_ms || 0) > 0) {
+    return { status: 'ok', latency_ms: s.avg_latency_ms, error: '' };
+  }
+  return { status: 'untested', latency_ms: 0, error: '' };
+}
+
+function renderHealthBadgeHtml(info) {
+  if (info.status === 'probing') {
+    return '<span class="health-badge probing">探测中...</span>';
+  }
+  if (info.status === 'ok') {
+    const ms = info.latency_ms ? `${info.latency_ms}ms` : '可用';
+    return `<span class="health-badge ok">${ms}</span>`;
+  }
+  if (info.status === 'fail') {
+    const title = escapeHtml(info.error || '探测失败');
+    return `<span class="health-badge fail" title="${title}">失效</span>`;
+  }
+  return '';
+}
+
 function renderSitePickerModal() {
   const countEl = $('site-picker-count');
   const groupsEl = $('site-picker-groups');
   const listEl = $('site-picker-list');
+  const onlyOkBtn = $('btn-picker-only-ok');
   if (!listEl) return;
+
+  if (onlyOkBtn) {
+    onlyOkBtn.classList.toggle('active', !!state.pickerOnlyOk);
+  }
 
   const totalCount = state.sources.length;
   const enabledSources = state.sources.filter((s) => s.enabled);
+  const failedCount = enabledSources.filter((s) => getSourceHealthInfo(s).status === 'fail').length;
   if (countEl) {
-    countEl.textContent = `${enabledSources.length} 个可用 / ${totalCount} 已导入`;
+    countEl.textContent = failedCount > 0
+      ? `${enabledSources.length - failedCount} 可用 / ${totalCount} 已导入`
+      : `${enabledSources.length} 个可用 / ${totalCount} 已导入`;
   }
 
   const groups = buildSourceGroupCounts(enabledSources);
@@ -379,12 +421,16 @@ function renderSitePickerModal() {
   }
   renderGroupPills(groupsEl, groups, state.pickerGroup, (g) => {
     state.pickerGroup = g;
+    state.pickerKbIndex = -1;
     renderSitePickerModal();
   });
 
   const kw = (state.pickerSearch || '').trim().toLowerCase();
   const filtered = enabledSources.filter((s) => {
     if (state.pickerGroup !== '全部' && getSourceGroupName(s) !== state.pickerGroup) {
+      return false;
+    }
+    if (state.pickerOnlyOk && getSourceHealthInfo(s).status === 'fail') {
       return false;
     }
     if (!kw) return true;
@@ -394,6 +440,10 @@ function renderSitePickerModal() {
       (s.api || '').toLowerCase().includes(kw)
     );
   });
+  state.pickerFiltered = filtered;
+  if (state.pickerKbIndex >= filtered.length) {
+    state.pickerKbIndex = filtered.length - 1;
+  }
 
   const selectedId = $('home-source-select')?.value || '';
   listEl.innerHTML = '';
@@ -402,15 +452,18 @@ function renderSitePickerModal() {
     return;
   }
 
-  filtered.forEach((s) => {
+  filtered.forEach((s, idx) => {
     const meta = getSourceTypeMeta(s.source_type);
     const active = s.id === selectedId;
+    const kbFocus = idx === state.pickerKbIndex;
+    const health = getSourceHealthInfo(s);
     const card = document.createElement('div');
-    card.className = `site-card-item ${active ? 'active' : ''}`;
+    card.className = `site-card-item ${active ? 'active' : ''} ${kbFocus ? 'kb-focus' : ''}`;
+    card.dataset.pickerIdx = String(idx);
     card.innerHTML = `
       <span class="site-card-icon ${meta.cls}">${meta.label}</span>
       <div class="site-card-body">
-        <div class="site-card-name">${escapeHtml(s.name)}</div>
+        <div class="site-card-name"><span class="health-dot ${health.status}"></span>${escapeHtml(s.name)}${renderHealthBadgeHtml(health)}</div>
         <div class="site-card-sub">${meta.label} · ${escapeHtml(s.id)}</div>
       </div>
       ${active ? '<span class="site-card-check">✓</span>' : ''}
@@ -424,11 +477,15 @@ function renderSitePickerModal() {
     });
     listEl.appendChild(card);
   });
+  if (state.pickerKbIndex >= 0) {
+    listEl.querySelector(`[data-picker-idx="${state.pickerKbIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function openSitePickerModal() {
   const modal = $('site-picker-modal');
   if (!modal) return;
+  state.pickerKbIndex = -1;
   renderSitePickerModal();
   modal.classList.remove('hidden');
   modal.setAttribute('aria-hidden', 'false');
@@ -464,6 +521,124 @@ function syncBatchActionBar({ items, selectedSet, selectAllId, countId, deleteBt
   }
 }
 
+function syncHealthActionBar() {
+  const probeBtn = $('btn-probe-sources');
+  const cleanBtn = $('btn-clean-failed-sources');
+  const failedInScope = (state.filteredSettingsSources || []).filter(
+    (s) => getSourceHealthInfo(s).status === 'fail'
+  );
+  const allFailed = (state.sources || []).filter(
+    (s) => getSourceHealthInfo(s).status === 'fail'
+  );
+  const cleanCount = failedInScope.length > 0 ? failedInScope.length : allFailed.length;
+
+  if (probeBtn) {
+    probeBtn.textContent = state.probeRunning ? '停止体检' : '体检当前列表';
+    probeBtn.classList.toggle('btn-danger', !!state.probeRunning);
+    probeBtn.classList.toggle('btn-glass', !state.probeRunning);
+  }
+  if (cleanBtn) {
+    cleanBtn.disabled = state.probeRunning || cleanCount === 0;
+    cleanBtn.textContent = cleanCount > 0 ? `一键清理失效源 (${cleanCount})` : '一键清理失效源';
+  }
+}
+
+async function probeSingleSource(sourceId, silent = false) {
+  state.sourceHealthMap.set(sourceId, { status: 'probing', latency_ms: 0, error: '' });
+  renderSettingsSourcesList();
+  try {
+    const res = await invoke('probe_source_health', { id: sourceId, timeoutSecs: 8 });
+    state.sourceHealthMap.set(sourceId, {
+      status: res.ok ? 'ok' : 'fail',
+      latency_ms: res.latency_ms || 0,
+      item_count: res.item_count || 0,
+      category_count: res.category_count || 0,
+      error: res.error || '',
+    });
+    const src = state.sources.find((x) => x.id === sourceId);
+    if (src) {
+      src.avg_latency_ms = res.latency_ms || src.avg_latency_ms;
+      src.failure_count = res.ok ? 0 : (src.failure_count || 0) + 1;
+    }
+    if (!silent) {
+      showToast(
+        res.ok
+          ? `探测可用 (${res.latency_ms}ms · ${res.category_count} 分类 / ${res.item_count} 片单)`
+          : `探测失败: ${res.error || '无返回'}`,
+        3200
+      );
+    }
+    return res;
+  } catch (err) {
+    state.sourceHealthMap.set(sourceId, { status: 'fail', latency_ms: 0, error: String(err) });
+    if (!silent) showToast(`探测异常: ${err}`, 3200);
+    return { id: sourceId, ok: false, latency_ms: 0, error: String(err) };
+  } finally {
+    renderSettingsSourcesList();
+  }
+}
+
+async function runBatchSourceProbe() {
+  if (state.probeRunning) {
+    state.probeAbortFlag = true;
+    const progressEl = $('sources-probe-progress');
+    if (progressEl) progressEl.textContent = '正在停止体检...';
+    return;
+  }
+  const targets = [...(state.filteredSettingsSources || [])];
+  if (targets.length === 0) {
+    showToast('当前列表没有可体检的站点');
+    return;
+  }
+  state.probeRunning = true;
+  state.probeAbortFlag = false;
+  syncHealthActionBar();
+
+  const progressEl = $('sources-probe-progress');
+  let done = 0;
+  let okCount = 0;
+  let failCount = 0;
+  const total = targets.length;
+  const concurrency = 4;
+  let cursor = 0;
+
+  const updateProgress = () => {
+    if (progressEl) {
+      progressEl.textContent = state.probeRunning
+        ? `体检中 ${done}/${total} · 可用 ${okCount} · 失效 ${failCount}`
+        : `体检完成 ${done}/${total} · 可用 ${okCount} · 失效 ${failCount}`;
+    }
+  };
+  updateProgress();
+
+  const worker = async () => {
+    while (!state.probeAbortFlag) {
+      const idx = cursor++;
+      if (idx >= total) break;
+      const src = targets[idx];
+      const res = await probeSingleSource(src.id, true);
+      done++;
+      if (res?.ok) okCount++;
+      else failCount++;
+      updateProgress();
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
+  } finally {
+    state.probeRunning = false;
+    updateProgress();
+    syncHealthActionBar();
+    renderSettingsSourcesList();
+    if (!state.probeAbortFlag) {
+      showToast(`源健康体检完成：可用 ${okCount}，失效 ${failCount}`, 4000);
+    } else {
+      showToast(`已停止体检（已完成 ${done}/${total}）`, 3000);
+    }
+  }
+}
+
 function renderSettingsSourcesList() {
   const listEl = $('sources-list');
   const groupsEl = $('settings-source-groups');
@@ -489,10 +664,20 @@ function renderSettingsSourcesList() {
     renderSettingsSourcesList();
   });
 
+  document.querySelectorAll('#settings-health-pills [data-health-filter]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.healthFilter === state.settingsHealthFilter);
+  });
+
   const kw = (state.settingsSearch || '').trim().toLowerCase();
   const filtered = state.sources.filter((s) => {
     if (state.settingsGroup !== '全部' && getSourceGroupName(s) !== state.settingsGroup) {
       return false;
+    }
+    if (state.settingsHealthFilter && state.settingsHealthFilter !== 'all') {
+      const st = getSourceHealthInfo(s).status;
+      if (state.settingsHealthFilter === 'ok' && st !== 'ok') return false;
+      if (state.settingsHealthFilter === 'fail' && st !== 'fail') return false;
+      if (state.settingsHealthFilter === 'untested' && st !== 'untested') return false;
     }
     if (!kw) return true;
     return (
@@ -502,6 +687,7 @@ function renderSettingsSourcesList() {
     );
   });
   state.filteredSettingsSources = filtered;
+  syncHealthActionBar();
   syncBatchActionBar({
     items: filtered,
     selectedSet: state.selectedSourceIds,
@@ -516,13 +702,15 @@ function renderSettingsSourcesList() {
     return;
   }
   if (filtered.length === 0) {
-    listEl.innerHTML = '<div class="empty-state">当前分类或搜索下无匹配站点</div>';
+    listEl.innerHTML = '<div class="empty-state">当前分类、状态或搜索下无匹配站点</div>';
     return;
   }
 
   filtered.forEach((s) => {
     const meta = getSourceTypeMeta(s.source_type);
     const isChecked = state.selectedSourceIds.has(s.id);
+    const health = getSourceHealthInfo(s);
+    const errText = health.status === 'fail' && health.error ? ` · ${health.error.slice(0, 48)}` : '';
     const row = document.createElement('div');
     row.className = 'site-card-item';
     row.style.cursor = 'default';
@@ -530,10 +718,11 @@ function renderSettingsSourcesList() {
       <input type="checkbox" class="batch-select-chk" data-select-source-id="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} title="勾选以批量删除" />
       <span class="site-card-icon ${meta.cls}">${meta.label}</span>
       <div class="site-card-body">
-        <div class="site-card-name">${escapeHtml(s.name)}</div>
-        <div class="site-card-sub">${meta.label} · ${escapeHtml(s.id)} · ${s.avg_latency_ms}ms · 失败${s.failure_count}</div>
+        <div class="site-card-name"><span class="health-dot ${health.status}"></span>${escapeHtml(s.name)}${renderHealthBadgeHtml(health)}</div>
+        <div class="site-card-sub" title="${escapeHtml(health.error || '')}">${meta.label} · ${escapeHtml(s.id)} · ${s.avg_latency_ms}ms · 失败${s.failure_count}${escapeHtml(errText)}</div>
       </div>
       <div class="source-row-actions">
+        <button class="btn-ghost btn-sm" data-probe-id="${escapeHtml(s.id)}" ${health.status === 'probing' ? 'disabled' : ''}>${health.status === 'probing' ? '探测中' : '测速'}</button>
         <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" title="启用/禁用该源" />
         <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
       </div>
@@ -549,12 +738,16 @@ function renderSettingsSourcesList() {
         deleteBtnId: 'btn-batch-delete-sources',
       });
     });
+    row.querySelector('[data-probe-id]').addEventListener('click', () => {
+      probeSingleSource(s.id, false);
+    });
     row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
       await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
       await refreshSources();
     });
     row.querySelector('[data-remove-id]').addEventListener('click', async () => {
       state.selectedSourceIds.delete(s.id);
+      state.sourceHealthMap.delete(s.id);
       await invoke('remove_source', { id: s.id });
       await refreshSources();
     });
@@ -1462,11 +1655,73 @@ function bindEvents() {
   $('site-picker-backdrop')?.addEventListener('click', () => closeSitePickerModal());
   $('site-picker-search')?.addEventListener('input', (e) => {
     state.pickerSearch = e.target.value || '';
+    state.pickerKbIndex = -1;
     renderSitePickerModal();
+  });
+  $('btn-picker-only-ok')?.addEventListener('click', () => {
+    state.pickerOnlyOk = !state.pickerOnlyOk;
+    state.pickerKbIndex = -1;
+    renderSitePickerModal();
+  });
+  $('site-picker-modal')?.addEventListener('keydown', async (e) => {
+    const modal = $('site-picker-modal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSitePickerModal();
+      return;
+    }
+    const items = state.pickerFiltered || [];
+    if (items.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.pickerKbIndex = (state.pickerKbIndex + 1) % items.length;
+      renderSitePickerModal();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.pickerKbIndex = state.pickerKbIndex <= 0 ? items.length - 1 : state.pickerKbIndex - 1;
+      renderSitePickerModal();
+    } else if (e.key === 'Enter') {
+      const target = items[state.pickerKbIndex >= 0 ? state.pickerKbIndex : 0];
+      if (!target) return;
+      e.preventDefault();
+      $('home-source-select').value = target.id;
+      state.homeCategoryId = '';
+      updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
+      closeSitePickerModal();
+      await loadHomeGrid();
+    }
   });
   $('settings-source-search')?.addEventListener('input', (e) => {
     state.settingsSearch = e.target.value || '';
     renderSettingsSourcesList();
+  });
+  document.querySelectorAll('#settings-health-pills [data-health-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settingsHealthFilter = btn.dataset.healthFilter || 'all';
+      renderSettingsSourcesList();
+    });
+  });
+  $('btn-probe-sources')?.addEventListener('click', () => runBatchSourceProbe());
+  $('btn-clean-failed-sources')?.addEventListener('click', async () => {
+    const failedInScope = (state.filteredSettingsSources || []).filter(
+      (s) => getSourceHealthInfo(s).status === 'fail'
+    );
+    const targets = failedInScope.length > 0
+      ? failedInScope
+      : (state.sources || []).filter((s) => getSourceHealthInfo(s).status === 'fail');
+    if (targets.length === 0) {
+      showToast('当前没有可清理的失效源');
+      return;
+    }
+    const ids = targets.map((s) => s.id);
+    await invoke('remove_sources_batch', { ids });
+    ids.forEach((id) => {
+      state.selectedSourceIds.delete(id);
+      state.sourceHealthMap.delete(id);
+    });
+    await refreshSources();
+    showToast(`已一键清理 ${ids.length} 个失效点播源`, 3600);
   });
   $('chk-select-all-sources')?.addEventListener('change', (e) => {
     const list = state.filteredSettingsSources || [];
@@ -1697,14 +1952,27 @@ function bindEvents() {
     showToast('设置已保存并实时应用到渲染引擎');
   });
 
+  const showImportDiag = (ok, text) => {
+    const el = $('import-diag-banner');
+    if (!el) return;
+    el.classList.remove('hidden', 'ok', 'err');
+    el.classList.add(ok ? 'ok' : 'err');
+    el.textContent = text;
+  };
+
   const importAndRefresh = async (input, customName) => {
+    const beforeCount = state.sources.length;
     const summary = await invoke('import_subscription', { input, customName });
     $('sub-url-input').value = '';
     $('sub-name-input').value = '';
     state.liveChannels = [];
     await refreshSources();
     await loadHomeGrid();
-    showToast(summary?.message || '订阅源导入成功', 5200);
+    const afterCount = state.sources.length;
+    const delta = afterCount - beforeCount;
+    const msg = summary?.message || '订阅源导入成功';
+    showImportDiag(true, `导入诊断：${msg}（当前共 ${afterCount} 个点播源，本次净增 ${delta >= 0 ? delta : 0} 个；可点击下方「体检当前列表」验证可用性）`);
+    showToast(msg, 5200);
   };
 
   $('btn-import-sub').addEventListener('click', async () => {
@@ -1714,6 +1982,7 @@ function bindEvents() {
     try {
       await importAndRefresh(input, customName);
     } catch (err) {
+      showImportDiag(false, `导入诊断失败：${err}`);
       showToast(`导入失败: ${err}`, 4500);
     }
   });

@@ -347,16 +347,34 @@
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="jar">本地 JAR 爬虫</button>
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="all">任意本地源文件</button>
               </div>
+              <div id="import-diag-banner" class="import-diag-banner hidden"></div>
             </div>
             <h4 class="sub-list-title">点播源列表 <span id="settings-sources-count" class="site-count-sub"></span></h4>
             <div class="site-filter-bar">
               <div id="settings-source-groups" class="site-group-pills"></div>
-              <div class="site-search-box">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="7"/>
-                  <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
-                </svg>
-                <input id="settings-source-search" type="text" placeholder="搜索站点名称" autocomplete="off" />
+              <div class="site-filter-row-sub">
+                <div id="settings-health-pills" class="health-filter-pills">
+                  <button type="button" class="site-group-pill active" data-health-filter="all">全部状态</button>
+                  <button type="button" class="site-group-pill" data-health-filter="ok">仅可用</button>
+                  <button type="button" class="site-group-pill" data-health-filter="fail">仅失效</button>
+                  <button type="button" class="site-group-pill" data-health-filter="untested">未检测</button>
+                </div>
+                <div class="site-search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="7"/>
+                    <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+                  </svg>
+                  <input id="settings-source-search" type="text" placeholder="搜索站点名称" autocomplete="off" />
+                </div>
+              </div>
+            </div>
+            <div id="sources-health-bar" class="batch-action-bar health-action-bar">
+              <div class="health-action-left">
+                <button id="btn-probe-sources" type="button" class="btn-glass btn-sm">体检当前列表</button>
+                <span id="sources-probe-progress" class="site-count-sub">支持并发探测响应速度与可用性</span>
+              </div>
+              <div class="batch-action-right">
+                <button id="btn-clean-failed-sources" type="button" class="btn-danger btn-sm" disabled>一键清理失效源</button>
               </div>
             </div>
             <div id="sources-batch-bar" class="batch-action-bar">
@@ -440,7 +458,8 @@
         <h3 id="site-picker-title">选择站点</h3>
         <div class="site-modal-header-right">
           <span id="site-picker-count" class="site-picker-count">0 个可用 / 0 已导入</span>
-          <button id="btn-close-site-picker" type="button" class="icon-btn-sm" title="关闭">✕</button>
+          <button id="btn-picker-only-ok" type="button" class="site-group-pill" title="仅显示已检测可用或未失效站点">隐藏失效</button>
+          <button id="btn-close-site-picker" type="button" class="icon-btn-sm" title="关闭 [Esc]">✕</button>
         </div>
       </div>
       <div class="site-modal-section-label">点播订阅</div>
