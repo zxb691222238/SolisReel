@@ -470,7 +470,7 @@ private fun parseSearchItems(raw: String): List<SearchVodItem> {
                 .ifBlank { obj.optString("pic") }
         )
         val remarks = obj.optString("vod_remarks").ifBlank { obj.optString("remarks") }.trim()
-        val sourceKey = obj.optString("source_key").ifBlank { obj.optString("sourceKey") }.trim()
+        val sourceKey = obj.optString("source_id").ifBlank { obj.optString("source_key") }.ifBlank { obj.optString("sourceKey") }.trim()
         val sourceName = obj.optString("source_name").ifBlank { obj.optString("sourceName") }.trim()
         items.add(
             SearchVodItem(
