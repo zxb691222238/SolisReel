@@ -15,7 +15,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlin.math.abs
-
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import android.app.Activity
 import android.content.Context
 import android.content.ContentValues
@@ -636,7 +641,8 @@ fun HomeScreen(
         val loaded = loadVodSources()
         sources = loaded
         if (loaded.isNotEmpty() && selectedSourceKey.isBlank()) {
-            selectedSourceKey = loaded.first().key
+            val lastKey = PlayerPrefs.getLastSourceKey(context)
+            selectedSourceKey = if (!lastKey.isNullOrBlank() && loaded.any { it.key == lastKey }) lastKey else loaded.first().key
         }
     }
 fun loadHome(sid: String) {
@@ -726,7 +732,7 @@ loadHome(selectedSourceKey)
                                         Surface(
                                             onClick = {
                                                 selectedTypeId = null; currentPage = 1
-                                                if (selectedSourceKey == src.key) loadHome(src.key) else selectedSourceKey = src.key
+                                                PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key) else selectedSourceKey = src.key
                                                 showSourcePicker = false
                                             },
                                             shape = MaterialTheme.shapes.small,
@@ -1488,8 +1494,10 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 driveCookiesMap = map
             }
         }
+    val diskCookies = AndroidSpiderBridge.readDriveCookiesFromDisk(context); val merged = driveCookiesMap.toMutableMap(); var hasNew = false; diskCookies.forEach { (k, v) -> if (v.isNotBlank() && merged[k] != v) { merged[k] = v; hasNew = true } }; if (hasNew) { driveCookiesMap = merged; runCatching { SolisNative.call("save_settings", JSONObject().apply { put("drive_cookies", JSONObject().apply { merged.forEach { (k, v) -> put(k, v) } }) }) } }
     }
-
+    LaunchedEffect(settingsTab) { if (settingsTab == 2) { val diskCookies = AndroidSpiderBridge.readDriveCookiesFromDisk(context); val merged = driveCookiesMap.toMutableMap(); var hasNew = false; diskCookies.forEach { (k, v) -> if (v.isNotBlank() && merged[k] != v) { merged[k] = v; hasNew = true } }; if (hasNew) { driveCookiesMap = merged; runCatching { SolisNative.call("save_settings", JSONObject().apply { put("drive_cookies", JSONObject().apply { merged.forEach { (k, v) -> put(k, v) } }) }) } } } }
+    
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1720,7 +1728,7 @@ onSourcesUpdated()
                                                                 put("cookie", "")
                                                             })
                                                         }
-                                                        driveCookiesMap = driveCookiesMap - key
+                                                        val updatedMap = driveCookiesMap - key; driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                                         selectedDriveAction = null
                                                         Toast.makeText(context, "已清除 $label 凭证", Toast.LENGTH_SHORT).show()
                                                     }
@@ -1873,7 +1881,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                                                 }
                                             )
                                             showDriveWebDialog = false
-                                            driveCookiesMap = driveCookiesMap + (driveType.trim() to cookie.trim())
+                                            val updatedMap = driveCookiesMap + (driveType.trim() to cookie.trim()); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                             Toast.makeText(context, "已提取并保存 Cookie", Toast.LENGTH_SHORT).show()
                                         }.onFailure {
                                             Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
@@ -1969,7 +1977,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                                     put("cookie", driveCookie.trim())
                                 }
                             )
-                            driveCookiesMap = driveCookiesMap + (manualDriveKey.trim() to driveCookie.trim())
+                            val updatedMap = driveCookiesMap + (manualDriveKey.trim() to driveCookie.trim()); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                             showManualDriveDialog = false
                             Toast.makeText(context, "已保存 " + manualDriveName + " 凭据", Toast.LENGTH_SHORT).show()
                         }.onFailure {
@@ -2048,7 +2056,7 @@ fun Media3PlayerOverlay(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
-    var isLandscape by remember { mutableStateOf(false) }
+    var isLandscape by remember { mutableStateOf(false) }; var manualOrientation by remember { mutableStateOf(false) }
 var showControls by remember { mutableStateOf(true) }
 var isPlaying by remember { mutableStateOf(true) }
 var skipIntroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipIntroSec(context)) }
@@ -2074,7 +2082,7 @@ var showEpisodePicker by remember { mutableStateOf(false) }
     var isSeeking by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableStateOf(0L) }
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build()
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build()
     }
     LaunchedEffect(exoPlayer) {
         while (true) {
@@ -2100,7 +2108,7 @@ var showEpisodePicker by remember { mutableStateOf(false) }
     }
 DisposableEffect(exoPlayer, session.currentIndex, autoNext) {
     
-    val listener = object : Player.Listener {
+    val listener = object : Player.Listener { override fun onVideoSizeChanged(videoSize: VideoSize) { if (!manualOrientation && videoSize.width > 0 && videoSize.height > 0) { isLandscape = videoSize.width >= videoSize.height } }
     override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED && !session.isLive && autoNext && session.currentIndex + 1 < session.episodes.size) onSwitchEpisode(session.currentIndex + 1) } }; exoPlayer.addListener(listener); onDispose { exoPlayer.removeListener(listener) } }
     LaunchedEffect(session.directUrl, session.currentIndex, session.isLive) {
         resolving = true
@@ -2193,7 +2201,7 @@ DisposableEffect(exoPlayer, session.currentIndex, autoNext) {
                 )
                 IconButton(
                     onClick = {
-                        isLandscape = !isLandscape
+                        manualOrientation = true; isLandscape = !isLandscape
                         activity?.requestedOrientation = if (isLandscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
@@ -2334,7 +2342,7 @@ FilterChip(selected = showEpisodePicker, onClick = { showEpisodePicker = true },
 }
 }
 item {
-FilterChip(selected = isLandscape, onClick = { isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }, label = { Text(if (isLandscape) "竖屏" else "横屏") })
+FilterChip(selected = isLandscape, onClick = { manualOrientation = true; isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }, label = { Text(if (isLandscape) "竖屏" else "横屏") })
 }
                 item { val ratioLabel = when (resizeModeIndex) { 1 -> "画面:裁剪"; 2 -> "画面:拉伸"; else -> "画面:适应" }; FilterChip(selected = resizeModeIndex != 0, onClick = { resizeModeIndex = (resizeModeIndex + 1) % 3; PlayerPrefs.setResizeMode(context, resizeModeIndex) }, label = { Text(ratioLabel) }) }
                     }               
