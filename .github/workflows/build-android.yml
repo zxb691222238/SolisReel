@@ -41,19 +41,11 @@ jobs:
       - name: Build Rust JNI library (arm64-v8a)
         run: |
           cargo ndk -t arm64-v8a -o apps/android/app/src/main/jniLibs build --release --manifest-path crates/solis-android-jni/Cargo.toml
-      - name: Cache persistent debug keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: solisreel-fixed-debug-keystore-v2
       - name: Ensure persistent debug keystore
         shell: bash
         run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          
+           mkdir -p "$HOME/.android" && base64 --decode apps/android/app/debug-keystore.b64 > "$HOME/.android/debug.keystore"
+   
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
