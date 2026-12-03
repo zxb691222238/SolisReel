@@ -1,0 +1,172 @@
+package com.solisreel.android
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+
+data class FavoriteVod(
+    val id: String,
+    val sourceKey: String,
+    val title: String,
+    val poster: String,
+    val savedAt: Long
+)
+
+object PlayerPrefs {
+    private const val PREFS_NAME = "solis_mobile_prefs"
+    private const val KEY_DEFAULT_SPEED = "default_speed"
+    private const val KEY_RESIZE_MODE = "resize_mode"
+    private const val KEY_SKIP_INTRO_SEC = "skip_intro_sec"
+    private const val KEY_SKIP_OUTRO_SEC = "skip_outro_sec"
+    private const val KEY_AUTO_NEXT = "auto_next"
+    private const val KEY_GESTURES_ENABLED = "gestures_enabled"
+    private const val KEY_FAVORITES = "favorites_json"
+
+    private fun prefs(ctx: Context): SharedPreferences =
+        ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun getDefaultSpeed(ctx: Context): Float =
+        prefs(ctx).getFloat(KEY_DEFAULT_SPEED, 1.0f)
+
+    fun setDefaultSpeed(ctx: Context, speed: Float) {
+        prefs(ctx).edit().putFloat(KEY_DEFAULT_SPEED, speed.coerceIn(0.5f, 3.0f)).apply()
+    }
+
+    // 0=自适应, 1=铺满, 2=拉伸, 3=16:9, 4=4:3
+    fun getResizeMode(ctx: Context): Int =
+        prefs(ctx).getInt(KEY_RESIZE_MODE, 0)
+
+    fun setResizeMode(ctx: Context, mode: Int) {
+        prefs(ctx).edit().putInt(KEY_RESIZE_MODE, mode.coerceIn(0, 4)).apply()
+    }
+
+    fun getSkipIntroSec(ctx: Context): Int =
+        prefs(ctx).getInt(KEY_SKIP_INTRO_SEC, 0)
+
+    fun setSkipIntroSec(ctx: Context, seconds: Int) {
+        prefs(ctx).edit().putInt(KEY_SKIP_INTRO_SEC, seconds.coerceAtLeast(0)).apply()
+    }
+
+    fun getSkipOutroSec(ctx: Context): Int =
+        prefs(ctx).getInt(KEY_SKIP_OUTRO_SEC, 0)
+
+    fun setSkipOutroSec(ctx: Context, seconds: Int) {
+        prefs(ctx).edit().putInt(KEY_SKIP_OUTRO_SEC, seconds.coerceAtLeast(0)).apply()
+    }
+
+    fun getAutoNext(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_AUTO_NEXT, true)
+
+    fun setAutoNext(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_AUTO_NEXT, enabled).apply()
+    }
+
+    fun getGesturesEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_GESTURES_ENABLED, true)
+
+    fun setGesturesEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_GESTURES_ENABLED, enabled).apply()
+    }
+
+    fun listFavorites(ctx: Context): List<FavoriteVod> {
+        val raw = prefs(ctx).getString(KEY_FAVORITES, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            val result = ArrayList<FavoriteVod>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id")
+                val sourceKey = obj.optString("sourceKey")
+                val title = obj.optString("title")
+                if (id.isNotBlank() && title.isNotBlank()) {
+                    result.add(
+                        FavoriteVod(
+                            id = id,
+                            sourceKey = sourceKey,
+                            title = title,
+                            poster = obj.optString("poster"),
+                            savedAt = obj.optLong("savedAt", 0L)
+                        )
+                    )
+                }
+            }
+            result.sortedByDescending { it.savedAt }
+        }.getOrDefault(emptyList())
+    }
+
+    fun isFavorite(ctx: Context, sourceKey: String, id: String): Boolean {
+        return listFavorites(ctx).any { it.sourceKey == sourceKey && it.id == id }
+    }
+
+    fun toggleFavorite(ctx: Context, item: FavoriteVod): Boolean {
+        val current = listFavorites(ctx).toMutableList()
+        val existingIdx = current.indexOfFirst { it.sourceKey == item.sourceKey && it.id == item.id }
+        val nowFavorited = if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            false
+        } else {
+            current.add(0, item)
+            true
+        }
+        val array = JSONArray()
+        current.forEach { fav ->
+            array.put(
+                JSONObject().apply {
+                    put("id", fav.id)
+                    put("sourceKey", fav.sourceKey)
+                    put("title", fav.title)
+                    put("poster", fav.poster)
+                    put("savedAt", fav.savedAt)
+                }
+            )
+        }
+        prefs(ctx).edit().putString(KEY_FAVORITES, array.toString()).apply()
+        return nowFavorited
+    }
+
+    fun computeCacheSizeMb(ctx: Context): String {
+        val cacheRoot = ctx.applicationContext.cacheDir
+        val totalBytes = calculateDirSize(cacheRoot)
+        val mb = totalBytes / (1024.0 * 1024.0)
+        return String.format(Locale.US, "%.1f MB", mb)
+    }
+
+    fun clearAppCache(ctx: Context): Boolean {
+        return runCatching {
+            val cacheRoot = ctx.applicationContext.cacheDir ?: return@runCatching false
+            val children = cacheRoot.listFiles() ?: return@runCatching true
+            var allCleared = true
+            for (child in children) {
+                if (!deleteRecursivelySafe(child)) {
+                    allCleared = false
+                }
+            }
+            allCleared
+        }.getOrDefault(false)
+    }
+
+    private fun calculateDirSize(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        val files = dir.listFiles() ?: return 0L
+        var total = 0L
+        for (file in files) {
+            total += if (file.isDirectory) calculateDirSize(file) else file.length()
+        }
+        return total
+    }
+
+    private fun deleteRecursivelySafe(target: File): Boolean {
+        return runCatching {
+            if (target.isDirectory) {
+                target.listFiles()?.forEach { child ->
+                    deleteRecursivelySafe(child)
+                }
+            }
+            target.delete()
+        }.getOrDefault(false)
+    }
+}
