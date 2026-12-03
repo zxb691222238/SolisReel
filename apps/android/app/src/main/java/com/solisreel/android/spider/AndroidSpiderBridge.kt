@@ -20,7 +20,7 @@ class AndroidSpiderBridge(private val context: Context) {
     private var acceptThread: Thread? = null
     private var executor: ExecutorService? = null
     private val adapterCache = ConcurrentHashMap<String, LocalSpiderAdapter>()
-
+    private val jsBridge by lazy { AndroidJsBridge(context) }
     @Synchronized
     fun start(): String {
         if (running.get() && serverSocket != null) {
@@ -128,7 +128,15 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             val ext = req.optString("ext", "")
             val action = req.optString("action", req.optString("method", ""))
             val params = req.optJSONObject("params") ?: JSONObject()
-
+            val sourceType = req.optString("source_type", "").trim().lowercase()
+            val apiLower = api.trim().lowercase()
+            if (sourceType == "spider_py" || apiLower.endsWith(".py")) {            
+                if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(context.applicationContext))
+                 val pyResult = com.chaquo.python.Python.getInstance().getModule("solis_py_runner").callAttr("invoke_spider", bodyText).toString()
+                                JSONObject(pyResult)
+                    return pyResult
+            }
+            if (sourceType == "spider_js" || apiLower.endsWith(".js")) return jsBridge.invoke(bodyText)
             val cacheKey = "$siteId::$jarPath::$api"
             val adapter = adapterCache.getOrPut(cacheKey) {
                 LocalSpiderAdapter.load(context, siteId, jarPath, api, ext)
