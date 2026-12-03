@@ -296,7 +296,8 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
         }
         fun writeDriveCookiesToDisk(context: Context, cookies: Map<String, String>) {
                 runCatching {
-                        val dirs = listOfNotNull(context.filesDir, File(context.filesDir, "TV"), context.getExternalFilesDir(null)?.let { File(it, "TV") }), context.cacheDir, File(context.cacheDir, "TV")
+                        val dirs = listOfNotNull(context.filesDir, File(context.filesDir, "TV"), context.getExternalFilesDir(null)?.let { File(it, "TV") },
+                context.cacheDir, File(context.cacheDir, "TV"))
                     val fileMap = mapOf("quark" to listOf("quark_cookie.txt"), "uc" to listOf("uc_cookie.txt"), "aliyun" to listOf("ali_token.txt", "token.txt"), "baidu" to listOf("baidu_cookie.txt"), "pan115" to listOf("115_cookie.txt"), "pan123" to listOf("123_cookie.txt"), "guangya" to listOf("123_cookie.txt"), "xunlei" to listOf("xunlei_cookie.txt"))
                     for ((key, raw) in cookies) {
                         val value = raw.trim()
