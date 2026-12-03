@@ -143,6 +143,17 @@ impl LocalStore {
         Ok(guard.sources.clone())
     }
 
+    pub async fn remove_sources_batch(&self, ids: &[String]) -> Result<Vec<SourceSite>> {
+        if ids.is_empty() {
+            return Ok(self.list_sources().await);
+        }
+        let target: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut guard = self.data.write().await;
+        guard.sources.retain(|s| !target.contains(s.id.as_str()));
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+
     pub async fn toggle_source(&self, id: &str, enabled: bool) -> Result<Vec<SourceSite>> {
         let mut guard = self.data.write().await;
         if let Some(s) = guard.sources.iter_mut().find(|s| s.id == id) {
@@ -294,6 +305,17 @@ impl LocalStore {
     pub async fn remove_live(&self, id: &str) -> Result<Vec<LiveSource>> {
         let mut guard = self.data.write().await;
         guard.lives.retain(|l| l.id != id);
+        self.flush_locked(&guard).await?;
+        Ok(guard.lives.clone())
+    }
+
+    pub async fn remove_lives_batch(&self, ids: &[String]) -> Result<Vec<LiveSource>> {
+        if ids.is_empty() {
+            return Ok(self.list_lives().await);
+        }
+        let target: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut guard = self.data.write().await;
+        guard.lives.retain(|l| !target.contains(l.id.as_str()));
         self.flush_locked(&guard).await?;
         Ok(guard.lives.clone())
     }
@@ -492,5 +514,61 @@ mod tests {
 
         let _ = tokio::fs::remove_file(&path1).await;
         let _ = tokio::fs::remove_file(&path2).await;
+    }
+
+    #[tokio::test]
+    async fn test_remove_sources_and_lives_batch() {
+        let path = temp_store_path("batch_remove");
+        let store = LocalStore::load_or_init(&path).await.unwrap();
+
+        let mk_src = |id: &str| SourceSite {
+            id: id.into(),
+            name: id.into(),
+            api: format!("https://example.com/{id}"),
+            enabled: true,
+            avg_latency_ms: 100,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type: "maccms_v10".into(),
+            ext: None,
+            jar_url: None,
+            jar_md5: None,
+            searchable: true,
+            quick_search: true,
+            base_url: None,
+            group_name: None,
+        };
+        let mk_live = |id: &str| LiveSource {
+            id: id.into(),
+            name: id.into(),
+            url: format!("https://example.com/{id}.m3u"),
+            ua: None,
+            enabled: true,
+        };
+
+        store
+            .upsert_sources(vec![mk_src("s1"), mk_src("s2"), mk_src("s3")])
+            .await
+            .unwrap();
+        store
+            .upsert_lives(vec![mk_live("l1"), mk_live("l2"), mk_live("l3")])
+            .await
+            .unwrap();
+
+        let rem_src = store
+            .remove_sources_batch(&["s1".into(), "s3".into()])
+            .await
+            .unwrap();
+        assert_eq!(rem_src.len(), 1);
+        assert_eq!(rem_src[0].id, "s2");
+
+        let rem_live = store
+            .remove_lives_batch(&["l2".into(), "l3".into()])
+            .await
+            .unwrap();
+        assert_eq!(rem_live.len(), 1);
+        assert_eq!(rem_live[0].id, "l1");
+
+        let _ = tokio::fs::remove_file(&path).await;
     }
 }

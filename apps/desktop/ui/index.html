@@ -359,8 +359,28 @@
                 <input id="settings-source-search" type="text" placeholder="搜索站点名称" autocomplete="off" />
               </div>
             </div>
+            <div id="sources-batch-bar" class="batch-action-bar">
+              <label class="batch-check-label">
+                <input id="chk-select-all-sources" type="checkbox" />
+                <span>全选当前列表</span>
+              </label>
+              <div class="batch-action-right">
+                <span id="sources-selected-count" class="site-count-sub">已选 0 项</span>
+                <button id="btn-batch-delete-sources" type="button" class="btn-danger btn-sm" disabled>批量删除</button>
+              </div>
+            </div>
             <div id="sources-list" class="sources-list"></div>
             <h4 class="sub-list-title">已导入直播源 (IPTV)</h4>
+            <div id="lives-batch-bar" class="batch-action-bar">
+              <label class="batch-check-label">
+                <input id="chk-select-all-lives" type="checkbox" />
+                <span>全选直播源</span>
+              </label>
+              <div class="batch-action-right">
+                <span id="lives-selected-count" class="site-count-sub">已选 0 项</span>
+                <button id="btn-batch-delete-lives" type="button" class="btn-danger btn-sm" disabled>批量删除</button>
+              </div>
+            </div>
             <div id="lives-list" class="sources-list"></div>
           </div> 
           </div><div class="settings-pane" data-settings-pane="runtimes"><div class="glass-card settings-card"><div class="card-head-row"><div><h3>蜘蛛运行组件管理</h3><p class="card-subtitle">为桌面端运行 TVBox / CatVod / Python 爬虫插件提供本地 Bridge 环境</p></div><button id="btn-refresh-runtimes" type="button" class="btn-glass btn-sm">刷新状态</button></div>

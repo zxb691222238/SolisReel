@@ -412,6 +412,9 @@ public class BridgeServer {
                 List<String> ids = asStringList(params.get("ids"));
                 if (ids.isEmpty()) {
                     String singleId = asString(params.get("id"));
+                    if (singleId.isEmpty()) {
+                        singleId = asString(params.get("vod_id"));
+                    }
                     if (!singleId.isEmpty()) {
                         ids.add(singleId);
                     }

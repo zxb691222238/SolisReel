@@ -22,10 +22,11 @@ use windows_sys::Win32::Graphics::Gdi::BLACK_BRUSH;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
-    CS_DBLCLKS, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PARENTNOTIFY, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetParent, GetWindow, GetWindowLongW,
+    RegisterClassW, SetWindowLongW, SetWindowPos, ShowWindow, CS_DBLCLKS, GWL_STYLE, GW_CHILD,
+    GW_HWNDNEXT, HWND_TOP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_PARENTNOTIFY, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
 
 static MPV_EVENT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
@@ -170,10 +171,9 @@ impl RawMpvInstance {
                 }
             };
 
-            // 核心 4K 240Hz OLED 参数（优先 gpu 后端并关闭 flip swapchain 以兼容 --wid 嵌入式叠层）
-            set_opt("vo", "gpu,gpu-next,direct3d");
+            // 核心 4K 240Hz OLED 参数（优先 gpu-next + DXGI Flip SwapChain 以兼容 Windows HDR 与 --wid 嵌入式渲染）
+            set_opt("vo", "gpu-next,gpu,direct3d");
             set_opt("gpu-api", "d3d11");
-            set_opt("d3d11-flip", "no");
             set_opt("vid", "auto");
             set_opt("hwdec", &settings.hwdec);
             set_opt("volume-max", "200");
@@ -443,6 +443,45 @@ unsafe extern "system" fn mpv_child_wnd_proc(
 }
 
 #[cfg(windows)]
+unsafe fn ensure_siblings_clip(parent: HWND, self_hwnd: HWND) {
+    if parent.is_null() {
+        return;
+    }
+    let parent_style = GetWindowLongW(parent, GWL_STYLE);
+    if (parent_style & (WS_CLIPCHILDREN as i32)) == 0 {
+        SetWindowLongW(parent, GWL_STYLE, parent_style | (WS_CLIPCHILDREN as i32));
+        SetWindowPos(
+            parent,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+    let mut sib = GetWindow(parent, GW_CHILD);
+    while !sib.is_null() {
+        if sib != self_hwnd {
+            let st = GetWindowLongW(sib, GWL_STYLE);
+            if (st & (WS_CLIPSIBLINGS as i32)) == 0 {
+                SetWindowLongW(sib, GWL_STYLE, st | (WS_CLIPSIBLINGS as i32));
+                SetWindowPos(
+                    sib,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+        sib = GetWindow(sib, GW_HWNDNEXT);
+    }
+}
+
+#[cfg(windows)]
 pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
     unsafe {
         let hinstance = GetModuleHandleW(std::ptr::null());
@@ -478,6 +517,7 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
         if hwnd.is_null() {
             return Err(anyhow!("创建嵌入式 mpv 子窗口失败"));
         }
+        ensure_siblings_clip(parent_hwnd as HWND, hwnd);
         SetWindowPos(hwnd, HWND_TOP, 0, 0, 1, 1, SWP_NOACTIVATE);
         ShowWindow(hwnd, SW_HIDE);
         Ok(hwnd as isize)
@@ -492,6 +532,7 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
     unsafe {
         let target = hwnd as HWND;
         if visible && w > 0 && h > 0 {
+            ensure_siblings_clip(GetParent(target), target);
             SetWindowPos(
                 target,
                 HWND_TOP,
@@ -499,7 +540,7 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
                 y,
                 w,
                 h,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS,
             );
         } else {
             ShowWindow(target, SW_HIDE);

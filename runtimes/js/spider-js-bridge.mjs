@@ -423,6 +423,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, normalize(out));
       }
 
+      if (action === 'detail' || action === 'detailContent') {
+        const detailFn = spider?.detailContent || spider?.detail;
+        if (typeof detailFn !== 'function') throw new Error(`Unsupported action: ${action}`);
+        const p = params ?? {};
+        const rawIds = p.ids ?? p.vod_id ?? p.id ?? '';
+        const idList = Array.isArray(rawIds)
+          ? rawIds.map((x) => String(x))
+          : (String(rawIds) ? [String(rawIds)] : []);
+        const out = await detailFn.call(spider, detailFn.name === 'detail' && idList.length === 1 ? idList[0] : idList);
+        return sendJson(res, 200, normalize(out));
+      }
+
       const candidates = ACTION_ALIASES[action] || [action];
       const fnName = candidates.find((n) => typeof spider?.[n] === 'function');
       if (!fnName) throw new Error(`Unsupported action: ${action}`);

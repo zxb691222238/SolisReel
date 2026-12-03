@@ -397,7 +397,12 @@ impl SpiderRuntimeManager {
 
     pub async fn fetch_detail(&self, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
         let (body, _) = self
-            .invoke(source, "detail", json!({ "vod_id": vod_id }), None)
+            .invoke(
+                source,
+                "detail",
+                json!({ "vod_id": vod_id, "id": vod_id, "ids": [vod_id] }),
+                None,
+            )
             .await?;
 
         let obj = extract_detail_object(&body)
@@ -406,6 +411,10 @@ impl SpiderRuntimeManager {
         let play_from = get_str(obj, &["vod_play_from", "play_from"]).unwrap_or_default();
         let play_url = get_str(obj, &["vod_play_url", "play_url"]).unwrap_or_default();
         let mut routes = parse_play_routes(&play_from, &play_url);
+
+        if routes.is_empty() && !play_url.trim().is_empty() {
+            routes = parse_spider_fallback_routes(&play_from, &play_url);
+        }
 
         if routes.is_empty() {
             if let Some(raw_routes) = obj.get("routes").and_then(Value::as_array) {
@@ -515,6 +524,50 @@ impl SpiderRuntimeManager {
             parse_flag,
         })
     }
+}
+
+fn parse_spider_fallback_routes(vod_play_from: &str, vod_play_url: &str) -> Vec<PlayRoute> {
+    let from_parts: Vec<&str> = vod_play_from.split("$$$").collect();
+    vod_play_url
+        .split("$$$")
+        .enumerate()
+        .filter_map(|(idx, raw_route_urls)| {
+            let route_name = from_parts
+                .get(idx)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("线路{}", idx + 1));
+            let episodes: Vec<crate::models::Episode> = raw_route_urls
+                .split('#')
+                .enumerate()
+                .filter_map(|(ep_idx, raw_ep)| {
+                    let trimmed = raw_ep.trim();
+                    if trimmed.is_empty() {
+                        return None;
+                    }
+                    let (name, url) = if let Some((l, r)) = trimmed.split_once('$') {
+                        let u = r.trim();
+                        if u.is_empty() {
+                            return None;
+                        }
+                        let n = l.trim();
+                        (
+                            if n.is_empty() { format!("第{}集", ep_idx + 1) } else { n.to_string() },
+                            u.to_string(),
+                        )
+                    } else {
+                        (format!("第{}集", ep_idx + 1), trimmed.to_string())
+                    };
+                    Some(crate::models::Episode { name, url })
+                })
+                .collect();
+            (!episodes.is_empty()).then_some(PlayRoute {
+                name: route_name,
+                episodes,
+            })
+        })
+        .collect()
 }
 
 fn is_http_url(url: &str) -> bool {
@@ -1072,5 +1125,16 @@ mod tests {
         assert!(u2.running);
 
         let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn test_parse_spider_fallback_routes() {
+        let routes = parse_spider_fallback_routes("网盘$$$直连", "quark://abc#uc://def$$$raw_token_1");
+        assert_eq!(routes.len(), 2);
+        assert_eq!(routes[0].name, "网盘");
+        assert_eq!(routes[0].episodes[0].url, "quark://abc");
+        assert_eq!(routes[0].episodes[1].url, "uc://def");
+        assert_eq!(routes[1].name, "直连");
+        assert_eq!(routes[1].episodes[0].url, "raw_token_1");
     }
 }

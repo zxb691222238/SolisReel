@@ -58,6 +58,9 @@ const state = {
   pickerSearch: '',
   settingsGroup: '全部',
   settingsSearch: '',
+  selectedSourceIds: new Set(),
+  selectedLiveIds: new Set(),
+  filteredSettingsSources: [],
   relayBaseUrl: '',
   homeCategories: [],
   homeCategoryId: '',
@@ -149,14 +152,14 @@ function switchView(viewName) {
   }
 }
 
-function enterPlayerVisualMode() {
+async function enterPlayerVisualMode() {
   const isEmbedded = state.settings?.player_window_mode !== 'standalone';
   document.body.classList.toggle('player-embedded-active', isEmbedded);
   $('standalone-placeholder').classList.toggle('hidden', isEmbedded);
   switchView('player');
   wakePlayerHud();
-  syncViewportToNative();
-  requestAnimationFrame(() => syncViewportToNative());
+  await new Promise((r) => requestAnimationFrame(r));
+  await syncViewportToNative();
   setTimeout(() => syncViewportToNative(), 150);
   startTelemetryPolling();
 }
@@ -196,17 +199,17 @@ function wakePlayerHud() {
 }
 
 function syncViewportToNative() {
-  if (state.currentView !== 'player') return;
-  if (state.settings?.player_window_mode === 'standalone') return;
+  if (state.currentView !== 'player') return Promise.resolve();
+  if (state.settings?.player_window_mode === 'standalone') return Promise.resolve();
   const vp = $('player-video-canvas') || $('player-viewport');
-  if (!vp) return;
+  if (!vp) return Promise.resolve();
   const rect = vp.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   const x = Math.round(rect.left * dpr);
   const y = Math.round(rect.top * dpr);
   const w = Math.max(1, Math.round(rect.width * dpr));
   const h = Math.max(1, Math.round(rect.height * dpr));
-  invoke('player_set_viewport', { x, y, w, h, visible: true }).catch(() => {});
+  return invoke('player_set_viewport', { x, y, w, h, visible: true }).catch(() => {});
 }
 
 async function refreshEngineStatus() {
@@ -439,11 +442,38 @@ function closeSitePickerModal() {
   modal.setAttribute('aria-hidden', 'true');
 }
 
+function syncBatchActionBar({ items, selectedSet, selectAllId, countId, deleteBtnId }) {
+  const chkAll = $(selectAllId);
+  const countEl = $(countId);
+  const delBtn = $(deleteBtnId);
+  const visibleIds = items.map((x) => x.id);
+  const selectedVisible = visibleIds.filter((id) => selectedSet.has(id)).length;
+  const totalSelected = selectedSet.size;
+
+  if (chkAll) {
+    chkAll.disabled = visibleIds.length === 0;
+    chkAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+    chkAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+  }
+  if (countEl) {
+    countEl.textContent = `已选 ${totalSelected} 项`;
+  }
+  if (delBtn) {
+    delBtn.disabled = totalSelected === 0;
+    delBtn.textContent = totalSelected > 0 ? `批量删除 (${totalSelected})` : '批量删除';
+  }
+}
+
 function renderSettingsSourcesList() {
   const listEl = $('sources-list');
   const groupsEl = $('settings-source-groups');
   const countEl = $('settings-sources-count');
   if (!listEl) return;
+
+  const existingIds = new Set(state.sources.map((s) => s.id));
+  for (const id of [...state.selectedSourceIds]) {
+    if (!existingIds.has(id)) state.selectedSourceIds.delete(id);
+  }
 
   const enabledCount = state.sources.filter((s) => s.enabled).length;
   if (countEl) {
@@ -471,6 +501,14 @@ function renderSettingsSourcesList() {
       (s.api || '').toLowerCase().includes(kw)
     );
   });
+  state.filteredSettingsSources = filtered;
+  syncBatchActionBar({
+    items: filtered,
+    selectedSet: state.selectedSourceIds,
+    selectAllId: 'chk-select-all-sources',
+    countId: 'sources-selected-count',
+    deleteBtnId: 'btn-batch-delete-sources',
+  });
 
   listEl.innerHTML = '';
   if (state.sources.length === 0) {
@@ -484,25 +522,39 @@ function renderSettingsSourcesList() {
 
   filtered.forEach((s) => {
     const meta = getSourceTypeMeta(s.source_type);
+    const isChecked = state.selectedSourceIds.has(s.id);
     const row = document.createElement('div');
     row.className = 'site-card-item';
     row.style.cursor = 'default';
     row.innerHTML = `
+      <input type="checkbox" class="batch-select-chk" data-select-source-id="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} title="勾选以批量删除" />
       <span class="site-card-icon ${meta.cls}">${meta.label}</span>
       <div class="site-card-body">
         <div class="site-card-name">${escapeHtml(s.name)}</div>
         <div class="site-card-sub">${meta.label} · ${escapeHtml(s.id)} · ${s.avg_latency_ms}ms · 失败${s.failure_count}</div>
       </div>
       <div class="source-row-actions">
-        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" />
+        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" title="启用/禁用该源" />
         <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
       </div>
     `;
+    row.querySelector('[data-select-source-id]').addEventListener('change', (e) => {
+      if (e.target.checked) state.selectedSourceIds.add(s.id);
+      else state.selectedSourceIds.delete(s.id);
+      syncBatchActionBar({
+        items: state.filteredSettingsSources,
+        selectedSet: state.selectedSourceIds,
+        selectAllId: 'chk-select-all-sources',
+        countId: 'sources-selected-count',
+        deleteBtnId: 'btn-batch-delete-sources',
+      });
+    });
     row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
       await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
       await refreshSources();
     });
     row.querySelector('[data-remove-id]').addEventListener('click', async () => {
+      state.selectedSourceIds.delete(s.id);
       await invoke('remove_source', { id: s.id });
       await refreshSources();
     });
@@ -550,6 +602,18 @@ async function refreshSources() {
   liveSel.innerHTML = '';
   const livesEl = $('lives-list');
   livesEl.innerHTML = '';
+  const existingLiveIds = new Set(state.lives.map((l) => l.id));
+  for (const id of [...state.selectedLiveIds]) {
+    if (!existingLiveIds.has(id)) state.selectedLiveIds.delete(id);
+  }
+  syncBatchActionBar({
+    items: state.lives,
+    selectedSet: state.selectedLiveIds,
+    selectAllId: 'chk-select-all-lives',
+    countId: 'lives-selected-count',
+    deleteBtnId: 'btn-batch-delete-lives',
+  });
+
   if (state.lives.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
@@ -563,16 +627,30 @@ async function refreshSources() {
       opt.textContent = l.name;
       liveSel.appendChild(opt);
 
+      const isChecked = state.selectedLiveIds.has(l.id);
       const row = document.createElement('div');
       row.className = 'source-row';
       row.innerHTML = `
+        <input type="checkbox" class="batch-select-chk" data-select-live-id="${escapeHtml(l.id)}" ${isChecked ? 'checked' : ''} title="勾选以批量删除" />
         <div class="source-meta">
           <div class="source-name">${escapeHtml(l.name)}</div>
           <div class="source-api">${escapeHtml(l.url)}</div>
         </div>
         <button class="btn-ghost btn-sm" data-rm-live="${escapeHtml(l.id)}">删除</button>
       `;
+      row.querySelector('[data-select-live-id]').addEventListener('change', (e) => {
+        if (e.target.checked) state.selectedLiveIds.add(l.id);
+        else state.selectedLiveIds.delete(l.id);
+        syncBatchActionBar({
+          items: state.lives,
+          selectedSet: state.selectedLiveIds,
+          selectAllId: 'chk-select-all-lives',
+          countId: 'lives-selected-count',
+          deleteBtnId: 'btn-batch-delete-lives',
+        });
+      });
       row.querySelector('[data-rm-live]').addEventListener('click', async () => {
+        state.selectedLiveIds.delete(l.id);
         await invoke('remove_live', { id: l.id });
         state.liveChannels = [];
         await refreshSources();
@@ -925,7 +1003,7 @@ async function startPlayback(req, episodeList = []) {
     $('drawer-skip-outro').value = req.skip_outro_secs || 0;
     renderDrawerEpisodes(episodeList, req.episode_index);
 
-    enterPlayerVisualMode();
+    await enterPlayerVisualMode();
     await invoke('player_play', { req });
     await refreshLibrary();
     renderHeroBanner();
@@ -1389,6 +1467,38 @@ function bindEvents() {
   $('settings-source-search')?.addEventListener('input', (e) => {
     state.settingsSearch = e.target.value || '';
     renderSettingsSourcesList();
+  });
+  $('chk-select-all-sources')?.addEventListener('change', (e) => {
+    const list = state.filteredSettingsSources || [];
+    for (const s of list) {
+      if (e.target.checked) state.selectedSourceIds.add(s.id);
+      else state.selectedSourceIds.delete(s.id);
+    }
+    renderSettingsSourcesList();
+  });
+  $('btn-batch-delete-sources')?.addEventListener('click', async () => {
+    const ids = [...state.selectedSourceIds];
+    if (ids.length === 0) return;
+    await invoke('remove_sources_batch', { ids });
+    state.selectedSourceIds.clear();
+    await refreshSources();
+    showToast(`已批量删除 ${ids.length} 个点播源`);
+  });
+  $('chk-select-all-lives')?.addEventListener('change', (e) => {
+    for (const l of state.lives || []) {
+      if (e.target.checked) state.selectedLiveIds.add(l.id);
+      else state.selectedLiveIds.delete(l.id);
+    }
+    refreshSources();
+  });
+  $('btn-batch-delete-lives')?.addEventListener('click', async () => {
+    const ids = [...state.selectedLiveIds];
+    if (ids.length === 0) return;
+    await invoke('remove_lives_batch', { ids });
+    state.selectedLiveIds.clear();
+    state.liveChannels = [];
+    await refreshSources();
+    showToast(`已批量删除 ${ids.length} 个直播源`);
   });
   $('btn-refresh-home').addEventListener('click', () => loadHomeGrid());
 

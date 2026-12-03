@@ -144,11 +144,14 @@ async fn player_set_viewport(
     h: i32,
     visible: bool,
 ) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
     let win_handle = window.clone();
     let _ = window.run_on_main_thread(move || {
         let state = win_handle.state::<AppState>();
         state.mpv.set_viewport(x, y, w, h, visible);
+        let _ = tx.send(());
     });
+    let _ = rx.await;
     Ok(())
 }
 
@@ -300,11 +303,15 @@ async fn player_play(
 }
 
 #[tauri::command]
-async fn player_stop(state: State<'_, AppState>) -> Result<(), String> {
+async fn player_stop(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
     flush_active_history(&state).await;
     *state.active_session.write().await = None;
     state.mpv.stop();
-    state.mpv.set_viewport(0, 0, 1, 1, false);
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let st = win_handle.state::<AppState>();
+        st.mpv.set_viewport(0, 0, 1, 1, false);
+    });
     state.core.relay.clear_session().await;
     Ok(())
 }
@@ -511,6 +518,19 @@ async fn remove_live(state: State<'_, AppState>, id: String) -> Result<Vec<LiveS
 }
 
 #[tauri::command]
+async fn remove_lives_batch(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<LiveSource>, String> {
+    state
+        .core
+        .store
+        .remove_lives_batch(&ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn live_fetch_channels(
     state: State<'_, AppState>,
     live_id: String,
@@ -536,6 +556,19 @@ async fn remove_source(state: State<'_, AppState>, id: String) -> Result<Vec<Sou
         .core
         .store
         .remove_source(&id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remove_sources_batch(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<SourceSite>, String> {
+    state
+        .core
+        .store
+        .remove_sources_batch(&ids)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1636,9 +1669,11 @@ async fn report_sniffed_url(
             list_sources,
             import_subscription,
             remove_source,
+            remove_sources_batch,
             toggle_source,
             list_lives,
             remove_live,
+            remove_lives_batch,
             live_fetch_channels,
             list_parses,
             get_relay_base_url,
