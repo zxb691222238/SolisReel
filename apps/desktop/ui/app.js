@@ -1008,6 +1008,18 @@ function renderPosterGrid(container, items, emptyText) {
     card.addEventListener('click', () => {
       const vid = String(item.vod_id || '').trim();
       const vname = String(item.vod_name || '').trim();
+      const srcObj = state.sources.find((s) => s.id === item.source_id);
+      const srcApi = String(srcObj?.api || '');
+      const srcName = String(item.source_name || srcObj?.name || '');
+      const isDriveConfigSite = /MyDrive|PanConfig|Wexconfig|CloudConfig/i.test(srcApi)
+        || (/云盘|配置/.test(srcName) && /登入|登录|Cookie|token|网盘|扫码|清除/i.test(vname));
+      if (isDriveConfigSite) {
+        switchView('settings');
+        document.querySelector('[data-settings-tab="tools"]')?.click();
+        setTimeout(() => $('drive-accounts-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+        showToast('桌面端请在此「网盘账户」完成扫码或 Cookie 登录，保存后将自动同步至饭太硬/王二小等全部源！', 4800);
+        return;
+      }
       if (/^msearch:/i.test(vid) || vid === 'no_data') {
         if (vname) {
           const input = $('home-search-input');
