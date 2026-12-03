@@ -44,7 +44,7 @@ jobs:
       - name: Ensure persistent debug keystore
         shell: bash
         run: |
-           mkdir -p "$HOME/.android" && base64 --decode apps/android/app/debug-keystore.b64 > "$HOME/.android/debug.keystore"
+           mkdir -p "$HOME/.android" && base64 --decode apps/android/app/debug-keystore.b64 > apps/android/app/solis_debug.jks && cp apps/android/app/solis_debug.jks "$HOME/.android/debug.keystore"
    
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
