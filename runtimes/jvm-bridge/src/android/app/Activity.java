@@ -1,5 +1,6 @@
 package android.app;
 
+import android.content.ComponentName;
 import android.content.Context;
 
 public class Activity extends Context {
@@ -7,6 +8,10 @@ public class Activity extends Context {
         if (action != null) {
             action.run();
         }
+    }
+
+    public ComponentName getComponentName() {
+        return new ComponentName(getPackageName(), getClass().getName());
     }
 
     public boolean isFinishing() {

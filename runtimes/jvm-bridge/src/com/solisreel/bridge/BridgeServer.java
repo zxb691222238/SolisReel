@@ -189,7 +189,7 @@ public class BridgeServer {
             Enumeration<? extends ZipEntry> en = zip.entries();
             while (en.hasMoreElements()) {
                 String name = en.nextElement().getName().toLowerCase();
-                if (name.endsWith(".guard") || name.contains("wexguard_") || name.endsWith(".so")) {
+                if (name.endsWith(".guard")) {
                     return true;
                 }
             }
@@ -248,6 +248,7 @@ public class BridgeServer {
             ProcessBuilder pb = new ProcessBuilder(
                     pythonExe,
                     enjarifyCli.getAbsolutePath(),
+                    "--fast",
                     "-f",
                     "-o",
                     cachedJar.getAbsolutePath(),

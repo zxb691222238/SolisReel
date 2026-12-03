@@ -1302,6 +1302,28 @@ pub fn parse_vod_categories(val: &Value) -> Vec<VodCategory> {
     out
 }
 
+fn parse_cms_json_value(body: &str) -> Result<Value> {
+    let cleaned = clean_json5(body);
+    match serde_json::from_str(cleaned.trim()) {
+        Ok(v) => Ok(v),
+        Err(err) => {
+            let trimmed_body = body.trim();
+            if decode_cbc_payload(trimmed_body).is_some() {
+                return Err(anyhow!(
+                    "该线路实为 TVBox 订阅配置（非单站 MacCMS 接口），请先在「设置 -> 订阅与源」删除该旧条目，再通过右上角「+ 添加订阅」重新导入"
+                ));
+            }
+            let tvbox_text = extract_tvbox_json_text(trimmed_body);
+            if tvbox_text.contains("\"sites\"") || tvbox_text.contains("\"urls\"") {
+                return Err(anyhow!(
+                    "该线路实为 TVBox 订阅配置（非单站 MacCMS 接口），请先在「设置 -> 订阅与源」删除该旧条目，再通过右上角「+ 添加订阅」重新导入"
+                ));
+            }
+            Err(err.into())
+        }
+    }
+}
+
 /// 获取单个源首页分类标签与推荐列表（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) -> Result<HomeBundle> {
     if source.is_spider() {
@@ -1335,7 +1357,7 @@ pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) 
         });
     }
 
-    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
+    let val: Value = parse_cms_json_value(&body)?;
     let mut classes = parse_vod_categories(&val);
     let items = parse_vod_list(&val, source, latency);
 
@@ -1399,7 +1421,7 @@ pub async fn fetch_category(
         return Ok(parse_xml_vod_list(&body, source, latency));
     }
 
-    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
+    let val: Value = parse_cms_json_value(&body)?;
     Ok(parse_vod_list(&val, source, latency))
 }
 
@@ -1426,7 +1448,7 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
         return parse_xml_vod_detail(&body, source);
     }
 
-    let val: Value = serde_json::from_str(clean_json5(&body).trim())?;
+    let val: Value = parse_cms_json_value(&body)?;
     let item = val
         .get("list")
         .and_then(|v| v.as_array())

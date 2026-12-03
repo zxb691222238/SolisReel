@@ -295,6 +295,8 @@ function getSourceTypeMeta(sourceType) {
 }
 
 function getSourceGroupName(source) {
+  const custom = (source?.group_name || '').trim();
+  if (custom) return custom;
   const base = (source?.base_url || '').trim();
   if (base) {
     try {
@@ -1216,6 +1218,7 @@ function renderTelemetry(t) {
   $('telemetry-capsule').textContent = `${res} ${codec} · ${fps} · ${interp} · ${speedStr} · ${cacheStr}${demuxCache}`;
 
   if ($('btn-play-pause')) $('btn-play-pause').textContent = t.paused ? '▶' : '⏸';
+  if ($('btn-bar-play')) $('btn-bar-play').textContent = t.paused ? '▶' : '⏸';
   if ($('btn-center-play')) $('btn-center-play').textContent = t.paused ? '▶' : '⏸';
   if (!state.seeking && t.duration > 0 && $('seek-slider')) {
     $('seek-slider').max = t.duration;
@@ -2332,7 +2335,32 @@ function initDriveAutoRefresh() {
     if (typeof refreshDriveConfig === 'function') refreshDriveConfig().catch(() => {});
   });
 }
-function initMisaPlayerControls() { const wake = () => { if (typeof wakePlayerHud === 'function') wakePlayerHud(); }; $('btn-center-prev')?.addEventListener('click', () => { wake(); if (typeof playPrevEpisode === 'function') playPrevEpisode(); else $('btn-prev-ep')?.click(); }); $('btn-center-play')?.addEventListener('click', () => { wake(); if ($('btn-play-pause')) $('btn-play-pause').click(); else invoke('player_toggle_pause').catch(() => {}); }); $('btn-center-next')?.addEventListener('click', () => { wake(); if (typeof playNextEpisode === 'function') playNextEpisode(); else $('btn-next-ep')?.click(); }); $('btn-player-reload')?.addEventListener('click', () => { wake(); if (typeof reloadCurrentPlayback === 'function') reloadCurrentPlayback(); }); const panels = ['volume', 'sub', 'audio', 'intro', 'outro', 'speed']; panels.forEach((name) => { const btn = $('btn-bar-' + name); if (!btn) return; btn.addEventListener('click', (e) => { const pop = $('player-popover'); if (!pop) return; e.stopImmediatePropagation(); wake(); const same = !pop.classList.contains('hidden') && pop.dataset.panel === name; pop.classList.toggle('hidden', same); pop.dataset.panel = same ? '' : name; panels.forEach((p) => { $('btn-bar-' + p)?.classList.toggle('active', !same && p === name); }); pop.querySelectorAll('[data-panel], [data-popover], [id^="popover-"]').forEach((el) => { const key = el.dataset.panel || el.dataset.popover || el.id; const match = key === name || key === 'popover-' + name || key === 'popover-panel-' + name; el.classList.toggle('hidden', same || !match); }); }, { capture: true }); }); ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); }); }
+function initMisaPlayerControls() {
+  const wake = () => { if (typeof wakePlayerHud === 'function') wakePlayerHud(); };
+  $('btn-bar-prev')?.addEventListener('click', () => { wake(); playPrevEpisode(); });
+  $('btn-bar-play')?.addEventListener('click', () => { wake(); invoke('player_toggle_pause').catch(() => {}); });
+  $('btn-bar-next')?.addEventListener('click', () => { wake(); playNextEpisode(); });
+  $('btn-center-prev')?.addEventListener('click', () => { wake(); if (typeof playPrevEpisode === 'function') playPrevEpisode(); else $('btn-prev-ep')?.click(); });
+  $('btn-center-play')?.addEventListener('click', () => { wake(); if ($('btn-play-pause')) $('btn-play-pause').click(); else invoke('player_toggle_pause').catch(() => {}); });
+  $('btn-center-next')?.addEventListener('click', () => { wake(); if (typeof playNextEpisode === 'function') playNextEpisode(); else $('btn-next-ep')?.click(); });
+  $('btn-player-reload')?.addEventListener('click', () => { wake(); if (typeof reloadCurrentPlayback === 'function') reloadCurrentPlayback(); });
+  listenEvent('mpv-canvas-click', () => {
+    if (state.currentView !== 'player') return;
+    const isHidden = document.body.classList.contains('player-hud-hidden') || document.body.classList.contains('player-clean-hud');
+    if (isHidden) {
+      wakePlayerHud();
+    } else if (!state.drawerOpen && !state.seeking) {
+      clearPlayerHudTimer();
+      document.body.classList.add('player-hud-hidden');
+      requestAnimationFrame(() => syncViewportToNative());
+    }
+  });
+  listenEvent('mpv-canvas-dblclick', () => {
+    if (state.currentView === 'player') {
+      invoke('window_toggle_fullscreen').catch(() => {});
+    }
+  });
+  const panels = ['volume', 'sub', 'audio', 'intro', 'outro', 'speed']; panels.forEach((name) => { const btn = $('btn-bar-' + name); if (!btn) return; btn.addEventListener('click', (e) => { const pop = $('player-popover'); if (!pop) return; e.stopImmediatePropagation(); wake(); const same = !pop.classList.contains('hidden') && pop.dataset.panel === name; pop.classList.toggle('hidden', same); pop.dataset.panel = same ? '' : name; panels.forEach((p) => { $('btn-bar-' + p)?.classList.toggle('active', !same && p === name); }); pop.querySelectorAll('[data-panel], [data-popover], [id^="popover-"]').forEach((el) => { const key = el.dataset.panel || el.dataset.popover || el.id; const match = key === name || key === 'popover-' + name || key === 'popover-panel-' + name; el.classList.toggle('hidden', same || !match); }); }, { capture: true }); }); ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); }); }
 
 window.addEventListener('DOMContentLoaded', () => {
   const safeInit = (fn) => {

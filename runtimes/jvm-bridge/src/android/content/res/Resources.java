@@ -1,0 +1,25 @@
+package android.content.res;
+
+import android.util.DisplayMetrics;
+
+public class Resources {
+    private static final Resources SYSTEM = new Resources();
+    private final DisplayMetrics metrics = new DisplayMetrics();
+    private final Configuration config = new Configuration();
+
+    public static Resources getSystem() {
+        return SYSTEM;
+    }
+
+    public DisplayMetrics getDisplayMetrics() {
+        return metrics;
+    }
+
+    public Configuration getConfiguration() {
+        return config;
+    }
+
+    public int getIdentifier(String name, String defType, String defPackage) {
+        return 0;
+    }
+}

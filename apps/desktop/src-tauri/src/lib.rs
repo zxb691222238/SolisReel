@@ -1535,6 +1535,7 @@ async fn report_sniffed_url(
     tauri::Builder::default()
         .manage(app_state)
         .setup(|app| {
+            mpv_host::register_event_app_handle(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(windows)]
                 if let Ok(wh) = window.window_handle() {

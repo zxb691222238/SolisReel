@@ -1,6 +1,8 @@
 package android.content;
 
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
 import java.io.File;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -8,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class Context {
     private static final Map<String, SharedPreferences> PREFS = new ConcurrentHashMap<>();
     private final ApplicationInfo applicationInfo = new ApplicationInfo();
+    private final Resources resources = new Resources();
+    private final PackageManager packageManager = new PackageManager();
 
     public Context getApplicationContext() {
         return this;
@@ -54,6 +58,21 @@ public class Context {
 
     public int checkSelfPermission(String permission) {
         return 0;
+    }
+
+    public void startActivity(Intent intent) {
+    }
+
+    public Resources getResources() {
+        return resources;
+    }
+
+    public PackageManager getPackageManager() {
+        return packageManager;
+    }
+
+    public ContentResolver getContentResolver() {
+        return new ContentResolver();
     }
 
     private static File ensureDir(File dir) {

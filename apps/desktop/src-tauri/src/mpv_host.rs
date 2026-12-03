@@ -9,7 +9,8 @@ use std::os::raw::{c_char, c_double, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use tauri::Emitter;
 
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -22,9 +23,15 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
-    HTTRANSPARENT, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
-    WM_NCHITTEST, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CS_DBLCLKS, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
+
+static MPV_EVENT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+pub fn register_event_app_handle(app: tauri::AppHandle) {
+    let _ = MPV_EVENT_APP.set(app);
+}
 
 #[repr(C)]
 struct MpvHandle {
@@ -399,7 +406,7 @@ impl Drop for RawMpvInstance {
     }
 }
 
-/// Win32 原生嵌入式子窗口（置于 WebView2 底层并使鼠标事件穿透）
+/// Win32 原生嵌入式子窗口（捕获单击唤醒/隐藏播控栏及双击全屏）
 #[cfg(windows)]
 unsafe extern "system" fn mpv_child_wnd_proc(
     hwnd: HWND,
@@ -407,9 +414,20 @@ unsafe extern "system" fn mpv_child_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_NCHITTEST {
-        // 鼠标事件全部穿透给上层 WebView2 毛玻璃播控界面
-        return HTTRANSPARENT as LRESULT;
+    match msg {
+        WM_LBUTTONDOWN => {
+            if let Some(app) = MPV_EVENT_APP.get() {
+                let _ = app.emit("mpv-canvas-click", ());
+            }
+            return 0;
+        }
+        WM_LBUTTONDBLCLK => {
+            if let Some(app) = MPV_EVENT_APP.get() {
+                let _ = app.emit("mpv-canvas-dblclick", ());
+            }
+            return 0;
+        }
+        _ => {}
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
@@ -420,7 +438,7 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
         let hinstance = GetModuleHandleW(std::ptr::null());
         let class_name: Vec<u16> = "SolisReelMpvHostClass\0".encode_utf16().collect();
         let wc = WNDCLASSW {
-            style: 0,
+            style: CS_DBLCLKS,
             lpfnWndProc: Some(mpv_child_wnd_proc),
             cbClsExtra: 0,
             cbWndExtra: 0,

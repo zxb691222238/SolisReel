@@ -136,15 +136,49 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
         }
     }
 
-    private byte[] runUnpack() throws Exception {
-        byte[] soV8 = findEntry("assets/wexguard_v8.so");
-        byte[] soV7 = findEntry("assets/wexguard_v7.so");
-        boolean use64 = (soV8 != null);
-        byte[] soBytes = use64 ? soV8 : soV7;
-        String soName = use64 ? "wexguard_v8.so" : "wexguard_v7.so";
-        if (soBytes == null) {
-            throw new IOException("No wexguard_v8.so or wexguard_v7.so found inside " + guardedJar.getName());
+    private static class GuardSoCandidate {
+        final String name;
+        final byte[] bytes;
+        final boolean is64Bit;
+
+        GuardSoCandidate(String name, byte[] bytes, boolean is64Bit) {
+            this.name = name;
+            this.bytes = bytes;
+            this.is64Bit = is64Bit;
         }
+    }
+
+    private GuardSoCandidate findGuardSoEntry() {
+        GuardSoCandidate best32 = null;
+        for (Map.Entry<String, byte[]> entry : jarEntries.entrySet()) {
+            String name = entry.getKey();
+            byte[] data = entry.getValue();
+            if (name == null || data == null || data.length < 16) continue;
+            String lower = name.toLowerCase();
+            if (!lower.endsWith(".so")) continue;
+            if (!(lower.startsWith("assets/") || lower.startsWith("lib/"))) continue;
+            boolean elf64 = (data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F' && data[4] == 2);
+            boolean elf32 = (data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F' && data[4] == 1);
+            boolean is64 = elf64 || (!elf32 && (lower.contains("v8") || lower.contains("arm64")));
+            String baseName = name.contains("/") ? name.substring(name.lastIndexOf('/') + 1) : name;
+            if (is64) {
+                return new GuardSoCandidate(baseName, data, true);
+            }
+            if (best32 == null) {
+                best32 = new GuardSoCandidate(baseName, data, false);
+            }
+        }
+        return best32;
+    }
+
+    private byte[] runUnpack() throws Exception {
+        GuardSoCandidate soCand = findGuardSoEntry();
+        if (soCand == null) {
+            throw new IOException("No native guard .so found inside " + guardedJar.getName());
+        }
+        boolean use64 = soCand.is64Bit;
+        byte[] soBytes = soCand.bytes;
+        String soName = soCand.name;
 
         AndroidEmulator emulator = (use64 ? AndroidEmulatorBuilder.for64Bit() : AndroidEmulatorBuilder.for32Bit())
                 .addBackendFactory(new DynarmicFactory(true))
@@ -510,7 +544,9 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
     @Override
     public void callStaticVoidMethod(BaseVM vm, DvmClass dvmClass, String signature, VarArg varArg) {
         if ("com/github/catvod/spider/InitOrigin->init(Landroid/content/Context;)V".equals(signature)
-                || "com/github/catvod/spider/Init->init(Landroid/content/Context;)V".equals(signature)) {
+                || "com/github/catvod/spider/Init->init(Landroid/content/Context;)V".equals(signature)
+                || "com/github/catvod/spider/InitOrigin->setClass(Ljava/lang/Class;)V".equals(signature)
+                || "com/github/catvod/spider/Init->setClass(Ljava/lang/Class;)V".equals(signature)) {
             return;
         }
         super.callStaticVoidMethod(vm, dvmClass, signature, varArg);
@@ -519,7 +555,9 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
     @Override
     public void callStaticVoidMethodV(BaseVM vm, DvmClass dvmClass, String signature, VaList vaList) {
         if ("com/github/catvod/spider/InitOrigin->init(Landroid/content/Context;)V".equals(signature)
-                || "com/github/catvod/spider/Init->init(Landroid/content/Context;)V".equals(signature)) {
+                || "com/github/catvod/spider/Init->init(Landroid/content/Context;)V".equals(signature)
+                || "com/github/catvod/spider/InitOrigin->setClass(Ljava/lang/Class;)V".equals(signature)
+                || "com/github/catvod/spider/Init->setClass(Ljava/lang/Class;)V".equals(signature)) {
             return;
         }
         super.callStaticVoidMethodV(vm, dvmClass, signature, vaList);
