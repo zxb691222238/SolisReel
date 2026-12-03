@@ -330,6 +330,31 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
         }
 
         companion object {
+        fun writeDriveCookiesToDisk(context: Context, cookies: Map<String, String>) {
+                runCatching {
+                        val dirs = listOfNotNull(context.filesDir, File(context.filesDir, "TV"), context.getExternalFilesDir(null)?.let { File(it, "TV") })
+                    val fileMap = mapOf("quark" to listOf("quark_cookie.txt"), "uc" to listOf("uc_cookie.txt"), "aliyun" to listOf("ali_token.txt", "token.txt"), "baidu" to listOf("baidu_cookie.txt"), "pan115" to listOf("115_cookie.txt"), "pan123" to listOf("123_cookie.txt"), "guangya" to listOf("123_cookie.txt"), "xunlei" to listOf("xunlei_cookie.txt"))
+                    for ((key, raw) in cookies) {
+                        val value = raw.trim()
+                    if (value.isEmpty()) continue
+                        val names = fileMap[key] ?: continue
+                    for (dir in dirs) { runCatching { dir.mkdirs(); names.forEach { File(dir, it).writeText(value) } } }
+                    }
+                }
+        }
+        fun readDriveCookiesFromDisk(context: Context): Map<String, String> =
+            runCatching {
+                val dirs = listOfNotNull(context.filesDir, File(context.filesDir, "TV"), context.getExternalFilesDir(null)?.let { File(it, "TV") })
+                val reverseMap = mapOf("quark" to listOf("quark_cookie.txt"), "uc" to listOf("uc_cookie.txt"), "aliyun" to listOf("ali_token.txt", "token.txt"), "baidu" to listOf("baidu_cookie.txt"), "pan115" to listOf("115_cookie.txt"), "pan123" to listOf("123_cookie.txt"), "xunlei" to listOf("xunlei_cookie.txt"))
+                val result = linkedMapOf<String, String>()
+                for ((key, names) in reverseMap) {
+                    var bestTime = -1L
+                    var bestVal = ""
+                    for (dir in dirs) { for (name in names) { runCatching { val f = File(dir, name); if (f.exists() && f.isFile) { val t = f.readText().trim(); val m = f.lastModified(); if (t.isNotEmpty() && m >= bestTime) { bestTime = m; bestVal = t } } } } }
+                    if (bestVal.isNotEmpty()) result[key] = bestVal
+                }
+                result
+            }.getOrElse { emptyMap() }
             fun load(
                 context: Context,
                 siteId: String,
