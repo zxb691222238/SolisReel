@@ -13,8 +13,9 @@ android {
         applicationId = "com.solisreel.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        val vCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionCode = vCode
+        versionName = "0.1.$vCode"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -37,7 +38,16 @@ android {
 val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 val keystoreFile = keystorePath?.let { file(it) }
     val hasReleaseKey = keystoreFile?.exists() == true
+        val fixedDebugKey = file("solis_debug.jks")
     signingConfigs {
+            getByName("debug") {
+                if (fixedDebugKey.exists()) {
+                    storeFile = fixedDebugKey
+                    storePassword = "android"
+                    keyAlias = "androiddebugkey"
+                    keyPassword = "android"
+                }
+            }
         create("release") {
             if (hasReleaseKey) {
                 storeFile = keystoreFile
