@@ -1848,6 +1848,37 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                     var isDesktopMode by remember { mutableStateOf(true) }
                     val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                     var defaultMobileUa by remember { mutableStateOf<String?>(null) }
+val initialSession = remember(showDriveWebDialog, driveType) {
+CookieManager.getInstance().getCookie(defaultUrl).orEmpty()
+}
+LaunchedEffect(showDriveWebDialog, driveType) {
+val initialPairs = initialSession.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+while (showDriveWebDialog) {
+kotlinx.coroutines.delay(1500L)
+val driveWebUrl = webViewRef?.url ?: currentUrl
+val currentCookie = CookieManager.getInstance().getCookie(driveWebUrl).orEmpty().trim()
+val currentPairs = currentCookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+val hasNewPairs = currentPairs.any { it !in initialPairs }
+if (currentCookie.isNotBlank() && currentCookie.length > 40 && currentCookie != initialSession.trim() && hasNewPairs) {
+runCatching {
+val provider = driveType.trim()
+SolisNative.call(
+"save_drive_cookie",
+JSONObject().apply {
+put("provider", provider)
+put("cookie", currentCookie)
+}
+)
+driveCookie = currentCookie
+val updatedMap = driveCookiesMap + (provider to currentCookie)
+driveCookiesMap = updatedMap
+AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
+Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show()
+showDriveWebDialog = false
+}
+}
+}
+}
 
         Dialog(
             onDismissRequest = { showDriveWebDialog = false },
