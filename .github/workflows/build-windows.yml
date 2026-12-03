@@ -3,6 +3,13 @@ name: Build Windows Portable
 on:
   push:
     branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/solis-core/**'
+      - 'runtimes/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
 jobs:
