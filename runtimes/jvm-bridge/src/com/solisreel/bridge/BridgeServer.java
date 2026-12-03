@@ -34,8 +34,10 @@ import java.util.zip.ZipFile;
 
 public class BridgeServer {
     private static final int DEFAULT_PORT = 19801;
+    private static final int TVBOX_PROXY_PORT = 9978;
     private static final Map<String, Spider> SPIDER_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, URLClassLoader> LOADER_CACHE = new ConcurrentHashMap<>();
+    private static volatile URLClassLoader lastActiveLoader = null;
     private static File cacheDir = new File(System.getProperty("java.io.tmpdir"), "solisreel-jvm-cache");
 
     public static void main(String[] args) throws Exception {
@@ -54,9 +56,171 @@ public class BridgeServer {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/health", BridgeServer::handleHealth);
         server.createContext("/spider/invoke", BridgeServer::handleInvoke);
+        server.createContext("/proxy", BridgeServer::handleTvBoxProxy);
         server.setExecutor(Executors.newCachedThreadPool());
         server.start();
+        startTvBoxProxyListener();
         System.out.println("SolisReel JVM BridgeServer listening on 127.0.0.1:" + port);
+    }
+
+    private static void startTvBoxProxyListener() {
+        try {
+            HttpServer proxyServer = HttpServer.create(new InetSocketAddress("127.0.0.1", TVBOX_PROXY_PORT), 0);
+            proxyServer.createContext("/proxy", BridgeServer::handleTvBoxProxy);
+            proxyServer.createContext("/file/", BridgeServer::handleTvBoxFile);
+            proxyServer.setExecutor(Executors.newCachedThreadPool());
+            proxyServer.start();
+            System.err.println("[BridgeServer] TVBox local /proxy & /file listening on 127.0.0.1:" + TVBOX_PROXY_PORT);
+        } catch (Throwable t) {
+            System.err.println("[BridgeServer] TVBox /proxy port " + TVBOX_PROXY_PORT + " busy or unavailable: " + t.getMessage());
+        }
+    }
+
+    private static void handleTvBoxFile(HttpExchange exchange) throws IOException {
+        try {
+            String rawPath = exchange.getRequestURI().getPath();
+            String rel = rawPath != null && rawPath.startsWith("/file/") ? rawPath.substring(6) : "";
+            rel = java.net.URLDecoder.decode(rel, StandardCharsets.UTF_8).replace('\\', '/');
+            while (rel.startsWith("/")) rel = rel.substring(1);
+            if (rel.isEmpty() || rel.contains("..")) {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+                return;
+            }
+            File sdcard = android.os.Environment.getExternalStorageDirectory();
+            File target = new File(sdcard, rel);
+            if (!target.isFile()) {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+                return;
+            }
+            byte[] data = java.nio.file.Files.readAllBytes(target.toPath());
+            exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+            exchange.sendResponseHeaders(200, data.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(data);
+            }
+        } catch (Throwable t) {
+            try {
+                exchange.sendResponseHeaders(500, -1);
+                exchange.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void handleTvBoxProxy(HttpExchange exchange) throws IOException {
+        try {
+            Map<String, String> params = new HashMap<>();
+            String rawQuery = exchange.getRequestURI().getRawQuery();
+            if (rawQuery != null && !rawQuery.isEmpty()) {
+                for (String pair : rawQuery.split("&")) {
+                    int idx = pair.indexOf('=');
+                    if (idx > 0) {
+                        String k = java.net.URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
+                        String v = java.net.URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
+                        params.put(k, v);
+                    } else if (!pair.isEmpty()) {
+                        params.put(java.net.URLDecoder.decode(pair, StandardCharsets.UTF_8), "");
+                    }
+                }
+            }
+            if ("ck".equals(params.get("do"))) {
+                byte[] ok = "ok".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+                exchange.sendResponseHeaders(200, ok.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(ok);
+                }
+                return;
+            }
+            for (Map.Entry<String, List<String>> h : exchange.getRequestHeaders().entrySet()) {
+                if (h.getKey() != null && h.getValue() != null && !h.getValue().isEmpty()) {
+                    params.putIfAbsent(h.getKey().toLowerCase(), h.getValue().get(0));
+                }
+            }
+
+            List<URLClassLoader> candidates = new ArrayList<>();
+            if (lastActiveLoader != null) {
+                candidates.add(lastActiveLoader);
+            }
+            for (URLClassLoader cl : LOADER_CACHE.values()) {
+                if (!candidates.contains(cl)) {
+                    candidates.add(cl);
+                }
+            }
+
+            Object[] res = null;
+            for (URLClassLoader cl : candidates) {
+                res = invokeProxyMethod(cl, params);
+                if (res != null && res.length >= 2) {
+                    break;
+                }
+            }
+            if (res == null || res.length < 2) {
+                byte[] nf = "proxy not handled".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(404, nf.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(nf);
+                }
+                return;
+            }
+
+            int status = res[0] instanceof Number ? ((Number) res[0]).intValue() : 200;
+            String mime = res[1] != null ? String.valueOf(res[1]) : "application/octet-stream";
+            InputStream bodyStream = res.length >= 3 && res[2] instanceof InputStream ? (InputStream) res[2] : null;
+            if (res.length >= 4 && res[3] instanceof Map) {
+                @SuppressWarnings("unchecked")
+                Map<Object, Object> hdrs = (Map<Object, Object>) res[3];
+                for (Map.Entry<Object, Object> e : hdrs.entrySet()) {
+                    if (e.getKey() != null && e.getValue() != null) {
+                        exchange.getResponseHeaders().set(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                    }
+                }
+            }
+            if (!mime.isEmpty() && !exchange.getResponseHeaders().containsKey("Content-Type")) {
+                exchange.getResponseHeaders().set("Content-Type", mime);
+            }
+            if (bodyStream == null) {
+                exchange.sendResponseHeaders(status, -1);
+                exchange.close();
+                return;
+            }
+            exchange.sendResponseHeaders(status, 0);
+            try (InputStream is = bodyStream; OutputStream os = exchange.getResponseBody()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    os.write(buf, 0, n);
+                }
+                os.flush();
+            }
+        } catch (Throwable t) {
+            try {
+                byte[] err = String.valueOf(t.getMessage()).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(500, err.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(err);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static Object[] invokeProxyMethod(URLClassLoader cl, Map<String, String> params) {
+        String[] classNames = {"com.github.catvod.spider.ProxyOrigin", "com.github.catvod.spider.Proxy"};
+        for (String clsName : classNames) {
+            try {
+                Class<?> cls = Class.forName(clsName, true, cl);
+                Method m = cls.getMethod("proxy", Map.class);
+                Object out = m.invoke(null, params);
+                if (out instanceof Object[] && ((Object[]) out).length >= 2) {
+                    return (Object[]) out;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private static void handleHealth(HttpExchange exchange) throws IOException {
@@ -107,6 +271,9 @@ public class BridgeServer {
             }
 
             Spider spider = getOrCreateSpider(siteId, jarPath, api, ext);
+            if (spider != null && spider.getClass().getClassLoader() instanceof URLClassLoader) {
+                lastActiveLoader = (URLClassLoader) spider.getClass().getClassLoader();
+            }
             String result = dispatch(spider, action, params);
             if (result == null || result.trim().isEmpty()) {
                 result = "{}";
@@ -122,83 +289,150 @@ public class BridgeServer {
         }
     }
 
-    private static volatile String lastDriveCookiesSig = "";
+    private static volatile String lastQuarkCookie = "";
+    private static volatile String lastUcCookie = "";
 
     private static void syncDriveCookiesToRuntime(Map<String, Object> rawCookies) {
         try {
             String quark = asString(rawCookies.get("quark")).trim();
             String uc = asString(rawCookies.get("uc")).trim();
+            if (!quark.isEmpty()) lastQuarkCookie = quark;
+            if (!uc.isEmpty()) lastUcCookie = uc;
             String baidu = asString(rawCookies.get("baidu")).trim();
             String pan115 = asString(rawCookies.get("pan115")).trim();
+            if (pan115.isEmpty()) pan115 = asString(rawCookies.get("115")).trim();
             String aliyun = asString(rawCookies.get("aliyun")).trim();
             String bili = asString(rawCookies.get("bili")).trim();
-            String sig = quark + "|" + uc + "|" + baidu + "|" + pan115 + "|" + aliyun + "|" + bili;
-            if (sig.equals(lastDriveCookiesSig)) {
-                return;
-            }
-            lastDriveCookiesSig = sig;
+            if (bili.isEmpty()) bili = asString(rawCookies.get("bilibili")).trim();
+            String xunlei = asString(rawCookies.get("xunlei")).trim();
+            if (xunlei.isEmpty()) xunlei = asString(rawCookies.get("thunder")).trim();
 
+            Application app = new Application();
             File sdcard = android.os.Environment.getExternalStorageDirectory();
+            File filesDir = app.getFilesDir();
             File tvDir = new File(sdcard, "TV");
+            File filesTvDir = new File(filesDir, "TV");
             File tvfanDir = new File(sdcard, "tvfan");
-            File[] dirs = {sdcard, tvDir, tvfanDir};
+            File tvboxDir = new File(sdcard, "TVBox");
+            File[] dirs = {sdcard, tvDir, filesTvDir, tvfanDir, tvboxDir};
             for (File d : dirs) {
                 if (!d.exists()) d.mkdirs();
             }
 
+            // 1) Wex 文件通道 (裸 cookie)
             if (!quark.isEmpty()) {
-                writeUtf8Quietly(new File(tvDir, "quark_cookie.txt"), quark);
-                writeUtf8Quietly(new File(tvfanDir, "quark_cookie.txt"), quark);
-                writeUtf8Quietly(new File(sdcard, "quark_cookie.txt"), quark);
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
+                    writeUtf8Quietly(new File(d, ".quarkcookie"), quark);
+                    writeUtf8Quietly(new File(d, "quark_cookie.txt"), quark);
+                }
             }
             if (!uc.isEmpty()) {
-                writeUtf8Quietly(new File(tvDir, "uc_cookie.txt"), uc);
-                writeUtf8Quietly(new File(tvfanDir, "uc_cookie.txt"), uc);
-                writeUtf8Quietly(new File(sdcard, "uc_cookie.txt"), uc);
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
+                    writeUtf8Quietly(new File(d, ".ucpancookie"), uc);
+                    writeUtf8Quietly(new File(d, "uc_cookie.txt"), uc);
+                }
             }
             if (!baidu.isEmpty()) {
-                writeUtf8Quietly(new File(tvDir, "baidu_cookie.txt"), baidu);
-                writeUtf8Quietly(new File(tvfanDir, "baidu_cookie.txt"), baidu);
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir}) {
+                    writeUtf8Quietly(new File(d, ".baiducookie"), baidu);
+                    writeUtf8Quietly(new File(d, "baidu_cookie.txt"), baidu);
+                    writeUtf8Quietly(new File(d, "baidu.txt"), baidu);
+                }
             }
             if (!pan115.isEmpty()) {
-                writeUtf8Quietly(new File(tvDir, "115_cookie.txt"), pan115);
-                writeUtf8Quietly(new File(tvfanDir, "115_cookie.txt"), pan115);
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir}) {
+                    writeUtf8Quietly(new File(d, ".115cookie"), pan115);
+                    writeUtf8Quietly(new File(d, "115_cookie.txt"), pan115);
+                }
+                writeUtf8Quietly(new File(tvboxDir, "115.txt"), pan115);
             }
             if (!aliyun.isEmpty()) {
-                writeUtf8Quietly(new File(tvDir, "ali_token.txt"), aliyun);
-                writeUtf8Quietly(new File(tvfanDir, "ali_token.txt"), aliyun);
-                writeUtf8Quietly(new File(sdcard, "ali_token.txt"), aliyun);
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
+                    writeUtf8Quietly(new File(d, "ali_token.txt"), aliyun);
+                }
             }
             if (!bili.isEmpty()) {
+                writeUtf8Quietly(new File(tvboxDir, "bili_cookie.txt"), bili);
                 writeUtf8Quietly(new File(tvDir, "bili_cookie.txt"), bili);
                 writeUtf8Quietly(new File(tvfanDir, "bili_cookie.txt"), bili);
             }
+            if (!xunlei.isEmpty()) {
+                for (File d : new File[]{tvDir, filesTvDir, tvboxDir}) {
+                    writeUtf8Quietly(new File(d, ".xunleicookie"), xunlei);
+                    writeUtf8Quietly(new File(d, "xunlei_token.txt"), xunlei);
+                }
+            }
 
-            StringBuilder cloudTxt = new StringBuilder();
-            cloudTxt.append("ali$$$").append(aliyun).append("\n");
-            cloudTxt.append("quark$$$").append(quark).append("\n");
-            cloudTxt.append("uc$$$").append(uc).append("\n");
-            cloudTxt.append("baidu$$$").append(baidu).append("\n");
-            cloudTxt.append("115$$$").append(pan115).append("\n");
-            String cloudStr = cloudTxt.toString();
+            // 2) Fty Cloud-drive.txt JSON 通道 (quarkCookie / ucCookie / baiduCookie / aliToken / 115Cookie)
+            JsonObject cloudJson = new JsonObject();
+            if (!quark.isEmpty()) {
+                cloudJson.addProperty("quarkCookie", quark);
+                cloudJson.addProperty("quark_cookie", quark);
+            }
+            if (!uc.isEmpty()) {
+                cloudJson.addProperty("ucCookie", uc);
+                cloudJson.addProperty("uc_cookie", uc);
+            }
+            if (!baidu.isEmpty()) {
+                cloudJson.addProperty("baiduCookie", baidu);
+                cloudJson.addProperty("baidu_cookie", baidu);
+            }
+            if (!aliyun.isEmpty()) {
+                cloudJson.addProperty("aliToken", aliyun);
+                cloudJson.addProperty("token", aliyun);
+            }
+            if (!pan115.isEmpty()) {
+                cloudJson.addProperty("115Cookie", pan115);
+                cloudJson.addProperty("pan115Cookie", pan115);
+            }
+            String cloudStr = cloudJson.toString();
             writeUtf8Quietly(new File(tvfanDir, "Cloud-drive.txt"), cloudStr);
             writeUtf8Quietly(new File(tvDir, "Cloud-drive.txt"), cloudStr);
+            writeUtf8Quietly(new File(filesDir, "tvfan/Cloud-drive.txt"), cloudStr);
 
-            android.content.SharedPreferences.Editor ed =
-                    android.preference.PreferenceManager.getDefaultSharedPreferences(new Application()).edit();
-            if (!quark.isEmpty()) ed.putString("quark_cookie", quark);
-            if (!uc.isEmpty()) ed.putString("uc_cookie", uc);
-            if (!baidu.isEmpty()) ed.putString("baidu_cookie", baidu);
-            if (!pan115.isEmpty()) ed.putString("115_cookie", pan115);
-            if (!aliyun.isEmpty()) ed.putString("ali_token", aliyun);
-            if (!bili.isEmpty()) ed.putString("bili_cookie", bili);
-            ed.apply();
+            // 3) SharedPreferences 通道 (默认表 + NewWexFnw_preferences)
+            android.content.SharedPreferences.Editor defEd =
+                    android.preference.PreferenceManager.getDefaultSharedPreferences(app).edit();
+            android.content.SharedPreferences.Editor wexEd =
+                    app.getSharedPreferences("NewWexFnw_preferences", 0).edit();
+            if (!quark.isEmpty()) {
+                defEd.putString("quark_cookie", quark);
+                defEd.putString("Wex_quark_cookie", quark);
+                wexEd.putString("Wex_quark_cookie", quark);
+            }
+            if (!uc.isEmpty()) {
+                defEd.putString("uc_cookie", uc);
+                defEd.putString("Wex_ucpan_cookie", uc);
+                wexEd.putString("Wex_ucpan_cookie", uc);
+            }
+            if (!baidu.isEmpty()) {
+                defEd.putString("baidu_cookie", baidu);
+                defEd.putString("Wex_baidu_cookie", baidu);
+                wexEd.putString("Wex_baidu_cookie", baidu);
+            }
+            if (!pan115.isEmpty()) {
+                defEd.putString("115_cookie", pan115);
+                defEd.putString("Wex_pan115_cookie", pan115);
+                wexEd.putString("Wex_pan115_cookie", pan115);
+                wexEd.putString("Wex_115_cookie", pan115);
+            }
+            if (!aliyun.isEmpty()) {
+                defEd.putString("ali_token", aliyun);
+            }
+            if (!bili.isEmpty()) {
+                defEd.putString("bili_cookie", bili);
+            }
+            defEd.apply();
+            wexEd.apply();
         } catch (Throwable ignored) {
         }
     }
 
     private static void writeUtf8Quietly(File file, String content) {
         try {
+            if (file.getParentFile() != null && !file.getParentFile().exists()) {
+                file.getParentFile().mkdirs();
+            }
             java.nio.file.Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
         } catch (Throwable ignored) {
         }
@@ -676,6 +910,36 @@ public class BridgeServer {
                         f.setAccessible(true);
                         f.setBoolean(null, true);
                         break;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (!lastQuarkCookie.isEmpty()) {
+                for (ClassLoader cl : loaders) {
+                    try {
+                        Class<?> jCls = Class.forName("com.github.catvod.spider.merge.J", true, cl);
+                        Method g1 = jCls.getDeclaredMethod("g1");
+                        g1.setAccessible(true);
+                        Object inst = g1.invoke(null);
+                        if (inst != null) {
+                            java.lang.reflect.Field wf = jCls.getDeclaredField("W");
+                            wf.setAccessible(true);
+                            Object cur = wf.get(inst);
+                            if (cur == null || !String.valueOf(cur).contains("__uid")) {
+                                wf.set(inst, lastQuarkCookie);
+                                System.err.println("[LoginGuard] Injected J.g1().W quark cookie len=" + lastQuarkCookie.length());
+                            }
+                            try {
+                                java.lang.reflect.Field eef = jCls.getDeclaredField("ee");
+                                eef.setAccessible(true);
+                                Object curEe = eef.get(inst);
+                                if (curEe == null || String.valueOf(curEe).trim().isEmpty()) {
+                                    eef.set(inst, lastQuarkCookie);
+                                }
+                            } catch (Throwable ignored2) {
+                            }
+                            break;
+                        }
                     } catch (Throwable ignored) {
                     }
                 }

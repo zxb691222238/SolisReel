@@ -62,4 +62,6 @@ public class DexNative {
             return new int[0];
         }
     }
+
+    public static void danmuStart() {}
 }
