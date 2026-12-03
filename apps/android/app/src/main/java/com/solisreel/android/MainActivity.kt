@@ -972,7 +972,6 @@ label = { Text(c.typeName) }
                 detail = detail,
                 onBack = { detailData = null },
                 onPlayEpisode = { routeName, eps, idx ->
-                    detailData = null
                     onPlayVod(
                         PlayerSession(
                             title = "${detail.title} - ${eps[idx].name}",
@@ -1692,10 +1691,7 @@ onSourcesUpdated()
                                     ) { Text("退出", style = MaterialTheme.typography.labelMedium) }
                                 } else {
                                     Button(
-                                        onClick = {
-                                            driveType = key
-                                            driveCookie = driveCookiesMap[key].orEmpty()
-                                            showDriveWebDialog = true
+                                        onClick = { selectedDriveAction = key to label 
                                         },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
@@ -1722,7 +1718,7 @@ onSourcesUpdated()
                                 onDismissRequest = { selectedDriveAction = null },
                                 title = { Text(label) },
                                 text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { val pkg = when (key) { "quark" -> "com.quark.browser"; "uc" -> "com.UCMobile"; "baidu" -> "com.baidu.netdisk"; "pan115" -> "com.ylmf.androidclient"; "bilibili" -> "tv.danmaku.bili"; "xunlei" -> "com.xunlei.downloadprovider"; "guangya" -> "com.mfcloudcalculate.networkdisk"; "aliyun" -> "com.alicloud.databox"; else -> null }; val launchIntent = pkg?.let { context.packageManager.getLaunchIntentForPackage(it) }; if (launchIntent != null) { selectedDriveAction = null; context.startActivity(launchIntent) } else { Toast.makeText(context, "未检测到已安装的 ${label} App", Toast.LENGTH_SHORT).show() } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("APP 跳转登录") }
                                         Button(
                                             onClick = {
                                                 driveType = key
@@ -1730,8 +1726,8 @@ onSourcesUpdated()
                                                 selectedDriveAction = null
                                                 showDriveWebDialog = true
                                             },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) { Text("扫码 / 网页登录") }
+                                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                                        ) { Text("扫码登录") }
                                         OutlinedButton(
                                             onClick = {
                                                 manualDriveKey = key
@@ -1741,8 +1737,8 @@ onSourcesUpdated()
                                                 selectedDriveAction = null
                                                 showManualDriveDialog = true
                                             },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) { Text("粘贴 / 手动填写") }
+                                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                                        ) { Text("手动输入 Cookie") }
                                         if (configured) {
                                             TextButton(
                                                 onClick = {
