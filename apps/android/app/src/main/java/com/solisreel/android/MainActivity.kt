@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -207,6 +208,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val timeStr = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+                val trace = android.util.Log.getStackTraceString(throwable)
+                File(filesDir, "last_crash.log").writeText("Time: $timeStr\nThread: ${thread.name}\n$trace")
+            } catch (_: Throwable) {
+            }
+            defaultCrashHandler?.uncaughtException(thread, throwable)
+        }
 
         setContent {
             var initialized by remember { mutableStateOf(false) }
@@ -818,15 +829,17 @@ label = { Text(c.typeName) }
                                 scope.launch {
                                     loading = true
                                     try {
-                                        val res = SolisNative.call(
-                                            "cms_detail",
-                                            JSONObject().apply {
-                                                put("sourceKey", item.sourceKey)
-                                                put("id", item.id)
-                                                put("source_id", item.sourceKey)
-                                                put("vod_id", item.id)
-                                            }
-                                        )
+                                        val res = withContext(Dispatchers.IO) {
+                                                    SolisNative.call(
+                                                        "cms_detail",
+                                                        JSONObject().apply {
+                                                            put("sourceKey", item.sourceKey)
+                                                            put("id", item.id)
+                                                            put("source_id", item.sourceKey)
+                                                            put("vod_id", item.id)
+                                                        }
+                                                    )
+                                                }
                                         val parsed = parseVodDetail(res, item)
                                                 val isSearchOnly = parsed.routes.isEmpty() || parsed.routes.all { r ->
                                                     r.name.contains("搜索") || r.name.equals("msearch", ignoreCase = true) ||
@@ -896,15 +909,18 @@ label = { Text(c.typeName) }
                         Spacer(modifier = Modifier.height(10.dp))
                     }
                     if (detail.routes.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(detail.routes.size) { idx ->
-                                FilterChip(
-                                    selected = selectedRouteIndex == idx,
-                                    onClick = { selectedRouteIndex = idx },
-                                    label = { Text(detail.routes[idx].name) }
-                                )
-                            }
-                        }
+                        Row(
+                                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    detail.routes.forEachIndexed { idx, route ->
+                                                        FilterChip(
+                                                            selected = selectedRouteIndex == idx,
+                                                            onClick = { selectedRouteIndex = idx },
+                                                            label = { Text(route.name) }
+                                                        )
+                                                    }
+                                                }
                         Spacer(modifier = Modifier.height(8.dp))
                         val currentRoute = detail.routes.getOrNull(selectedRouteIndex)
                         currentRoute?.episodes?.forEachIndexed { epIdx, ep ->
@@ -1526,60 +1542,107 @@ onSourcesUpdated()
                     "pan115" to "115 网盘",
                     "bilibili" to "哔哩哔哩",
                     "xunlei" to "迅雷云盘",
-                    "guangya" to "光鸭云盘",
+                    "guangya" to "123 云盘",
                     "aliyun" to "阿里云盘"
                 )
                 Text("网盘账户", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                driveAccounts.forEach { (key, label) ->
-                    val configured = !driveCookiesMap[key].isNullOrBlank()
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        tonalElevation = 2.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(10.dp),
-                                shape = RoundedCornerShape(50),
-                                color = if (configured) Color(0xFF22C55E) else Color(0xFFEF4444)
-                            ) {}
-                            Text(
-                                text = label,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    driveType = key
-                                    driveCookie = driveCookiesMap[key].orEmpty()
-                                    showDriveWebDialog = true
-                                }
+                var selectedDriveAction by remember { mutableStateOf<Pair<String, String>?>(null) }
+                        driveAccounts.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("网页登录")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    manualDriveKey = key
-                                    manualDriveName = label
-                                    driveType = key
-                                    driveCookie = driveCookiesMap[key].orEmpty()
-                                    showManualDriveDialog = true
+                                rowItems.forEach { (key, label) ->
+                                    val configured = !driveCookiesMap[key].isNullOrBlank()
+                                    Card(
+                                        onClick = { selectedDriveAction = key to label },
+                                        modifier = Modifier.weight(1f),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .background(
+                                                            color = if (configured) Color(0xFF4CAF50) else Color(0xFF9E9E9E),
+                                                            shape = RoundedCornerShape(50)
+                                                        )
+                                                )
+                                                Text(text = label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                            }
+                                            Text(
+                                                text = if (configured) "已登录" else "未配置",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (configured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
-                            ) {
-                                Text("手动填写")
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
-                    }
-                }
-
-            }
+                        selectedDriveAction?.let { (key, label) ->
+                            val configured = !driveCookiesMap[key].isNullOrBlank()
+                            AlertDialog(
+                                onDismissRequest = { selectedDriveAction = null },
+                                title = { Text(label) },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                driveType = key
+                                                driveCookie = driveCookiesMap[key].orEmpty()
+                                                selectedDriveAction = null
+                                                showDriveWebDialog = true
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("扫码 / 网页登录") }
+                                        OutlinedButton(
+                                            onClick = {
+                                                manualDriveKey = key
+                                                manualDriveName = label
+                                                driveType = key
+                                                driveCookie = driveCookiesMap[key].orEmpty()
+                                                selectedDriveAction = null
+                                                showManualDriveDialog = true
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("粘贴 / 手动填写") }
+                                        if (configured) {
+                                            TextButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            SolisNative.call("save_drive_cookie", JSONObject().apply {
+                                                                put("provider", key)
+                                                                put("cookie", "")
+                                                            })
+                                                        }
+                                                        driveCookiesMap = driveCookiesMap - key
+                                                        selectedDriveAction = null
+                                                        Toast.makeText(context, "已清除 $label 凭证", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("清除凭证", color = MaterialTheme.colorScheme.error) }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { selectedDriveAction = null }) { Text("关闭") }
+                                }
+                            )
+                        }
+                        }
             3 -> {
                 Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         OutlinedButton(
@@ -1588,9 +1651,12 @@ onSourcesUpdated()
                     runCatching {
                       val res = SolisNative.call("export_logs")
 val logText = (res as? JSONObject)?.optString("content")?.ifBlank { res.toString() } ?: res?.toString() ?: ""
+val crashFile = File(context.filesDir, "last_crash.log")
+val crashText = if (crashFile.exists()) crashFile.readText().trim() else ""
+val finalLogText = if (crashText.isNotEmpty()) "=== LAST CRASH TRACE ===\n$crashText\n\n$logText" else logText
 val fileName = "SolisReel-log-${System.currentTimeMillis()}.log"
 val savedPath = withContext(Dispatchers.IO) {
-saveTextToDownloads(context, fileName, logText, "text/plain")
+saveTextToDownloads(context, fileName, finalLogText, "text/plain")
 }
 Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG).show()
                     }.onFailure {
@@ -1775,13 +1841,28 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
             onDismissRequest = { showManualDriveDialog = false },
             title = { Text("手动填写 - " + manualDriveName) },
             text = {
-                OutlinedTextField(
-                    value = driveCookie,
-                    onValueChange = { driveCookie = it },
-                    label = { Text("凭据内容（Cookie 或 Token）") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = driveCookie,
+                            onValueChange = { driveCookie = it },
+                            label = { Text("凭据内容（Cookie 或 Token）") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(
+                            onClick = {
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                if (clipText.isNotBlank()) {
+                                    driveCookie = clipText.trim()
+                                } else {
+                                    Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            Text("从剪贴板粘贴")
+                        }
+                    }
+                },
             confirmButton = {
                 Button(onClick = {
                     scope.launch {
