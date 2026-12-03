@@ -811,6 +811,10 @@ label = { Text(c.typeName) }
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
+                                        if (item.id.startsWith("msearch:", ignoreCase = true)) {
+                                            onNavigateToSearch(item.title)
+                                            return@clickable
+                                        }
                                 scope.launch {
                                     loading = true
                                     try {
@@ -823,8 +827,18 @@ label = { Text(c.typeName) }
                                                 put("vod_id", item.id)
                                             }
                                         )
-                                        detailData = parseVodDetail(res, item)
+                                        val parsed = parseVodDetail(res, item)
+                                                val isSearchOnly = parsed.routes.isEmpty() || parsed.routes.all { r ->
+                                                    r.name.contains("搜索") || r.name.equals("msearch", ignoreCase = true) ||
+                                                        r.episodes.all { ep -> ep.url.isBlank() || ep.url.startsWith("msearch:", ignoreCase = true) || ep.url == parsed.title }
+                                                }
+                                                if (isSearchOnly) {
+                                                    onNavigateToSearch(parsed.title.ifBlank { item.title })
+                                                } else {
+                                                    detailData = parsed
+    
                                         selectedRouteIndex = 0
+                                                }
                                     } catch (e: Throwable) {
                                         Toast.makeText(context, "获取详情失败: ${e.message}", Toast.LENGTH_SHORT).show()
                                     } finally {
@@ -1637,6 +1651,9 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
         var urlInput by remember(driveType) { mutableStateOf(defaultUrl) }
         var currentUrl by remember(driveType) { mutableStateOf(defaultUrl) }
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
+                    var isDesktopMode by remember { mutableStateOf(true) }
+                    val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                    var defaultMobileUa by remember { mutableStateOf<String?>(null) }
 
         Dialog(
             onDismissRequest = { showDriveWebDialog = false },
@@ -1703,9 +1720,20 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text("一键提取并保存")
+                        }
+                        Button(
+                            onClick = {
+                                isDesktopMode = !isDesktopMode
+                                webViewRef?.let { wv ->
+                                    wv.settings.userAgentString = if (isDesktopMode) desktopUa else defaultMobileUa
+                                    wv.reload()
+                                }
+                            }
+                        ) {
+                            Text(if (isDesktopMode) "切手机版" else "切桌面扫码版")
                         }
                     }
                     AndroidView(
@@ -1713,6 +1741,13 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                             WebView(ctx).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                defaultMobileUa = settings.userAgentString
+                                settings.userAgentString = if (isDesktopMode) desktopUa else defaultMobileUa
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                settings.setSupportZoom(true)
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
                                 CookieManager.getInstance().setAcceptCookie(true)
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                 webViewClient = object : WebViewClient() {
@@ -1817,6 +1852,16 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
     }
 }
 
+private fun formatTimeMs(ms: Long): String {
+    val totalSec = ms.coerceAtLeast(0L) / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    val mm = m.toString().padStart(2, '0')
+    val ss = s.toString().padStart(2, '0')
+    return if (h > 0L) "${h.toString().padStart(2, '0')}:$mm:$ss" else "$mm:$ss"
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun Media3PlayerOverlay(
@@ -1838,8 +1883,21 @@ var showEpisodePicker by remember { mutableStateOf(false) }
     var loudnessPercent by remember { mutableFloatStateOf(100f) }
     var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
 
+    var currentPosMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
+    var isSeeking by remember { mutableStateOf(false) }
+    var seekPreviewMs by remember { mutableStateOf(0L) }
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build()
+    }
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            durationMs = exoPlayer.duration.coerceAtLeast(0L)
+            if (!isSeeking) {
+                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
+            kotlinx.coroutines.delay(500L)
+        }
     }
 
     BackHandler {
@@ -2026,6 +2084,31 @@ Text("下一集", color = Color.White)
                     .background(Color(0xDD111111))
                     .padding(10.dp)
             ) {
+                if (!session.isLive) {
+                    val displayPos = if (isSeeking) seekPreviewMs else currentPosMs
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(formatTimeMs(displayPos), color = Color.White)
+                        Slider(
+                            value = displayPos.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(),
+                            onValueChange = {
+                                isSeeking = true
+                                seekPreviewMs = it.toLong()
+                            },
+                            onValueChangeFinished = {
+                                exoPlayer.seekTo(seekPreviewMs)
+                                currentPosMs = seekPreviewMs
+                                isSeeking = false
+                            },
+                            valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(formatTimeMs(durationMs), color = Color.White)
+                    }
+                }
           
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
