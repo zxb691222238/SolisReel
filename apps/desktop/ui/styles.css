@@ -2721,3 +2721,11 @@ html[data-theme="light"] .home-cat-pill.active {
   padding: 5px 10px !important;
   font-size: 12px !important;
 }
+
+/* ===== Player Cursor Auto-Hide & Aspect/External Polish ===== */
+#view-player.hud-hidden,
+#view-player.hud-hidden .player-viewport,
+#player-viewport.hud-hidden,
+#view-player.clean-hud .player-viewport {
+  cursor: none !important;
+}

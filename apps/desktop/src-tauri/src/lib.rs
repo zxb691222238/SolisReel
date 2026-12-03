@@ -389,6 +389,89 @@ async fn player_set_subtitle_track(state: State<'_, AppState>, sid: i64) -> Resu
 }
 
 #[tauri::command]
+async fn player_set_aspect_mode(state: State<'_, AppState>, mode: String) -> Result<String, String> {
+    state.mpv.set_aspect_mode(&mode).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_load_external_subtitle(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> Result<Option<String>, String> {
+    let picked = match path.filter(|s| !s.trim().is_empty()) {
+        Some(p) => Some(p),
+        None => pick_local_source_file(Some("subtitle".to_string())).await?,
+    };
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    state
+        .mpv
+        .add_external_subtitle(&file_path)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(file_path))
+}
+
+#[tauri::command]
+async fn open_in_external_player(
+    state: State<'_, AppState>,
+    url: String,
+    custom_path: Option<String>,
+) -> Result<String, String> {
+    let target_url = url.trim().to_string();
+    if target_url.is_empty() {
+        return Err("当前没有可外部播放的流地址".to_string());
+    }
+    let settings = state.core.store.get_settings().await;
+    let configured = custom_path
+        .unwrap_or_else(|| settings.external_player_path.clone())
+        .trim()
+        .to_string();
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !configured.is_empty() {
+        candidates.push(PathBuf::from(&configured));
+    }
+    #[cfg(windows)]
+    {
+        for p in [
+            r"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe",
+            r"C:\Program Files (x86)\DAUM\PotPlayer\PotPlayerMini.exe",
+            r"D:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe",
+            r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+            r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe",
+            r"C:\Program Files\MPC-HC\mpc-hc64.exe",
+            r"C:\Program Files\mpv\mpv.exe",
+        ] {
+            candidates.push(PathBuf::from(p));
+        }
+    }
+
+    let resolved = candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            if configured.is_empty() {
+                "未检测到本机 PotPlayer / VLC / mpv / MPC-HC，请在「设置 -> 播放设置」中指定外部播放器 .exe 路径".to_string()
+            } else {
+                format!("指定的外部播放器不存在: {configured}")
+            }
+        })?;
+
+    let _ = state.mpv.set_pause(true);
+    std::process::Command::new(&resolved)
+        .arg(&target_url)
+        .spawn()
+        .map_err(|e| format!("启动外部播放器失败: {e}"))?;
+
+    Ok(resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("外部播放器")
+        .to_string())
+}
+
+#[tauri::command]
 async fn player_set_window_mode(
     state: State<'_, AppState>,
     mode: String,
@@ -1512,6 +1595,14 @@ async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, 
                 "选择本地 JAR 爬虫包",
                 "JAR 爬虫 (*.jar)|*.jar|所有文件 (*.*)|*.*",
             ),
+            "subtitle" => (
+                "选择外挂字幕文件",
+                "字幕文件 (*.srt;*.ass;*.ssa;*.vtt;*.sub)|*.srt;*.ass;*.ssa;*.vtt;*.sub|所有文件 (*.*)|*.*",
+            ),
+            "exe" => (
+                "选择外部播放器可执行文件",
+                "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*",
+            ),
             _ => (
                 "选择本地影视或直播源文件",
                 "所有支持源文件 (*.json;*.txt;*.m3u;*.m3u8;*.js;*.py;*.jar)|*.json;*.txt;*.m3u;*.m3u8;*.js;*.py;*.jar|所有文件 (*.*)|*.*",
@@ -1737,6 +1828,9 @@ async fn report_sniffed_url(
             player_set_hwdec,
             player_set_audio_track,
             player_set_subtitle_track,
+            player_set_aspect_mode,
+            player_load_external_subtitle,
+            open_in_external_player,
             player_set_window_mode,
             player_get_telemetry,
             player_update_skip_times,

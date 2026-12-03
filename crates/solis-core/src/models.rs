@@ -247,7 +247,24 @@ pub struct AppSettings {
     /// 启动一次后记住自启的蜘蛛运行组件列表（"jvm" | "js" | "python"）
     #[serde(default)]
     pub auto_start_runtimes: Vec<String>,
-}    
+    /// 默认画面比例模式（"auto" | "fill" | "stretch" | "16:9" | "4:3" | "2.35:1"）
+    #[serde(default = "default_aspect_mode_val")]
+    pub default_aspect_mode: String,
+    /// 自定义外部播放器路径（如 PotPlayerMini64.exe / mpv.exe / vlc.exe）
+    #[serde(default)]
+    pub external_player_path: String,
+    /// 播放视频时阻止系统息屏/休眠
+    #[serde(default = "default_true_val")]
+    pub prevent_sleep: bool,
+}
+
+fn default_aspect_mode_val() -> String {
+    "auto".to_string()
+}
+
+fn default_true_val() -> bool {
+    true
+}
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -278,6 +295,9 @@ impl Default for AppSettings {
             auto_resume: true,
             player_buttons: HashMap::new(),
             auto_start_runtimes: Vec::new(),
+            default_aspect_mode: "auto".to_string(),
+            external_player_path: String::new(),
+            prevent_sleep: true,
         }
     }
 }

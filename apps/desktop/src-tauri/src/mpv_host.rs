@@ -734,7 +734,11 @@ impl MpvHost {
         inst.set_prop_flag("pause", false);
         inst.set_prop_double("volume", settings.default_volume.clamp(0.0, 200.0));
         inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));
+        Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
         inst.run_command(&["loadfile", url, "replace"])?;
+        if settings.prevent_sleep {
+            set_windows_prevent_sleep(true);
+        }
         Ok(())
     }
 
@@ -745,6 +749,7 @@ impl MpvHost {
             inst.eof_flag.store(false, Ordering::Relaxed);
             let _ = inst.run_command(&["stop"]);
         }
+        set_windows_prevent_sleep(false);
     }
 
     pub fn toggle_pause(&self) -> Result<bool> {
@@ -756,6 +761,9 @@ impl MpvHost {
         let paused = inst.get_prop_flag("pause").unwrap_or(false);
         let next = !paused;
         inst.set_prop_flag("pause", next);
+        if guard.settings.prevent_sleep {
+            set_windows_prevent_sleep(!next);
+        }
         Ok(next)
     }
 
@@ -766,6 +774,9 @@ impl MpvHost {
             .as_ref()
             .ok_or_else(|| anyhow!("libmpv 未加载"))?;
         inst.set_prop_flag("pause", paused);
+        if guard.settings.prevent_sleep {
+            set_windows_prevent_sleep(!paused);
+        }
         Ok(())
     }
 
@@ -857,6 +868,58 @@ impl MpvHost {
         } else {
             inst.set_prop_i64("sid", sid);
         }
+        Ok(())
+    }
+
+    fn apply_aspect_to_inst(inst: &RawMpvInstance, mode: &str) {
+        match mode {
+            "fill" => {
+                inst.set_prop_str("keepaspect", "yes");
+                inst.set_prop_str("video-aspect-override", "-1");
+                inst.set_prop_double("panscan", 1.0);
+            }
+            "stretch" => {
+                inst.set_prop_str("keepaspect", "no");
+                inst.set_prop_str("video-aspect-override", "-1");
+                inst.set_prop_double("panscan", 0.0);
+            }
+            "16:9" | "4:3" | "2.35:1" => {
+                inst.set_prop_str("keepaspect", "yes");
+                inst.set_prop_double("panscan", 0.0);
+                inst.set_prop_str("video-aspect-override", mode);
+            }
+            _ => {
+                inst.set_prop_str("keepaspect", "yes");
+                inst.set_prop_double("panscan", 0.0);
+                inst.set_prop_str("video-aspect-override", "-1");
+            }
+        }
+    }
+
+    pub fn set_aspect_mode(&self, mode: &str) -> Result<String> {
+        let normalized = match mode {
+            "fill" | "stretch" | "16:9" | "4:3" | "2.35:1" => mode.to_string(),
+            _ => "auto".to_string(),
+        };
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.default_aspect_mode = normalized.clone();
+        if let Some(inst) = guard.instance.as_ref() {
+            Self::apply_aspect_to_inst(inst, &normalized);
+        }
+        Ok(normalized)
+    }
+
+    pub fn add_external_subtitle(&self, path: &str) -> Result<()> {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return Err(anyhow!("字幕文件路径为空"));
+        }
+        let guard = self.inner.lock().unwrap();
+        let inst = guard
+            .instance
+            .as_ref()
+            .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        inst.run_command(&["sub-add", trimmed, "select"])?;
         Ok(())
     }
 
@@ -1194,3 +1257,24 @@ fn find_file_recursive(dir: &Path, filename: &str) -> Option<PathBuf> {
     }
     None
 }
+
+#[cfg(windows)]
+fn set_windows_prevent_sleep(prevent: bool) {
+    const ES_CONTINUOUS: u32 = 0x80000000;
+    const ES_SYSTEM_REQUIRED: u32 = 0x00000001;
+    const ES_DISPLAY_REQUIRED: u32 = 0x00000002;
+    extern "system" {
+        fn SetThreadExecutionState(es_flags: u32) -> u32;
+    }
+    let flags = if prevent {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    unsafe {
+        let _ = SetThreadExecutionState(flags);
+    }
+}
+
+#[cfg(not(windows))]
+fn set_windows_prevent_sleep(_prevent: bool) {}

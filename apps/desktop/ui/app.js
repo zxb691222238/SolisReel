@@ -2118,6 +2118,60 @@ function bindEvents() {
     setTimeout(() => $(focusId)?.focus(), 60);
   };
   $('btn-bar-sub')?.addEventListener('click', () => openDrawerAndFocus('drawer-sub-select'));
+  $('btn-load-ext-sub')?.addEventListener('click', async () => {
+    try {
+      const picked = await invoke('player_load_external_subtitle', { path: null });
+      if (picked) {
+        const name = picked.split(/[\\/]/).pop() || picked;
+        showToast(`已加载外挂字幕：${name}`, 3200);
+      }
+    } catch (err) {
+      showToast(`加载外挂字幕失败: ${err}`, 4000);
+    }
+  });
+  document.querySelectorAll('#drawer-aspect-pills [data-aspect]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const mode = btn.dataset.aspect || 'auto';
+      try {
+        const applied = await invoke('player_set_aspect_mode', { mode });
+        document.querySelectorAll('#drawer-aspect-pills [data-aspect]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.aspect === applied);
+        });
+        if ($('btn-bar-aspect')) {
+          $('btn-bar-aspect').textContent = applied === 'auto' ? '比例' : btn.textContent;
+        }
+        showToast(`画面比例已切换为：${btn.textContent}`, 2000);
+      } catch (err) {
+        showToast(`切换比例失败: ${err}`, 3000);
+      }
+    });
+  });
+  $('btn-bar-external')?.addEventListener('click', async () => {
+    const url = state.playerContext?.req?.url || '';
+    if (!url) {
+      showToast('当前没有正在播放的视频流');
+      return;
+    }
+    try {
+      const playerName = await invoke('open_in_external_player', {
+        url,
+        customPath: state.settings?.external_player_path || null,
+      });
+      showToast(`已调用外部播放器：${playerName}`, 3200);
+    } catch (err) {
+      showToast(`外部播放失败: ${err}`, 4500);
+    }
+  });
+  $('btn-pick-external-player')?.addEventListener('click', async () => {
+    try {
+      const picked = await invoke('pick_local_source_file', { kind: 'exe' });
+      if (picked && $('set-external-player')) {
+        $('set-external-player').value = picked;
+      }
+    } catch (err) {
+      showToast(`选择播放器失败: ${err}`, 3500);
+    }
+  });
   $('btn-bar-audio')?.addEventListener('click', () => openDrawerAndFocus('drawer-audio-select'));
   $('btn-bar-intro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-intro'));
   $('btn-bar-outro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-outro'));
@@ -2298,7 +2352,18 @@ function bindEvents() {
     } else if (e.code === 'ArrowLeft') {
       invoke('player_seek_relative', { delta: -10 }).catch(() => {});
     } else if (e.code === 'ArrowRight') {
-      invoke('player_seek_relative', { delta: 10 }).catch(() => {});
+      if (e.repeat) return;
+      if (!state._rightHoldTimer && !state._tempBoostActive) {
+        state._rightDownAt = Date.now();
+        state._rightHoldTimer = setTimeout(() => {
+          state._rightHoldTimer = null;
+          state._tempBoostActive = true;
+          state._prevSpeedBeforeBoost = Number(state.settings?.default_speed || 1.0);
+          invoke('player_set_speed', { speed: 2.0 }).catch(() => {});
+          if ($('btn-bar-speed')) $('btn-bar-speed').textContent = '⏩ 2.0x';
+          showToast('⏩ 2.0x 临时倍速中（松开恢复）', 1800);
+        }, 320);
+      }
     } else if (e.code === 'ArrowUp') {
       e.preventDefault();
       const v = Math.min(200, Number($('volume-slider').value) + 10);
@@ -2901,6 +2966,9 @@ interpolation_240hz: interp,
 default_volume: Number($('set-default-volume')?.value ?? base.default_volume ?? 80),
 default_speed: Number($('set-default-speed')?.value ?? base.default_speed ?? 1),
 auto_resume: $('set-auto-resume') ? Boolean($('set-auto-resume').checked) : Boolean(base.auto_resume),
+default_aspect_mode: $('set-default-aspect')?.value || base.default_aspect_mode || 'auto',
+prevent_sleep: $('set-prevent-sleep') ? Boolean($('set-prevent-sleep').checked) : (base.prevent_sleep !== false),
+external_player_path: ($('set-external-player')?.value || '').trim(),
 player_buttons: playerButtons,
 };
 const timeoutEl = $('set-search-timeout');
@@ -2929,6 +2997,12 @@ if ($('set-default-volume')) $('set-default-volume').value = String(s.default_vo
 if ($('set-default-speed')) $('set-default-speed').value = String(s.default_speed ?? 1);
 if ($('set-search-timeout')) $('set-search-timeout').value = String(s.search_timeout_secs ?? s.search_timeout_ms ?? 8000);
 if ($('set-auto-resume')) $('set-auto-resume').checked = Boolean(s.auto_resume);
+if ($('set-default-aspect')) $('set-default-aspect').value = s.default_aspect_mode || 'auto';
+if ($('set-prevent-sleep')) $('set-prevent-sleep').checked = s.prevent_sleep !== false;
+if ($('set-external-player')) $('set-external-player').value = s.external_player_path || '';
+document.querySelectorAll('#drawer-aspect-pills [data-aspect]').forEach((b) => {
+  b.classList.toggle('active', b.dataset.aspect === (s.default_aspect_mode || 'auto'));
+});
 const btns = s.player_buttons || {};
 document.querySelectorAll('[data-player-btn]').forEach((cb) => {
 const key = cb.dataset.playerBtn;
@@ -3023,7 +3097,21 @@ function initMisaPlayerControls() {
       invoke('window_toggle_fullscreen').catch(() => {});
     }
   });
-  const panels = ['volume', 'sub', 'audio', 'intro', 'outro', 'speed']; panels.forEach((name) => { const btn = $('btn-bar-' + name); if (!btn) return; btn.addEventListener('click', (e) => { const pop = $('player-popover'); if (!pop) return; e.stopImmediatePropagation(); wake(); const same = !pop.classList.contains('hidden') && pop.dataset.panel === name; pop.classList.toggle('hidden', same); pop.dataset.panel = same ? '' : name; panels.forEach((p) => { $('btn-bar-' + p)?.classList.toggle('active', !same && p === name); }); pop.querySelectorAll('[data-panel], [data-popover], [id^="popover-"]').forEach((el) => { const key = el.dataset.panel || el.dataset.popover || el.id; const match = key === name || key === 'popover-' + name || key === 'popover-panel-' + name; el.classList.toggle('hidden', same || !match); }); }, { capture: true }); }); ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); }); }
+  const panels = ['volume', 'sub', 'audio', 'aspect', 'intro', 'outro', 'speed']; panels.forEach((name) => { const btn = $('btn-bar-' + name); if (!btn) return; btn.addEventListener('click', (e) => { const pop = $('player-popover'); if (!pop) return; e.stopImmediatePropagation(); wake(); const same = !pop.classList.contains('hidden') && pop.dataset.panel === name; pop.classList.toggle('hidden', same); pop.dataset.panel = same ? '' : name; panels.forEach((p) => { $('btn-bar-' + p)?.classList.toggle('active', !same && p === name); }); pop.querySelectorAll('[data-panel], [data-popover], [id^="popover-"]').forEach((el) => { const key = el.dataset.panel || el.dataset.popover || el.id; const match = key === name || key === 'popover-' + name || key === 'popover-panel-' + name; el.classList.toggle('hidden', same || !match); }); }, { capture: true }); }); ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); });
+  window.addEventListener('keyup', (e) => {
+    if (e.code !== 'ArrowRight' || state.currentView !== 'player') return;
+    if (state._rightHoldTimer) {
+      clearTimeout(state._rightHoldTimer);
+      state._rightHoldTimer = null;
+      invoke('player_seek_relative', { delta: 10 }).catch(() => {});
+    } else if (state._tempBoostActive) {
+      state._tempBoostActive = false;
+      const restore = state._prevSpeedBeforeBoost || 1.0;
+      invoke('player_set_speed', { speed: restore }).catch(() => {});
+      if ($('btn-bar-speed')) $('btn-bar-speed').textContent = `倍速 ${restore}x`;
+    }
+  });
+}
 
 window.addEventListener('DOMContentLoaded', () => {
   const safeInit = (fn) => {
