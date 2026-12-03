@@ -905,8 +905,7 @@ label = { Text(c.typeName) }
                         }
                     }
                 }
-            }
-if (selectedTypeId != null && vodItems.isNotEmpty()) {
+            if (selectedTypeId != null && vodItems.isNotEmpty()) {
     item(span = { GridItemSpan(maxLineSpan) }) {
         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
             OutlinedButton(
@@ -946,7 +945,7 @@ if (selectedTypeId != null && vodItems.isNotEmpty()) {
             }
         }
     }
-}
+} }
         }
     }
 
@@ -2225,11 +2224,11 @@ DisposableEffect(exoPlayer, session.currentIndex, autoNext) {
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-if LaunchedEffect(isLocked, showControls) { if (isLocked && showControls) { kotlinx.coroutines.delay(3000L); showControls = false } }; Box(modifier = Modifier.fillMaxSize().pointerInput(isLocked, gesturesEnabled) { detectTapGestures(onTap = { showControls = !showControls }, onDoubleTap = { if (!isLocked && gesturesEnabled) exoPlayer.playWhenReady = !exoPlayer.playWhenReady }, onLongPress = { if (!isLocked && gesturesEnabled) { savedSpeedBeforeLongPress = speed; isLongPressSpeed = true; exoPlayer.setPlaybackSpeed(2.0f) } }, onPress = { tryAwaitRelease(); if (isLongPressSpeed) { isLongPressSpeed = false; exoPlayer.setPlaybackSpeed(savedSpeedBeforeLongPress) } }) }
+LaunchedEffect(isLocked, showControls) { if (isLocked && showControls) { kotlinx.coroutines.delay(3000L); showControls = false } }; Box(modifier = Modifier.fillMaxSize().pointerInput(isLocked, gesturesEnabled) { detectTapGestures(onTap = { showControls = !showControls }, onDoubleTap = { if (!isLocked && gesturesEnabled) exoPlayer.playWhenReady = !exoPlayer.playWhenReady }, onLongPress = { if (!isLocked && gesturesEnabled) { savedSpeedBeforeLongPress = speed; isLongPressSpeed = true; exoPlayer.setPlaybackSpeed(2.0f) } }, onPress = { tryAwaitRelease(); if (isLongPressSpeed) { isLongPressSpeed = false; exoPlayer.setPlaybackSpeed(savedSpeedBeforeLongPress) } }) }
                                                                                                                                            .pointerInput(isLocked, gesturesEnabled, session.isLive, videoBoxSize) { if (!isLocked && gesturesEnabled && !session.isLive) { var startPosMs = 0L; var dragAccumX = 0f; detectHorizontalDragGestures(onDragStart = { startPosMs = exoPlayer.currentPosition.coerceAtLeast(0L); dragAccumX = 0f }, onHorizontalDrag = { _, dragAmount -> dragAccumX += dragAmount; val w = videoBoxSize.width.coerceAtLeast(1).toFloat(); val dur = exoPlayer.duration.coerceAtLeast(0L); val deltaMs = ((dragAccumX / w) * 90_000f).toLong(); val target = (startPosMs + deltaMs).coerceIn(0L, if (dur > 0L) dur else Long.MAX_VALUE); seekTargetMs = target; val sec = target / 1000L; val durSec = dur / 1000L; gestureHint = String.format("%02d:%02d / %02d:%02d", sec / 60L, sec % 60L, durSec / 60L, durSec % 60L) }, onDragEnd = { seekTargetMs?.let { exoPlayer.seekTo(it) }; seekTargetMs = null; gestureHint = null }, onDragCancel = { seekTargetMs = null; gestureHint = null }) } }
                                                                                                                                            .pointerInput(isLocked, gesturesEnabled, videoBoxSize) { if (!isLocked && gesturesEnabled) { var isLeftSide = true; var startBrightness = 0.5f; var startVolume = 0; val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE) as? AudioManager; val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15; var dragAccumY = 0f; detectVerticalDragGestures(onDragStart = { offset -> isLeftSide = offset.x < (videoBoxSize.width / 2f); dragAccumY = 0f; val curB = activity?.window?.attributes?.screenBrightness ?: -1f; startBrightness = if (curB < 0f) 0.5f else curB; startVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0 }, onVerticalDrag = { _, dragAmount -> dragAccumY -= dragAmount; val h = videoBoxSize.height.coerceAtLeast(1).toFloat(); val ratio = dragAccumY / h; if (isLeftSide) { val nextB = (startBrightness + ratio).coerceIn(0.01f, 1.0f); activity?.window?.let { win -> val lp = win.attributes; lp.screenBrightness = nextB; win.attributes = lp }; gestureHint = "亮度 ${(nextB * 100).toInt()}%" } else { val nextV = (startVolume + (ratio * maxVol).toInt()).coerceIn(0, maxVol); audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, nextV, 0); gestureHint = "音量 ${(nextV * 100 / maxVol)}%" } }, onDragEnd = { gestureHint = null }, onDragCancel = { gestureHint = null }) } }) {}
                 if (isLongPressSpeed) { Surface(color = Color.Black.copy(alpha = 0.65f), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) { Text("▶▶ 2.0x 倍速中", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) } }; gestureHint?.let { hint -> Surface(color = Color.Black.copy(alpha = 0.7f), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), modifier = Modifier.align(Alignment.Center)) { Text(hint, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) } }; if (showControls) { IconButton(onClick = { isLocked = !isLocked }, modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) { Icon(if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen, contentDescription = if (isLocked) "解锁" else "锁屏", tint = Color.White) } }
-                (showControls && !isLocked && !resolving) {
+                if (showControls && !isLocked && !resolving) {
 Row(
 horizontalArrangement = Arrangement.spacedBy(16.dp),
 verticalAlignment = Alignment.CenterVertically
@@ -2325,8 +2324,8 @@ FilterChip(selected = showEpisodePicker, onClick = { showEpisodePicker = true },
 item {
 FilterChip(selected = isLandscape, onClick = { isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }, label = { Text(if (isLandscape) "竖屏" else "横屏") })
 }
-                }item { val ratioLabel = when (resizeModeIndex) { 1 -> "画面:裁剪"; 2 -> "画面:拉伸"; else -> "画面:适应" }; FilterChip(selected = resizeModeIndex != 0, onClick = { resizeModeIndex = (resizeModeIndex + 1) % 3; PlayerPrefs.setResizeMode(context, resizeModeIndex) }, label = { Text(ratioLabel) }) }
-                    
+                item { val ratioLabel = when (resizeModeIndex) { 1 -> "画面:裁剪"; 2 -> "画面:拉伸"; else -> "画面:适应" }; FilterChip(selected = resizeModeIndex != 0, onClick = { resizeModeIndex = (resizeModeIndex + 1) % 3; PlayerPrefs.setResizeMode(context, resizeModeIndex) }, label = { Text(ratioLabel) }) }
+                    }               
 
                 Spacer(modifier = Modifier.height(4.dp))
             }
