@@ -145,6 +145,8 @@ class AndroidSpiderBridge(private val context: Context) {
                     } else if (params.has("id")) {
                         ids.add(params.optString("id"))
                     }
+                    params.optString("vod_id").takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    params.optString("vodId").takeIf { it.isNotBlank() }?.let { ids.add(it) }
                     adapter.detail(ids)
                 }
                 "category" -> { val ext = HashMap<String, String>(); (params.optJSONObject("extend") ?: params.optJSONObject("ext"))?.let { o -> o.keys().forEach { k -> ext[k] = o.optString(k, "") } }; adapter.category(params.optString("tid", params.optString("t", "")), params.optString("pg", "1"), params.optBoolean("filter", true), ext) }
@@ -154,8 +156,8 @@ class AndroidSpiderBridge(private val context: Context) {
                     params.optString("pg", "1")
                 )
                 "play" -> adapter.play(
-                    params.optString("flag", ""),
-                    params.optString("id", ""),
+                    params.optString("flag").ifBlank { params.optString("route_name") },
+                    params.optString("id").ifBlank { params.optString("url") }.ifBlank { params.optString("episode_url") },
                     params.optJSONArray("vipFlags")?.let { arr ->
                         List(arr.length()) { i -> arr.optString(i) }
                     } ?: emptyList()
@@ -163,7 +165,8 @@ class AndroidSpiderBridge(private val context: Context) {
                 else -> throw IllegalArgumentException("Unsupported spider action: $action")
             }
 
-            result
+            val raw = result.trim()
+            if (raw.isBlank() || (!raw.startsWith("{") && !raw.startsWith("["))) "{}" else raw
         } catch (e: Exception) {
             JSONObject().put("error", formatExceptionError(e)).toString()
         }
@@ -229,7 +232,7 @@ class AndroidSpiderBridge(private val context: Context) {
                 fun category(tid: String, pg: String, filter: Boolean, extend: HashMap<String, String>): String = invokeString("categoryContent", arrayOf(String::class.java, String::class.java, Boolean::class.javaPrimitiveType!!, HashMap::class.java), arrayOf(tid, pg, filter, extend))
                 
         fun detail(ids: List<String>): String {
-            return invokeString("detailContent", arrayOf(List::class.java), arrayOf(ids))
+            return invokeString("detailContent", arrayOf(List::class.java), arrayOf(ArrayList(ids)))
         }
 
         fun search(keyword: String, quick: Boolean, pg: String): String {
@@ -257,7 +260,7 @@ class AndroidSpiderBridge(private val context: Context) {
         }
 
         private fun invokeString(name: String, paramTypes: Array<Class<*>>, args: Array<Any>): String {
-            val method = clazz.getMethod(name, *paramTypes)
+            val method = try { clazz.getMethod(name, *paramTypes) } catch (_: NoSuchMethodException) { clazz.methods.firstOrNull { it.name == name && it.parameterTypes.size == args.size } ?: throw NoSuchMethodException(name) }
             val res = method.invoke(instance, *args)
             return res?.toString() ?: JSONObject().toString()
         }
