@@ -64,6 +64,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -244,10 +245,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var initialized by remember { mutableStateOf(false) }
             var initError by remember { mutableStateOf<String?>(null) }
-            var themeName by remember { mutableStateOf("dark") }
-            var fontScale by remember { mutableFloatStateOf(1.0f) }
-            var posterColumns by remember { mutableIntStateOf(3) }
-
+val mobilePrefs = remember { getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE) }
+var themeName by remember { mutableStateOf(mobilePrefs.getString("theme_name", "dark") ?: "dark") }
+var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.4f)) }
+var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_columns", 3).coerceIn(2, 5)) }
             LaunchedEffect(Unit) {
                 try {
                     val storePath = File(filesDir, "solis_store.json").absolutePath
@@ -268,9 +269,9 @@ class MainActivity : ComponentActivity() {
                         SolisNative.call("get_settings") as? JSONObject
                     }.getOrNull()
                     if (settingsObj != null) {
-                        themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
-                        fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.4f)
-                        posterColumns = settingsObj.optInt("posterColumns", 3).coerceIn(2, 5)
+                        if (!mobilePrefs.contains("theme_name")) themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
+                        if (!mobilePrefs.contains("font_scale")) fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.4f)
+                        if (!mobilePrefs.contains("poster_columns")) posterColumns = settingsObj.optInt("posterColumns", 3).coerceIn(2, 5)
                     }
                     initialized = true
                 } catch (e: Throwable) {
@@ -314,9 +315,9 @@ class MainActivity : ComponentActivity() {
                                 themeName = themeName,
                                 fontScale = fontScale,
                                 posterColumns = posterColumns,
-                                onThemeChange = { themeName = it },
-                                onFontScaleChange = { fontScale = it.coerceIn(0.85f, 1.4f) },
-                                onPosterColumnsChange = { posterColumns = it.coerceIn(2, 5) }
+onThemeChange = { themeName = it; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putString("theme_name", it).apply() },
+onFontScaleChange = { val v = it.coerceIn(0.85f, 1.4f); fontScale = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putFloat("font_scale", v).apply() },
+onPosterColumnsChange = { val v = it.coerceIn(2, 5); posterColumns = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putInt("poster_columns", v).apply() }
                             )
                         }
                     }
@@ -647,6 +648,7 @@ fun HomeScreen(
     }
 fun loadHome(sid: String) {
 if (sid.isBlank()) return
+vodClasses = emptyList(); vodItems = emptyList(); selectedTypeId = null; homeError = null; currentPage = 1
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 scope.launch {
 loading = true
@@ -1648,50 +1650,71 @@ onSourcesUpdated()
                 )
                 Text("网盘账户", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 var selectedDriveAction by remember { mutableStateOf<Pair<String, String>?>(null) }
-                        driveAccounts.chunked(2).forEach { rowItems ->
+                        driveAccounts.forEach { (key, label) ->
+                    val configured = !driveCookiesMap[key].isNullOrBlank()
+                    Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                rowItems.forEach { (key, label) ->
-                                    val configured = !driveCookiesMap[key].isNullOrBlank()
-                                    Card(
-                                        onClick = { selectedDriveAction = key to label },
-                                        modifier = Modifier.weight(1f),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .background(
-                                                            color = if (configured) Color(0xFF4CAF50) else Color(0xFF9E9E9E),
-                                                            shape = RoundedCornerShape(50)
-                                                        )
-                                                )
-                                                Text(text = label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(if (configured) Color(0xFF4CAF50) else Color(0xFFF44336), CircleShape)
+                                )
+                                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (configured) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    SolisNative.call("save_drive_cookie", JSONObject().apply {
+                                                        put("provider", key)
+                                                        put("cookie", "")
+                                                    })
+                                                }
+                                                val updatedMap = driveCookiesMap - key
+                                                driveCookiesMap = updatedMap
+                                                AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                             }
-                                            Text(
-                                                text = if (configured) "已登录" else "未配置",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (configured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) { Text("退出", style = MaterialTheme.typography.labelMedium) }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            driveType = key
+                                            driveCookie = driveCookiesMap[key].orEmpty()
+                                            showDriveWebDialog = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) { Text("登录", style = MaterialTheme.typography.labelMedium) }
                                 }
-                                if (rowItems.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        manualDriveKey = key
+                                        manualDriveName = label
+                                        driveType = key
+                                        driveCookie = driveCookiesMap[key].orEmpty()
+                                        showManualDriveDialog = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) { Text("手动 Cookie", style = MaterialTheme.typography.labelMedium) }
                             }
                         }
-                        selectedDriveAction?.let { (key, label) ->
+                    }
+                }
+                selectedDriveAction?.let { (key, label) ->
                             val configured = !driveCookiesMap[key].isNullOrBlank()
                             AlertDialog(
                                 onDismissRequest = { selectedDriveAction = null },
@@ -2253,25 +2276,49 @@ Row(
 horizontalArrangement = Arrangement.spacedBy(16.dp),
 verticalAlignment = Alignment.CenterVertically
 ) {
-OutlinedButton(
-enabled = !session.isLive && session.episodes.size > 1 && session.currentIndex > 0,
-onClick = { onSwitchEpisode(session.currentIndex - 1) }
+val prevEnabled = !session.isLive && session.episodes.size > 1 && session.currentIndex > 0
+IconButton(
+    enabled = prevEnabled,
+    onClick = { onSwitchEpisode(session.currentIndex - 1) },
+    modifier = Modifier
+        .size(48.dp)
+        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
 ) {
-Text("上一集", color = Color.White)
+    Icon(
+        Icons.Default.SkipPrevious,
+        contentDescription = "上一集",
+        tint = if (prevEnabled) Color.White else Color.White.copy(alpha = 0.35f)
+    )
 }
-Button(
-onClick = {
-isPlaying = !isPlaying
-if (isPlaying) exoPlayer.play() else exoPlayer.pause()
-}
+IconButton(
+    onClick = {
+        isPlaying = !isPlaying
+        if (isPlaying) exoPlayer.play() else exoPlayer.pause()
+    },
+    modifier = Modifier
+        .size(56.dp)
+        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
 ) {
-Text(if (isPlaying) "暂停" else "播放")
+    Icon(
+        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+        contentDescription = if (isPlaying) "暂停" else "播放",
+        tint = Color.White,
+        modifier = Modifier.size(32.dp)
+    )
 }
-OutlinedButton(
-enabled = !session.isLive && session.episodes.size > 1 && session.currentIndex < session.episodes.lastIndex,
-onClick = { onSwitchEpisode(session.currentIndex + 1) }
+val nextEnabled = !session.isLive && session.episodes.size > 1 && session.currentIndex < session.episodes.lastIndex
+IconButton(
+    enabled = nextEnabled,
+    onClick = { onSwitchEpisode(session.currentIndex + 1) },
+    modifier = Modifier
+        .size(48.dp)
+        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
 ) {
-Text("下一集", color = Color.White)
+    Icon(
+        Icons.Default.SkipNext,
+        contentDescription = "下一集",
+        tint = if (nextEnabled) Color.White else Color.White.copy(alpha = 0.35f)
+    )
 }
 }
 }
@@ -2313,22 +2360,17 @@ Text("下一集", color = Color.White)
           
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) { spd ->
-                            FilterChip(
-                                selected = speed == spd,
-                                onClick = {
-                                    speed = spd
-                                    exoPlayer.setPlaybackSpeed(spd)
-                                },
-                                label = { Text("${spd}x") }
-                            )
-                        }
-item {
-Row(verticalAlignment = Alignment.CenterVertically) {
-Text("音量 ${loudnessPercent.roundToInt()}%", color = Color.White, style = MaterialTheme.typography.bodySmall)
-Spacer(modifier = Modifier.width(6.dp))
-Slider(value = loudnessPercent, onValueChange = { loudnessPercent = it }, valueRange = 100f..200f, modifier = Modifier.width(120.dp))
-}
+                        item {
+    val speedOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    FilterChip(
+        selected = speed != 1.0f,
+        onClick = {
+            val nextIdx = (speedOptions.indexOf(speed) + 1) % speedOptions.size
+            speed = speedOptions[nextIdx]
+            exoPlayer.setPlaybackSpeed(speed)
+        },
+        label = { Text("${speed}x") }
+    )
 }
 item {
 FilterChip(selected = skipIntroSec > 0, onClick = { skipIntroSec = if (skipIntroSec >= 90) 0 else skipIntroSec + 30 }, label = { Text("片头 ${skipIntroSec}s") })
