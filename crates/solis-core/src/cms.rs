@@ -811,9 +811,15 @@ pub async fn import_subscription_bundle(
                 .filter(|s| !s.is_empty())
         });
     let mut bundle = import_subscription_bundle_inner(client, input, custom_name).await?;
-    if let Some(group) = resolved_group {
-        for src in &mut bundle.sources {
+    let sub_prefix = (!trimmed.is_empty()).then(|| stable_id("sub", trimmed));
+    for src in &mut bundle.sources {
+        if let Some(ref group) = resolved_group {
             src.group_name = Some(group.clone());
+        }
+        if let Some(ref sub_prefix) = sub_prefix {
+            if !src.id.starts_with(sub_prefix.as_str()) {
+                src.id = format!("{}_{}", sub_prefix, src.id);
+            }
         }
     }
     Ok(bundle)
