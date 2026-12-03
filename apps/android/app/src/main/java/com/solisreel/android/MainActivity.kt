@@ -198,7 +198,8 @@ data class PlayerSession(
     val routeName: String = "",
     val episodes: List<VodEpisode> = emptyList(),
     val currentIndex: Int = 0,
-    val directUrl: String = ""
+    val directUrl: String = "",
+    val headers: Map<String, String> = emptyMap()
 )
 
 class MainActivity : ComponentActivity() {
@@ -444,7 +445,8 @@ fun SolisMainApp(
                             activePlayer = PlayerSession(
                                 title = channel.name,
                                 isLive = true,
-                                directUrl = channel.url
+                                directUrl = channel.url,
+                                headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
                             )
                         }
                     )
@@ -817,6 +819,8 @@ label = { Text(c.typeName) }
                                             JSONObject().apply {
                                                 put("sourceKey", item.sourceKey)
                                                 put("id", item.id)
+                                                put("source_id", item.sourceKey)
+                                                put("vod_id", item.id)
                                             }
                                         )
                                         detailData = parseVodDetail(res, item)
@@ -832,7 +836,7 @@ label = { Text(c.typeName) }
                     ) {
                         Column {
                             AsyncImage(
-                                model = cleanPosterUrl(item.poster),
+                                model = buildPosterRequest(context, item.poster),
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -944,7 +948,7 @@ fun LiveScreen(
 
     LaunchedEffect(Unit) {
         loading = true
-        runCatching {
+        try {
             val res = SolisNative.call("list_lives")
             val list = parseLiveSources(res)
             liveSources = list
@@ -955,12 +959,16 @@ fun LiveScreen(
                     JSONObject().apply {
                         put("key", list.first().key)
                         put("url", list.first().url)
+                        put("live_id", list.first().key)
                     }
                 )
                 channels = parseLiveChannels(chRes)
             }
-        }
+        } catch (e: Throwable) {
+            Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
         loading = false
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
@@ -982,6 +990,7 @@ fun LiveScreen(
                                         JSONObject().apply {
                                             put("key", src.key)
                                             put("url", src.url)
+                                            put("live_id", src.key)
                                         }
                                     )
                                     channels = parseLiveChannels(chRes)
@@ -1196,7 +1205,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AsyncImage(
-                                model = cleanPosterUrl(entry.poster),
+                                model = buildPosterRequest(LocalContext.current, entry.poster),
                                 contentDescription = entry.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -1825,7 +1834,7 @@ var showEpisodePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(session.directUrl, session.currentIndex, session.isLive) {
         resolving = true
-        val headerMap = mutableMapOf<String, String>()
+        val headerMap = session.headers.toMutableMap()
         val finalUrl = if (session.isLive) {
             session.directUrl
         } else {
@@ -2086,7 +2095,7 @@ private suspend fun loadVodSources(): List<VodSource> {
             if (key.isNotBlank()) {
                val type = obj.optString("source_type").ifBlank { obj.optString("type") }
                 val baseUrl = obj.optString("base_url")
-                val group = extractSourceGroup(baseUrl)
+                val group = obj.optString("group_name").trim().ifBlank { extractSourceGroup(baseUrl) }
                 add(VodSource(key = key, name = name, type = type, group = group))
             }
         }
