@@ -373,19 +373,18 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                     )
                 }
             }
-            if (initializedJars.add(jarPath)) {
-                runCatching {
-                    val initClass = classLoader.loadClass("com.github.catvod.spider.Init")
-                    runCatching {
-                        val app = context.applicationContext as? android.app.Application
-                        if (app != null) {
-                            initClass.getMethod("set", android.app.Application::class.java).invoke(null, app)
-                        }
-                    }
-                    val initTarget: Context = currentActivityRef?.get() ?: context
-                    initClass.getMethod("init", Context::class.java).invoke(null, initTarget)
-                }
-            }
+           if (!initializedJars.contains(jarPath)) {
+               runCatching {
+                   val initClass = classLoader.loadClass("com.github.catvod.spider.Init")
+                   initClass.getMethod("init", Context::class.java).invoke(null, context.applicationContext)
+                   initializedJars.add(jarPath)
+                   currentActivityRef?.get()?.let { activity ->
+                       runCatching {
+                           initClass.getMethod("setActivity", android.app.Activity::class.java).invoke(null, activity)
+                       }
+                   }
+               }
+           }
                 val className = if (api.startsWith("csp_")) {
                     "com.github.catvod.spider.${api.removePrefix("csp_")}"
                 } else {
