@@ -92,10 +92,18 @@ public class BridgeServer {
             Map<String, Object> params = req.get("params") instanceof Map
                     ? (Map<String, Object>) req.get("params")
                     : Collections.emptyMap();
+            @SuppressWarnings("unchecked")
+            Map<String, Object> driveCookies = req.get("drive_cookies") instanceof Map
+                    ? (Map<String, Object>) req.get("drive_cookies")
+                    : null;
 
             if (action.isEmpty() || api.isEmpty() || jarPath.isEmpty()) {
                 sendJson(exchange, 400, "{\"error\":\"Missing required fields: action, api, jar_path\"}");
                 return;
+            }
+
+            if (driveCookies != null && !driveCookies.isEmpty()) {
+                syncDriveCookiesToRuntime(driveCookies);
             }
 
             Spider spider = getOrCreateSpider(siteId, jarPath, api, ext);
@@ -111,6 +119,88 @@ public class BridgeServer {
                     ? root.getClass().getName() + ": " + msg
                     : root.getClass().getName();
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(full) + "\"}");
+        }
+    }
+
+    private static volatile String lastDriveCookiesSig = "";
+
+    private static void syncDriveCookiesToRuntime(Map<String, Object> rawCookies) {
+        try {
+            String quark = asString(rawCookies.get("quark")).trim();
+            String uc = asString(rawCookies.get("uc")).trim();
+            String baidu = asString(rawCookies.get("baidu")).trim();
+            String pan115 = asString(rawCookies.get("pan115")).trim();
+            String aliyun = asString(rawCookies.get("aliyun")).trim();
+            String bili = asString(rawCookies.get("bili")).trim();
+            String sig = quark + "|" + uc + "|" + baidu + "|" + pan115 + "|" + aliyun + "|" + bili;
+            if (sig.equals(lastDriveCookiesSig)) {
+                return;
+            }
+            lastDriveCookiesSig = sig;
+
+            File sdcard = android.os.Environment.getExternalStorageDirectory();
+            File tvDir = new File(sdcard, "TV");
+            File tvfanDir = new File(sdcard, "tvfan");
+            File[] dirs = {sdcard, tvDir, tvfanDir};
+            for (File d : dirs) {
+                if (!d.exists()) d.mkdirs();
+            }
+
+            if (!quark.isEmpty()) {
+                writeUtf8Quietly(new File(tvDir, "quark_cookie.txt"), quark);
+                writeUtf8Quietly(new File(tvfanDir, "quark_cookie.txt"), quark);
+                writeUtf8Quietly(new File(sdcard, "quark_cookie.txt"), quark);
+            }
+            if (!uc.isEmpty()) {
+                writeUtf8Quietly(new File(tvDir, "uc_cookie.txt"), uc);
+                writeUtf8Quietly(new File(tvfanDir, "uc_cookie.txt"), uc);
+                writeUtf8Quietly(new File(sdcard, "uc_cookie.txt"), uc);
+            }
+            if (!baidu.isEmpty()) {
+                writeUtf8Quietly(new File(tvDir, "baidu_cookie.txt"), baidu);
+                writeUtf8Quietly(new File(tvfanDir, "baidu_cookie.txt"), baidu);
+            }
+            if (!pan115.isEmpty()) {
+                writeUtf8Quietly(new File(tvDir, "115_cookie.txt"), pan115);
+                writeUtf8Quietly(new File(tvfanDir, "115_cookie.txt"), pan115);
+            }
+            if (!aliyun.isEmpty()) {
+                writeUtf8Quietly(new File(tvDir, "ali_token.txt"), aliyun);
+                writeUtf8Quietly(new File(tvfanDir, "ali_token.txt"), aliyun);
+                writeUtf8Quietly(new File(sdcard, "ali_token.txt"), aliyun);
+            }
+            if (!bili.isEmpty()) {
+                writeUtf8Quietly(new File(tvDir, "bili_cookie.txt"), bili);
+                writeUtf8Quietly(new File(tvfanDir, "bili_cookie.txt"), bili);
+            }
+
+            StringBuilder cloudTxt = new StringBuilder();
+            cloudTxt.append("ali$$$").append(aliyun).append("\n");
+            cloudTxt.append("quark$$$").append(quark).append("\n");
+            cloudTxt.append("uc$$$").append(uc).append("\n");
+            cloudTxt.append("baidu$$$").append(baidu).append("\n");
+            cloudTxt.append("115$$$").append(pan115).append("\n");
+            String cloudStr = cloudTxt.toString();
+            writeUtf8Quietly(new File(tvfanDir, "Cloud-drive.txt"), cloudStr);
+            writeUtf8Quietly(new File(tvDir, "Cloud-drive.txt"), cloudStr);
+
+            android.content.SharedPreferences.Editor ed =
+                    android.preference.PreferenceManager.getDefaultSharedPreferences(new Application()).edit();
+            if (!quark.isEmpty()) ed.putString("quark_cookie", quark);
+            if (!uc.isEmpty()) ed.putString("uc_cookie", uc);
+            if (!baidu.isEmpty()) ed.putString("baidu_cookie", baidu);
+            if (!pan115.isEmpty()) ed.putString("115_cookie", pan115);
+            if (!aliyun.isEmpty()) ed.putString("ali_token", aliyun);
+            if (!bili.isEmpty()) ed.putString("bili_cookie", bili);
+            ed.apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void writeUtf8Quietly(File file, String content) {
+        try {
+            java.nio.file.Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
         }
     }
 

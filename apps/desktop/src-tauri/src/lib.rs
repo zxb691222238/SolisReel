@@ -263,16 +263,23 @@ async fn player_play(
                         .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
                         .await;
                 }
-                if let Ok(resolved) = state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
-                    if resolved.needs_sniff && (resolved.url.starts_with("http://") || resolved.url.starts_with("https://")) {
-                        if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &resolved.url, 12).await {
-                            req.url = sniffed.url;
-                            for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
+                match state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
+                    Ok(resolved) => {
+                        if resolved.needs_sniff && (resolved.url.starts_with("http://") || resolved.url.starts_with("https://")) {
+                            if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &resolved.url, 12).await {
+                                req.url = sniffed.url;
+                                for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
+                            }
+                        } else if !resolved.url.trim().is_empty() {
+                            req.url = resolved.url;
                         }
-                    } else {
-                        req.url = resolved.url;
+                        for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); }
                     }
-                    for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); }
+                    Err(err) => {
+                        if !req.url.starts_with("http://") && !req.url.starts_with("https://") {
+                            return Err(format!("蜘蛛/网盘解析播放地址失败: {err}"));
+                        }
+                    }
                 }
             }
         }

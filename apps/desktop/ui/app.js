@@ -1005,7 +1005,20 @@ function renderPosterGrid(container, items, emptyText) {
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
       </div>
     `;
-    card.addEventListener('click', () => openVodDetail(item.source_id, item.vod_id));
+    card.addEventListener('click', () => {
+      const vid = String(item.vod_id || '').trim();
+      const vname = String(item.vod_name || '').trim();
+      if (/^msearch:/i.test(vid) || vid === 'no_data') {
+        if (vname) {
+          const input = $('home-search-input');
+          if (input) input.value = vname;
+          showToast(`豆瓣推荐项，正在全网聚合搜索《${vname}》...`, 2200);
+          runGlobalSearch(vname);
+        }
+        return;
+      }
+      openVodDetail(item.source_id, item.vod_id, item);
+    });
     container.appendChild(card);
   });
 }
@@ -1292,9 +1305,14 @@ function parsePersonTokens(raw) {
     .slice(0, 10);
 }
 
-async function openVodDetail(sourceId, vodId) {
+async function openVodDetail(sourceId, vodId, fallbackItem = null) {
   try {
     const detail = await invoke('cms_detail', { sourceId, vodId });
+    if (fallbackItem) {
+      if (!detail.vod_name) detail.vod_name = fallbackItem.vod_name || '';
+      if (!detail.vod_pic) detail.vod_pic = fallbackItem.vod_pic || '';
+      if (!detail.vod_remarks) detail.vod_remarks = fallbackItem.vod_remarks || '';
+    }
     state.detail = detail;
     state.detailRouteIdx = 0;
     state.detailEpReverse = false;
