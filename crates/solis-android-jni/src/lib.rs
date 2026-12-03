@@ -413,7 +413,7 @@ Ok(serde_json::to_value(bundle)?)
         }
 
         "live_fetch_channels" => {
-            let live_id = opt_str(&payload, "live_id").or_else(|| opt_str(&payload, "id")).or_else(|| opt_str(&payload, "key")).or_else(|| opt_str(&payload, "liveId")); let url = opt_str(&payload, "url"); let lives = core.store.list_lives().await; let live = if let Some(ref id) = live_id { lives.iter().find(|l| l.id == *id).cloned() } else { None }.or_else(|| url.as_ref().and_then(|u| lives.iter().find(|l| l.url == *u).cloned())).or_else(|| url.as_ref().map(|u| solis_core::models::LiveSource { id: live_id.clone().unwrap_or_default(), name: opt_str(&payload, "name").unwrap_or_else(|| "temp".to_string()), url: u.clone(), ua: opt_str(&payload, "ua"), enabled: true })).ok_or_else(|| anyhow!("live source not found: {}", live_id.as_deref().unwrap_or("")))?;
+            let live_id = opt_str(&payload, "live_id").or_else(|| opt_str(&payload, "id")).or_else(|| opt_str(&payload, "key")).or_else(|| opt_str(&payload, "liveId")); let url = opt_str(&payload, "url"); let lives = core.store.list_lives().await; let live = if let Some(ref id) = live_id { lives.iter().find(|l| l.id == *id).cloned() } else { None }.or_else(|| url.as_ref().and_then(|u| lives.iter().find(|l| l.url == *u).cloned())).or_else(|| url.as_ref().map(|u| solis_core::models::LiveSource { id: live_id.unwrap_or_default().to_string(), name: opt_str(&payload, "name").unwrap_or("临时直播源").to_string(), url: u.to_string(), ua: opt_str(&payload, "ua"), enabled: true })).ok_or_else(|| anyhow!("live source not found: {}", live_id.as_deref().unwrap_or("")))?;
             let channels = cms::fetch_live_channels(&core.client, &live).await?;
             Ok(serde_json::to_value(channels)?)
         }
