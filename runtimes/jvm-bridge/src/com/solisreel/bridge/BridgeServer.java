@@ -872,11 +872,201 @@ public class BridgeServer {
                 String id = asString(params.get("id"));
                 List<String> vipFlags = asStringList(params.get("vipFlags"));
                 skipDriveLoginGuard(spider, flag);
-                return spider.playerContent(flag, id, vipFlags);
+                String rawPlay = spider.playerContent(flag, id, vipFlags);
+                return maybeFallbackQuarkDirectPlay(rawPlay, flag, id);
             }
             default:
                 throw new IllegalArgumentException("Unsupported action: " + action);
         }
+    }
+
+    private static boolean isLocalPortOpen(int port) {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new InetSocketAddress("127.0.0.1", port), 150);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String maybeFallbackQuarkDirectPlay(String rawPlay, String flag, String id) {
+        try {
+            if (lastQuarkCookie == null || lastQuarkCookie.isEmpty()) {
+                return rawPlay;
+            }
+            JsonObject playObj = tryParseJsonObject(rawPlay);
+            String curUrl = playObj != null && playObj.has("url") && !playObj.get("url").isJsonNull()
+                    ? playObj.get("url").getAsString().trim()
+                    : "";
+            boolean dead6677 = curUrl.startsWith("http://127.0.0.1:6677/");
+            boolean emptyUrl = curUrl.isEmpty();
+            if (!dead6677 && !emptyUrl) {
+                return rawPlay;
+            }
+            JsonObject idObj = tryParseJsonObject(id);
+            if (idObj == null) {
+                return rawPlay;
+            }
+            String sId = idObj.has("sId") ? idObj.get("sId").getAsString() : "";
+            String sToken = idObj.has("sToken") ? idObj.get("sToken").getAsString() : "";
+            String fid = idObj.has("fid") ? idObj.get("fid").getAsString() : "";
+            String shareFidToken = idObj.has("share_fid_token") ? idObj.get("share_fid_token").getAsString() : "";
+            if (sId.isEmpty() || sToken.isEmpty() || fid.isEmpty() || shareFidToken.isEmpty()) {
+                return rawPlay;
+            }
+            String directUrl = resolveQuarkShareDirectUrl(sId, sToken, fid, shareFidToken, lastQuarkCookie);
+            if (directUrl == null || directUrl.isEmpty()) {
+                return rawPlay;
+            }
+            JsonObject out = playObj != null ? playObj.deepCopy() : new JsonObject();
+            out.addProperty("parse", 0);
+            out.addProperty("jx", 0);
+            out.addProperty("url", directUrl);
+            JsonObject hdr = new JsonObject();
+            hdr.addProperty("Cookie", lastQuarkCookie);
+            hdr.addProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch");
+            hdr.addProperty("Referer", "https://pan.quark.cn/");
+            out.add("header", hdr);
+            System.err.println("[QuarkDirect] Resolved direct 4K stream URL len=" + directUrl.length() + " for flag=" + flag);
+            return out.toString();
+        } catch (Throwable t) {
+            System.err.println("[QuarkDirect] fallback error: " + t.getMessage());
+            return rawPlay;
+        }
+    }
+
+    private static String quarkHttpJson(String method, String urlStr, String cookie, String jsonBody) throws IOException {
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(15000);
+        conn.setRequestProperty("Cookie", cookie);
+        conn.setRequestProperty("Referer", "https://pan.quark.cn/");
+        conn.setRequestProperty("Origin", "https://pan.quark.cn");
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch");
+        if (jsonBody != null) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        InputStream is = conn.getResponseCode() < 400 ? conn.getInputStream() : conn.getErrorStream();
+        return is != null ? readAll(is) : "";
+    }
+
+    private static String resolveQuarkShareDirectUrl(
+            String pwdId,
+            String stoken,
+            String fid,
+            String shareFidToken,
+            String cookie
+    ) throws Exception {
+        // 1) Save shared file to root (pdir_fid = "0")
+        JsonObject saveReq = new JsonObject();
+        saveReq.addProperty("pwd_id", pwdId);
+        saveReq.addProperty("stoken", stoken);
+        JsonArray fidList = new JsonArray();
+        fidList.add(fid);
+        saveReq.add("fid_list", fidList);
+        JsonArray tokList = new JsonArray();
+        tokList.add(shareFidToken);
+        saveReq.add("fid_token_list", tokList);
+        saveReq.addProperty("to_pdir_fid", "0");
+
+        String saveRaw = quarkHttpJson(
+                "POST",
+                "https://drive-pc.quark.cn/1/clouddrive/share/sharepage/save?pr=ucpro&fr=pc&uc_param_str=",
+                cookie,
+                saveReq.toString()
+        );
+        JsonObject saveObj = tryParseJsonObject(saveRaw);
+        if (saveObj == null || !saveObj.has("data") || !saveObj.get("data").isJsonObject()) {
+            System.err.println("[QuarkDirect] save failed: " + (saveRaw.length() > 240 ? saveRaw.substring(0, 240) : saveRaw));
+            return null;
+        }
+        String taskId = saveObj.getAsJsonObject("data").has("task_id")
+                ? saveObj.getAsJsonObject("data").get("task_id").getAsString()
+                : "";
+        if (taskId.isEmpty()) {
+            return null;
+        }
+
+        // 2) Poll save task for saved fid
+        String savedFid = "";
+        for (int i = 0; i < 12; i++) {
+            String taskRaw = quarkHttpJson(
+                    "GET",
+                    "https://drive-pc.quark.cn/1/clouddrive/task?pr=ucpro&fr=pc&uc_param_str=&task_id=" + taskId + "&retry_index=" + i,
+                    cookie,
+                    null
+            );
+            JsonObject taskObj = tryParseJsonObject(taskRaw);
+            if (taskObj != null && taskObj.has("data") && taskObj.get("data").isJsonObject()) {
+                JsonObject td = taskObj.getAsJsonObject("data");
+                int st = td.has("status") ? td.get("status").getAsInt() : 0;
+                if (st == 2 && td.has("save_as") && td.get("save_as").isJsonObject()) {
+                    JsonObject sa = td.getAsJsonObject("save_as");
+                    if (sa.has("save_as_top_fids") && sa.get("save_as_top_fids").isJsonArray()
+                            && sa.getAsJsonArray("save_as_top_fids").size() > 0) {
+                        savedFid = sa.getAsJsonArray("save_as_top_fids").get(0).getAsString();
+                        break;
+                    }
+                }
+            }
+            Thread.sleep(250);
+        }
+        if (savedFid.isEmpty()) {
+            System.err.println("[QuarkDirect] poll task timed out for taskId=" + taskId);
+            return null;
+        }
+
+        // 3) Request direct download URL for savedFid
+        JsonObject dlReq = new JsonObject();
+        JsonArray fids = new JsonArray();
+        fids.add(savedFid);
+        dlReq.add("fids", fids);
+        String dlRaw = quarkHttpJson(
+                "POST",
+                "https://drive-pc.quark.cn/1/clouddrive/file/download?pr=ucpro&fr=pc&uc_param_str=",
+                cookie,
+                dlReq.toString()
+        );
+        JsonObject dlObj = tryParseJsonObject(dlRaw);
+        String directUrl = "";
+        if (dlObj != null && dlObj.has("data") && dlObj.get("data").isJsonArray()
+                && dlObj.getAsJsonArray("data").size() > 0) {
+            JsonObject item = dlObj.getAsJsonArray("data").get(0).getAsJsonObject();
+            if (item.has("download_url") && !item.get("download_url").isJsonNull()) {
+                directUrl = item.get("download_url").getAsString();
+            }
+        }
+
+        if (directUrl.isEmpty()) {
+            System.err.println("[QuarkDirect] download failed: " + (dlRaw.length() > 240 ? dlRaw.substring(0, 240) : dlRaw));
+        }
+        final String cleanupFid = savedFid;
+        final String cleanupCookie = cookie;
+        new Thread(() -> {
+            try {
+                Thread.sleep(15000);
+                JsonObject delReq = new JsonObject();
+                delReq.addProperty("action_type", 2);
+                JsonArray fl = new JsonArray();
+                fl.add(cleanupFid);
+                delReq.add("filelist", fl);
+                delReq.add("exclude_fids", new JsonArray());
+                quarkHttpJson(
+                        "POST",
+                        "https://drive-pc.quark.cn/1/clouddrive/file/delete?pr=ucpro&fr=pc&uc_param_str=",
+                        cleanupCookie,
+                        delReq.toString()
+                );
+            } catch (Throwable ignored) {
+            }
+        }, "quark-tmp-cleanup").start();
+
+        return directUrl;
     }
 
     private static void skipDriveLoginGuard(Spider spider, String flag) {

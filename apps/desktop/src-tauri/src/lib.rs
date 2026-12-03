@@ -984,32 +984,75 @@ async fn cms_search(
 ) -> Result<SearchResponse, String> {
     let sources = state.core.store.list_sources().await;
     let settings = state.core.store.get_settings().await;
+    let per_source_timeout = settings.search_timeout_secs.clamp(2, 10);
+
     let mut res = cms::search_concurrent(
         &state.core.client,
         &sources,
         &keyword,
-        settings.search_timeout_secs,
+        per_source_timeout,
     )
     .await;
-    for src in sources.iter().filter(|s| s.enabled && s.searchable && s.is_spider()) {
-        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
-            if state
-                .runtime_host
-                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
-                .await
-                .is_ok()
+
+    // 仅并发搜索健康度最高的最多 24 个可搜索蜘蛛源（排除配置/豆瓣/推送类源），并加 12 秒总超时封顶
+    let mut spider_candidates: Vec<SourceSite> = cms::sort_sources_by_health(&sources)
+        .into_iter()
+        .filter(|s| {
+            if !s.enabled || !s.searchable || !s.is_spider() {
+                return false;
+            }
+            let api_lower = s.api.to_lowercase();
+            let id_lower = s.id.to_lowercase();
+            if api_lower.contains("douban")
+                || api_lower.contains("mydrive")
+                || api_lower.contains("panconfig")
+                || api_lower.contains("push")
+                || id_lower == "push_agent"
             {
-                let (s_items, s_health) = state
-                    .core
-                    .spider
-                    .search_single(src, &keyword, settings.search_timeout_secs)
+                return false;
+            }
+            true
+        })
+        .take(24)
+        .collect();
+
+    // 按运行组件先做一次轻量去重确保对应 Bridge 已启动
+    let mut started_kinds = std::collections::HashSet::new();
+    for src in &spider_candidates {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            if started_kinds.insert(kind) {
+                let _ = state
+                    .runtime_host
+                    .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
                     .await;
+            }
+        }
+    }
+
+    if !spider_candidates.is_empty() {
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        let mut join_set = tokio::task::JoinSet::new();
+        for src in spider_candidates.drain(..) {
+            let sem_clone = sem.clone();
+            let spider_mgr = state.core.spider.clone();
+            let kw = keyword.clone();
+            join_set.spawn(async move {
+                let _permit = sem_clone.acquire_owned().await.ok();
+                spider_mgr.search_single(&src, &kw, per_source_timeout).await
+            });
+        }
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
+        while let Ok(Some(joined)) = tokio::time::timeout_at(deadline, join_set.join_next()).await {
+            if let Ok((s_items, s_health)) = joined {
                 res.items.extend(s_items);
                 res.sources.push(s_health);
             }
         }
+        join_set.abort_all();
     }
-    res.items.sort_by_key(|item| item.latency_ms);  
+
+    res.items.sort_by_key(|item| item.latency_ms);
     let metrics: Vec<(String, u64, bool)> = res
         .sources
         .iter()

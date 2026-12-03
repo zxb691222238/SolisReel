@@ -54,7 +54,7 @@ const state = {
   drawerOpen: false,
   hudHideTimer: null,
   hudLastMoveAt: 0,
-  pickerGroup: '全部',
+  pickerGroup: localStorage.getItem('solisreel.lastPickerGroup') || '全部',
   pickerSearch: '',
   pickerOnlyOk: false,
   pickerKbIndex: -1,
@@ -480,6 +480,10 @@ function renderSitePickerModal() {
     `;
     card.addEventListener('click', async () => {
       $('home-source-select').value = s.id;
+      try {
+        localStorage.setItem('solisreel.lastHomeSourceId', s.id);
+        localStorage.setItem('solisreel.lastPickerGroup', state.pickerGroup || '全部');
+      } catch (_) {}
       state.homeCategoryId = '';
       updateHomeSiteTrigger(enabledSources);
       closeSitePickerModal();
@@ -784,8 +788,11 @@ async function refreshSources() {
       opt.textContent = `${s.name} (${s.avg_latency_ms}ms)`;
       select.appendChild(opt);
     });
+    const savedHomeId = (() => { try { return localStorage.getItem('solisreel.lastHomeSourceId') || ''; } catch (_) { return ''; } })();
     if (prevSelected && enabledSources.some((s) => s.id === prevSelected)) {
       select.value = prevSelected;
+    } else if (savedHomeId && enabledSources.some((s) => s.id === savedHomeId)) {
+      select.value = savedHomeId;
     } else {
       const preferred =
         enabledSources.find((s) => s.source_type === 'maccms_v10' || s.source_type === 'maccms_xml' || s.source_type === 'maccms' || s.source_type === 'tvbox_t4')
@@ -1956,6 +1963,7 @@ function bindEvents() {
 
   $('btn-hero-sources')?.addEventListener('click', () => switchView('settings'));
   $('home-source-select').addEventListener('change', () => {
+    try { localStorage.setItem('solisreel.lastHomeSourceId', $('home-source-select').value || ''); } catch (_) {}
     updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
     loadHomeGrid();
   });
@@ -1995,6 +2003,10 @@ function bindEvents() {
       if (!target) return;
       e.preventDefault();
       $('home-source-select').value = target.id;
+      try {
+        localStorage.setItem('solisreel.lastHomeSourceId', target.id);
+        localStorage.setItem('solisreel.lastPickerGroup', state.pickerGroup || '全部');
+      } catch (_) {}
       state.homeCategoryId = '';
       updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
       closeSitePickerModal();
