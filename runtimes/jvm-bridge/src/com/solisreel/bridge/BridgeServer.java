@@ -314,52 +314,55 @@ public class BridgeServer {
             File filesTvDir = new File(filesDir, "TV");
             File tvfanDir = new File(sdcard, "tvfan");
             File tvboxDir = new File(sdcard, "TVBox");
-            File[] dirs = {sdcard, tvDir, filesTvDir, tvfanDir, tvboxDir};
+            File filesTvboxDir = new File(filesDir, "TVBox");
+            File[] dirs = {sdcard, tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir};
             for (File d : dirs) {
                 if (!d.exists()) d.mkdirs();
             }
 
-            // 1) Wex 文件通道 (裸 cookie)
+            // 1) Wex / TVBox(潇洒/Easy/肥猫) 文件通道 (裸 cookie)
             if (!quark.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
                     writeUtf8Quietly(new File(d, ".quarkcookie"), quark);
                     writeUtf8Quietly(new File(d, "quark_cookie.txt"), quark);
                 }
             }
             if (!uc.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
                     writeUtf8Quietly(new File(d, ".ucpancookie"), uc);
                     writeUtf8Quietly(new File(d, "uc_cookie.txt"), uc);
                 }
             }
             if (!baidu.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
                     writeUtf8Quietly(new File(d, ".baiducookie"), baidu);
                     writeUtf8Quietly(new File(d, "baidu_cookie.txt"), baidu);
                     writeUtf8Quietly(new File(d, "baidu.txt"), baidu);
                 }
             }
             if (!pan115.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir}) {
                     writeUtf8Quietly(new File(d, ".115cookie"), pan115);
                     writeUtf8Quietly(new File(d, "115_cookie.txt"), pan115);
+                    writeUtf8Quietly(new File(d, "115.txt"), pan115);
                 }
-                writeUtf8Quietly(new File(tvboxDir, "115.txt"), pan115);
             }
             if (!aliyun.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
                     writeUtf8Quietly(new File(d, "ali_token.txt"), aliyun);
+                    writeUtf8Quietly(new File(d, ".alitoken"), aliyun);
                 }
             }
             if (!bili.isEmpty()) {
-                writeUtf8Quietly(new File(tvboxDir, "bili_cookie.txt"), bili);
-                writeUtf8Quietly(new File(tvDir, "bili_cookie.txt"), bili);
-                writeUtf8Quietly(new File(tvfanDir, "bili_cookie.txt"), bili);
+                for (File d : new File[]{tvboxDir, filesTvboxDir, tvDir, tvfanDir}) {
+                    writeUtf8Quietly(new File(d, "bili_cookie.txt"), bili);
+                }
             }
             if (!xunlei.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvboxDir}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvboxDir, filesTvboxDir}) {
                     writeUtf8Quietly(new File(d, ".xunleicookie"), xunlei);
                     writeUtf8Quietly(new File(d, "xunlei_token.txt"), xunlei);
+                    writeUtf8Quietly(new File(d, "xunlei.txt"), xunlei);
                 }
             }
 

@@ -224,28 +224,36 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 val tvfanDir = File(root, "tvfan")
                 val tvboxDir = File(root, "TVBox")
                 if (quark.isNotEmpty()) {
-                    writeQuiet(tvDir, ".quarkcookie", quark)
-                    writeQuiet(tvDir, "quark_cookie.txt", quark)
-                    writeQuiet(tvfanDir, "quark_cookie.txt", quark)
+                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                        writeQuiet(d, ".quarkcookie", quark)
+                        writeQuiet(d, "quark_cookie.txt", quark)
+                    }
                 }
                 if (uc.isNotEmpty()) {
-                    writeQuiet(tvDir, ".ucpancookie", uc)
-                    writeQuiet(tvDir, "uc_cookie.txt", uc)
-                    writeQuiet(tvfanDir, "uc_cookie.txt", uc)
+                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                        writeQuiet(d, ".ucpancookie", uc)
+                        writeQuiet(d, "uc_cookie.txt", uc)
+                    }
                 }
                 if (baidu.isNotEmpty()) {
-                    writeQuiet(tvDir, ".baiducookie", baidu)
-                    writeQuiet(tvDir, "baidu_cookie.txt", baidu)
-                    writeQuiet(tvDir, "baidu.txt", baidu)
+                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                        writeQuiet(d, ".baiducookie", baidu)
+                        writeQuiet(d, "baidu_cookie.txt", baidu)
+                        writeQuiet(d, "baidu.txt", baidu)
+                    }
                 }
                 if (pan115.isNotEmpty()) {
-                    writeQuiet(tvDir, ".115cookie", pan115)
-                    writeQuiet(tvDir, "115_cookie.txt", pan115)
-                    writeQuiet(tvboxDir, "115.txt", pan115)
+                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                        writeQuiet(d, ".115cookie", pan115)
+                        writeQuiet(d, "115_cookie.txt", pan115)
+                        writeQuiet(d, "115.txt", pan115)
+                    }
                 }
                 if (aliyun.isNotEmpty()) {
-                    writeQuiet(tvDir, "ali_token.txt", aliyun)
-                    writeQuiet(tvfanDir, "ali_token.txt", aliyun)
+                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                        writeQuiet(d, "ali_token.txt", aliyun)
+                        writeQuiet(d, ".alitoken", aliyun)
+                    }
                 }
                 if (bili.isNotEmpty()) {
                     writeQuiet(tvboxDir, "bili_cookie.txt", bili)
