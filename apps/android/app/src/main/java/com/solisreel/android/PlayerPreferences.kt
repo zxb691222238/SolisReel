@@ -15,7 +15,7 @@ data class FavoriteVod(
     val savedAt: Long
 )
 
-data class LocalHistoryItem(val vodId: String, val sourceKey: String, val title: String, val poster: String, val routeName: String, val episodeName: String, val episodeUrl: String, val watchedAt: Long)
+data class LocalHistoryItem(val vodId: String, val sourceKey: String, val title: String, val poster: String, val routeName: String, val episodeName: String, val episodeUrl: String, val watchedAt: Long, val positionMs: Long = 0L, val durationMs: Long = 0L)
 
 object PlayerPrefs {
     private const val PREFS_NAME = "solis_mobile_prefs"
@@ -156,7 +156,9 @@ object PlayerPrefs {
                             routeName = obj.optString("routeName"),
                             episodeName = obj.optString("episodeName"),
                             episodeUrl = obj.optString("episodeUrl"),
-                            watchedAt = obj.optLong("watchedAt", 0L)
+                            watchedAt = obj.optLong("watchedAt", 0L),
+                            positionMs = obj.optLong("positionMs", 0L),
+                            durationMs = obj.optLong("durationMs", 0L)
                         )
                     )
                 }
@@ -166,8 +168,11 @@ object PlayerPrefs {
     }
 
     fun recordWatchHistory(ctx: Context, item: LocalHistoryItem) {
+        val current = listWatchHistory(ctx)
+        val existingMatch = current.firstOrNull { it.sourceKey == item.sourceKey && it.vodId == item.vodId }
+        val normalizedItem = if (item.poster.isBlank() && existingMatch != null && existingMatch.poster.isNotBlank()) item.copy(poster = existingMatch.poster) else item
         val updated = ArrayList<LocalHistoryItem>(MAX_WATCH_HISTORY)
-        updated.add(item)
+        updated.add(normalizedItem)
         listWatchHistory(ctx).forEach { existing ->
             if (updated.size >= MAX_WATCH_HISTORY) return@forEach
             if (!(existing.sourceKey == item.sourceKey && existing.vodId == item.vodId)) {
@@ -185,6 +190,8 @@ object PlayerPrefs {
                     put("routeName", entry.routeName)
                     put("episodeName", entry.episodeName)
                     put("episodeUrl", entry.episodeUrl)
+                    put("positionMs", entry.positionMs)
+                    put("durationMs", entry.durationMs)
                     put("watchedAt", entry.watchedAt)
                 }
             )
@@ -192,6 +199,21 @@ object PlayerPrefs {
         prefs(ctx).edit().putString(KEY_WATCH_HISTORY, array.toString()).apply()
     }
 
+    fun updateWatchProgress(ctx: Context, sourceKey: String, vodId: String, positionMs: Long, durationMs: Long) {
+        val current = listWatchHistory(ctx)
+        val index = current.indexOfFirst { it.sourceKey == sourceKey && it.vodId == vodId }
+        if (index < 0) return
+        val updated = current.toMutableList()
+        updated[index] = updated[index].copy(positionMs = positionMs.coerceAtLeast(0L), durationMs = durationMs.coerceAtLeast(0L), watchedAt = System.currentTimeMillis())
+        val array = JSONArray()
+        updated.forEach { entry ->
+            array.put(JSONObject().apply {
+                put("vodId", entry.vodId); put("sourceKey", entry.sourceKey); put("title", entry.title); put("poster", entry.poster); put("routeName", entry.routeName)
+                put("episodeName", entry.episodeName); put("episodeUrl", entry.episodeUrl); put("positionMs", entry.positionMs); put("durationMs", entry.durationMs); put("watchedAt", entry.watchedAt)
+                })
+        }
+        prefs(ctx).edit().putString(KEY_WATCH_HISTORY, array.toString()).apply()
+    }
     fun clearWatchHistory(ctx: Context) {
         prefs(ctx).edit().remove(KEY_WATCH_HISTORY).apply()
     }
