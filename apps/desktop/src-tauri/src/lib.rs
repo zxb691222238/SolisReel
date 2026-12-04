@@ -1012,15 +1012,20 @@ async fn cms_search(
     state: State<'_, AppState>,
     keyword: String,
     source_id: Option<String>,
+    group_name: Option<String>,
 ) -> Result<SearchResponse, String> {
     let sources = state.core.store.list_sources().await;
     let settings = state.core.store.get_settings().await;
-    let per_source_timeout = settings.search_timeout_secs.clamp(2, 10);
+    let per_source_timeout = settings.search_timeout_secs.clamp(2, 8);
 
-    let scoped_sources: Vec<SourceSite> = match source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(sid) => sources.into_iter().filter(|s| s.id == sid).collect(),
-        None => sources,
-    };
+    let scoped_sources: Vec<SourceSite> =
+        if let Some(sid) = source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            sources.into_iter().filter(|s| s.id == sid).collect()
+        } else if let Some(grp) = group_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            sources.into_iter().filter(|s| s.group_name.as_deref() == Some(grp)).collect()
+        } else {
+            sources
+        };
 
     if scoped_sources.is_empty() {
         return Ok(SearchResponse {
@@ -1042,7 +1047,8 @@ async fn cms_search(
     let mut spider_candidates: Vec<SourceSite> = if single_mode {
         scoped_sources.into_iter().filter(|s| s.is_spider()).collect()
     } else {
-        cms::sort_sources_by_health(&scoped_sources)
+        let is_group_scoped = group_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_some();
+        let filtered = cms::sort_sources_by_health(&scoped_sources)
             .into_iter()
             .filter(|s| {
                 if !s.enabled || !s.searchable || !s.is_spider() {
@@ -1050,18 +1056,29 @@ async fn cms_search(
                 }
                 let api_lower = s.api.to_lowercase();
                 let id_lower = s.id.to_lowercase();
+                let name = s.name.as_str();
                 if api_lower.contains("douban")
                     || api_lower.contains("mydrive")
                     || api_lower.contains("panconfig")
+                    || api_lower.contains("fishconfig")
+                    || api_lower == "csp_config"
                     || api_lower.contains("push")
                     || id_lower == "push_agent"
+                    || name.contains("配置")
+                    || name.contains("设置")
+                    || name.contains("云盘") && name.contains("配置")
+                    || name.contains("听书")
+                    || name.contains("直播")
                 {
                     return false;
                 }
                 true
-            })
-            .take(24)
-            .collect()
+            });
+        if is_group_scoped {
+            filtered.collect()
+        } else {
+            filtered.take(24).collect()
+        }
     };
 
     let mut started_kinds = std::collections::HashSet::new();
@@ -1077,7 +1094,7 @@ async fn cms_search(
     }
 
     if !spider_candidates.is_empty() {
-        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(12));
         let mut join_set = tokio::task::JoinSet::new();
         for src in spider_candidates.drain(..) {
             let sem_clone = sem.clone();

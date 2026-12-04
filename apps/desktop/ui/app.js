@@ -1319,39 +1319,30 @@ async function runGlobalSearch(rawInput) {
   }
 
   switchView('search');
-  let activeSourceId = $('home-source-select')?.value || state.homeResolvedSourceId || '';
-  let activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
-  const isNonSearchableSite = (s) =>
-    !s || !s.searchable || /Douban|MyDrive|PanConfig|Wexconfig|CloudConfig|FishConfig|^csp_Config$|Push/i.test(String(s.api || ''));
-  if (activeSrcObj && isNonSearchableSite(activeSrcObj)) {
-    const sameGroup = state.sources.find(
-      (s) => s.enabled && s.group_name === activeSrcObj.group_name && !isNonSearchableSite(s),
-    );
-    if (sameGroup) {
-      activeSrcObj = sameGroup;
-      activeSourceId = sameGroup.id;
-    }
-  }
-  const scopeLabel = activeSrcObj ? `「${activeSrcObj.name}」` : '当前源';
-  $('search-results-grid').innerHTML = `<div class="empty-state">正在${scopeLabel}中搜索「${escapeHtml(q)}」...</div>`;
+  const activeSourceId = $('home-source-select')?.value || state.homeResolvedSourceId || '';
+  const activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
+  const activeGroup = (activeSrcObj?.group_name || (state.pickerGroup && state.pickerGroup !== '全部' ? state.pickerGroup : '')).trim();
+  const scopeLabel = activeGroup ? `「${activeGroup}」全部线路` : '当前源';
+  $('search-results-grid').innerHTML = `<div class="empty-state">正在${scopeLabel}中并发搜索「${escapeHtml(q)}」...</div>`;
   $('search-health-pills').innerHTML = '';
   try {
     const res = await invoke('cms_search', {
       keyword: q,
-      sourceId: activeSourceId || null,
+      sourceId: null,
+      groupName: activeGroup || null,
     });
     res.sources.forEach((s) => {
       const pill = document.createElement('span');
       pill.className = `health-pill ${s.ok ? 'ok' : 'fail'}`;
       pill.textContent = s.ok
         ? `${s.source_name}: ${s.count}条 (${s.latency_ms}ms)`
-        : `${s.source_name}: 搜索失败`;
+        : `${s.source_name}: 失败`;
       $('search-health-pills').appendChild(pill);
     });
     renderPosterGrid(
       $('search-results-grid'),
       res.items,
-      `在${scopeLabel}中未找到与「${q}」匹配的影视，可在首页切换其他线路后再搜。`,
+      `在${scopeLabel}中未找到与「${q}」匹配的影视，可切换其他订阅源后再搜。`,
     );
     await refreshSources();
   } catch (err) {
