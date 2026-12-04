@@ -1831,11 +1831,15 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         }
 
         Text("全局字体缩放: ${"%.2f".format(fontScale)}x")
-        Slider(
-            value = fontScale,
-            onValueChange = { onFontScaleChange(it) },
-            valueRange = 0.85f..1.4f
-        )
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f).forEach { scale ->
+                    FilterChip(
+                        selected = kotlin.math.abs(fontScale - scale) < 0.01f,
+                        onClick = { onFontScaleChange(scale) },
+                        label = { Text("${"%.2f".format(scale)}x") }
+                    )
+                }
+            }
 
         Text("封面网格列数: $posterColumns 列")
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2488,6 +2492,7 @@ fun Media3PlayerOverlay(
             }
         }
     }
+    LaunchedEffect(speed) { exoPlayer.setPlaybackSpeed(speed) }
     LaunchedEffect(session.vodId, session.currentIndex) { if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.recordWatchHistory(context, LocalHistoryItem(vodId = session.vodId, sourceKey = session.sourceKey, title = session.title, poster = "", routeName = session.routeName, episodeName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(), episodeUrl = session.directUrl, watchedAt = System.currentTimeMillis())) } }
     
     LaunchedEffect(isFullscreen) {
@@ -2570,6 +2575,7 @@ fun Media3PlayerOverlay(
                 }
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) { exoPlayer.setPlaybackSpeed(speed) }
                 if (playbackState == Player.STATE_ENDED) {
                     if (sleepMinutes == -1) {
                         sleepMinutes = 0
@@ -3066,6 +3072,7 @@ fun Media3PlayerOverlay(
                                                 onClick = {
                                                     speed = sp
                                                     exoPlayer.setPlaybackSpeed(sp)
+                                                    PlayerPrefs.setDefaultSpeed(context, sp)
                                                     activeBottomPanel = ""
                                                 },
                                                 label = { Text("${sp}x") }
