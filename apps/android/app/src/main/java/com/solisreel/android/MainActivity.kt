@@ -8,7 +8,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.snapshotFlow
-
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.*
@@ -506,6 +507,7 @@ fun SolisMainApp(
     onPosterColumnsChange: (Int) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+       var showHomeSearchOverlay by remember { mutableStateOf(false) }
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
     val context = LocalContext.current
@@ -631,7 +633,8 @@ fun SolisMainApp(
                             posterColumns = posterColumns,
                             onPlayVod = { session -> activePlayer = session },
                             onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
-                        isPlayerActive = (activePlayer != null)
+                        onOpenQuickSearch = { showHomeSearchOverlay = true },
+                            isPlayerActive = (activePlayer != null)
                         )
                     }
                     1 -> SearchScreen(
@@ -818,6 +821,7 @@ fun SolisMainApp(
             )
         }
     }
+    if (showHomeSearchOverlay && activePlayer == null) { Dialog(onDismissRequest = { showHomeSearchOverlay = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) { Surface(modifier = Modifier.fillMaxSize()) { SearchScreen(posterColumns = posterColumns, onPlayVod = { session -> activePlayer = session }, isPlayerActive = (activePlayer != null), onBack = { showHomeSearchOverlay = false }) } } }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
@@ -826,6 +830,7 @@ fun HomeScreen(
     posterColumns: Int,
     onPlayVod: (PlayerSession) -> Unit,
     onNavigateToSearch: (String) -> Unit = {},
+   onOpenQuickSearch: () -> Unit = {},
     isPlayerActive: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
@@ -938,7 +943,7 @@ loadHome(selectedSourceKey)
                         )
                     }
                     OutlinedButton(
-                        onClick = { onNavigateToSearch("") },
+                        onClick = { onOpenQuickSearch() },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
@@ -1283,6 +1288,7 @@ Text("全网聚合搜索")
         ) */
     }
 }
+@OptIn(ExperimentalLayoutApi::class)
 
 @Composable
 fun LiveScreen(
@@ -1294,7 +1300,8 @@ fun LiveScreen(
     var selectedLiveKey by remember { mutableStateOf("") }
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-
+    var selectedChannelGroup by remember { mutableStateOf<String?>(null) }
+    
     LaunchedEffect(Unit) {
         loading = true
         try {
@@ -1325,12 +1332,12 @@ fun LiveScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         if (liveSources.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(liveSources) { src ->
+            val nameCounts = liveSources.groupingBy { it.name }.eachCount(); val nameSeen = mutableMapOf<String, Int>(); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                liveSources.forEach { src -> val seq = (nameSeen[src.name] ?: 0) + 1; nameSeen[src.name] = seq; val displayName = if ((nameCounts[src.name] ?: 0) > 1) "${src.name} ($seq)" else src.name
                     FilterChip(
                         selected = src.key == selectedLiveKey,
                         onClick = {
-                            selectedLiveKey = src.key
+                            selectedLiveKey = src.key; selectedChannelGroup = null
                             scope.launch {
                                 loading = true
                                 try {
@@ -1350,7 +1357,7 @@ fun LiveScreen(
                                 }
                             }
                         },
-                        label = { Text(src.name) }
+                        label = { Text(displayName) }
                     )
                 }
             }
@@ -1366,11 +1373,15 @@ fun LiveScreen(
                 Text("暂无直播频道，请在设置中导入订阅")
             }
         } else {
+            val groups = channels.map { it.group.ifBlank { "默认分组" } }.distinct()
+            val filteredChannels = if (selectedChannelGroup == null) channels else channels.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) { FilterChip(selected = selectedChannelGroup == null, onClick = { selectedChannelGroup = null }, label = { Text("全部 (${channels.size})") }); groups.forEach { grp -> FilterChip(selected = selectedChannelGroup == grp, onClick = { selectedChannelGroup = grp }, label = { Text(grp) }) } }
+            Spacer(modifier = Modifier.height(8.dp))
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(channels) { channel ->
+                items(filteredChannels) { channel ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1417,8 +1428,8 @@ fun HistoryScreen(
         scope.launch {
             loading = true
             try {
-                val res = withContext(Dispatchers.IO) { SolisNative.call("list_history") }
-                history = parseLibraryEntries(res)
+                history = withContext(Dispatchers.IO) { PlayerPrefs.listWatchHistory(context).map { LibraryEntry(id = it.vodId, title = it.title, poster = it.poster, sourceKey = it.sourceKey, episodeName = it.episodeName, playUrl = it.episodeUrl, positionMs = 0L) } }
+                // local watch history
             } catch (e: Throwable) {
                 Toast.makeText(context, "加载历史失败: ${e.message}", Toast.LENGTH_SHORT).show()
             } finally {
@@ -1445,7 +1456,7 @@ fun HistoryScreen(
                     onClick = {
                         scope.launch {
                             runCatching {
-                                withContext(Dispatchers.IO) { SolisNative.call("clear_history") }
+                                withContext(Dispatchers.IO) { PlayerPrefs.clearWatchHistory(context) }
                             }
                             history = emptyList()
                         }
@@ -2408,7 +2419,8 @@ fun Media3PlayerOverlay(
             }
         }
     }
-
+    LaunchedEffect(session.vodId, session.currentIndex) { if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.recordWatchHistory(context, LocalHistoryItem(vodId = session.vodId, sourceKey = session.sourceKey, title = session.title, poster = "", routeName = session.routeName, episodeName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(), episodeUrl = session.directUrl, watchedAt = System.currentTimeMillis())) } }
+    
     LaunchedEffect(isFullscreen) {
         applySystemBars(isFullscreen)
     }
