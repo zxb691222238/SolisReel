@@ -1,36 +1,50 @@
 # SolisReel（曜影）
 
-专为 **4K 240Hz OLED 显示器** 优化的极简个人影视播放器（Rust + Tauri 2 + 原生 `libmpv`）。
+基于 Rust 共享核心（`solis-core`）打造的跨平台个人影音播放器，同时支持 **Windows 桌面端（Tauri 2 + libmpv）** 与 **Android 移动端（Kotlin + Jetpack Compose + Media3）**。
 
 ## 核心特性
 
-1. **4K 240Hz OLED 零撕裂运动平滑**
-   - 动态加载同目录 `libmpv-2.dll`（零编译期 `clang` / `libmpv-sys` 依赖），默认开启 `vo=gpu-next` + `gpu-api=d3d11` + `hwdec=auto-safe`。
-   - 原生启用 `video-sync=display-resample` + `interpolation=yes` + `tscale=oversample`，彻底消除 25fps/24fps 剧集在 0.03ms OLED 高刷屏上的顿挫感，支持播放页与设置页一键实时切换。
-   - 优先通过 Win32 原生嵌入式子窗口 `HWND`（`--wid`）将视频嵌在主窗口内，上方叠加透明毛玻璃控制栏与右侧播控抽屉，同时支持在设置中切回独立原生窗口模式。
-   - 原生支持 `volume-max=200`（0%–200% 音量）、0.75×–2.0× 倍速、音轨/字幕切换、片头跳过与片尾自动连播。
+- **跨平台统一架构**：Rust 共享核心 `crates/solis-core` 统一负责配置存储、多源并发搜索、直播列表解析（M3U/M3U8/TXT）、本地 HTTP 缓冲中继、运行日志缓冲与 JSON 配置备份/恢复；通过 `crates/solis-android-jni` 向 Android 提供原生 JNI 桥接。
+- **Windows 桌面端（4K 高刷影院体验）**：基于 Tauri 2 + 原生 `libmpv`，支持 4K 高刷新率平滑渲染、多画面比例切换、外挂字幕、快捷键与片头/片尾自动跳过，以及独立插件运行时桥接。
+- **Android 移动端（单手友好与完整手势播放）**：基于 Jetpack Compose + Material 3 + Media3 ExoPlayer，支持三引擎插件桥接（JVM / Chaquopy Python 3.11 / 无头 WebView V8 JS）、首页并排线路切换与快捷搜索、分类触底自动分页加载、全屏详情页与自适应选集、多源并发搜索与相关性排序、直播频道播放、历史与收藏双标签管理。
+- **手机端手势与防误触播放器**：支持双击暂停/继续、长按临时 2.0x 倍速、左右滑动进度调节、左侧亮度/右侧音量调节（带顶部/底部与两侧防误触安全区）、分辨率自适应横竖屏全屏、播放屏幕常亮、锁屏防误触、中文快捷控制栏与自动连播下一集。
+- **完善的设置与数据管理**：支持深色/浅色主题与字号/海报列数实时调整、全部偏好持久化记忆、分组式订阅管理（重命名/整组删除/单源开关）、配置一键备份与本地文件恢复、运行日志与崩溃堆栈一键导出到 `Download/SolisReel`、缓存体积统计与清理。
 
-2. **8MB 首段 + 32MB 双片预读本机 HTTP 中继 (`solis-core/src/relay.rs`)**
-   - 针对夸克等网盘单连接限速痛点，Axum 本机中继自动将首段 Range 夹取为 **8MB** 实现秒开，后续分段拉取 **32MB**，并在后台异步维护最多 **2 片（64MB）LRU 内存预读缓存**；切集/停止时立即释放全部缓存。
-   - 实时统计 3 秒滑动窗口网速（`MB/s`）与预读命中次数，并在播放页「发烧级参数胶囊」实时显示。
+## 仓库目录结构
 
-3. **纯净共享内核架构（Monorepo）**
-   - `crates/solis-core`：纯 Rust 核心库，零 Tauri / Win32 依赖，后续可直接编译为 Android `.so` 供 Kotlin + Jetpack Compose + Media3 复用。
-   - `apps/desktop/src-tauri`：Tauri 2 Windows 宿主与 `libloading` 原生 `libmpv` 绑定。
-   - `apps/desktop/ui`：OLED 真黑 (`#090A0E`) + 曜影金 (`#F5B951`) / 极简浅色 (`#F4F6F9`) 四合一极简影院界面。
+| 目录路径 | 职责说明 |
+| --- | --- |
+| `crates/solis-core` | Rust 共享核心库，负责配置管理、多源并发搜索、直播列表解析（M3U/M3U8/TXT）、本地 HTTP 缓冲中继、运行日志缓冲与 JSON 配置备份/恢复。 |
+| `crates/solis-android-jni` | Android 原生 JNI 桥接层，将 `solis-core` 核心能力暴露给 Kotlin 层调用。 |
+| `apps/desktop` | Windows 桌面端应用，基于 Tauri 2 与原生 `libmpv` 实现 4K 高刷视频渲染及桌面端交互界面。 |
+| `apps/android` | Android 移动端应用，基于 Kotlin + Jetpack Compose + Material 3 + Media3 ExoPlayer 构建。 |
+| `runtimes` | 插件运行时与桥接环境相关组件，支撑桌面端与移动端的扩展脚本执行。 |
+| `.github/workflows` | GitHub Actions 自动化构建与发布工作流配置。 |
 
-## 本地编译与运行
+## 本地编译与 CI 构建说明
+
+### Windows 桌面端
 
 ```powershell
-# 运行单元测试
-cargo test --workspace
-
-# 编译 Release 版本
 cargo build --release -p solis-reel
-
-# 启动（如缺失 libmpv-2.dll 可在界面点击「一键自动安装 libmpv」）
-.\target\release\SolisReel.exe
-
-# 运行命令行端到端自检（验证 libmpv + 8MB/32MB 中继 + 公开流解码遥测）
-.\target\release\SolisReel.exe --verify
 ```
+
+### Android 移动端
+
+使用 `cargo-ndk` 编译 Rust 原生动态库，并通过 Gradle 构建 Debug APK：
+
+```bash
+cargo ndk -t arm64-v8a -o apps/android/app/src/main/jniLibs build --release -p solis-android-jni
+gradle -p apps/android assembleDebug
+```
+
+### GitHub Actions 自动化构建
+
+仓库 `.github/workflows` 中配置了以下自动化构建工作流：
+
+- **`Build Windows Portable`**：自动编译并打包 Windows 桌面端便携版产物。
+- **`Build Android APK`**：自动编译 Rust JNI 动态库并构建 Android 端 APK 安装包。
+
+## 免责声明
+
+本项目仅为本地跨平台媒体播放与接口管理工具，不内置或提供任何第三方媒体资源内容。
