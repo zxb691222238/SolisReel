@@ -2558,7 +2558,7 @@ fun Media3PlayerOverlay(
         }
     }
     LaunchedEffect(speed) { exoPlayer.setPlaybackSpeed(speed) }
-    LaunchedEffect(session.vodId, session.currentIndex) { if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.recordWatchHistory(context, LocalHistoryItem(vodId = session.vodId, sourceKey = session.sourceKey, title = session.title, poster = "", routeName = session.routeName, episodeName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(), episodeUrl = session.directUrl, watchedAt = System.currentTimeMillis(), poster = session.poster)) } }
+    LaunchedEffect(session.vodId, session.currentIndex) { if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.recordWatchHistory(context, LocalHistoryItem(vodId = session.vodId, sourceKey = session.sourceKey, title = session.title, routeName = session.routeName, episodeName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(), episodeUrl = session.directUrl, watchedAt = System.currentTimeMillis(), poster = session.poster)) } }
     
     LaunchedEffect(isFullscreen) {
         applySystemBars(isFullscreen)
