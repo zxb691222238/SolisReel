@@ -488,6 +488,74 @@ async fn player_load_external_subtitle(
 }
 
 #[tauri::command]
+async fn player_fetch_danmaku(
+    state: State<'_, AppState>,
+    danmaku_url: Option<String>,
+    title: String,
+    episode_name: Option<String>,
+) -> Result<solis_core::media_extras::DanmakuResult, String> {
+    let res = solis_core::media_extras::fetch_danmaku(
+        &state.core.client,
+        danmaku_url.as_deref(),
+        &title,
+        episode_name.as_deref().unwrap_or(""),
+        None,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(ass) = res.ass_path.as_deref() {
+        let _ = state.mpv.add_external_subtitle(ass);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+async fn subtitle_search_online(
+    state: State<'_, AppState>,
+    keyword: String,
+) -> Result<Vec<solis_core::media_extras::OnlineSubtitleItem>, String> {
+    solis_core::media_extras::search_online_subtitles(&state.core.client, &keyword)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn subtitle_download_and_load(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    let path = solis_core::media_extras::download_online_subtitle(&state.core.client, &url, None)
+        .await
+        .map_err(|e| e.to_string())?;
+    state
+        .mpv
+        .add_external_subtitle(&path)
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+#[tauri::command]
+async fn dlna_discover(
+    state: State<'_, AppState>,
+) -> Result<Vec<solis_core::media_extras::DlnaDevice>, String> {
+    solis_core::media_extras::dlna_discover(&state.core.client, 2200)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn dlna_cast(
+    state: State<'_, AppState>,
+    control_url: String,
+    media_url: String,
+    title: String,
+) -> Result<(), String> {
+    solis_core::media_extras::dlna_cast(&state.core.client, &control_url, &media_url, &title)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn open_in_external_player(
     state: State<'_, AppState>,
     url: String,
@@ -2049,6 +2117,11 @@ async fn report_sniffed_url(
             player_set_aspect_mode,
             player_load_external_subtitle,
             open_in_external_player,
+            player_fetch_danmaku,
+            subtitle_search_online,
+            subtitle_download_and_load,
+            dlna_discover,
+            dlna_cast,
             player_set_window_mode,
             player_get_telemetry,
             player_update_skip_times,

@@ -5,6 +5,7 @@ pub mod relay;
 pub mod store;
 pub mod spider;
 pub mod logger;
+pub mod media_extras;
 
 pub use models::*;
 pub use relay::RelayServer;

@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -2255,10 +2256,19 @@ fun Media3PlayerOverlay(
     var showEpisodePicker by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
-    var activeBottomPanel by remember { mutableStateOf("") } // "", "volume", "speed", "info", "skip_intro", "skip_outro"
+    var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showCastDialog by remember { mutableStateOf(false) }
+    var activeBottomPanel by remember { mutableStateOf("") } // "", "volume", "speed", "info"
     var sleepMinutes by remember { mutableIntStateOf(0) } // 0=关, -1=播完本集, >0=倒计时分钟
     var danmakuEnabled by remember { mutableStateOf(false) }
+    var danmakuList by remember(session.currentIndex, session.directUrl) { mutableStateOf<List<Triple<Long, String, Int>>>(emptyList()) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
+    var onlineSubQuery by remember(session.title) { mutableStateOf(session.title.substringBefore(" - ")) }
+    var onlineSubResults by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var onlineSubSearching by remember { mutableStateOf(false) }
+    var dlnaDevices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var dlnaScanning by remember { mutableStateOf(false) }
+    val playerScope = rememberCoroutineScope()
     var incognitoPlay by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
     var videoWidth by remember { mutableIntStateOf(0) }
@@ -2494,6 +2504,33 @@ fun Media3PlayerOverlay(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+
+            // 1.5 实时弹幕滚动叠加层（按 currentPosMs 同步，不影响播放画面尺寸）
+            if (danmakuEnabled && danmakuList.isNotEmpty() && !resolving) {
+                val windowMs = 8500L
+                val visibleComments = remember(currentPosMs / 250L, danmakuList) {
+                    danmakuList.filter { (tMs, _, _) -> currentPosMs in tMs..(tMs + windowMs) }.take(18)
+                }
+                Box(modifier = Modifier.fillMaxSize().padding(top = 44.dp)) {
+                    visibleComments.forEachIndexed { idx, (tMs, text, colorInt) ->
+                        val progress = ((currentPosMs - tMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
+                        val lane = (idx % 6)
+                        val yDp = (lane * 28).dp
+                        val widthPx = videoBoxSize.width.coerceAtLeast(800).toFloat()
+                        val xPx = widthPx * (1.0f - progress * 1.45f)
+                        Text(
+                            text = text,
+                            color = Color(0xFF000000 or colorInt.toLong()),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .padding(top = yDp)
+                                .graphicsLayer { translationX = xPx }
+                        )
+                    }
+                }
             }
 
             // 2. 全屏手势层（单击唤醒/隐藏悬浮控件、双击暂停/播放、长按2x倍速、左右滑动快进、上下滑动亮度/音量）
@@ -2947,24 +2984,47 @@ fun Media3PlayerOverlay(
                                 modifier = Modifier.size(21.dp)
                             )
                         }
-                        // 3. 弹幕
+                        // 3. 弹幕（打通真实弹幕拉取与滚动渲染）
                         IconButton(onClick = {
                             danmakuEnabled = !danmakuEnabled
-                            Toast.makeText(context, if (danmakuEnabled) "弹幕已开启" else "弹幕已关闭", Toast.LENGTH_SHORT).show()
+                            if (danmakuEnabled && danmakuList.isEmpty()) {
+                                Toast.makeText(context, "正在匹配剧集弹幕...", Toast.LENGTH_SHORT).show()
+                                playerScope.launch {
+                                    val mainT = session.title.substringBefore(" - ")
+                                    val epT = session.title.substringAfter(" - ", "")
+                                    val res = runCatching {
+                                        SolisNative.call("fetch_danmaku", JSONObject().apply {
+                                            put("title", mainT)
+                                            put("episode_name", epT)
+                                        }) as? JSONObject
+                                    }.getOrNull()
+                                    val arr = res?.optJSONArray("comments")
+                                    val parsed = mutableListOf<Triple<Long, String, Int>>()
+                                    if (arr != null) {
+                                        for (i in 0 until arr.length()) {
+                                            val o = arr.optJSONObject(i) ?: continue
+                                            val tMs = (o.optDouble("time_secs", 0.0) * 1000.0).toLong()
+                                            val txt = o.optString("text", "").trim()
+                                            val col = o.optInt("color", 0xFFFFFF)
+                                            if (txt.isNotEmpty()) parsed.add(Triple(tMs, txt, col))
+                                        }
+                                    }
+                                    danmakuList = parsed
+                                    if (parsed.isEmpty()) {
+                                        danmakuEnabled = false
+                                        Toast.makeText(context, "未匹配到当前剧集弹幕", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "已加载 ${parsed.size} 条弹幕", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else {
+                                Toast.makeText(context, if (danmakuEnabled) "弹幕已开启" else "弹幕已关闭", Toast.LENGTH_SHORT).show()
+                            }
                         }, modifier = Modifier.size(36.dp)) {
                             Icon(androidx.compose.material.icons.Icons.Filled.ChatBubbleOutline, contentDescription = "弹幕", tint = iconTint(danmakuEnabled), modifier = Modifier.size(20.dp))
                         }
-                        // 4. 字幕
-                        IconButton(onClick = {
-                            subtitlesEnabled = !subtitlesEnabled
-                            runCatching {
-                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                    .buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
-                                    .build()
-                            }
-                            Toast.makeText(context, if (subtitlesEnabled) "内嵌字幕已开启" else "内嵌字幕已关闭", Toast.LENGTH_SHORT).show()
-                        }, modifier = Modifier.size(36.dp)) {
+                        // 4. 字幕（自带内嵌字幕切换 + 在线网络搜索字幕）
+                        IconButton(onClick = { showSubtitleDialog = true }, modifier = Modifier.size(36.dp)) {
                             Icon(androidx.compose.material.icons.Icons.Filled.Subtitles, contentDescription = "字幕", tint = iconTint(subtitlesEnabled), modifier = Modifier.size(20.dp))
                         }
                         // 5. 跳过片头（点击自动记录当前播放进度为片头跳过时间，同位置再点清除）
@@ -3009,18 +3069,18 @@ fun Media3PlayerOverlay(
                         IconButton(onClick = { activeBottomPanel = if (activeBottomPanel == "speed") "" else "speed" }, modifier = Modifier.size(36.dp)) {
                             Icon(androidx.compose.material.icons.Icons.Filled.Speed, contentDescription = "播放倍速", tint = iconTint(activeBottomPanel == "speed" || kotlin.math.abs(speed - 1.0f) > 0.05f), modifier = Modifier.size(20.dp))
                         }
-                        // 10. 投屏
+                        // 10. 投屏（局域网 DLNA 自动搜索电视/盒子并投屏）
                         IconButton(onClick = {
-                            val playLink = resolvedUrl.orEmpty().ifBlank { session.directUrl }
-                            if (playLink.isNotBlank()) {
-                                runCatching {
-                                    val castIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                                        setDataAndType(android.net.Uri.parse(playLink), "video/*")
-                                    }
-                                    context.startActivity(android.content.Intent.createChooser(castIntent, "选择投屏或外部播放器"))
-                                }.onFailure {
-                                    Toast.makeText(context, "未找到可用的投屏/外部播放应用", Toast.LENGTH_SHORT).show()
+                            showCastDialog = true
+                            dlnaScanning = true
+                            playerScope.launch {
+                                val arr = runCatching { SolisNative.call("dlna_discover") as? JSONArray }.getOrNull()
+                                val list = mutableListOf<JSONObject>()
+                                if (arr != null) {
+                                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(it) }
                                 }
+                                dlnaDevices = list
+                                dlnaScanning = false
                             }
                         }, modifier = Modifier.size(36.dp)) {
                             Icon(androidx.compose.material.icons.Icons.Filled.Cast, contentDescription = "投屏", tint = Color.White, modifier = Modifier.size(20.dp))
@@ -3051,6 +3111,197 @@ fun Media3PlayerOverlay(
                         }
                     }
                 }
+            }
+
+            // 字幕弹窗（视频自带内嵌字幕 + 在线网络搜索字幕）
+            if (showSubtitleDialog) {
+                val embeddedTextTracks = remember(showSubtitleDialog, exoPlayer.currentTracks) {
+                    val tracks = mutableListOf<Pair<String, androidx.media3.common.TrackGroup?>>()
+                    tracks.add("关闭字幕" to null)
+                    var idx = 1
+                    for (group in exoPlayer.currentTracks.groups) {
+                        if (group.type == C.TRACK_TYPE_TEXT) {
+                            val fmt = group.getTrackFormat(0)
+                            val label = listOfNotNull(fmt.label, fmt.language).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "内嵌字幕 #$idx" }
+                            tracks.add(label to group.mediaTrackGroup)
+                            idx++
+                        }
+                    }
+                    tracks
+                }
+                AlertDialog(
+                    onDismissRequest = { showSubtitleDialog = false },
+                    title = { Text("字幕（自带 & 在线搜索）", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("视频自带字幕", style = MaterialTheme.typography.labelLarge)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(embeddedTextTracks) { (label, tg) ->
+                                    FilterChip(
+                                        selected = (tg == null && !subtitlesEnabled),
+                                        onClick = {
+                                            if (tg == null) {
+                                                subtitlesEnabled = false
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                                                Toast.makeText(context, "已关闭字幕", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                subtitlesEnabled = true
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(tg, 0))
+                                                    .build()
+                                                Toast.makeText(context, "已切换字幕：$label", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                            Text("在线网络搜索字幕", style = MaterialTheme.typography.labelLarge)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = onlineSubQuery,
+                                    onValueChange = { onlineSubQuery = it },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    placeholder = { Text("输入片名") }
+                                )
+                                Button(onClick = {
+                                    if (onlineSubQuery.isBlank()) return@Button
+                                    onlineSubSearching = true
+                                    playerScope.launch {
+                                        val arr = runCatching {
+                                            SolisNative.call("subtitle_search_online", JSONObject().apply { put("keyword", onlineSubQuery.trim()) }) as? JSONArray
+                                        }.getOrNull()
+                                        val list = mutableListOf<JSONObject>()
+                                        if (arr != null) {
+                                            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(it) }
+                                        }
+                                        onlineSubResults = list
+                                        onlineSubSearching = false
+                                    }
+                                }) { Text("搜索") }
+                            }
+                            if (onlineSubSearching) {
+                                Text("正在搜索在线字幕...", style = MaterialTheme.typography.bodySmall)
+                            } else if (onlineSubResults.isNotEmpty()) {
+                                LazyColumn(modifier = Modifier.height(160.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    items(onlineSubResults.take(12)) { item ->
+                                        val sTitle = item.optString("title", "字幕")
+                                        val sLang = item.optString("lang", "")
+                                        val dlUrl = item.optString("download_url", "")
+                                        OutlinedButton(
+                                            onClick = {
+                                                showSubtitleDialog = false
+                                                Toast.makeText(context, "正在下载挂载字幕...", Toast.LENGTH_SHORT).show()
+                                                playerScope.launch {
+                                                    val res = runCatching {
+                                                        SolisNative.call("subtitle_download_online", JSONObject().apply { put("url", dlUrl) }) as? JSONObject
+                                                    }.getOrNull()
+                                                    val path = res?.optString("path", "").orEmpty()
+                                                    val playUrl = resolvedUrl.orEmpty().ifBlank { session.directUrl }
+                                                    if (path.isNotBlank() && playUrl.isNotBlank()) {
+                                                        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                        val mime = if (path.endsWith(".ass", true)) androidx.media3.common.MimeTypes.TEXT_SSA else if (path.endsWith(".vtt", true)) androidx.media3.common.MimeTypes.TEXT_VTT else androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
+                                                        val subCfg = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(File(path)))
+                                                            .setMimeType(mime)
+                                                            .setLanguage("zh")
+                                                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                                                            .build()
+                                                        val itemWithSub = MediaItem.Builder().setUri(playUrl).setSubtitleConfigurations(listOf(subCfg)).build()
+                                                        subtitlesEnabled = true
+                                                        exoPlayer.setMediaItem(itemWithSub, pos)
+                                                        exoPlayer.prepare()
+                                                        exoPlayer.playWhenReady = true
+                                                        Toast.makeText(context, "在线字幕挂载成功！", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        Toast.makeText(context, "下载字幕失败", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("[$sLang] $sTitle", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showSubtitleDialog = false }) { Text("关闭") } }
+                )
+            }
+
+            // 局域网 DLNA 自动搜索设备投屏弹窗
+            if (showCastDialog) {
+                AlertDialog(
+                    onDismissRequest = { showCastDialog = false },
+                    title = { Text("局域网 DLNA 投屏", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (dlnaScanning) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Text("正在扫描同一 Wi-Fi 下的电视/投影仪/盒子...")
+                                }
+                            } else if (dlnaDevices.isEmpty()) {
+                                Text("暂未发现 DLNA 投屏设备，请确认电视已开启投屏并与手机在同一 Wi-Fi。", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                LazyColumn(modifier = Modifier.height(200.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(dlnaDevices) { dev ->
+                                        val dName = dev.optString("name", "DLNA 设备")
+                                        val dHost = dev.optString("host", "")
+                                        val ctrl = dev.optString("control_url", "")
+                                        OutlinedButton(
+                                            onClick = {
+                                                val mediaUrl = resolvedUrl.orEmpty().ifBlank { session.directUrl }
+                                                showCastDialog = false
+                                                Toast.makeText(context, "正在投屏至 $dName...", Toast.LENGTH_SHORT).show()
+                                                playerScope.launch {
+                                                    val ok = runCatching {
+                                                        SolisNative.call("dlna_cast", JSONObject().apply {
+                                                            put("control_url", ctrl)
+                                                            put("media_url", mediaUrl)
+                                                            put("title", session.title)
+                                                        })
+                                                    }.isSuccess
+                                                    Toast.makeText(context, if (ok) "已成功投屏至 $dName！" else "投屏指令发送失败", Toast.LENGTH_LONG).show()
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("📺 $dName ($dHost)") }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    dlnaScanning = true
+                                    playerScope.launch {
+                                        val arr = runCatching { SolisNative.call("dlna_discover") as? JSONArray }.getOrNull()
+                                        val list = mutableListOf<JSONObject>()
+                                        if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(it) }
+                                        dlnaDevices = list
+                                        dlnaScanning = false
+                                    }
+                                }, modifier = Modifier.weight(1f)) { Text("重新扫描") }
+                                OutlinedButton(onClick = {
+                                    showCastDialog = false
+                                    val playLink = resolvedUrl.orEmpty().ifBlank { session.directUrl }
+                                    if (playLink.isNotBlank()) {
+                                        runCatching {
+                                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                                setDataAndType(android.net.Uri.parse(playLink), "video/*")
+                                            }
+                                            context.startActivity(android.content.Intent.createChooser(intent, "选择外部播放器"))
+                                        }
+                                    }
+                                }, modifier = Modifier.weight(1f)) { Text("外置播放") }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showCastDialog = false }) { Text("关闭") } }
+                )
             }
 
             // 睡眠定时弹窗

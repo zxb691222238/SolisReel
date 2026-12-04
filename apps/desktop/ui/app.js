@@ -1595,7 +1595,10 @@ async function startPlayback(req, episodeList = []) {
     renderDrawerEpisodes(episodeList, req.episode_index);
 
     await enterPlayerVisualMode();
-    await invoke('player_play', { req });
+    const playRes = await invoke('player_play', { req });
+    if (playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url)) {
+      state.playerContext.relayUrl = playRes.effective_url || playRes.stream_url || playRes.relay_url;
+    }
     await refreshLibrary();
     renderHeroBanner();
   } catch (err) {
@@ -3267,14 +3270,166 @@ function initMisaPlayerControls() {
   $('btn-fullscreen')?.addEventListener('click', () => {
     invoke('window_toggle_fullscreen').catch(() => {});
   });
-  $('btn-bar-danmaku')?.addEventListener('click', () => {
+  $('btn-bar-danmaku')?.addEventListener('click', async () => {
     state._danmakuOn = !state._danmakuOn;
     $('btn-bar-danmaku')?.classList.toggle('active', !!state._danmakuOn);
     if ($('btn-settings-danmaku')) $('btn-settings-danmaku').textContent = state._danmakuOn ? '弹幕：开' : '弹幕：关';
-    showToast(state._danmakuOn ? '弹幕已开启（当前线路如带弹幕将自动加载）' : '弹幕已关闭', 2200);
+    if (!state._danmakuOn) {
+      await invoke('player_set_subtitle_track', { sid: 0 }).catch(() => {});
+      showToast('弹幕已关闭', 2000);
+      return;
+    }
+    const title = state.playerContext?.req?.vod_name || '';
+    const epName = state.playerContext?.req?.episode_name || '';
+    const dUrl = state.playerContext?.req?.danmaku || null;
+    showToast(`正在匹配《${title}》弹幕...`, 2000);
+    try {
+      const res = await invoke('player_fetch_danmaku', { danmakuUrl: dUrl, title, episodeName: epName });
+      if (res && res.count > 0) {
+        showToast(`弹幕已加载：${res.count} 条（来源：${res.source}）`, 3200);
+      } else {
+        state._danmakuOn = false;
+        $('btn-bar-danmaku')?.classList.remove('active');
+        if ($('btn-settings-danmaku')) $('btn-settings-danmaku').textContent = '弹幕：关';
+        showToast('未匹配到当前剧集的弹幕', 2800);
+      }
+    } catch (err) {
+      state._danmakuOn = false;
+      $('btn-bar-danmaku')?.classList.remove('active');
+      showToast(`加载弹幕失败: ${err}`, 3200);
+    }
   });
   $('btn-settings-danmaku')?.addEventListener('click', () => $('btn-bar-danmaku')?.click());
-  $('btn-settings-external')?.addEventListener('click', () => $('btn-bar-external')?.click());
+  $('btn-settings-external')?.addEventListener('click', () => $('btn-cast-external')?.click());
+  $('btn-cast-external')?.addEventListener('click', async () => {
+    const url = state.playerContext?.req?.url || '';
+    if (!url) { showToast('当前没有正在播放的视频流'); return; }
+    try {
+      const playerName = await invoke('open_in_external_player', {
+        url,
+        customPath: state.settings?.external_player_path || null,
+      });
+      showToast(`已调用外部播放器：${playerName}`, 3200);
+    } catch (err) {
+      showToast(`外部播放失败: ${err}`, 4500);
+    }
+  });
+  const runOnlineSubSearch = async () => {
+    const input = $('online-sub-input');
+    const q = (input?.value || state.playerContext?.req?.vod_name || '').trim();
+    if (!q) { showToast('请输入片名搜索字幕'); return; }
+    if (input && !input.value) input.value = q;
+    const box = $('online-sub-results');
+    if (box) box.innerHTML = '<span class="popover-title">搜索中...</span>';
+    try {
+      const list = await invoke('subtitle_search_online', { keyword: q });
+      if (!box) return;
+      box.innerHTML = '';
+      if (!list || list.length === 0) {
+        box.innerHTML = '<span class="popover-title">未找到在线字幕</span>';
+        return;
+      }
+      list.slice(0, 8).forEach((item) => {
+        const b = document.createElement('button');
+        b.className = 'pill-btn';
+        b.title = `${item.title} (${item.source})`;
+        b.textContent = `[${item.lang}] ${item.title.slice(0, 22)}`;
+        b.addEventListener('click', async () => {
+          showToast(`正在下载挂载字幕：${item.title.slice(0, 24)}...`, 2200);
+          try {
+            await invoke('subtitle_download_and_load', { url: item.download_url });
+            showToast('在线字幕已挂载生效！', 2800);
+          } catch (err) {
+            showToast(`挂载在线字幕失败: ${err}`, 3600);
+          }
+        });
+        box.appendChild(b);
+      });
+      requestAnimationFrame(() => syncViewportToNative());
+    } catch (err) {
+      if (box) box.innerHTML = `<span class="popover-title">搜索失败: ${err}</span>`;
+    }
+  };
+  $('btn-search-online-sub')?.addEventListener('click', runOnlineSubSearch);
+  $('online-sub-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runOnlineSubSearch(); }
+  });
+
+  const scanDlnaDevices = async () => {
+    const box = $('dlna-device-list');
+    if (box) box.innerHTML = '<span class="popover-title">正在局域网扫描电视/盒子...</span>';
+    try {
+      const devs = await invoke('dlna_discover');
+      if (!box) return;
+      box.innerHTML = '';
+      if (!devs || devs.length === 0) {
+        box.innerHTML = '<span class="popover-title">未发现局域网 DLNA 设备（请确保电视与电脑在同一 Wi-Fi）</span>';
+        return;
+      }
+      devs.forEach((d) => {
+        const b = document.createElement('button');
+        b.className = 'pill-btn';
+        b.textContent = `📺 ${d.name} (${d.host})`;
+        b.addEventListener('click', async () => {
+          const mediaUrl = state.playerContext?.relayUrl || state.playerContext?.req?.url || '';
+          const title = state.playerContext?.req?.vod_name || 'SolisReel 视频';
+          if (!mediaUrl) { showToast('当前没有可投屏的视频流'); return; }
+          showToast(`正在投屏至「${d.name}」...`, 2400);
+          try {
+            await invoke('dlna_cast', { controlUrl: d.control_url, mediaUrl, title });
+            showToast(`已成功投屏至「${d.name}」！`, 3500);
+          } catch (err) {
+            showToast(`投屏失败: ${err}`, 4000);
+          }
+        });
+        box.appendChild(b);
+      });
+      requestAnimationFrame(() => syncViewportToNative());
+    } catch (err) {
+      if (box) box.innerHTML = `<span class="popover-title">扫描失败: ${err}</span>`;
+    }
+  };
+  $('btn-dlna-scan')?.addEventListener('click', scanDlnaDevices);
+
+  // 鼠标滚轮调节音量（视频画布 + 播放页控制栏均支持）
+  const stepVolumeByWheel = async (dir) => {
+    if (state.currentView !== 'player') return;
+    const slider = $('volume-slider');
+    const cur = Number(slider?.value ?? state.settings?.default_volume ?? 100);
+    const next = Math.max(0, Math.min(200, Math.round(cur + dir * 5)));
+    if (slider) slider.value = String(next);
+    if ($('volume-label')) $('volume-label').textContent = `${next}%`;
+    if (state.settings) state.settings.default_volume = next;
+    await invoke('player_set_volume', { volume: next }).catch(() => {});
+    showToast(`音量：${next}%`, 1100);
+  };
+  listenEvent('mpv-canvas-wheel', (ev) => {
+    const dir = Number(ev?.payload || 0);
+    if (dir !== 0) stepVolumeByWheel(dir > 0 ? 1 : -1);
+  });
+  $('view-player')?.addEventListener('wheel', (e) => {
+    if (state.currentView !== 'player') return;
+    if (e.target && e.target.closest && e.target.closest('#player-drawer, #online-sub-results, #dlna-device-list')) return;
+    e.preventDefault();
+    stepVolumeByWheel(e.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
+
+  // 播放页快捷键：Space 播放/暂停，Enter 全屏切换
+  window.addEventListener('keydown', (e) => {
+    if (state.currentView !== 'player') return;
+    const tag = (e.target?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      wake();
+      invoke('player_toggle_pause').catch(() => {});
+    } else if (e.code === 'Enter' || e.key === 'Enter') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      invoke('window_toggle_fullscreen').catch(() => {});
+    }
+  }, { capture: true });
   $('btn-settings-download')?.addEventListener('click', async () => {
     const url = state.playerContext?.req?.url || '';
     if (!url) { showToast('当前没有正在播放的视频流'); return; }
@@ -3359,7 +3514,7 @@ function initMisaPlayerControls() {
     showToast(nextOutro > 0 ? `已记录片尾跳过：最后 ${fmtTime(nextOutro)}（${nextOutro}秒）` : '已清除片尾跳过', 2800);
   }, { capture: true });
 
-  const panels = ['sleep', 'volume', 'sub', 'settings', 'speed'];
+  const panels = ['sleep', 'volume', 'sub', 'settings', 'speed', 'cast'];
   panels.forEach((name) => {
     const btn = $('btn-bar-' + name);
     if (!btn) return;
@@ -3379,6 +3534,10 @@ function initMisaPlayerControls() {
         const match = el.id === 'popover-panel-' + targetPanel;
         el.classList.toggle('hidden', same || !match);
       });
+      if (!same && name === 'cast') scanDlnaDevices();
+      if (!same && name === 'sub' && $('online-sub-input') && !$('online-sub-input').value) {
+        $('online-sub-input').value = state.playerContext?.req?.vod_name || '';
+      }
       requestAnimationFrame(() => syncViewportToNative());
       setTimeout(() => syncViewportToNative(), 60);
       if (same) {

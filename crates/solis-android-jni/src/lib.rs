@@ -627,6 +627,39 @@ Ok(serde_json::to_value(bundle)?)
             Ok(serde_json::to_value(core.spider.inspect_components())?)
         }
 
+        "fetch_danmaku" => {
+            let title = opt_str(&payload, "title").unwrap_or("");
+            let ep = opt_str(&payload, "episode_name").or_else(|| opt_str(&payload, "episodeName")).unwrap_or("");
+            let d_url = opt_str(&payload, "danmaku_url").or_else(|| opt_str(&payload, "danmakuUrl"));
+            let res = solis_core::media_extras::fetch_danmaku(&core.client, d_url, title, ep, None).await?;
+            Ok(serde_json::to_value(res)?)
+        }
+
+        "subtitle_search_online" => {
+            let keyword = req_str(&payload, "keyword")?;
+            let list = solis_core::media_extras::search_online_subtitles(&core.client, keyword).await?;
+            Ok(serde_json::to_value(list)?)
+        }
+
+        "subtitle_download_online" => {
+            let url = req_str(&payload, "url")?;
+            let path = solis_core::media_extras::download_online_subtitle(&core.client, url, None).await?;
+            Ok(json!({ "path": path }))
+        }
+
+        "dlna_discover" => {
+            let list = solis_core::media_extras::dlna_discover(&core.client, 2200).await?;
+            Ok(serde_json::to_value(list)?)
+        }
+
+        "dlna_cast" => {
+            let control_url = req_str(&payload, "control_url")?;
+            let media_url = req_str(&payload, "media_url")?;
+            let title = opt_str(&payload, "title").unwrap_or("SolisReel 视频");
+            solis_core::media_extras::dlna_cast(&core.client, control_url, media_url, title).await?;
+            Ok(json!({ "ok": true }))
+        }
+
         "list_runtime_components" => {
             let sources = core.store.list_sources().await;
             let bridges = core.spider.inspect_components();

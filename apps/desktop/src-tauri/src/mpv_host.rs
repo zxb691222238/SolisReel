@@ -439,6 +439,16 @@ unsafe extern "system" fn mpv_child_wnd_proc(
             }
             return 0;
         }
+        0x020A => {
+            // WM_MOUSEWHEEL: 高 16 位为滚轮增量（正值向上加音量，负值向下减音量）
+            let delta = ((wparam >> 16) & 0xFFFF) as i16;
+            if delta != 0 {
+                if let Some(app) = MPV_EVENT_APP.get() {
+                    let _ = app.emit("mpv-canvas-wheel", if delta > 0 { 1i32 } else { -1i32 });
+                }
+            }
+            return 0;
+        }
         _ => {}
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
