@@ -2186,6 +2186,7 @@ driveCookiesMap = updatedMap
 AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
 Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show()
 showDriveWebDialog = false
+}
 } else if (driveType.trim().lowercase() in setOf("xunlei", "guangya", "pan123", "aliyun", "uc_tv")) {
     webViewRef?.evaluateJavascript("(function(){try{var o={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);o[k]=localStorage.getItem(k);}return JSON.stringify(o);}catch(e){return '';}})()") { rawResult ->
         if (!showDriveWebDialog) return@evaluateJavascript
