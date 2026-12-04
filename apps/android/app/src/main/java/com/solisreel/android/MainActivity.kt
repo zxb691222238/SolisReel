@@ -1626,7 +1626,7 @@ return "Download/SolisReel/$fileName"
 }
 }
 
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     themeName: String,
@@ -1742,8 +1742,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tabTitles.size) { idx ->
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tabTitles.indices.forEach { idx ->
                 FilterChip(
                     selected = settingsTab == idx,
                     onClick = { settingsTab = idx },
@@ -1756,8 +1756,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         when (settingsTab) {
             0 -> {
         Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(themes) { t ->
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            themes.forEach { t ->
                 FilterChip(
                     selected = themeName == t,
                     onClick = { onThemeChange(t) },
@@ -1774,7 +1774,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         )
 
         Text("封面网格列数: $posterColumns 列")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(2, 3, 4, 5).forEach { cols ->
                 FilterChip(
                     selected = posterColumns == cols,
@@ -1806,7 +1806,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         ) {
             Text("保存外观设置")
         }
-            MobilePlayerSettingsCard()
+            
                     }
             1 -> {
         Text("订阅与源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1961,6 +1961,7 @@ onSourcesUpdated()
                                             },
                                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                         ) { Text("扫码登录") }
+                                        if (key == "uc") { Button(onClick = { driveType = "uc_tv"; driveCookie = driveCookiesMap[key].orEmpty(); selectedDriveAction = null; showDriveWebDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("UC TV 扫码授权") } }
                                         OutlinedButton(
                                             onClick = {
                                                 manualDriveKey = key
@@ -2068,7 +2069,11 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
             "uc" -> "https://drive.uc.cn"
             "baidu" -> "https://pan." + "baidu.com"
             "pan115" -> "https://115.com"
-            "aliyun" -> "https://www.alipan.com"
+            "aliyun" -> "https://www.alipan.com/sign/in"
+            "bilibili" -> "https://passport.bilibili.com/login"
+            "xunlei" -> "https://pan.xunlei.com/"
+            "guangya", "pan123" -> "https://www.123pan.com/login"
+            "uc_tv" -> "https://drive.uc.cn/tv"
             else -> "https://pan.quark.cn"
         }
         var urlInput by remember(driveType) { mutableStateOf(defaultUrl) }
@@ -2082,7 +2087,7 @@ CookieManager.getInstance().getCookie(defaultUrl).orEmpty()
 }
 fun isLoggedInForProvider(provider: String, cookieStr: String): Boolean {
     return when (provider.trim().lowercase()) {
-        "quark", "uc" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus=")
+        "quark", "uc", "uc_tv" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus=")
         "baidu" -> cookieStr.contains("BDUSS=") && cookieStr.contains("STOKEN=")
         "pan115" -> cookieStr.contains("UID=") && cookieStr.contains("CID=") && cookieStr.contains("SEID=")
         "bilibili" -> cookieStr.contains("SESSDATA=") && cookieStr.contains("DedeUserID=")
@@ -2100,7 +2105,7 @@ val currentPairs = currentCookie.split(";").map { it.trim() }.filter { it.isNotE
 val hasNewPairs = currentPairs.any { it !in initialPairs }
 if (isLoggedInForProvider(driveType, currentCookie)) {
 runCatching {
-val provider = driveType.trim()
+val provider = if (driveType.trim().lowercase() == "uc_tv") "uc" else driveType.trim()
 SolisNative.call(
 "save_drive_cookie",
 JSONObject().apply {
@@ -2171,12 +2176,12 @@ showDriveWebDialog = false
                                             SolisNative.call(
                                                 "save_drive_cookie",
                                                 JSONObject().apply {
-                                                    put("provider", driveType.trim())
+                                                    put("provider", if (driveType.trim().lowercase() == "uc_tv") "uc" else driveType.trim())
                                                     put("cookie", cookie.trim())
                                                 }
                                             )
                                             showDriveWebDialog = false
-                                            val updatedMap = driveCookiesMap + (driveType.trim() to cookie.trim()); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
+                                            val updatedMap = driveCookiesMap + ((if (driveType.trim().lowercase() == "uc_tv") "uc" else driveType.trim()) to cookie.trim()); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                             Toast.makeText(context, "已提取并保存 Cookie", Toast.LENGTH_SHORT).show()
                                         }.onFailure {
                                             Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
