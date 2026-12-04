@@ -275,27 +275,26 @@ class MainActivity : ComponentActivity() {
 
     private fun syncSavedDriveCookiesToExternalStorage() {
         if (!hasAllFilesAccess()) return
-        Thread {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             runCatching {
                 val res = SolisNative.call("get_settings") as? JSONObject ?: return@runCatching
                 val map = linkedMapOf<String, String>()
-                listOf(
-                    "quark" to "quark_cookie",
-                    "uc" to "uc_cookie",
-                    "baidu" to "baidu_cookie",
-                    "pan115" to "pan115_cookie",
-                    "aliyun" to "aliyun_token",
-                    "bili" to "bili_cookie",
-                    "xunlei" to "xunlei_cookie"
-                ).forEach { (k, field) ->
-                    val v = res.optString(field, "").trim()
-                    if (v.isNotEmpty()) map[k] = v
+                val dc = res.optJSONObject("drive_cookies")
+                if (dc != null) {
+                    val keys = dc.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = dc.optString(k, "").trim()
+                        if (v.isNotEmpty()) map[k] = v
+                    }
                 }
+                val q = res.optString("quark_cookie", "").trim()
+                if (q.isNotEmpty() && !map.containsKey("quark")) map["quark"] = q
                 if (map.isNotEmpty()) {
                     AndroidSpiderBridge.writeDriveCookiesToDisk(applicationContext, map)
                 }
             }
-        }.start()
+        }
     }
 
     override fun onResume() {

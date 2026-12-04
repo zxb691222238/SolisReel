@@ -350,6 +350,7 @@ public class BridgeServer {
             if (!aliyun.isEmpty()) {
                 for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
                     writeUtf8Quietly(new File(d, "ali_token.txt"), aliyun);
+                    writeUtf8Quietly(new File(d, "aliyun.txt"), aliyun);
                     writeUtf8Quietly(new File(d, ".alitoken"), aliyun);
                 }
             }

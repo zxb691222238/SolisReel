@@ -429,13 +429,14 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 val fileMap = mapOf(
                     "quark" to listOf("quark_cookie.txt", ".quarkcookie"),
                     "uc" to listOf("uc_cookie.txt", ".ucpancookie"),
-                    "aliyun" to listOf("ali_token.txt", ".alitoken", "token.txt"),
+                    "aliyun" to listOf("ali_token.txt", "aliyun.txt", ".alitoken", "token.txt"),
                     "baidu" to listOf("baidu.txt", "baidu_cookie.txt", ".baiducookie"),
                     "pan115" to listOf("115_cookie.txt", "115.txt", ".115cookie"),
-                    "pan123" to listOf("123_cookie.txt"),
-                    "guangya" to listOf("123_cookie.txt"),
+                    "pan123" to listOf("123_cookie.txt", "cloud123.txt"),
+                    "guangya" to listOf("guangya.txt", "123_cookie.txt"),
                     "bili" to listOf("bili_cookie.txt"),
-                    "xunlei" to listOf("xunlei_cookie.txt", "xunlei_token.txt", ".xunleicookie")
+                    "bilibili" to listOf("bili_cookie.txt"),
+                    "xunlei" to listOf("xunlei.txt", "xunlei_cookie.txt", "xunlei_token.txt", ".xunleicookie")
                 )
                 for ((key, raw) in cookies) {
                     val value = raw.trim()
