@@ -972,6 +972,7 @@ label = { Text(c.typeName) }
                 detail = detail,
                 onBack = { detailData = null },
                 onPlayEpisode = { routeName, eps, idx ->
+                    detailData = null
                     onPlayVod(
                         PlayerSession(
                             title = "${detail.title} - ${eps[idx].name}",
