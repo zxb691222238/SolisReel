@@ -93,6 +93,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -233,7 +234,8 @@ data class PlayerSession(
     val episodes: List<VodEpisode> = emptyList(),
     val currentIndex: Int = 0,
     val directUrl: String = "",
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val poster: String = ""
 )
 
 class MainActivity : ComponentActivity() {
@@ -983,7 +985,7 @@ overflow = TextOverflow.Ellipsis
 )
 }
 OutlinedTextField(
-value = inlineQuery,
+value = inlineQuery, shape = RoundedCornerShape(50),
 onValueChange = { inlineQuery = it },
 modifier = Modifier.weight(0.68f),
 singleLine = true,
@@ -1262,7 +1264,6 @@ label = { Text(c.typeName) }
                 detail = detail,
                 onBack = { detailData = null },
                 onPlayEpisode = { routeName, eps, idx ->
-                    detailData = null
                     onPlayVod(
                         PlayerSession(
                             title = "${detail.title} - ${eps[idx].name}",
@@ -1272,7 +1273,8 @@ label = { Text(c.typeName) }
                             routeName = routeName,
                             episodes = eps,
                             currentIndex = idx,
-                            directUrl = eps[idx].url
+                            directUrl = eps[idx].url,
+                            poster = detail.poster
                         )
                     )
                 },
@@ -1484,7 +1486,7 @@ fun HistoryScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var history by remember { mutableStateOf<List<LibraryEntry>>(emptyList()) }
+    var history by remember { mutableStateOf<List<LocalHistoryItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var subTab by remember { mutableStateOf(0) }
 
@@ -1492,7 +1494,7 @@ fun HistoryScreen(
         scope.launch {
             loading = true
             try {
-                history = withContext(Dispatchers.IO) { PlayerPrefs.listWatchHistory(context).map { LibraryEntry(id = it.vodId, title = it.title, poster = it.poster, sourceKey = it.sourceKey, episodeName = it.episodeName, playUrl = it.episodeUrl, positionMs = 0L) } }
+                history = withContext(Dispatchers.IO) { PlayerPrefs.listWatchHistory(context) }
                 // local watch history
             } catch (e: Throwable) {
                 Toast.makeText(context, "加载历史失败: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -1543,32 +1545,55 @@ fun HistoryScreen(
                 Text("暂无播放历史", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(history) { entry ->
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(history) { item ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onResumeVod(entry) }
+                            .clickable { onResumeVod(LibraryEntry(id = item.vodId, title = item.title, poster = item.poster, sourceKey = item.sourceKey, episodeName = item.episodeName, playUrl = item.episodeUrl, positionMs = item.positionMs)) }
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.title, fontWeight = FontWeight.Medium)
-                                val sec = entry.positionMs / 1000L
-                                val progressText = if (sec > 0) "已播 %02d:%02d".format(sec / 60, sec % 60) else "刚刚观看"
-                                val sub = if (entry.episodeName.isNotBlank()) "${entry.episodeName} · $progressText" else progressText
+                        Column {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                AsyncImage(
+                                    model = buildPosterRequest(context, item.poster),
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(0.72f)
+                                )
+                                if (item.durationMs > 0) {
+                                    val progress = (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
+                                    LinearProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.padding(8.dp)) {
                                 Text(
-                                    sub,
+                                    text = item.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                val sub = if (item.durationMs > 0 && item.positionMs > 0) {
+                                    val pct = ((item.positionMs * 100L) / item.durationMs).coerceIn(0L, 100L)
+                                    "看到 ${formatTimeMs(item.positionMs)} (${pct}%)"
+                                } else {
+                                    item.episodeName
+                                }
+                                Text(
+                                    text = sub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Icon(Icons.Default.PlayArrow, contentDescription = "续播")
                         }
                     }
                 }
@@ -1984,6 +2009,7 @@ onSourcesUpdated()
                                                 }
                                                 val updatedMap = driveCookiesMap - key
                                                 driveCookiesMap = updatedMap
+                                                runCatching { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush() }
                                                 AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                             }
                                         },
@@ -2138,7 +2164,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
             "pan115" -> "https://115.com"
             "aliyun" -> "https://www.alipan.com/sign/in"
             "bilibili" -> "https://passport.bilibili.com/login"
-            "xunlei" -> "https://pan.xunlei.com/"
+            "xunlei" -> "https://pan.xunlei.com/login"
             "guangya", "pan123" -> "https://www.123pan.com/login"
             "uc_tv" -> "https://drive.uc.cn/tv"
             else -> "https://pan.quark.cn"
@@ -2321,6 +2347,9 @@ showDriveWebDialog = false
                                 settings.setSupportZoom(true)
                                 settings.builtInZoomControls = true
                                 settings.displayZoomControls = false
+                                settings.databaseEnabled = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 CookieManager.getInstance().setAcceptCookie(true)
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                 webViewClient = object : WebViewClient() {
@@ -2529,7 +2558,7 @@ fun Media3PlayerOverlay(
         }
     }
     LaunchedEffect(speed) { exoPlayer.setPlaybackSpeed(speed) }
-    LaunchedEffect(session.vodId, session.currentIndex) { if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.recordWatchHistory(context, LocalHistoryItem(vodId = session.vodId, sourceKey = session.sourceKey, title = session.title, poster = "", routeName = session.routeName, episodeName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(), episodeUrl = session.directUrl, watchedAt = System.currentTimeMillis())) } }
+    LaunchedEffect(session.vodId, session.currentIndex) { if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.recordWatchHistory(context, LocalHistoryItem(vodId = session.vodId, sourceKey = session.sourceKey, title = session.title, poster = "", routeName = session.routeName, episodeName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(), episodeUrl = session.directUrl, watchedAt = System.currentTimeMillis(), poster = session.poster)) } }
     
     LaunchedEffect(isFullscreen) {
         applySystemBars(isFullscreen)
@@ -2585,6 +2614,7 @@ fun Media3PlayerOverlay(
 
     DisposableEffect(Unit) {
         onDispose {
+            if (!session.isLive && session.vodId.isNotBlank()) { PlayerPrefs.updateWatchProgress(context, session.sourceKey, session.vodId, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L)) }
             runCatching { loudnessEnhancer?.release() }
             exoPlayer.release()
             applySystemBars(false)
