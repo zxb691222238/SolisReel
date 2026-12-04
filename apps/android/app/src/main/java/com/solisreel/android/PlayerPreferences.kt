@@ -15,6 +15,8 @@ data class FavoriteVod(
     val savedAt: Long
 )
 
+data class LocalHistoryItem(val vodId: String, val sourceKey: String, val title: String, val poster: String, val routeName: String, val episodeName: String, val episodeUrl: String, val watchedAt: Long)
+
 object PlayerPrefs {
     private const val PREFS_NAME = "solis_mobile_prefs"
     private const val KEY_DEFAULT_SPEED = "default_speed"
@@ -25,6 +27,8 @@ object PlayerPrefs {
     private const val KEY_GESTURES_ENABLED = "gestures_enabled"
     private const val KEY_FAVORITES = "favorites_json"
     private const val KEY_LAST_SOURCE_KEY = "last_source_key"
+    private const val KEY_WATCH_HISTORY = "watch_history_json"
+    private const val MAX_WATCH_HISTORY = 100
     
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -131,6 +135,65 @@ object PlayerPrefs {
         }
         prefs(ctx).edit().putString(KEY_FAVORITES, array.toString()).apply()
         return nowFavorited
+    }
+
+    fun listWatchHistory(ctx: Context): List<LocalHistoryItem> {
+        val raw = prefs(ctx).getString(KEY_WATCH_HISTORY, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            val result = ArrayList<LocalHistoryItem>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val vodId = obj.optString("vodId")
+                val sourceKey = obj.optString("sourceKey")
+                if (vodId.isNotBlank()) {
+                    result.add(
+                        LocalHistoryItem(
+                            vodId = vodId,
+                            sourceKey = sourceKey,
+                            title = obj.optString("title"),
+                            poster = obj.optString("poster"),
+                            routeName = obj.optString("routeName"),
+                            episodeName = obj.optString("episodeName"),
+                            episodeUrl = obj.optString("episodeUrl"),
+                            watchedAt = obj.optLong("watchedAt", 0L)
+                        )
+                    )
+                }
+            }
+            result
+        }.getOrElse { emptyList() }
+    }
+
+    fun recordWatchHistory(ctx: Context, item: LocalHistoryItem) {
+        val updated = ArrayList<LocalHistoryItem>(MAX_WATCH_HISTORY)
+        updated.add(item)
+        listWatchHistory(ctx).forEach { existing ->
+            if (updated.size >= MAX_WATCH_HISTORY) return@forEach
+            if (!(existing.sourceKey == item.sourceKey && existing.vodId == item.vodId)) {
+                updated.add(existing)
+            }
+        }
+        val array = JSONArray()
+        updated.forEach { entry ->
+            array.put(
+                JSONObject().apply {
+                    put("vodId", entry.vodId)
+                    put("sourceKey", entry.sourceKey)
+                    put("title", entry.title)
+                    put("poster", entry.poster)
+                    put("routeName", entry.routeName)
+                    put("episodeName", entry.episodeName)
+                    put("episodeUrl", entry.episodeUrl)
+                    put("watchedAt", entry.watchedAt)
+                }
+            )
+        }
+        prefs(ctx).edit().putString(KEY_WATCH_HISTORY, array.toString()).apply()
+    }
+
+    fun clearWatchHistory(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_WATCH_HISTORY).apply()
     }
 
     fun computeCacheSizeMb(ctx: Context): String {
