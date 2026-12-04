@@ -76,6 +76,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -837,6 +840,8 @@ fun HomeScreen(
     val context = LocalContext.current
     var sources by remember { mutableStateOf<List<VodSource>>(emptyList()) }
     var selectedSourceKey by remember { mutableStateOf("") }
+    var inlineQuery by remember { mutableStateOf("") }
+    var inlineSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHistory by remember { mutableStateOf(loadSearchHistory(context)) }
     var vodItems by remember { mutableStateOf<List<VodItem>>(emptyList()) }
@@ -928,31 +933,90 @@ loadHome(selectedSourceKey)
                 Spacer(modifier = Modifier.height(8.dp))
                 var showSourcePicker by remember { mutableStateOf(false) }
                 val currentSource = sources.find { it.key == selectedSourceKey } ?: sources.first()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { showSourcePicker = true },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "${currentSource.name} ▼",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { onOpenQuickSearch() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "🔍 搜索影片...",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+               val inlineScope = rememberCoroutineScope()
+val performInlineSearch: (String) -> Unit = { rawQuery ->
+val q = rawQuery.trim()
+if (q.isEmpty()) {
+inlineSearchActive = false
+selectedTypeId = null
+loadHome(selectedSourceKey)
+} else {
+inlineSearchActive = true
+loading = true
+homeError = null
+inlineScope.launch {
+runCatching {
+val sid = currentSource.key
+val sname = currentSource.name
+val res = withContext(Dispatchers.IO) {
+SolisNative.call("cms_search", JSONObject().apply {
+put("keyword", q)
+put("query", q)
+put("sourceKey", sid)
+put("source_id", sid)
+})
+}
+val parsed = parseVodItems(res, sid, sname)
+val filtered = parsed.filter { it.sourceKey == sid }
+vodItems = if (filtered.isNotEmpty()) filtered else parsed
+hasMore = false
+}.onFailure { e ->
+homeError = e.message
+}
+loading = false
+}
+}
+}
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.spacedBy(8.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+OutlinedButton(
+onClick = { showSourcePicker = true },
+modifier = Modifier.weight(0.32f)
+) {
+Text(
+text = "线路 ▼",
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+OutlinedTextField(
+value = inlineQuery,
+onValueChange = { inlineQuery = it },
+modifier = Modifier.weight(0.68f),
+singleLine = true,
+placeholder = {
+Text(
+text = "搜索当前线路...",
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+},
+trailingIcon = {
+Row(verticalAlignment = Alignment.CenterVertically) {
+if (inlineQuery.isNotEmpty()) {
+IconButton(onClick = {
+inlineQuery = ""
+if (inlineSearchActive) {
+inlineSearchActive = false
+selectedTypeId = null
+loadHome(selectedSourceKey)
+}
+}) {
+Icon(Icons.Filled.Close, contentDescription = "清空")
+}
+}
+IconButton(onClick = { performInlineSearch(inlineQuery) }) {
+Icon(Icons.Filled.Search, contentDescription = "搜索")
+}
+}
+},
+keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) })
+)
+}
                 if (showSourcePicker) {
                     val groups = remember(sources) {
                         listOf("全部") + sources.map { it.group }.distinct()
