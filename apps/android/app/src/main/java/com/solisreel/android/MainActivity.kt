@@ -1971,7 +1971,7 @@ onSourcesUpdated()
                                 )
                                 Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (key == "uc") { OutlinedButton(onClick = { driveType = "uc_tv"; driveCookie = driveCookiesMap["uc_tv"].orEmpty(); showDriveWebDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.height(32.dp)) { Text(if (!driveCookiesMap["uc_tv"].isNullOrBlank()) "TV 已授权" else "TV 授权", style = MaterialTheme.typography.labelMedium) } }
                                 if (configured) {
                                     OutlinedButton(
                                         onClick = {
@@ -2029,7 +2029,6 @@ onSourcesUpdated()
                                             },
                                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                         ) { Text("扫码登录") }
-                                        if (key == "uc") { Button(onClick = { driveType = "uc_tv"; driveCookie = driveCookiesMap[key].orEmpty(); selectedDriveAction = null; showDriveWebDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("UC TV 扫码授权") } }
                                         OutlinedButton(
                                             onClick = {
                                                 manualDriveKey = key
@@ -2158,7 +2157,7 @@ fun isLoggedInForProvider(provider: String, cookieStr: String): Boolean {
         "quark", "uc", "uc_tv" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus=")
         "baidu" -> cookieStr.contains("BDUSS=") && cookieStr.contains("STOKEN=")
         "pan115" -> cookieStr.contains("UID=") && cookieStr.contains("CID=") && cookieStr.contains("SEID=")
-        "bilibili" -> cookieStr.contains("SESSDATA=") && cookieStr.contains("DedeUserID=")
+        "bilibili" -> cookieStr.contains("SESSDATA=")
         "xunlei" -> cookieStr.contains("sessionid=")
         else -> false
     }
@@ -2168,12 +2167,12 @@ val initialPairs = initialSession.split(";").map { it.trim() }.filter { it.isNot
 while (showDriveWebDialog) {
 kotlinx.coroutines.delay(1500L)
 val driveWebUrl = webViewRef?.url ?: currentUrl
-val currentCookie = CookieManager.getInstance().getCookie(driveWebUrl).orEmpty().trim()
+val rawCookie = CookieManager.getInstance().getCookie(driveWebUrl).orEmpty().trim(); val currentCookie = if (driveType.trim().lowercase() == "bilibili") listOf(rawCookie, CookieManager.getInstance().getCookie("https://www.bilibili.com").orEmpty().trim()).filter { it.isNotEmpty() }.joinToString("; ") else rawCookie
 val currentPairs = currentCookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 val hasNewPairs = currentPairs.any { it !in initialPairs }
-if (isLoggedInForProvider(driveType, currentCookie)) {
+if (isLoggedInForProvider(driveType, currentCookie)) { val provider = driveType.trim()
 runCatching {
-val provider = if (driveType.trim().lowercase() == "uc_tv") "uc" else driveType.trim()
+val provider = driveType.trim()
 SolisNative.call(
 "save_drive_cookie",
 JSONObject().apply {
@@ -2186,7 +2185,7 @@ val updatedMap = driveCookiesMap + (provider to currentCookie)
 driveCookiesMap = updatedMap
 AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
 Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show()
-showDriveWebDialog = false
+showDriveWebDialog = false } else if (driveType.trim().lowercase() in setOf("xunlei", "guangya", "pan123", "aliyun", "uc_tv")) { webViewRef?.evaluateJavascript("(function(){try{var o={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);o[k]=localStorage.getItem(k);}return JSON.stringify(o);}catch(e){return '';}})()") { rawResult -> if (!showDriveWebDialog) return@evaluateJavascript; val decoded = runCatching { if (rawResult.isNullOrBlank() || rawResult == "null") "" else org.json.JSONTokener(rawResult).nextValue() as? String ?: "" }.getOrDefault(""); val lsObj = runCatching { if (decoded.isNotEmpty()) JSONObject(decoded) else null }.getOrNull(); val tokenKeys = listOf("refresh_token", "access_token", "authorToken", "credentials", "token"); var capturedToken = ""; if (lsObj != null) { for (tk in tokenKeys) { val v = lsObj.optString(tk, "").trim(); if (v.length > 20) { capturedToken = v; break } } }; if (capturedToken.isNotEmpty()) { val targetProvider = driveType.trim(); runCatching { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", targetProvider); put("cookie", capturedToken) }) }; driveCookie = capturedToken; val updatedMap = driveCookiesMap + (targetProvider to capturedToken); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap); Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show(); showDriveWebDialog = false } }
 }
 }
 }
@@ -2244,12 +2243,12 @@ showDriveWebDialog = false
                                             SolisNative.call(
                                                 "save_drive_cookie",
                                                 JSONObject().apply {
-                                                    put("provider", if (driveType.trim().lowercase() == "uc_tv") "uc" else driveType.trim())
+                                                    put("provider", driveType.trim())
                                                     put("cookie", cookie.trim())
                                                 }
                                             )
                                             showDriveWebDialog = false
-                                            val updatedMap = driveCookiesMap + ((if (driveType.trim().lowercase() == "uc_tv") "uc" else driveType.trim()) to cookie.trim()); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
+                                            val updatedMap = driveCookiesMap + ((driveType.trim()) to cookie.trim()); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                             Toast.makeText(context, "已提取并保存 Cookie", Toast.LENGTH_SHORT).show()
                                         }.onFailure {
                                             Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
