@@ -197,12 +197,17 @@ function clearPlayerHudTimer() {
   }
 }
 
+function isPlayerPopoverOpen() {
+  const pop = $('player-popover');
+  return Boolean(pop && !pop.classList.contains('hidden'));
+}
+
 function schedulePlayerHudAutoHide() {
   clearPlayerHudTimer();
   if (state.currentView !== 'player') return;
-  if (state.drawerOpen || state.seeking || document.body.classList.contains('player-clean-hud')) return;
+  if (state.drawerOpen || state.seeking || isPlayerPopoverOpen() || document.body.classList.contains('player-clean-hud')) return;
   state.hudHideTimer = setTimeout(() => {
-    if (state.currentView !== 'player' || state.drawerOpen || state.seeking) return;
+    if (state.currentView !== 'player' || state.drawerOpen || state.seeking || isPlayerPopoverOpen()) return;
     document.body.classList.add('player-hud-hidden');
     requestAnimationFrame(() => syncViewportToNative());
   }, 5000);
@@ -3203,6 +3208,19 @@ function initMisaPlayerControls() {
   $('btn-player-reload')?.addEventListener('click', () => { wake(); if (typeof reloadCurrentPlayback === 'function') reloadCurrentPlayback(); });
   listenEvent('mpv-canvas-click', () => {
     if (state.currentView !== 'player') return;
+    if (isPlayerPopoverOpen()) {
+      const pop = $('player-popover');
+      if (pop) {
+        pop.classList.add('hidden');
+        pop.dataset.panel = '';
+      }
+      ['volume', 'sub', 'audio', 'aspect', 'intro', 'outro', 'speed'].forEach((p) => {
+        $('btn-bar-' + p)?.classList.remove('active');
+      });
+      requestAnimationFrame(() => syncViewportToNative());
+      schedulePlayerHudAutoHide();
+      return;
+    }
     const isHidden = document.body.classList.contains('player-hud-hidden') || document.body.classList.contains('player-clean-hud');
     if (isHidden) {
       wakePlayerHud();
@@ -3217,7 +3235,41 @@ function initMisaPlayerControls() {
       invoke('window_toggle_fullscreen').catch(() => {});
     }
   });
-  const panels = ['volume', 'sub', 'audio', 'aspect', 'intro', 'outro', 'speed']; panels.forEach((name) => { const btn = $('btn-bar-' + name); if (!btn) return; btn.addEventListener('click', (e) => { const pop = $('player-popover'); if (!pop) return; e.stopImmediatePropagation(); wake(); const same = !pop.classList.contains('hidden') && pop.dataset.panel === name; pop.classList.toggle('hidden', same); pop.dataset.panel = same ? '' : name; panels.forEach((p) => { $('btn-bar-' + p)?.classList.toggle('active', !same && p === name); }); pop.querySelectorAll('[data-panel], [data-popover], [id^="popover-"]').forEach((el) => { const key = el.dataset.panel || el.dataset.popover || el.id; const match = key === name || key === 'popover-' + name || key === 'popover-panel-' + name; el.classList.toggle('hidden', same || !match); }); }, { capture: true }); }); ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); });
+  $('btn-fullscreen')?.addEventListener('click', () => {
+    invoke('window_toggle_fullscreen').catch(() => {});
+  });
+  const panels = ['volume', 'sub', 'audio', 'aspect', 'intro', 'outro', 'speed'];
+  panels.forEach((name) => {
+    const btn = $('btn-bar-' + name);
+    if (!btn) return;
+    btn.addEventListener('click', (e) => {
+      const pop = $('player-popover');
+      if (!pop) return;
+      e.stopImmediatePropagation();
+      wake();
+      const targetPanel = (name === 'intro' || name === 'outro') ? 'skip' : name;
+      const same = !pop.classList.contains('hidden') && pop.dataset.panel === name;
+      pop.classList.toggle('hidden', same);
+      pop.dataset.panel = same ? '' : name;
+      panels.forEach((p) => {
+        $('btn-bar-' + p)?.classList.toggle('active', !same && p === name);
+      });
+      pop.querySelectorAll('.popover-panel').forEach((el) => {
+        const match = el.id === 'popover-panel-' + targetPanel;
+        el.classList.toggle('hidden', same || !match);
+      });
+      if (!same && name === 'intro') setTimeout(() => $('drawer-skip-intro')?.focus(), 40);
+      if (!same && name === 'outro') setTimeout(() => $('drawer-skip-outro')?.focus(), 40);
+      requestAnimationFrame(() => syncViewportToNative());
+      setTimeout(() => syncViewportToNative(), 60);
+      if (same) {
+        schedulePlayerHudAutoHide();
+      } else {
+        clearPlayerHudTimer();
+      }
+    }, { capture: true });
+  });
+  ['player-wake-strip', 'view-player'].forEach((id) => { const el = $(id); if (!el) return; ['click', 'pointermove', 'mousemove'].forEach((evt) => { el.addEventListener(evt, wake, { passive: true }); }); });
   window.addEventListener('keyup', (e) => {
     if (e.code !== 'ArrowRight' || state.currentView !== 'player') return;
     if (state._rightHoldTimer) {
