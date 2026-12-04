@@ -316,7 +316,7 @@ Ok(serde_json::to_value(bundle)?)
             let keyword = req_str(&payload, "keyword")?;
             let group_name = opt_str(&payload, "group_name").or_else(|| opt_str(&payload, "groupName"));
             let settings = core.store.get_settings().await;
-            let all_sources = core.store.list_sources().await;
+            let active_source_id = opt_str(&payload, "active_source_id").map(str::trim).filter(|s| !s.is_empty()); let all_sources = core.store.list_sources().await; let active_group: Option<String> = active_source_id.and_then(|aid| all_sources.iter().find(|s| s.id == aid)).and_then(|s| s.group_name.as_deref()).map(str::trim).filter(|g| !g.is_empty()).map(str::to_string);
             let sources: Vec<_> = match group_name.map(str::trim).filter(|g| !g.is_empty()) {
                 Some(grp) => all_sources.into_iter().filter(|s| s.group_name.as_deref() == Some(grp)).collect(),
                 None => all_sources,
@@ -356,8 +356,8 @@ Ok(serde_json::to_value(bundle)?)
                 })
                 .cloned()
                 .collect();
-            spider_sources.sort_by_key(|s| s.avg_latency_ms);
-            spider_sources.truncate(32);
+            spider_sources.sort_by_key(|s| { let prio = if active_source_id == Some(s.id.as_str()) { 0u8 } else if active_group.is_some() && s.group_name.as_deref().map(str::trim) == active_group.as_deref() { 1u8 } else { 2u8 }; (prio, s.avg_latency_ms) });
+            spider_sources.truncate(48);
 
             let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(10));
             let mut join_set = tokio::task::JoinSet::new();
@@ -371,7 +371,7 @@ Ok(serde_json::to_value(bundle)?)
                     core.spider.search_single(&src, &kw, 5).await
                 });
             }
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(12), async {
                 while let Some(joined) = join_set.join_next().await {
                     if let Ok((s_items, s_health)) = joined {
                         res.items.extend(s_items);
@@ -383,36 +383,14 @@ Ok(serde_json::to_value(bundle)?)
             join_set.abort_all();
 
             // 关键词精准相关性过滤与排序，剔除爬虫搜索失效时误吐出的无关首页推荐
-            let kw_norm = keyword.trim().to_lowercase();
-            let kw_tokens: Vec<&str> = kw_norm.split_whitespace().filter(|t| !t.is_empty()).collect();
-            let kw_chars: Vec<char> = kw_norm.chars().filter(|c| !c.is_whitespace()).collect();
+            fn normalize_search_text(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect() }
+            fn relevance_score(vod_name: &str, keyword: &str) -> u32 { let kw = normalize_search_text(keyword); if kw.is_empty() { return 100; } let name = normalize_search_text(vod_name); if name.is_empty() { return 0; } if name == kw { return 100; } if name.contains(&kw) { return 70; } let kw_chars: Vec<char> = kw.chars().collect(); if kw_chars.len() >= 2 { let matched = kw_chars.iter().filter(|c| name.contains(**c)).count(); if matched * 10 >= kw_chars.len() * 6 { return 35; } } 0 }
+            // MisaTV-style relevance filtering
             let mut scored: Vec<(u32, _)> = res
                 .items
                 .into_iter()
                 .filter_map(|item| {
-                    if kw_norm.is_empty() {
-                        return Some((10u32, item));
-                    }
-                    let name = item.vod_name.trim().to_lowercase();
-                    let remarks = item.vod_remarks.trim().to_lowercase();
-                    let score = if name == kw_norm {
-                        100
-                    } else if name.contains(&kw_norm) {
-                        80
-                    } else if kw_tokens.len() > 1 && kw_tokens.iter().all(|t| name.contains(t)) {
-                        70
-                    } else if !kw_chars.is_empty() {
-                        let matched = kw_chars.iter().filter(|c| name.contains(**c)).count();
-                        if matched * 2 >= kw_chars.len() && (kw_chars.len() <= 2 || matched >= 2) {
-                            40 + ((matched * 25) / kw_chars.len()) as u32
-                        } else if remarks.contains(&kw_norm) {
-                            30
-                        } else {
-                            0
-                        }
-                    } else {
-                        0
-                    };
+                    let score = relevance_score(&item.vod_name, keyword);
                     if score > 0 { Some((score, item)) } else { None }
                 })
                 .collect();
