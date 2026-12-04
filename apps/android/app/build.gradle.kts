@@ -88,6 +88,7 @@ dependencies {
 implementation("com.squareup.okhttp3:okhttp:4.12.0")
 implementation("com.google.code.gson:gson:2.10.1")
 implementation("org.jsoup:jsoup:1.17.2")
+    implementation("com.google.zxing:core:3.5.3")
 }
 chaquopy {
     defaultConfig {
