@@ -977,46 +977,93 @@ async fn cms_detail(
     }
 }
 
+fn search_relevance_score(item: &VodItem, keyword: &str) -> u32 {
+    let kw = keyword.trim().to_lowercase();
+    if kw.is_empty() {
+        return 10;
+    }
+    let name = item.vod_name.trim().to_lowercase();
+    let remarks = item.vod_remarks.trim().to_lowercase();
+    if name == kw {
+        return 100;
+    }
+    if name.contains(&kw) {
+        return 80;
+    }
+    let tokens: Vec<&str> = kw.split_whitespace().filter(|t| !t.is_empty()).collect();
+    if tokens.len() > 1 && tokens.iter().all(|t| name.contains(t)) {
+        return 70;
+    }
+    let kw_chars: Vec<char> = kw.chars().filter(|c| !c.is_whitespace()).collect();
+    if !kw_chars.is_empty() {
+        let matched = kw_chars.iter().filter(|c| name.contains(**c)).count();
+        if matched * 2 >= kw_chars.len() && (kw_chars.len() <= 2 || matched >= 2) {
+            return 40 + ((matched * 25) / kw_chars.len()) as u32;
+        }
+    }
+    if remarks.contains(&kw) {
+        return 30;
+    }
+    0
+}
+
 #[tauri::command]
 async fn cms_search(
     state: State<'_, AppState>,
     keyword: String,
+    source_id: Option<String>,
 ) -> Result<SearchResponse, String> {
     let sources = state.core.store.list_sources().await;
     let settings = state.core.store.get_settings().await;
     let per_source_timeout = settings.search_timeout_secs.clamp(2, 10);
 
+    let scoped_sources: Vec<SourceSite> = match source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(sid) => sources.into_iter().filter(|s| s.id == sid).collect(),
+        None => sources,
+    };
+
+    if scoped_sources.is_empty() {
+        return Ok(SearchResponse {
+            items: Vec::new(),
+            sources: Vec::new(),
+        });
+    }
+
+    let single_mode = source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_some();
+
     let mut res = cms::search_concurrent(
         &state.core.client,
-        &sources,
+        &scoped_sources,
         &keyword,
         per_source_timeout,
     )
     .await;
 
-    // 仅并发搜索健康度最高的最多 24 个可搜索蜘蛛源（排除配置/豆瓣/推送类源），并加 12 秒总超时封顶
-    let mut spider_candidates: Vec<SourceSite> = cms::sort_sources_by_health(&sources)
-        .into_iter()
-        .filter(|s| {
-            if !s.enabled || !s.searchable || !s.is_spider() {
-                return false;
-            }
-            let api_lower = s.api.to_lowercase();
-            let id_lower = s.id.to_lowercase();
-            if api_lower.contains("douban")
-                || api_lower.contains("mydrive")
-                || api_lower.contains("panconfig")
-                || api_lower.contains("push")
-                || id_lower == "push_agent"
-            {
-                return false;
-            }
-            true
-        })
-        .take(24)
-        .collect();
+    let mut spider_candidates: Vec<SourceSite> = if single_mode {
+        scoped_sources.into_iter().filter(|s| s.is_spider()).collect()
+    } else {
+        cms::sort_sources_by_health(&scoped_sources)
+            .into_iter()
+            .filter(|s| {
+                if !s.enabled || !s.searchable || !s.is_spider() {
+                    return false;
+                }
+                let api_lower = s.api.to_lowercase();
+                let id_lower = s.id.to_lowercase();
+                if api_lower.contains("douban")
+                    || api_lower.contains("mydrive")
+                    || api_lower.contains("panconfig")
+                    || api_lower.contains("push")
+                    || id_lower == "push_agent"
+                {
+                    return false;
+                }
+                true
+            })
+            .take(24)
+            .collect()
+    };
 
-    // 按运行组件先做一次轻量去重确保对应 Bridge 已启动
     let mut started_kinds = std::collections::HashSet::new();
     for src in &spider_candidates {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
@@ -1052,7 +1099,29 @@ async fn cms_search(
         join_set.abort_all();
     }
 
-    res.items.sort_by_key(|item| item.latency_ms);
+    // 过滤掉爬虫在搜索失效时错误吐出的无关首页推荐，并按关键词相关性优先、延迟次之排序
+    let mut scored: Vec<(u32, VodItem)> = res
+        .items
+        .into_iter()
+        .filter_map(|item| {
+            let score = search_relevance_score(&item, &keyword);
+            if score > 0 {
+                Some((score, item))
+            } else {
+                None
+            }
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.latency_ms.cmp(&b.1.latency_ms)));
+    res.items = scored.into_iter().map(|(_, item)| item).collect();
+
+    // 更新各源命中条数为过滤后的真实相关结果数
+    for sh in &mut res.sources {
+        if sh.ok {
+            sh.count = res.items.iter().filter(|it| it.source_id == sh.source_id).count();
+        }
+    }
+
     let metrics: Vec<(String, u64, bool)> = res
         .sources
         .iter()

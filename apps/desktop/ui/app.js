@@ -1020,8 +1020,8 @@ function renderPosterGrid(container, items, emptyText) {
       const srcObj = state.sources.find((s) => s.id === item.source_id);
       const srcApi = String(srcObj?.api || '');
       const srcName = String(item.source_name || srcObj?.name || '');
-      const isDriveConfigSite = /MyDrive|PanConfig|Wexconfig|CloudConfig/i.test(srcApi)
-        || (/云盘|配置/.test(srcName) && /登入|登录|Cookie|token|网盘|扫码|清除/i.test(vname));
+      const isDriveConfigSite = /MyDrive|PanConfig|Wexconfig|CloudConfig|FishConfig|^csp_Config$/i.test(srcApi)
+        || (/云盘|配置|设置/.test(srcName) && /登入|登录|Cookie|token|网盘|扫码|清除/i.test(vname));
       if (isDriveConfigSite) {
         switchView('settings');
         document.querySelector('[data-settings-tab="tools"]')?.click();
@@ -1319,19 +1319,40 @@ async function runGlobalSearch(rawInput) {
   }
 
   switchView('search');
-  $('search-results-grid').innerHTML = '<div class="empty-state">正在并发调度快源搜索中...</div>';
+  let activeSourceId = $('home-source-select')?.value || state.homeResolvedSourceId || '';
+  let activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
+  const isNonSearchableSite = (s) =>
+    !s || !s.searchable || /Douban|MyDrive|PanConfig|Wexconfig|CloudConfig|FishConfig|^csp_Config$|Push/i.test(String(s.api || ''));
+  if (activeSrcObj && isNonSearchableSite(activeSrcObj)) {
+    const sameGroup = state.sources.find(
+      (s) => s.enabled && s.group_name === activeSrcObj.group_name && !isNonSearchableSite(s),
+    );
+    if (sameGroup) {
+      activeSrcObj = sameGroup;
+      activeSourceId = sameGroup.id;
+    }
+  }
+  const scopeLabel = activeSrcObj ? `「${activeSrcObj.name}」` : '当前源';
+  $('search-results-grid').innerHTML = `<div class="empty-state">正在${scopeLabel}中搜索「${escapeHtml(q)}」...</div>`;
   $('search-health-pills').innerHTML = '';
   try {
-    const res = await invoke('cms_search', { keyword: q });
+    const res = await invoke('cms_search', {
+      keyword: q,
+      sourceId: activeSourceId || null,
+    });
     res.sources.forEach((s) => {
       const pill = document.createElement('span');
       pill.className = `health-pill ${s.ok ? 'ok' : 'fail'}`;
       pill.textContent = s.ok
         ? `${s.source_name}: ${s.count}条 (${s.latency_ms}ms)`
-        : `${s.source_name}: 失败`;
+        : `${s.source_name}: 搜索失败`;
       $('search-health-pills').appendChild(pill);
     });
-    renderPosterGrid($('search-results-grid'), res.items, `未找到「${q}」相关影视，请检查订阅源。`);
+    renderPosterGrid(
+      $('search-results-grid'),
+      res.items,
+      `在${scopeLabel}中未找到与「${q}」匹配的影视，可在首页切换其他线路后再搜。`,
+    );
     await refreshSources();
   } catch (err) {
     showToast(`搜索失败: ${err}`);

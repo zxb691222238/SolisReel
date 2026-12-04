@@ -10,6 +10,26 @@ public class Environment {
         return MEDIA_MOUNTED;
     }
 
+    public static String getExternalStorageState(File path) {
+        return MEDIA_MOUNTED;
+    }
+
+    public static boolean isExternalStorageManager() {
+        return true;
+    }
+
+    public static boolean isExternalStorageManager(File path) {
+        return true;
+    }
+
+    public static boolean isExternalStorageEmulated() {
+        return false;
+    }
+
+    public static boolean isExternalStorageRemovable() {
+        return false;
+    }
+
     public static File getExternalStorageDirectory() {
         File dir = new File(System.getProperty("java.io.tmpdir"), "solisreel/sdcard");
         if (!dir.exists()) dir.mkdirs();

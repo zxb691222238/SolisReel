@@ -860,6 +860,8 @@ public class BridgeServer {
             }
             case "search": {
                 String wd = asString(params.get("wd"));
+                if (wd.isEmpty()) wd = asString(params.get("keyword"));
+                if (wd.isEmpty()) wd = asString(params.get("key"));
                 boolean quick = asBoolean(params.get("quick"), false);
                 String pg = asString(params.get("pg"));
                 if (!pg.isEmpty()) {
