@@ -2185,7 +2185,44 @@ val updatedMap = driveCookiesMap + (provider to currentCookie)
 driveCookiesMap = updatedMap
 AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
 Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show()
-showDriveWebDialog = false } else if (driveType.trim().lowercase() in setOf("xunlei", "guangya", "pan123", "aliyun", "uc_tv")) { webViewRef?.evaluateJavascript("(function(){try{var o={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);o[k]=localStorage.getItem(k);}return JSON.stringify(o);}catch(e){return '';}})()") { rawResult -> if (!showDriveWebDialog) return@evaluateJavascript; val decoded = runCatching { if (rawResult.isNullOrBlank() || rawResult == "null") "" else org.json.JSONTokener(rawResult).nextValue() as? String ?: "" }.getOrDefault(""); val lsObj = runCatching { if (decoded.isNotEmpty()) JSONObject(decoded) else null }.getOrNull(); val tokenKeys = listOf("refresh_token", "access_token", "authorToken", "credentials", "token"); var capturedToken = ""; if (lsObj != null) { for (tk in tokenKeys) { val v = lsObj.optString(tk, "").trim(); if (v.length > 20) { capturedToken = v; break } } }; if (capturedToken.isNotEmpty()) { val targetProvider = driveType.trim(); runCatching { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", targetProvider); put("cookie", capturedToken) }) }; driveCookie = capturedToken; val updatedMap = driveCookiesMap + (targetProvider to capturedToken); driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap); Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show(); showDriveWebDialog = false } }
+showDriveWebDialog = false
+} else if (driveType.trim().lowercase() in setOf("xunlei", "guangya", "pan123", "aliyun", "uc_tv")) {
+    webViewRef?.evaluateJavascript("(function(){try{var o={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);o[k]=localStorage.getItem(k);}return JSON.stringify(o);}catch(e){return '';}})()") { rawResult ->
+        if (!showDriveWebDialog) return@evaluateJavascript
+        val decoded = runCatching { if (rawResult.isNullOrBlank() || rawResult == "null") "" else org.json.JSONTokener(rawResult).nextValue() as? String ?: "" }.getOrDefault("")
+        val lsObj = runCatching { if (decoded.isNotEmpty()) JSONObject(decoded) else null }.getOrNull()
+        val tokenKeys = listOf("refresh_token", "access_token", "authorToken", "credentials", "token")
+        var capturedToken = ""
+        if (lsObj != null) {
+            for (tk in tokenKeys) {
+                val v = lsObj.optString(tk, "").trim()
+                if (v.length > 20) {
+                    capturedToken = v
+                    break
+                }
+            }
+        }
+        if (capturedToken.isNotEmpty()) {
+            val targetProvider = driveType.trim()
+            scope.launch {
+                runCatching {
+                    SolisNative.call(
+                        "save_drive_cookie",
+                        JSONObject().apply {
+                            put("provider", targetProvider)
+                            put("cookie", capturedToken)
+                        }
+                    )
+                }
+            }
+            driveCookie = capturedToken
+            val updatedMap = driveCookiesMap + (targetProvider to capturedToken)
+            driveCookiesMap = updatedMap
+            AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
+            Toast.makeText(context, "已自动捕获并保存凭证", Toast.LENGTH_SHORT).show()
+            showDriveWebDialog = false
+        }
+    }
 }
 }
 }
