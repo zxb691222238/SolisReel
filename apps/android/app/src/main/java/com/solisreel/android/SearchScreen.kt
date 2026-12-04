@@ -92,7 +92,8 @@ fun SearchScreen(
     posterColumns: Int,
     initialQuery: String?,
     onConsumeInitialQuery: () -> Unit,
-    onPlayVod: (PlayerSession) -> Unit
+    onPlayVod: (PlayerSession) -> Unit,
+    isPlayerActive: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -323,7 +324,7 @@ fun SearchScreen(
             }
         }
     }
-
+    if (!isPlayerActive) {
     activeDetail?.let { detail ->
         val safeRouteIdx = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
         val currentRoute = detail.routes.getOrNull(safeRouteIdx)
@@ -405,6 +406,7 @@ fun SearchScreen(
                 }
             }
         )
+    }
     }
 }
 
