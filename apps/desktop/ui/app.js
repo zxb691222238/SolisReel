@@ -300,7 +300,8 @@ function updateInterpChip(enabled) {
 function syncSpeedUi(speed) {
   const spd = Number(speed || 1);
   if ($('btn-bar-speed')) {
-    $('btn-bar-speed').textContent = `${spd.toFixed(2).replace(/\.?0+$/, '')}x`;
+    $('btn-bar-speed').title = `播放倍速 (${spd.toFixed(2).replace(/\.?0+$/, '')}x)`;
+    $('btn-bar-speed').classList.toggle('active', Math.abs(spd - 1.0) > 0.05);
   }
   document.querySelectorAll('#drawer-speed-pills .pill-chip').forEach((b) => {
     b.classList.toggle('active', Math.abs(Number(b.dataset.speed) - spd) < 0.02);
@@ -1868,7 +1869,11 @@ function renderTelemetry(t) {
   $('telemetry-capsule').textContent = `${res} ${codec} · ${fps} · ${interp} · ${speedStr} · ${cacheStr}${demuxCache}`;
 
   if ($('btn-play-pause')) $('btn-play-pause').textContent = t.paused ? '▶' : '⏸';
-  if ($('btn-bar-play')) $('btn-bar-play').textContent = t.paused ? '▶' : '⏸';
+  if ($('btn-bar-play')) {
+    $('btn-bar-play').innerHTML = t.paused
+      ? '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+  }
   if ($('btn-center-play')) $('btn-center-play').textContent = t.paused ? '▶' : '⏸';
   if (!state.seeking && t.duration > 0 && $('seek-slider')) {
     $('seek-slider').max = t.duration;
@@ -2483,7 +2488,7 @@ function bindEvents() {
           state._tempBoostActive = true;
           state._prevSpeedBeforeBoost = Number(state.settings?.default_speed || 1.0);
           invoke('player_set_speed', { speed: 2.0 }).catch(() => {});
-          if ($('btn-bar-speed')) $('btn-bar-speed').textContent = '⏩ 2.0x';
+          if ($('btn-bar-speed')) { $('btn-bar-speed').title = '临时 2.0x 快进中'; $('btn-bar-speed').classList.add('active'); }
           showToast('⏩ 2.0x 临时倍速中（松开恢复）', 1800);
         }, 320);
       }
@@ -3242,7 +3247,67 @@ function initMisaPlayerControls() {
   $('btn-fullscreen')?.addEventListener('click', () => {
     invoke('window_toggle_fullscreen').catch(() => {});
   });
-  const panels = ['volume', 'sub', 'audio', 'aspect', 'intro', 'outro', 'speed'];
+  $('btn-bar-danmaku')?.addEventListener('click', () => {
+    state._danmakuOn = !state._danmakuOn;
+    $('btn-bar-danmaku')?.classList.toggle('active', !!state._danmakuOn);
+    if ($('btn-settings-danmaku')) $('btn-settings-danmaku').textContent = state._danmakuOn ? '弹幕：开' : '弹幕：关';
+    showToast(state._danmakuOn ? '弹幕已开启（当前线路如带弹幕将自动加载）' : '弹幕已关闭', 2200);
+  });
+  $('btn-settings-danmaku')?.addEventListener('click', () => $('btn-bar-danmaku')?.click());
+  $('btn-settings-external')?.addEventListener('click', () => $('btn-bar-external')?.click());
+  $('btn-settings-download')?.addEventListener('click', async () => {
+    const url = state.playerContext?.req?.url || '';
+    if (!url) { showToast('当前没有正在播放的视频流'); return; }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('已复制视频直链到剪贴板，可粘贴至下载器或浏览器下载', 3600);
+    } catch (_) {
+      showToast(`视频直链：${url.slice(0, 60)}...`, 3600);
+    }
+  });
+  $('chk-incognito-play')?.addEventListener('change', (e) => {
+    state.incognitoPlay = Boolean(e.target.checked);
+    showToast(state.incognitoPlay ? '已开启无痕播放（本次不写入历史和断点）' : '已关闭无痕播放', 2600);
+  });
+  $('btn-bar-orientation')?.addEventListener('click', () => {
+    state._portraitAspect = !state._portraitAspect;
+    $('btn-bar-orientation')?.classList.toggle('active', !!state._portraitAspect);
+    const mode = state._portraitAspect ? 'fill' : 'auto';
+    invoke('player_set_aspect_mode', { mode }).catch(() => {});
+    showToast(state._portraitAspect ? '已切换铺满/竖屏适配视图' : '已恢复原始横屏比例', 2000);
+  });
+  document.querySelectorAll('#drawer-sleep-pills [data-sleep]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mins = Number(btn.dataset.sleep || 0);
+      if (state._sleepTimer) {
+        clearTimeout(state._sleepTimer);
+        state._sleepTimer = null;
+      }
+      state._sleepAfterEpisode = false;
+      document.querySelectorAll('#drawer-sleep-pills [data-sleep]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      if (mins === 0) {
+        $('btn-bar-sleep')?.classList.remove('active');
+        showToast('已关闭睡眠定时', 2000);
+      } else if (mins === -1) {
+        state._sleepAfterEpisode = true;
+        $('btn-bar-sleep')?.classList.add('active');
+        showToast('已开启睡眠定时：本集播完后自动暂停', 2600);
+      } else {
+        $('btn-bar-sleep')?.classList.add('active');
+        state._sleepTimer = setTimeout(() => {
+          state._sleepTimer = null;
+          $('btn-bar-sleep')?.classList.remove('active');
+          invoke('player_toggle_pause').catch(() => {});
+          showToast(`睡眠定时（${mins}分钟）已到，已自动暂停播放`, 4000);
+        }, mins * 60 * 1000);
+        showToast(`已开启睡眠定时：${mins} 分钟后自动暂停`, 2600);
+      }
+    });
+  });
+
+  const panels = ['sleep', 'volume', 'sub', 'settings', 'intro', 'outro', 'speed'];
   panels.forEach((name) => {
     const btn = $('btn-bar-' + name);
     if (!btn) return;
@@ -3256,7 +3321,7 @@ function initMisaPlayerControls() {
       pop.classList.toggle('hidden', same);
       pop.dataset.panel = same ? '' : name;
       panels.forEach((p) => {
-        $('btn-bar-' + p)?.classList.toggle('active', !same && p === name);
+        if (p !== 'sleep') $('btn-bar-' + p)?.classList.toggle('active', !same && p === name);
       });
       pop.querySelectorAll('.popover-panel').forEach((el) => {
         const match = el.id === 'popover-panel-' + targetPanel;
@@ -3284,7 +3349,7 @@ function initMisaPlayerControls() {
       state._tempBoostActive = false;
       const restore = state._prevSpeedBeforeBoost || 1.0;
       invoke('player_set_speed', { speed: restore }).catch(() => {});
-      if ($('btn-bar-speed')) $('btn-bar-speed').textContent = `倍速 ${restore}x`;
+      if ($('btn-bar-speed')) { $('btn-bar-speed').title = `播放倍速 (${restore}x)`; $('btn-bar-speed').classList.toggle('active', Math.abs(restore - 1.0) > 0.05); }
     }
   });
   window.addEventListener('keydown', (e) => {
