@@ -572,12 +572,16 @@ async fn handle_stream(
             .into_response();
     }
 
-    let ct = up_resp
+    let raw_ct = up_resp
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or(&target.content_type)
-        .to_string();
+        .unwrap_or(&target.content_type);
+    let ct = if raw_ct.to_ascii_lowercase().contains("iso") {
+        "application/octet-stream".to_string()
+    } else {
+        raw_ct.to_string()
+    };
 
     let total_size = parse_content_range_total(
         up_resp

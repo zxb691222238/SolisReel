@@ -2444,10 +2444,12 @@ fun Media3PlayerOverlay(
         resolvedUrl = finalUrl
         resolving = false
         if (finalUrl.isNotBlank()) {
-           val dsFactory = DefaultHttpDataSource.Factory()
+            val dsFactory = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setDefaultRequestProperties(headerMap)
-            val mediaSource = DefaultMediaSourceFactory(dsFactory)
+            val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+                .setConstantBitrateSeekingEnabled(true)
+            val mediaSource = DefaultMediaSourceFactory(dsFactory, extractorsFactory)
                 .createMediaSource(MediaItem.fromUri(finalUrl))
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()

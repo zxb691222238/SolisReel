@@ -1579,10 +1579,6 @@ async function playDetailEpisode(routeIdx, epIdx, startPos = 0) {
 
 async function startPlayback(req, episodeList = []) {
   try {
-    const epHint = `${req?.episode_name || ''} ${req?.url || ''}`;
-    if (/\.iso(\b|$|\?|\[)/i.test(epHint)) {
-      showToast('提示：.iso 为蓝光原盘镜像，若无法直接在线流播，请选择同线路的 .mp4 / .mkv 剧集或点右下角「外置」播放', 5500);
-    }
     state.autoNextTriggered = false;
     state.playbackStartedAt = Date.now();
     state.playbackSeenActive = false;

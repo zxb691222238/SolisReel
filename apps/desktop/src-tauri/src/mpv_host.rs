@@ -182,6 +182,10 @@ impl RawMpvInstance {
             set_opt("volume", &format!("{:.0}", settings.default_volume.clamp(0.0, 200.0)));
             set_opt("speed", &format!("{:.2}", settings.default_speed.clamp(0.25, 4.0)));
             set_opt("cache", "yes");
+            set_opt("force-seekable", "yes");
+            set_opt("demuxer-lavf-probesize", "10485760");
+            set_opt("demuxer-lavf-analyzeduration", "5");
+            set_opt("demuxer-lavf-o", "extension_picky=0");
             set_opt(
                 "demuxer-max-bytes",
                 &format!("{}MiB", settings.cache_max_mb.clamp(64, 1024)),
