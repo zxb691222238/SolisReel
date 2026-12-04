@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.solisreel.android
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -821,7 +822,7 @@ fun SolisMainApp(
             )
         }
     }
-    if (showHomeSearchOverlay && activePlayer == null) { Dialog(onDismissRequest = { showHomeSearchOverlay = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) { Surface(modifier = Modifier.fillMaxSize()) { SearchScreen(posterColumns = posterColumns, onPlayVod = { session -> activePlayer = session }, isPlayerActive = (activePlayer != null), onBack = { showHomeSearchOverlay = false }) } } }
+    if (showHomeSearchOverlay && activePlayer == null) { Dialog(onDismissRequest = { showHomeSearchOverlay = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) { Surface(modifier = Modifier.fillMaxSize()) { SearchScreen(posterColumns = posterColumns, onPlayVod = { session -> activePlayer = session }, isPlayerActive = (activePlayer != null), onBack = { showHomeSearchOverlay = false }, initialQuery = null, onConsumeInitialQuery = {}) } } }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
