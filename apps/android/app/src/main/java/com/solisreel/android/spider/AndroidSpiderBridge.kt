@@ -408,18 +408,48 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             }
         }
         fun writeDriveCookiesToDisk(context: Context, cookies: Map<String, String>) {
-                runCatching {
-                        val dirs = listOfNotNull(context.filesDir, File(context.filesDir, "TV"), context.getExternalFilesDir(null)?.let { File(it, "TV") },
-                context.cacheDir, File(context.cacheDir, "TV"))
-                    val fileMap = mapOf("quark" to listOf("quark_cookie.txt"), "uc" to listOf("uc_cookie.txt"), "aliyun" to listOf("ali_token.txt", "token.txt"), "baidu" to listOf("baidu_cookie.txt"), "pan115" to listOf("115_cookie.txt"), "pan123" to listOf("123_cookie.txt"), "guangya" to listOf("123_cookie.txt"), "xunlei" to listOf("xunlei_cookie.txt"))
-                    for ((key, raw) in cookies) {
-                        val value = raw.trim()
+            runCatching {
+                val roots = mutableListOf<File>()
+                roots.add(context.filesDir)
+                roots.add(context.cacheDir)
+                context.getExternalFilesDir(null)?.let { roots.add(it) }
+                runCatching { android.os.Environment.getExternalStorageDirectory() }
+                    .getOrNull()
+                    ?.takeIf { it.exists() && it.canWrite() }
+                    ?.let { roots.add(it) }
+
+                val dirs = mutableListOf<File>()
+                for (r in roots) {
+                    dirs.add(r)
+                    dirs.add(File(r, "TV"))
+                    dirs.add(File(r, "TVBox"))
+                    dirs.add(File(r, "tvfan"))
+                }
+
+                val fileMap = mapOf(
+                    "quark" to listOf("quark_cookie.txt", ".quarkcookie"),
+                    "uc" to listOf("uc_cookie.txt", ".ucpancookie"),
+                    "aliyun" to listOf("ali_token.txt", ".alitoken", "token.txt"),
+                    "baidu" to listOf("baidu.txt", "baidu_cookie.txt", ".baiducookie"),
+                    "pan115" to listOf("115_cookie.txt", "115.txt", ".115cookie"),
+                    "pan123" to listOf("123_cookie.txt"),
+                    "guangya" to listOf("123_cookie.txt"),
+                    "bili" to listOf("bili_cookie.txt"),
+                    "xunlei" to listOf("xunlei_cookie.txt", "xunlei_token.txt", ".xunleicookie")
+                )
+                for ((key, raw) in cookies) {
+                    val value = raw.trim()
                     if (value.isEmpty()) continue
-                        val names = fileMap[key] ?: continue
-                    for (dir in dirs) { runCatching { dir.mkdirs(); names.forEach { File(dir, it).writeText(value) } } }
+                    val names = fileMap[key] ?: continue
+                    for (dir in dirs) {
+                        runCatching {
+                            if (!dir.exists()) dir.mkdirs()
+                            names.forEach { File(dir, it).writeText(value, Charsets.UTF_8) }
+                        }
                     }
                 }
-           resetCachedAdapters()
+            }
+            resetCachedAdapters()
         }
         fun readDriveCookiesFromDisk(context: Context): Map<String, String> =
             runCatching {

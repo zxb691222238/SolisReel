@@ -227,10 +227,87 @@ data class PlayerSession(
 class MainActivity : ComponentActivity() {
     private var spiderBridge: AndroidSpiderBridge? = null
 
-    override fun onResume() { super.onResume(); AndroidSpiderBridge.updateCurrentActivity(this) }
+    private fun hasAllFilesAccess(): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.os.Environment.isExternalStorageManager()
+        } else {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestAllFilesAccessIfNeeded(force: Boolean = false) {
+        if (hasAllFilesAccess()) return
+        val prefs = getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE)
+        if (!force && prefs.getBoolean("asked_all_files_v1", false)) return
+        prefs.edit().putBoolean("asked_all_files_v1", true).apply()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            runCatching {
+                Toast.makeText(
+                    this,
+                    "请开启「所有文件访问权限」，以自动同步网盘 Cookie 至潇洒/Easy/肥猫等全部源",
+                    Toast.LENGTH_LONG
+                ).show()
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            }.onFailure {
+                runCatching {
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            }
+        } else {
+            runCatching {
+                requestPermissions(
+                    arrayOf(
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ),
+                    10086
+                )
+            }
+        }
+    }
+
+    private fun syncSavedDriveCookiesToExternalStorage() {
+        if (!hasAllFilesAccess()) return
+        Thread {
+            runCatching {
+                val res = SolisNative.call("get_settings") as? JSONObject ?: return@runCatching
+                val map = linkedMapOf<String, String>()
+                listOf(
+                    "quark" to "quark_cookie",
+                    "uc" to "uc_cookie",
+                    "baidu" to "baidu_cookie",
+                    "pan115" to "pan115_cookie",
+                    "aliyun" to "aliyun_token",
+                    "bili" to "bili_cookie",
+                    "xunlei" to "xunlei_cookie"
+                ).forEach { (k, field) ->
+                    val v = res.optString(field, "").trim()
+                    if (v.isNotEmpty()) map[k] = v
+                }
+                if (map.isNotEmpty()) {
+                    AndroidSpiderBridge.writeDriveCookiesToDisk(applicationContext, map)
+                }
+            }
+        }.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AndroidSpiderBridge.updateCurrentActivity(this)
+        syncSavedDriveCookiesToExternalStorage()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidSpiderBridge.updateCurrentActivity(this)
+        requestAllFilesAccessIfNeeded(force = false)
         val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {

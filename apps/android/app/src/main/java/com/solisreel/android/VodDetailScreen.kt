@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -309,7 +310,7 @@ fun VodDetailFullScreen(
                         }
                     }
 
-                    // 4 列紧凑选集网格
+                    // 单列满宽选集列表，完整展示集数与网盘文件名/画质
                     val indexedEpisodes = activeEpisodes.mapIndexed { idx, ep -> idx to ep }
                     val displayEpisodes = if (isReversed) indexedEpisodes.reversed() else indexedEpisodes
 
@@ -317,37 +318,28 @@ fun VodDetailFullScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        displayEpisodes.chunked(4).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        displayEpisodes.forEach { (originalIndex, episode) ->
+                            OutlinedButton(
+                                onClick = {
+                                    onPlayEpisode(
+                                        activeRoute!!.name,
+                                        activeEpisodes,
+                                        originalIndex
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                             ) {
-                                rowItems.forEach { (originalIndex, episode) ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            onPlayEpisode(
-                                                activeRoute!!.name,
-                                                activeEpisodes,
-                                                originalIndex
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(42.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = episode.name,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                repeat(4 - rowItems.size) {
-                                    Box(modifier = Modifier.weight(1f))
-                                }
+                                Text(
+                                    text = episode.name,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
