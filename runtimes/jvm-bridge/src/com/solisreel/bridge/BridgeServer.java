@@ -291,6 +291,20 @@ public class BridgeServer {
 
     private static volatile String lastQuarkCookie = "";
     private static volatile String lastUcCookie = "";
+    private static volatile String lastSyncedCookieSignature = "";
+
+    private static String toTvboxAccountJson(String raw) {
+        String trimmed = raw == null ? "" : raw.trim();
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            return trimmed;
+        }
+        JsonObject obj = new JsonObject();
+        obj.addProperty("cookie", trimmed);
+        obj.addProperty("token", trimmed);
+        obj.addProperty("nickname", "已同步");
+        obj.addProperty("member_type", "SVIP");
+        return obj.toString();
+    }
 
     private static void syncDriveCookiesToRuntime(Map<String, Object> rawCookies) {
         try {
@@ -307,6 +321,12 @@ public class BridgeServer {
             String xunlei = asString(rawCookies.get("xunlei")).trim();
             if (xunlei.isEmpty()) xunlei = asString(rawCookies.get("thunder")).trim();
 
+            String sig = quark + "|" + uc + "|" + baidu + "|" + pan115 + "|" + aliyun + "|" + bili + "|" + xunlei;
+            if (sig.equals(lastSyncedCookieSignature)) {
+                return;
+            }
+            lastSyncedCookieSignature = sig;
+
             Application app = new Application();
             File sdcard = android.os.Environment.getExternalStorageDirectory();
             File filesDir = app.getFilesDir();
@@ -320,50 +340,87 @@ public class BridgeServer {
                 if (!d.exists()) d.mkdirs();
             }
 
-            // 1) Wex / TVBox(潇洒/Easy/肥猫) 文件通道 (裸 cookie)
+            // 1) Wex / 王二小 / 饭太硬 文件通道 (裸 cookie)
             if (!quark.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
                     writeUtf8Quietly(new File(d, ".quarkcookie"), quark);
                     writeUtf8Quietly(new File(d, "quark_cookie.txt"), quark);
                 }
+                String qJson = toTvboxAccountJson(quark);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "quark_cookie.txt"), qJson);
+                    writeUtf8Quietly(new File(d, ".quarkcookie"), quark);
+                }
             }
             if (!uc.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
                     writeUtf8Quietly(new File(d, ".ucpancookie"), uc);
                     writeUtf8Quietly(new File(d, "uc_cookie.txt"), uc);
                 }
+                String uJson = toTvboxAccountJson(uc);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "uc_cookie.txt"), uJson);
+                    writeUtf8Quietly(new File(d, ".ucpancookie"), uc);
+                }
             }
             if (!baidu.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
                     writeUtf8Quietly(new File(d, ".baiducookie"), baidu);
                     writeUtf8Quietly(new File(d, "baidu_cookie.txt"), baidu);
                     writeUtf8Quietly(new File(d, "baidu.txt"), baidu);
                 }
+                String bJson = toTvboxAccountJson(baidu);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "baidu.txt"), bJson);
+                    writeUtf8Quietly(new File(d, "baidu_cookie.txt"), bJson);
+                    writeUtf8Quietly(new File(d, ".baiducookie"), baidu);
+                }
             }
             if (!pan115.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir}) {
                     writeUtf8Quietly(new File(d, ".115cookie"), pan115);
                     writeUtf8Quietly(new File(d, "115_cookie.txt"), pan115);
                     writeUtf8Quietly(new File(d, "115.txt"), pan115);
                 }
+                String p115Json = toTvboxAccountJson(pan115);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "115.txt"), p115Json);
+                    writeUtf8Quietly(new File(d, "115_cookie.txt"), p115Json);
+                    writeUtf8Quietly(new File(d, ".115cookie"), pan115);
+                }
             }
             if (!aliyun.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir, sdcard}) {
+                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
                     writeUtf8Quietly(new File(d, "ali_token.txt"), aliyun);
-                    writeUtf8Quietly(new File(d, "aliyun.txt"), aliyun);
+                    writeUtf8Quietly(new File(d, ".alitoken"), aliyun);
+                }
+                String aJson = toTvboxAccountJson(aliyun);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "aliyun.txt"), aJson);
+                    writeUtf8Quietly(new File(d, "ali_token.txt"), aJson);
                     writeUtf8Quietly(new File(d, ".alitoken"), aliyun);
                 }
             }
             if (!bili.isEmpty()) {
-                for (File d : new File[]{tvboxDir, filesTvboxDir, tvDir, tvfanDir}) {
+                for (File d : new File[]{tvDir, tvfanDir}) {
                     writeUtf8Quietly(new File(d, "bili_cookie.txt"), bili);
+                }
+                String biJson = toTvboxAccountJson(bili);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "bili_cookie.txt"), biJson);
                 }
             }
             if (!xunlei.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvboxDir, filesTvboxDir}) {
+                for (File d : new File[]{tvDir, filesTvDir}) {
                     writeUtf8Quietly(new File(d, ".xunleicookie"), xunlei);
                     writeUtf8Quietly(new File(d, "xunlei_token.txt"), xunlei);
                     writeUtf8Quietly(new File(d, "xunlei.txt"), xunlei);
+                }
+                String xlJson = toTvboxAccountJson(xunlei);
+                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
+                    writeUtf8Quietly(new File(d, "xunlei.txt"), xlJson);
+                    writeUtf8Quietly(new File(d, "xunlei_token.txt"), xlJson);
+                    writeUtf8Quietly(new File(d, ".xunleicookie"), xunlei);
                 }
             }
 
@@ -912,6 +969,14 @@ public class BridgeServer {
             String query = uri.getRawQuery();
             if (query == null || query.isEmpty()) {
                 return rawPlay;
+            }
+            // 将潇洒/Easy/肥猫等未探测到9978而回落到255等死端口的 /proxy?... 重定向到 BridgeServer 的 9978 端口
+            if ("/proxy".equals(path) && port > 0 && port != TVBOX_PROXY_PORT && !isLocalPortOpen(port)) {
+                JsonObject out = playObj.deepCopy();
+                String fixedUrl = "http://127.0.0.1:" + TVBOX_PROXY_PORT + "/proxy?" + query;
+                out.addProperty("url", fixedUrl);
+                System.err.println("[LocalProxyRewrite] Redirected dead /proxy port " + port + " -> " + TVBOX_PROXY_PORT);
+                return out.toString();
             }
             // 如果是王二小/潇洒等 GoProxy 本地代理（如 /kaiser?url=...）或本地端口不可达，直接解包真实直链
             boolean shouldUnwrap = path.contains("kaiser") || (port > 0 && port != TVBOX_PROXY_PORT && !isLocalPortOpen(port));

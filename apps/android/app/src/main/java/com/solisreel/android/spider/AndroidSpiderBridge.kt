@@ -219,49 +219,75 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 }
             }
 
+            fun toTvboxJson(raw: String): String {
+                val t = raw.trim()
+                if (t.startsWith("{") && t.endsWith("}")) return t
+                return JSONObject().apply {
+                    put("cookie", t)
+                    put("token", t)
+                    put("nickname", "已同步")
+                    put("member_type", "SVIP")
+                }.toString()
+            }
+
             for (root in roots) {
                 val tvDir = File(root, "TV")
                 val tvfanDir = File(root, "tvfan")
                 val tvboxDir = File(root, "TVBox")
                 if (quark.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                    for (d in listOf(tvDir, tvfanDir)) {
                         writeQuiet(d, ".quarkcookie", quark)
                         writeQuiet(d, "quark_cookie.txt", quark)
                     }
+                    writeQuiet(tvboxDir, "quark_cookie.txt", toTvboxJson(quark))
+                    writeQuiet(tvboxDir, ".quarkcookie", quark)
                 }
                 if (uc.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                    for (d in listOf(tvDir, tvfanDir)) {
                         writeQuiet(d, ".ucpancookie", uc)
                         writeQuiet(d, "uc_cookie.txt", uc)
                     }
+                    writeQuiet(tvboxDir, "uc_cookie.txt", toTvboxJson(uc))
+                    writeQuiet(tvboxDir, ".ucpancookie", uc)
                 }
                 if (baidu.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                    for (d in listOf(tvDir, tvfanDir)) {
                         writeQuiet(d, ".baiducookie", baidu)
                         writeQuiet(d, "baidu_cookie.txt", baidu)
                         writeQuiet(d, "baidu.txt", baidu)
                     }
+                    val bJson = toTvboxJson(baidu)
+                    writeQuiet(tvboxDir, "baidu.txt", bJson)
+                    writeQuiet(tvboxDir, "baidu_cookie.txt", bJson)
+                    writeQuiet(tvboxDir, ".baiducookie", baidu)
                 }
                 if (pan115.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                    for (d in listOf(tvDir, tvfanDir)) {
                         writeQuiet(d, ".115cookie", pan115)
                         writeQuiet(d, "115_cookie.txt", pan115)
                         writeQuiet(d, "115.txt", pan115)
                     }
+                    val pJson = toTvboxJson(pan115)
+                    writeQuiet(tvboxDir, "115.txt", pJson)
+                    writeQuiet(tvboxDir, "115_cookie.txt", pJson)
                 }
                 if (aliyun.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir, tvboxDir)) {
+                    for (d in listOf(tvDir, tvfanDir)) {
                         writeQuiet(d, "ali_token.txt", aliyun)
                         writeQuiet(d, ".alitoken", aliyun)
                     }
+                    val aJson = toTvboxJson(aliyun)
+                    writeQuiet(tvboxDir, "aliyun.txt", aJson)
+                    writeQuiet(tvboxDir, "ali_token.txt", aJson)
                 }
                 if (bili.isNotEmpty()) {
-                    writeQuiet(tvboxDir, "bili_cookie.txt", bili)
+                    writeQuiet(tvboxDir, "bili_cookie.txt", toTvboxJson(bili))
                     writeQuiet(tvDir, "bili_cookie.txt", bili)
                 }
                 if (xunlei.isNotEmpty()) {
                     writeQuiet(tvDir, ".xunleicookie", xunlei)
-                    writeQuiet(tvboxDir, "xunlei_token.txt", xunlei)
+                    writeQuiet(tvboxDir, "xunlei.txt", toTvboxJson(xunlei))
+                    writeQuiet(tvboxDir, "xunlei_token.txt", toTvboxJson(xunlei))
                 }
                 writeQuiet(tvfanDir, "Cloud-drive.txt", cloudJson)
                 writeQuiet(tvDir, "Cloud-drive.txt", cloudJson)
@@ -438,14 +464,23 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                     "bilibili" to listOf("bili_cookie.txt"),
                     "xunlei" to listOf("xunlei.txt", "xunlei_cookie.txt", "xunlei_token.txt", ".xunleicookie")
                 )
+                val toTvboxJson = { v: String ->
+                    if (v.startsWith("{") && v.endsWith("}")) v
+                    else JSONObject().apply { put("cookie", v); put("token", v); put("nickname", "已同步") }.toString()
+                }
                 for ((key, raw) in cookies) {
                     val value = raw.trim()
                     if (value.isEmpty()) continue
                     val names = fileMap[key] ?: continue
+                    val jsonVal = toTvboxJson(value)
                     for (dir in dirs) {
+                        val isTvbox = dir.name.equals("TVBox", ignoreCase = true)
                         runCatching {
                             if (!dir.exists()) dir.mkdirs()
-                            names.forEach { File(dir, it).writeText(value, Charsets.UTF_8) }
+                            names.forEach { n ->
+                                val content = if (isTvbox && !n.startsWith(".")) jsonVal else value
+                                File(dir, n).writeText(content, Charsets.UTF_8)
+                            }
                         }
                     }
                 }

@@ -1,5 +1,8 @@
 package com.solisreel.android
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -72,10 +75,36 @@ fun VodDetailFullScreen(
     val activeRoute = detail.routes.getOrNull(safeRouteIndex)
     val activeEpisodes = activeRoute?.episodes.orEmpty()
 
+    val bgColor = MaterialTheme.colorScheme.background
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        color = bgColor
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 详情页全屏封面平铺虚化背景幕布
+            if (detail.poster.isNotBlank()) {
+                AsyncImage(
+                    model = detail.poster,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(28.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    bgColor.copy(alpha = 0.68f),
+                                    bgColor.copy(alpha = 0.86f),
+                                    bgColor.copy(alpha = 0.96f)
+                                )
+                            )
+                        )
+                )
+            }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -347,6 +376,7 @@ fun VodDetailFullScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
+        }
         }
     }
 }

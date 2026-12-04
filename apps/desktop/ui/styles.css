@@ -35,6 +35,105 @@ html[data-theme="light"] {
   --shadow-card: 0 12px 30px rgba(15, 23, 42, 0.08);
 }
 
+html[data-theme="paper"] {
+  color-scheme: light;
+  --bg-root: #F8F4EC;
+  --bg-surface: #FFFDF8;
+  --bg-card: rgba(255, 252, 245, 0.92);
+  --bg-glass: rgba(255, 250, 240, 0.84);
+  --bg-elevated: rgba(92, 68, 38, 0.06);
+  --text-primary: #2B241B;
+  --text-secondary: #756857;
+  --accent-gold: #C27D2C;
+  --accent-gold-glow: rgba(194, 125, 44, 0.24);
+  --accent-cyan: #2E8B7A;
+  --border-subtle: rgba(92, 68, 38, 0.12);
+  --shadow-card: 0 12px 28px rgba(92, 68, 38, 0.08);
+}
+
+html[data-theme="sakura"] {
+  color-scheme: light;
+  --bg-root: #FFF5F7;
+  --bg-surface: #FFFFFF;
+  --bg-card: rgba(255, 255, 255, 0.92);
+  --bg-glass: rgba(255, 245, 248, 0.86);
+  --bg-elevated: rgba(216, 91, 131, 0.07);
+  --text-primary: #2A1921;
+  --text-secondary: #7D5E6B;
+  --accent-gold: #D85B83;
+  --accent-gold-glow: rgba(216, 91, 131, 0.24);
+  --accent-cyan: #E07A5F;
+  --border-subtle: rgba(216, 91, 131, 0.13);
+  --shadow-card: 0 12px 28px rgba(216, 91, 131, 0.09);
+}
+
+html[data-theme="mint_light"] {
+  color-scheme: light;
+  --bg-root: #F0FAF6;
+  --bg-surface: #FFFFFF;
+  --bg-card: rgba(255, 255, 255, 0.92);
+  --bg-glass: rgba(242, 252, 248, 0.86);
+  --bg-elevated: rgba(20, 148, 108, 0.07);
+  --text-primary: #142620;
+  --text-secondary: #537066;
+  --accent-gold: #169B72;
+  --accent-gold-glow: rgba(22, 155, 114, 0.24);
+  --accent-cyan: #0D9488;
+  --border-subtle: rgba(20, 148, 108, 0.13);
+  --shadow-card: 0 12px 28px rgba(20, 148, 108, 0.08);
+}
+
+html[data-theme="sky_light"] {
+  color-scheme: light;
+  --bg-root: #F1F7FE;
+  --bg-surface: #FFFFFF;
+  --bg-card: rgba(255, 255, 255, 0.92);
+  --bg-glass: rgba(242, 248, 255, 0.86);
+  --bg-elevated: rgba(43, 124, 233, 0.07);
+  --text-primary: #142033;
+  --text-secondary: #586B84;
+  --accent-gold: #2B7CE9;
+  --accent-gold-glow: rgba(43, 124, 233, 0.24);
+  --accent-cyan: #0284C7;
+  --border-subtle: rgba(43, 124, 233, 0.13);
+  --shadow-card: 0 12px 28px rgba(43, 124, 233, 0.08);
+}
+
+@keyframes fxFadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fxFadeDown { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fxSlideLeft { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes fxSlideRight { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes fxZoomIn { from { opacity: 0; transform: scale(0.965); } to { opacity: 1; transform: scale(1); } }
+@keyframes fxBlurIn { from { opacity: 0; filter: blur(8px); transform: scale(0.99); } to { opacity: 1; filter: blur(0); transform: scale(1); } }
+
+.view-fx-fade-up { animation: fxFadeUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.view-fx-fade-down { animation: fxFadeDown 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.view-fx-slide-left { animation: fxSlideLeft 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.view-fx-slide-right { animation: fxSlideRight 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.view-fx-zoom-in { animation: fxZoomIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.view-fx-blur-in { animation: fxBlurIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+#view-detail {
+  position: relative;
+  overflow-x: hidden;
+}
+#detail-backdrop {
+  position: fixed;
+  inset: 0;
+  background-size: cover !important;
+  background-position: center center !important;
+  background-repeat: no-repeat !important;
+  filter: blur(36px) saturate(1.25) !important;
+  transform: scale(1.14) !important;
+  opacity: 0.38 !important;
+  pointer-events: none;
+  z-index: 0;
+}
+#view-detail > *:not(#detail-backdrop) {
+  position: relative;
+  z-index: 1;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;

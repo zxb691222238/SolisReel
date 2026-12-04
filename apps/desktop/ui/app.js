@@ -148,8 +148,28 @@ function switchView(viewName) {
   }
   state.currentView = actualView;
 
-  document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-  $(`view-${actualView}`)?.classList.add('active');
+  const fxPool = [
+    'view-fx-fade-up',
+    'view-fx-fade-down',
+    'view-fx-slide-left',
+    'view-fx-slide-right',
+    'view-fx-zoom-in',
+    'view-fx-blur-in',
+  ];
+  document.querySelectorAll('.view').forEach((v) => {
+    v.classList.remove('active', ...fxPool);
+  });
+  const nextEl = $(`view-${actualView}`);
+  if (nextEl) {
+    nextEl.classList.add('active');
+    if (actualView !== 'player') {
+      const candidates = fxPool.filter((c) => c !== state._lastViewFx);
+      const picked = candidates[Math.floor(Math.random() * candidates.length)] || fxPool[0];
+      state._lastViewFx = picked;
+      void nextEl.offsetWidth;
+      nextEl.classList.add(picked);
+    }
+  }
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === viewName);

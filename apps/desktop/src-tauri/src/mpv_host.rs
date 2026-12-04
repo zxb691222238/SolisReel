@@ -715,6 +715,32 @@ impl MpvHost {
             inst.set_prop_str("start", "none");
         }
 
+        let url_lower = url.to_ascii_lowercase();
+        let is_live_like = !url_lower.starts_with("http://127.0.0.1:")
+            && (url_lower.contains(".m3u8")
+                || url_lower.contains(".ts")
+                || url_lower.contains(".flv")
+                || url_lower.starts_with("rtmp://")
+                || url_lower.starts_with("rtsp://")
+                || url_lower.starts_with("rtp://")
+                || url_lower.contains("/live/")
+                || url_lower.contains("pltv"));
+        if is_live_like {
+            inst.set_prop_str("interpolation", "no");
+            inst.set_prop_str("video-sync", "audio");
+            inst.set_prop_str("deinterlace", "auto");
+            inst.set_prop_str("hwdec", "auto-copy");
+        } else {
+            inst.set_prop_str("hwdec", &settings.hwdec);
+            if settings.interpolation_240hz {
+                inst.set_prop_str("video-sync", "display-resample");
+                inst.set_prop_str("interpolation", "yes");
+            } else {
+                inst.set_prop_str("interpolation", "no");
+                inst.set_prop_str("video-sync", "audio");
+            }
+        }
+
         inst.set_prop_flag("pause", false);
         inst.set_prop_double("volume", settings.default_volume.clamp(0.0, 200.0));
         inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));

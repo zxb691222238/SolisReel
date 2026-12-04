@@ -314,8 +314,13 @@ Ok(serde_json::to_value(bundle)?)
 
         "cms_search" => {
             let keyword = req_str(&payload, "keyword")?;
+            let group_name = opt_str(&payload, "group_name").or_else(|| opt_str(&payload, "groupName"));
             let settings = core.store.get_settings().await;
-            let sources = core.store.list_sources().await;
+            let all_sources = core.store.list_sources().await;
+            let sources: Vec<_> = match group_name.map(str::trim).filter(|g| !g.is_empty()) {
+                Some(grp) => all_sources.into_iter().filter(|s| s.group_name.as_deref() == Some(grp)).collect(),
+                None => all_sources,
+            };
             let mut res = cms::search_concurrent(
                 &core.client,
                 &sources,
@@ -324,22 +329,37 @@ Ok(serde_json::to_value(bundle)?)
             )
             .await;
 
-                    let mut spider_sources: Vec<_> = sources
+            let mut spider_sources: Vec<_> = sources
                 .iter()
                 .filter(|s| {
-                    s.enabled
-                        && s.searchable
-                        && s.is_spider()
-                        && SpiderRuntimeManager::kind_for_source_type(&s.source_type)
-                            .map(|kind| core.spider.get_bridge(kind).is_some())
-                            .unwrap_or(false)
+                    if !s.enabled || !s.searchable || !s.is_spider() {
+                        return false;
+                    }
+                    let api_l = s.api.to_lowercase();
+                    let name = s.name.as_str();
+                    if api_l.contains("douban")
+                        || api_l.contains("mydrive")
+                        || api_l.contains("panconfig")
+                        || api_l.contains("fishconfig")
+                        || api_l == "csp_config"
+                        || api_l.contains("push")
+                        || name.contains("配置")
+                        || name.contains("设置")
+                        || name.contains("听书")
+                        || name.contains("直播")
+                    {
+                        return false;
+                    }
+                    SpiderRuntimeManager::kind_for_source_type(&s.source_type)
+                        .map(|kind| core.spider.get_bridge(kind).is_some())
+                        .unwrap_or(false)
                 })
                 .cloned()
                 .collect();
             spider_sources.sort_by_key(|s| s.avg_latency_ms);
             spider_sources.truncate(32);
 
-            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(10));
             let mut join_set = tokio::task::JoinSet::new();
             let kw = keyword.to_string();
             for src in spider_sources {
@@ -348,7 +368,7 @@ Ok(serde_json::to_value(bundle)?)
                 let kw = kw.clone();
                 join_set.spawn(async move {
                     let _permit = sem.acquire_owned().await;
-                    core.spider.search_single(&src, &kw, 4).await
+                    core.spider.search_single(&src, &kw, 5).await
                 });
             }
             let _ = tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -361,7 +381,49 @@ Ok(serde_json::to_value(bundle)?)
             })
             .await;
             join_set.abort_all();
-            res.items.sort_by_key(|item| item.latency_ms);
+
+            // 关键词精准相关性过滤与排序，剔除爬虫搜索失效时误吐出的无关首页推荐
+            let kw_norm = keyword.trim().to_lowercase();
+            let kw_tokens: Vec<&str> = kw_norm.split_whitespace().filter(|t| !t.is_empty()).collect();
+            let kw_chars: Vec<char> = kw_norm.chars().filter(|c| !c.is_whitespace()).collect();
+            let mut scored: Vec<(u32, _)> = res
+                .items
+                .into_iter()
+                .filter_map(|item| {
+                    if kw_norm.is_empty() {
+                        return Some((10u32, item));
+                    }
+                    let name = item.vod_name.trim().to_lowercase();
+                    let remarks = item.vod_remarks.trim().to_lowercase();
+                    let score = if name == kw_norm {
+                        100
+                    } else if name.contains(&kw_norm) {
+                        80
+                    } else if kw_tokens.len() > 1 && kw_tokens.iter().all(|t| name.contains(t)) {
+                        70
+                    } else if !kw_chars.is_empty() {
+                        let matched = kw_chars.iter().filter(|c| name.contains(**c)).count();
+                        if matched * 2 >= kw_chars.len() && (kw_chars.len() <= 2 || matched >= 2) {
+                            40 + ((matched * 25) / kw_chars.len()) as u32
+                        } else if remarks.contains(&kw_norm) {
+                            30
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    };
+                    if score > 0 { Some((score, item)) } else { None }
+                })
+                .collect();
+            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.latency_ms.cmp(&b.1.latency_ms)));
+            res.items = scored.into_iter().map(|(_, it)| it).collect();
+            for sh in &mut res.sources {
+                if sh.ok {
+                    sh.count = res.items.iter().filter(|it| it.source_id == sh.source_id).count();
+                }
+            }
+
             let metrics: Vec<(String, u64, bool)> = res
                 .sources
                 .iter()

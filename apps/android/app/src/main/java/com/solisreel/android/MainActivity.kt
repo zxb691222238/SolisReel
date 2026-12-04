@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Switch
@@ -426,6 +427,30 @@ fun SolisTheme(
             background = Color(0xFFF8FAFC),
             surface = Color(0xFFFFFFFF)
         )
+        "paper" -> lightColorScheme(
+            primary = Color(0xFFC27D2C),
+            secondary = Color(0xFF2E8B7A),
+            background = Color(0xFFF8F4EC),
+            surface = Color(0xFFFFFDF8)
+        )
+        "sakura" -> lightColorScheme(
+            primary = Color(0xFFD85B83),
+            secondary = Color(0xFFE07A5F),
+            background = Color(0xFFFFF5F7),
+            surface = Color(0xFFFFFFFF)
+        )
+        "mint_light" -> lightColorScheme(
+            primary = Color(0xFF169B72),
+            secondary = Color(0xFF0D9488),
+            background = Color(0xFFF0FAF6),
+            surface = Color(0xFFFFFFFF)
+        )
+        "sky_light" -> lightColorScheme(
+            primary = Color(0xFF2B7CE9),
+            secondary = Color(0xFF0284C7),
+            background = Color(0xFFF1F7FE),
+            surface = Color(0xFFFFFFFF)
+        )
         "midnight" -> darkColorScheme(
             primary = Color(0xFF38BDF8),
             secondary = Color(0xFF818CF8),
@@ -541,7 +566,28 @@ fun SolisMainApp(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                when (selectedTab) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val dur = 260
+                        when ((targetState + initialState + (System.currentTimeMillis() / 100L).toInt()).let { kotlin.math.abs(it) % 4 }) {
+                            0 -> (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(dur)) +
+                                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(dur)) { it / 12 })
+                                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)))
+                            1 -> (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(dur)) +
+                                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(dur)) { it / 10 })
+                                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)))
+                            2 -> (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(dur)) +
+                                androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(dur), initialScale = 0.96f))
+                                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)))
+                            else -> (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(dur)) +
+                                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(dur)) { -it / 10 })
+                                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)))
+                        }
+                    },
+                    label = "tab_random_fx"
+                ) { tabIdx ->
+                when (tabIdx) {
                     0 -> key(homeRefreshTick) {
                         HomeScreen(
                             posterColumns = posterColumns,
@@ -588,6 +634,7 @@ fun SolisMainApp(
                         onPosterColumnsChange = onPosterColumnsChange,
                         onSourcesUpdated = { homeRefreshTick++ }
                     )
+                }
                 }
             }
         }
@@ -1486,7 +1533,7 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val themes = listOf("dark", "midnight", "twilight", "emerald", "light")
+    val themes = listOf("dark", "midnight", "twilight", "emerald", "light", "paper", "sakura", "mint_light", "sky_light")
 
     var subscriptionName by remember { mutableStateOf("") }
     var showDriveWebDialog by remember { mutableStateOf(false) }
@@ -1608,7 +1655,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 FilterChip(
                     selected = themeName == t,
                     onClick = { onThemeChange(t) },
-                    label = { Text(when (t) { "dark" -> "深邃暗黑"; "midnight" -> "午夜深蓝"; "twilight" -> "暮光星紫"; "emerald" -> "松石暗绿"; "light" -> "极简浅色"; else -> t }) }
+                    label = { Text(when (t) { "dark" -> "深邃暗黑"; "midnight" -> "午夜深蓝"; "twilight" -> "暮光星紫"; "emerald" -> "松石暗绿"; "light" -> "极简浅色"; "paper" -> "暖纸米白"; "sakura" -> "樱花浅粉"; "mint_light" -> "薄荷清风"; "sky_light" -> "晴空蔚蓝"; else -> t }) }
                 )
             }
         }
