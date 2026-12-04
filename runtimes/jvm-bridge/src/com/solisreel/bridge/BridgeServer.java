@@ -879,7 +879,8 @@ public class BridgeServer {
                 List<String> vipFlags = asStringList(params.get("vipFlags"));
                 skipDriveLoginGuard(spider, flag);
                 String rawPlay = spider.playerContent(flag, id, vipFlags);
-                return maybeFallbackQuarkDirectPlay(rawPlay, flag, id);
+                String afterQuark = maybeFallbackQuarkDirectPlay(rawPlay, flag, id);
+                return unwrapDeadLocalProxyPlay(afterQuark);
             }
             default:
                 throw new IllegalArgumentException("Unsupported action: " + action);
@@ -892,6 +893,73 @@ public class BridgeServer {
             return true;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static String unwrapDeadLocalProxyPlay(String rawPlay) {
+        try {
+            JsonObject playObj = tryParseJsonObject(rawPlay);
+            if (playObj == null || !playObj.has("url") || playObj.get("url").isJsonNull()) {
+                return rawPlay;
+            }
+            String curUrl = playObj.get("url").getAsString().trim();
+            if (!curUrl.startsWith("http://127.0.0.1:") && !curUrl.startsWith("http://localhost:")) {
+                return rawPlay;
+            }
+            java.net.URI uri = java.net.URI.create(curUrl);
+            int port = uri.getPort();
+            String path = uri.getPath() != null ? uri.getPath() : "";
+            String query = uri.getRawQuery();
+            if (query == null || query.isEmpty()) {
+                return rawPlay;
+            }
+            // 如果是王二小/潇洒等 GoProxy 本地代理（如 /kaiser?url=...）或本地端口不可达，直接解包真实直链
+            boolean shouldUnwrap = path.contains("kaiser") || (port > 0 && port != TVBOX_PROXY_PORT && !isLocalPortOpen(port));
+            if (!shouldUnwrap) {
+                return rawPlay;
+            }
+            String innerUrl = "";
+            String extraUa = "";
+            String extraCookie = "";
+            String extraReferer = "";
+            for (String pair : query.split("&")) {
+                int idx = pair.indexOf('=');
+                if (idx <= 0) continue;
+                String k = java.net.URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
+                String v = java.net.URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
+                if ("url".equalsIgnoreCase(k) && (v.startsWith("http://") || v.startsWith("https://"))) {
+                    innerUrl = v;
+                } else if ("ua".equalsIgnoreCase(k) || "user-agent".equalsIgnoreCase(k)) {
+                    extraUa = v;
+                } else if ("cookie".equalsIgnoreCase(k)) {
+                    extraCookie = v;
+                } else if ("referer".equalsIgnoreCase(k)) {
+                    extraReferer = v;
+                }
+            }
+            if (innerUrl.isEmpty()) {
+                return rawPlay;
+            }
+            JsonObject out = playObj.deepCopy();
+            out.addProperty("url", innerUrl);
+            if (!extraUa.isEmpty() || !extraCookie.isEmpty() || !extraReferer.isEmpty()) {
+                JsonObject hdr = new JsonObject();
+                if (out.has("header") && out.get("header").isJsonObject()) {
+                    hdr = out.getAsJsonObject("header").deepCopy();
+                } else if (out.has("header") && out.get("header").isJsonPrimitive()) {
+                    JsonObject parsedHdr = tryParseJsonObject(out.get("header").getAsString());
+                    if (parsedHdr != null) hdr = parsedHdr;
+                }
+                if (!extraUa.isEmpty() && !hdr.has("User-Agent")) hdr.addProperty("User-Agent", extraUa);
+                if (!extraCookie.isEmpty() && !hdr.has("Cookie")) hdr.addProperty("Cookie", extraCookie);
+                if (!extraReferer.isEmpty() && !hdr.has("Referer")) hdr.addProperty("Referer", extraReferer);
+                out.add("header", hdr);
+            }
+            System.err.println("[LocalProxyUnwrap] Unwrapped 127.0.0.1:" + port + path + " -> " + innerUrl.substring(0, Math.min(80, innerUrl.length())));
+            return out.toString();
+        } catch (Throwable t) {
+            System.err.println("[LocalProxyUnwrap] error: " + t.getMessage());
+            return rawPlay;
         }
     }
 
