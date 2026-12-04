@@ -78,6 +78,8 @@ const state = {
   homeCurrentItems: [],
   homeHasMore: false,
   homeLoadingMore: false,
+  homeFeedCache: new Map(),
+  homeLoadSeq: 0,
   detailEpReverse: false,
   detailEpSearch: '',
   homeCategoryId: '',
@@ -1225,9 +1227,11 @@ function renderHomeCategories(sourceId) {
   syncHomeLoadMore();
 }
 
-async function loadHomeGrid() {
+async function loadHomeGrid(forceRefresh = false) {
   const grid = $('home-poster-grid');
-  if (state.sources.filter((s) => s.enabled).length === 0) {
+  const mySeq = ++state.homeLoadSeq;
+  const enabledSources = state.sources.filter((s) => s.enabled);
+  if (enabledSources.length === 0) {
     state.homeCategories = [];
     state.homeFiltersMap = {};
     state.homeFilterValues = {};
@@ -1238,9 +1242,44 @@ async function loadHomeGrid() {
     renderPosterGrid(grid, [], '暂无影视订阅源。可点击上方「导入订阅源」，或直接在顶部搜索框粘贴 MP4 / M3U8 直链回车立即观影！');
     return;
   }
+
+  const sid = $('home-source-select').value || null;
+  const cacheKey = sid || '__default__';
+  const currentSrc = enabledSources.find((s) => s.id === sid);
+  const srcLabel = currentSrc?.name || '当前线路';
+
+  // 立即切换到当前线路视图，避免残留上一个线路的旧片单
+  state.homeCategories = [];
+  state.homeFiltersMap = {};
+  state.homeFilterValues = {};
+  state.homeFiltersExpanded = false;
+  state.homeCategoryId = '';
+  state.homePage = 1;
+  state.homeHasMore = false;
+
+  const cached = !forceRefresh ? state.homeFeedCache.get(cacheKey) : null;
+  if (cached && (Date.now() - cached.ts) < 5 * 60 * 1000) {
+    const feed = cached.feed;
+    const cats = Array.isArray(feed?.classes) ? feed.classes : [];
+    const list = Array.isArray(feed?.list) ? feed.list : [];
+    const filtersMap = feed?.filters && typeof feed.filters === 'object' ? feed.filters : {};
+    state.homeCategories = cats;
+    state.homeFiltersMap = filtersMap;
+    state.homeRecommendList = list;
+    const resolvedSid = sid || (list[0]?.source_id) || '';
+    state.homeResolvedSourceId = resolvedSid;
+    renderHomeCategories(resolvedSid);
+    renderPosterGrid(grid, list, '该源首页暂无片单');
+    return;
+  }
+
+  renderHomeCategories(null);
+  grid.innerHTML = `<div class="empty-state">正在加载「${escapeHtml(srcLabel)}」片单...</div>`;
+
   try {
-    const sid = $('home-source-select').value || null;
     const feed = await invoke('cms_home_feed', { sourceId: sid, page: 1 });
+    if (mySeq !== state.homeLoadSeq) return;
+    state.homeFeedCache.set(cacheKey, { feed, ts: Date.now() });
     const cats = Array.isArray(feed?.classes) ? feed.classes : [];
     const list = Array.isArray(feed?.list) ? feed.list : [];
     const filtersMap = feed?.filters && typeof feed.filters === 'object' ? feed.filters : {};
@@ -1257,6 +1296,7 @@ async function loadHomeGrid() {
     renderHomeCategories(resolvedSid);
     renderPosterGrid(grid, list, '该源首页暂无片单');
   } catch (err) {
+    if (mySeq !== state.homeLoadSeq) return;
     state.homeCategories = [];
     state.homeFiltersMap = {};
     state.homeFilterValues = {};
@@ -2076,7 +2116,7 @@ function bindEvents() {
     await refreshSources();
     showToast(`已批量删除 ${ids.length} 个直播源`);
   });
-  $('btn-refresh-home').addEventListener('click', () => loadHomeGrid());
+  $('btn-refresh-home').addEventListener('click', () => loadHomeGrid(true));
   $('btn-toggle-home-filters')?.addEventListener('click', () => {
     state.homeFiltersExpanded = !state.homeFiltersExpanded;
     renderHomeFilterPanel(state.homeResolvedSourceId);

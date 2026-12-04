@@ -1915,8 +1915,8 @@ async fn report_sniffed_url(
             });
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Destroyed => {
                 let state = window.state::<AppState>();
                 state.mpv.stop();
                 #[cfg(windows)]
@@ -1926,6 +1926,18 @@ async fn report_sniffed_url(
                     }
                 };
             }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                #[cfg(windows)]
+                {
+                    let state = window.state::<AppState>();
+                    if let Ok(guard) = state.embedded_hwnd.try_read() {
+                        if let Some(hwnd) = *guard {
+                            mpv_host::sync_embedded_position(hwnd);
+                        }
+                    };
+                }
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             get_engine_status,

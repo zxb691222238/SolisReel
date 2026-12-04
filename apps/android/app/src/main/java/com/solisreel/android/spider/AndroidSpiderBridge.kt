@@ -132,11 +132,12 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             val params = req.optJSONObject("params") ?: JSONObject()
             val sourceType = req.optString("source_type", "").trim().lowercase()
             val apiLower = api.trim().lowercase()
-            if (sourceType == "spider_py" || apiLower.endsWith(".py")) {            
+            req.optJSONObject("drive_cookies")?.let { syncDriveCookiesToAndroid(it) }
+            if (sourceType == "spider_py" || apiLower.endsWith(".py")) {
                 if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(context.applicationContext))
-                 val pyResult = com.chaquo.python.Python.getInstance().getModule("solis_py_runner").callAttr("invoke_spider", bodyText).toString()
-                                JSONObject(pyResult)
-                    return pyResult
+                val pyResult = com.chaquo.python.Python.getInstance().getModule("solis_py_runner").callAttr("invoke_spider", bodyText).toString()
+                JSONObject(pyResult)
+                return pyResult
             }
             if (sourceType == "spider_js" || apiLower.endsWith(".js")) return jsBridge.invoke(bodyText)
             val cacheKey = "$siteId::$jarPath::$api"
@@ -180,6 +181,110 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             if (raw.isBlank() || (!raw.startsWith("{") && !raw.startsWith("["))) "{}" else raw
         } catch (t: Throwable) {
             JSONObject().put("ok", false).put("error", formatExceptionError(t)).toString()
+        }
+    }
+
+    private fun syncDriveCookiesToAndroid(cookies: JSONObject) {
+        runCatching {
+            val quark = cookies.optString("quark", "").trim()
+            val uc = cookies.optString("uc", "").trim()
+            val baidu = cookies.optString("baidu", "").trim()
+            val pan115 = cookies.optString("pan115", cookies.optString("115", "")).trim()
+            val aliyun = cookies.optString("aliyun", "").trim()
+            val bili = cookies.optString("bili", cookies.optString("bilibili", "")).trim()
+            val xunlei = cookies.optString("xunlei", cookies.optString("thunder", "")).trim()
+
+            val roots = mutableListOf<File>()
+            roots.add(context.filesDir)
+            context.getExternalFilesDir(null)?.let { roots.add(it) }
+            runCatching { android.os.Environment.getExternalStorageDirectory() }
+                .getOrNull()
+                ?.takeIf { it.exists() && it.canWrite() }
+                ?.let { roots.add(it) }
+
+            val cloudJson = JSONObject().apply {
+                if (quark.isNotEmpty()) { put("quarkCookie", quark); put("quark_cookie", quark) }
+                if (uc.isNotEmpty()) { put("ucCookie", uc); put("uc_cookie", uc) }
+                if (baidu.isNotEmpty()) { put("baiduCookie", baidu); put("baidu_cookie", baidu) }
+                if (aliyun.isNotEmpty()) { put("aliToken", aliyun); put("token", aliyun) }
+                if (pan115.isNotEmpty()) { put("115Cookie", pan115); put("pan115Cookie", pan115) }
+                if (bili.isNotEmpty()) { put("biliCookie", bili) }
+                if (xunlei.isNotEmpty()) { put("xunleiCookie", xunlei); put("xunleiToken", xunlei) }
+            }.toString()
+
+            fun writeQuiet(dir: File, name: String, content: String) {
+                runCatching {
+                    if (!dir.exists()) dir.mkdirs()
+                    File(dir, name).writeText(content, Charsets.UTF_8)
+                }
+            }
+
+            for (root in roots) {
+                val tvDir = File(root, "TV")
+                val tvfanDir = File(root, "tvfan")
+                val tvboxDir = File(root, "TVBox")
+                if (quark.isNotEmpty()) {
+                    writeQuiet(tvDir, ".quarkcookie", quark)
+                    writeQuiet(tvDir, "quark_cookie.txt", quark)
+                    writeQuiet(tvfanDir, "quark_cookie.txt", quark)
+                }
+                if (uc.isNotEmpty()) {
+                    writeQuiet(tvDir, ".ucpancookie", uc)
+                    writeQuiet(tvDir, "uc_cookie.txt", uc)
+                    writeQuiet(tvfanDir, "uc_cookie.txt", uc)
+                }
+                if (baidu.isNotEmpty()) {
+                    writeQuiet(tvDir, ".baiducookie", baidu)
+                    writeQuiet(tvDir, "baidu_cookie.txt", baidu)
+                    writeQuiet(tvDir, "baidu.txt", baidu)
+                }
+                if (pan115.isNotEmpty()) {
+                    writeQuiet(tvDir, ".115cookie", pan115)
+                    writeQuiet(tvDir, "115_cookie.txt", pan115)
+                    writeQuiet(tvboxDir, "115.txt", pan115)
+                }
+                if (aliyun.isNotEmpty()) {
+                    writeQuiet(tvDir, "ali_token.txt", aliyun)
+                    writeQuiet(tvfanDir, "ali_token.txt", aliyun)
+                }
+                if (bili.isNotEmpty()) {
+                    writeQuiet(tvboxDir, "bili_cookie.txt", bili)
+                    writeQuiet(tvDir, "bili_cookie.txt", bili)
+                }
+                if (xunlei.isNotEmpty()) {
+                    writeQuiet(tvDir, ".xunleicookie", xunlei)
+                    writeQuiet(tvboxDir, "xunlei_token.txt", xunlei)
+                }
+                writeQuiet(tvfanDir, "Cloud-drive.txt", cloudJson)
+                writeQuiet(tvDir, "Cloud-drive.txt", cloudJson)
+            }
+
+            val wexPrefs = context.getSharedPreferences("NewWexFnw_preferences", Context.MODE_PRIVATE).edit()
+            val defPrefs = context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE).edit()
+            if (quark.isNotEmpty()) {
+                wexPrefs.putString("Wex_quark_cookie", quark)
+                defPrefs.putString("quark_cookie", quark)
+                defPrefs.putString("Wex_quark_cookie", quark)
+            }
+            if (uc.isNotEmpty()) {
+                wexPrefs.putString("Wex_ucpan_cookie", uc)
+                defPrefs.putString("uc_cookie", uc)
+                defPrefs.putString("Wex_ucpan_cookie", uc)
+            }
+            if (baidu.isNotEmpty()) {
+                wexPrefs.putString("Wex_baidu_cookie", baidu)
+                defPrefs.putString("baidu_cookie", baidu)
+                defPrefs.putString("Wex_baidu_cookie", baidu)
+            }
+            if (pan115.isNotEmpty()) {
+                wexPrefs.putString("Wex_pan115_cookie", pan115)
+                wexPrefs.putString("Wex_115_cookie", pan115)
+                defPrefs.putString("115_cookie", pan115)
+            }
+            if (aliyun.isNotEmpty()) defPrefs.putString("ali_token", aliyun)
+            if (bili.isNotEmpty()) defPrefs.putString("bili_cookie", bili)
+            wexPrefs.apply()
+            defPrefs.apply()
         }
     }
     private fun formatExceptionError(e: Throwable): String {

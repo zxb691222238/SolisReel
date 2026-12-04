@@ -8,26 +8,28 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_double, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Emitter;
 
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 #[cfg(windows)]
-use windows_sys::Win32::Graphics::Gdi::GetStockObject;
-#[cfg(windows)]
-use windows_sys::Win32::Graphics::Gdi::BLACK_BRUSH;
+use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetStockObject, BLACK_BRUSH};
 #[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetParent, GetWindow, GetWindowLongW,
-    RegisterClassW, SetWindowLongW, SetWindowPos, ShowWindow, CS_DBLCLKS, GWL_STYLE, GW_CHILD,
-    GW_HWNDNEXT, HWND_TOP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_PARENTNOTIFY, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, RegisterClassW, SetWindowPos,
+    ShowWindow, CS_DBLCLKS, HWND_TOP, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SW_HIDE,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PARENTNOTIFY, WNDCLASSW, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
+
+#[cfg(windows)]
+static EMBEDDED_OWNER_HWND: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
+static LAST_VIEWPORT_RECT: OnceLock<Mutex<(i32, i32, i32, i32, bool)>> = OnceLock::new();
 
 static MPV_EVENT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -443,47 +445,9 @@ unsafe extern "system" fn mpv_child_wnd_proc(
 }
 
 #[cfg(windows)]
-unsafe fn ensure_siblings_clip(parent: HWND, self_hwnd: HWND) {
-    if parent.is_null() {
-        return;
-    }
-    let parent_style = GetWindowLongW(parent, GWL_STYLE);
-    if (parent_style & (WS_CLIPCHILDREN as i32)) == 0 {
-        SetWindowLongW(parent, GWL_STYLE, parent_style | (WS_CLIPCHILDREN as i32));
-        SetWindowPos(
-            parent,
-            std::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
-    }
-    let mut sib = GetWindow(parent, GW_CHILD);
-    while !sib.is_null() {
-        if sib != self_hwnd {
-            let st = GetWindowLongW(sib, GWL_STYLE);
-            if (st & (WS_CLIPSIBLINGS as i32)) == 0 {
-                SetWindowLongW(sib, GWL_STYLE, st | (WS_CLIPSIBLINGS as i32));
-                SetWindowPos(
-                    sib,
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
-            }
-        }
-        sib = GetWindow(sib, GW_HWNDNEXT);
-    }
-}
-
-#[cfg(windows)]
 pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
     unsafe {
+        EMBEDDED_OWNER_HWND.store(parent_hwnd, Ordering::Relaxed);
         let hinstance = GetModuleHandleW(std::ptr::null());
         let class_name: Vec<u16> = "SolisReelMpvHostClass\0".encode_utf16().collect();
         let wc = WNDCLASSW {
@@ -500,11 +464,14 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
         };
         RegisterClassW(&wc);
 
+        // 使用归属于主窗口的 WS_POPUP 无边框顶层窗口（而非 WS_CHILD），
+        // 彻底避免被 Windows 11 WebView2 DirectComposition 视觉树遮挡导致“有声音无画面”，
+        // 同时完整保留 vo=gpu-next + d3d11 DXGI Flip-Model 10-bit HDR 240Hz 硬件渲染。
         let hwnd = CreateWindowExW(
-            0,
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             class_name.as_ptr(),
             std::ptr::null(),
-            WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+            WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
             0,
             0,
             1,
@@ -515,10 +482,8 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
             std::ptr::null(),
         );
         if hwnd.is_null() {
-            return Err(anyhow!("创建嵌入式 mpv 子窗口失败"));
+            return Err(anyhow!("创建嵌入式 mpv 归属窗口失败"));
         }
-        ensure_siblings_clip(parent_hwnd as HWND, hwnd);
-        SetWindowPos(hwnd, HWND_TOP, 0, 0, 1, 1, SWP_NOACTIVATE);
         ShowWindow(hwnd, SW_HIDE);
         Ok(hwnd as isize)
     }
@@ -529,15 +494,21 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
     if hwnd == 0 {
         return;
     }
+    let rect_lock = LAST_VIEWPORT_RECT.get_or_init(|| Mutex::new((0, 0, 0, 0, false)));
+    if let Ok(mut guard) = rect_lock.lock() {
+        *guard = (x, y, w, h, visible);
+    }
     unsafe {
         let target = hwnd as HWND;
-        if visible && w > 0 && h > 0 {
-            ensure_siblings_clip(GetParent(target), target);
+        let owner = EMBEDDED_OWNER_HWND.load(Ordering::Relaxed) as HWND;
+        if visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0 {
+            let mut pt = POINT { x, y };
+            ClientToScreen(owner, &mut pt);
             SetWindowPos(
                 target,
                 HWND_TOP,
-                x,
-                y,
+                pt.x,
+                pt.y,
                 w,
                 h,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS,
@@ -545,6 +516,19 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
         } else {
             ShowWindow(target, SW_HIDE);
         }
+    }
+}
+
+#[cfg(windows)]
+pub fn sync_embedded_position(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    let rect = LAST_VIEWPORT_RECT
+        .get()
+        .and_then(|m| m.lock().ok().map(|g| *g));
+    if let Some((x, y, w, h, visible)) = rect {
+        update_child_hwnd_rect(hwnd, x, y, w, h, visible);
     }
 }
 
