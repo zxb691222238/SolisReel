@@ -120,9 +120,9 @@ fun SearchScreen(
             errorMessage = null
             try {
                 val raw = withContext(Dispatchers.IO) {
-                    SolisNative.call("cms_search", JSONObject().apply { put("keyword", kw) })
+                    SolisNative.call("cms_search", JSONObject().apply { put("keyword", kw); put("active_source_id", PlayerPrefs.getLastSourceKey(context)) })
                 }
-                results = parseSearchItems(raw?.toString() ?: "")
+                results = parseSearchItems(raw?.toString() ?: "", kw)
                 if (results.isEmpty()) {
                     errorMessage = "未找到相关影视结果"
                 }
@@ -433,7 +433,7 @@ private fun clearSearchHistory(context: Context) {
         .apply()
 }
 
-private fun parseSearchItems(raw: String): List<SearchVodItem> {
+private fun parseSearchItems(raw: String, keyword: String = ""): List<SearchVodItem> {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return emptyList()
 
@@ -483,7 +483,25 @@ private fun parseSearchItems(raw: String): List<SearchVodItem> {
             )
         )
     }
-    return items
+    return rankSearchItems(items, keyword)
+}
+
+private fun normalizeSearchToken(input: String): String = input.lowercase().replace(Regex("[\\s\\p{P}]+"), "")
+
+private fun rankSearchItems(items: List<SearchVodItem>, keyword: String): List<SearchVodItem> {
+    val normKeyword = normalizeSearchToken(keyword)
+if (normKeyword.isEmpty() || items.isEmpty()) return items
+val ranked = items.mapNotNull { item ->
+val normTitle = normalizeSearchToken(item.title)
+val score = when {
+normTitle == normKeyword -> 100
+normTitle.contains(normKeyword) -> 70
+normTitle.isNotEmpty() && normKeyword.count { ch -> normTitle.contains(ch) } * 10 >= normKeyword.length * 6 -> 35
+else -> 0
+}
+if (score >= 35) item to score else null
+}.sortedByDescending { it.second }.map { it.first }
+return if (ranked.isEmpty()) items.take(20) else ranked
 }
 
 private fun parseSearchDetail(raw: String, fallback: SearchVodItem): SearchVodDetail {
