@@ -512,6 +512,40 @@ fun SolisMainApp(
     var quickSubUrl by remember { mutableStateOf("") }
     var importingQuickSub by remember { mutableStateOf(false) }
     var homeRefreshTick by remember { mutableIntStateOf(0) }
+    var quickPendingLocal by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var quickExistingGroups by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(homeRefreshTick) { quickExistingGroups = loadVodSources().map { it.group }.distinct() }
+    val quickLocalPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    var displayName = "source_${System.currentTimeMillis()}.json"
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                val name = cursor.getString(idx)
+                                if (!name.isNullOrBlank()) displayName = name
+                            }
+                        }
+                    }
+                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val dir = File(context.filesDir, "local_sources").apply { mkdirs() }
+                    val targetFile = File(dir, safeName)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        targetFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    } ?: error("无法读取所选文件")
+                    quickPendingLocal = Pair(displayName, targetFile.absolutePath)
+                }.onFailure {
+                    Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -715,11 +749,48 @@ fun SolisMainApp(
                 }
             },
             dismissButton = {
-                TextButton(
-                    enabled = !importingQuickSub,
-                    onClick = { showQuickSubDialog = false }
-                ) {
-                    Text("取消")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        enabled = !importingQuickSub,
+                        onClick = {
+                            showQuickSubDialog = false
+                            quickLocalPicker.launch(arrayOf("*/*"))
+                        }
+                    ) {
+                        Text("导入本地订阅")
+                    }
+                    TextButton(
+                        enabled = !importingQuickSub,
+                        onClick = { showQuickSubDialog = false }
+                    ) {
+                        Text("取消")
+                    }
+                }
+            }
+        )
+    }
+    quickPendingLocal?.let { (fileName, localPath) ->
+        LocalImportModeDialog(
+            fileName = fileName,
+            existingGroups = quickExistingGroups,
+            onDismiss = { quickPendingLocal = null },
+            onConfirm = { targetGroup ->
+                quickPendingLocal = null
+                scope.launch {
+                    runCatching {
+                        val res = SolisNative.call("import_subscription", JSONObject().apply {
+                            put("input", localPath)
+                            if (!targetGroup.isNullOrBlank()) { put("custom_name", targetGroup) }
+                        }) as? JSONObject
+                        val obj = res ?: JSONObject()
+                        val totalSources = obj.optInt("source_count", obj.optInt("sources_added", 0))
+                        val spiders = obj.optInt("spider_jar_count", 0) + obj.optInt("spider_js_count", 0) + obj.optInt("spider_py_count", 0)
+                        val lives = obj.optInt("live_count", obj.optInt("lives_added", 0))
+                        Toast.makeText(context, "导入成功：点播 $totalSources (含蜘蛛 $spiders) / 直播 $lives", Toast.LENGTH_LONG).show()
+                        homeRefreshTick++
+                    }.onFailure {
+                        Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )
@@ -746,7 +817,7 @@ fun SolisMainApp(
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
+showQuickSubDialog(
     posterColumns: Int,
     onPlayVod: (PlayerSession) -> Unit,
     onNavigateToSearch: (String) -> Unit = {}
@@ -812,15 +883,30 @@ loadHome(selectedSourceKey)
                 Spacer(modifier = Modifier.height(8.dp))
                 var showSourcePicker by remember { mutableStateOf(false) }
                 val currentSource = sources.find { it.key == selectedSourceKey } ?: sources.first()
-                OutlinedButton(
-                    onClick = { showSourcePicker = true },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "当前线路：${currentSource.name} (共 ${sources.size} 源) ▼",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OutlinedButton(
+                        onClick = { showSourcePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "${currentSource.name} ▼",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onNavigateToSearch("") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "🔍 搜索影片...",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (showSourcePicker) {
                     val groups = remember(sources) {
@@ -2246,6 +2332,12 @@ fun Media3PlayerOverlay(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    DisposableEffect(Unit) {
+        activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     var isLandscape by remember { mutableStateOf(false) }
     var manualOrientation by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(true) }
@@ -2494,6 +2586,7 @@ fun Media3PlayerOverlay(
                         PlayerView(ctx).apply {
                             player = exoPlayer
                             useController = false
+                                                    keepScreenOn = true
                         }
                     },
                     update = { view ->
