@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,6 +88,7 @@ private data class SearchVodDetail(
     val sourceName: String,
     val routes: List<SearchVodRoute>
 )
+@OptIn(ExperimentalLayoutApi::class)
 
 @Composable
 fun SearchScreen(
@@ -93,7 +96,8 @@ fun SearchScreen(
     initialQuery: String?,
     onConsumeInitialQuery: () -> Unit,
     onPlayVod: (PlayerSession) -> Unit,
-    isPlayerActive: Boolean = false
+    isPlayerActive: Boolean = false,
+    onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -155,6 +159,12 @@ fun SearchScreen(
             .fillMaxSize()
             .padding(16.dp)
     ) {
+        if (onBack != null) {
+            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("← 返回") }
+                Text(text = "快捷搜索", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -165,13 +175,14 @@ fun SearchScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+             maxLines = 1, textStyle = MaterialTheme.typography.bodyMedium,
                 placeholder = { Text("输入片名、演员或关键词") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { runSearch(query) })
             )
             Button(
                 onClick = { runSearch(query) },
-                enabled = !isSearching && query.isNotBlank()
+                enabled = !isSearching && query.isNotBlank(), modifier = Modifier.height(48.dp)
             ) {
                 Text("搜索")
             }
@@ -198,11 +209,12 @@ fun SearchScreen(
                     Text("清空")
                 }
             }
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(history, key = { it }) { term ->
+                history.take(10).forEach { term ->
                     SuggestionChip(
                         onClick = { runSearch(term) },
                         label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -224,9 +236,9 @@ fun SearchScreen(
         val displayedResults = if (selectedSourceFilter == null) results else results.filter { it.sourceName == selectedSourceFilter }
       if (results.isNotEmpty()) {
           val sourceCounts = results.groupingBy { it.sourceName }.eachCount().entries.sortedByDescending { it.value }
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-              item { FilterChip(selected = selectedSourceFilter == null, onClick = { selectedSourceFilter = null }, label = { Text("全部 (${results.size})", maxLines = 1) }) }
-              items(sourceCounts) { entry -> FilterChip(selected = selectedSourceFilter == entry.key, onClick = { selectedSourceFilter = entry.key }, label = { Text("${entry.key} (${entry.value})", maxLines = 1) }) }
+          FlowRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              FilterChip(selected = selectedSourceFilter == null, onClick = { selectedSourceFilter = null }, label = { Text("全部 (${results.size})", maxLines = 1) })
+               sourceCounts.forEach { entry -> FilterChip(selected = selectedSourceFilter == entry.key, onClick = { selectedSourceFilter = entry.key }, label = { Text("${entry.key} (${entry.value})", maxLines = 1) }) }
           }
       }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
