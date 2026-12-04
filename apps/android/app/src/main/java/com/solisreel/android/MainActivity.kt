@@ -397,7 +397,7 @@ var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_col
                         }
 
                         else -> {
-                            (
+                            SolisMainApp(
                                 themeName = themeName,
                                 fontScale = fontScale,
                                 posterColumns = posterColumns,
@@ -2688,19 +2688,19 @@ fun Media3PlayerOverlay(
                             dragAllowed = videoBoxSize.width > 0 && videoBoxSize.height > 0 &&
                                 offset.x in edgeX..(videoBoxSize.width - edgeX) &&
                                 offset.y in 90f..bottomY
-                            if (!dragAllowed) return@onDragStart
+                            if (dragAllowed) {
                                     startPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                    dragAccumX = 0f
+                                    dragAccumX = 0f }
                                 },
                                 onHorizontalDrag = { _, dragAmount ->
-                            if (!dragAllowed) return@onHorizontalDrag
+                            if (dragAllowed) {
                                     dragAccumX += dragAmount
                                     val w = videoBoxSize.width.coerceAtLeast(1).toFloat()
                                     val dur = exoPlayer.duration.coerceAtLeast(0L)
                                     val deltaMs = ((dragAccumX / w) * 90_000f).toLong()
                                     val target = (startPosMs + deltaMs).coerceIn(0L, if (dur > 0L) dur else Long.MAX_VALUE)
                                     seekTargetMs = target
-                                    gestureHint = "${formatTimeMs(target)} / ${formatTimeMs(dur)}"
+                                    gestureHint = "${formatTimeMs(target)} / ${formatTimeMs(dur)}" }
                                 },
                                 onDragEnd = {
                                     seekTargetMs?.let { exoPlayer.seekTo(it) }
@@ -2727,15 +2727,15 @@ fun Media3PlayerOverlay(
                                 onDragStart = { offset ->
                                     val bottomGuard = (videoBoxSize.height * 0.15f).coerceAtLeast(140f)
                                     verticalAllowed = offset.y in 90f..(videoBoxSize.height - bottomGuard)
-                                    if (!verticalAllowed) return@onDragStart
+                                    if (verticalAllowed) {
                                     isLeftSide = offset.x < (videoBoxSize.width / 2f)
                                     dragAccumY = 0f
                                     val curB = activity?.window?.attributes?.screenBrightness ?: -1f
                                     startBrightness = if (curB < 0f) 0.5f else curB
-                                    startVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                                    startVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0 }
                                 },
                                 onVerticalDrag = { _, dragAmount ->
-                                    if (!verticalAllowed) return@onVerticalDrag
+                                    if (verticalAllowed) {
                                     dragAccumY -= dragAmount
                                     val h = videoBoxSize.height.coerceAtLeast(1).toFloat()
                                     val ratio = dragAccumY / h
@@ -2751,9 +2751,9 @@ fun Media3PlayerOverlay(
                                         val nextV = (startVolume + (ratio * maxVol).toInt()).coerceIn(0, maxVol)
                                         audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, nextV, 0)
                                         gestureHint = "音量 ${(nextV * 100 / maxVol)}%"
-                                    }
+                                    } }
                                 },
-                                onDragEnd = { if (!verticalAllowed) return@onDragEnd; gestureHint = null },
+                                onDragEnd = { if (verticalAllowed) { gestureHint = null } },
                                 onDragCancel = { gestureHint = null }
                             )
                         }
