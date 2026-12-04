@@ -493,6 +493,7 @@ async fn handle_stream(
     );
 
     let (start, req_end) = req_range.unwrap_or((0, None));
+    let is_open_range = req_end.is_none();
 
     // 1. 先检查是否命中后台 32MB 内存预读缓存
     let cached_hit = {
@@ -507,11 +508,31 @@ async fn handle_stream(
         let slice_end = (max_end - chunk.start) as usize + 1;
         let payload = chunk.data.slice(slice_start..slice_end.min(chunk.data.len()));
         let actual_end = start + payload.len() as u64 - 1;
+        let known_total = chunk.total_size.or(target.total_size);
 
-        let next_offset = chunk.end + 1;
-        if let Some(total) = chunk.total_size.or(target.total_size) {
+        let next_offset = actual_end + 1;
+        if let Some(total) = known_total {
             if next_offset < total {
                 spawn_prefetch(state.clone(), token.clone(), target.clone(), next_offset, total);
+            }
+        }
+
+        // 开区间请求且后面还有数据：无缝拼接后续分段，避免 mpv 读完单片后误判 EOF 重复前 3 秒
+        if is_open_range {
+            if let Some(total) = known_total {
+                if next_offset < total {
+                    return build_continuous_stream_response(
+                        state,
+                        token,
+                        target,
+                        start,
+                        total,
+                        &chunk.content_type,
+                        req_range.is_some(),
+                        FirstSegment::Bytes(payload),
+                        next_offset,
+                    );
+                }
             }
         }
 
@@ -519,7 +540,7 @@ async fn handle_stream(
             payload,
             start,
             actual_end,
-            chunk.total_size.or(target.total_size),
+            known_total,
             &chunk.content_type,
         );
     }
@@ -579,12 +600,35 @@ async fn handle_stream(
         }
     }
 
+    let first_end = content_length
+        .map(|l| clamped_start + l.saturating_sub(1))
+        .unwrap_or(clamped_end);
+    let next_offset = first_end + 1;
+
     // 触发下一片 32MB 后台预读（当已获知 total_size 或上游返回 206）
     if up_status == StatusCode::PARTIAL_CONTENT {
-        let next_offset = clamped_end + 1;
         if let Some(total) = total_size {
             if next_offset < total {
                 spawn_prefetch(state.clone(), token.clone(), target.clone(), next_offset, total);
+            }
+        }
+    }
+
+    // 开区间请求且上游只返回了首段分片：在同一个 HTTP 流内无缝续接后续 32MB 分片直到文件末尾
+    if is_open_range && up_status == StatusCode::PARTIAL_CONTENT {
+        if let Some(total) = total_size {
+            if next_offset < total {
+                return build_continuous_stream_response(
+                    state,
+                    token,
+                    target,
+                    clamped_start,
+                    total,
+                    &ct,
+                    req_range.is_some(),
+                    FirstSegment::Upstream(up_resp),
+                    next_offset,
+                );
             }
         }
     }
@@ -636,6 +680,173 @@ async fn handle_stream(
         }
     }
 
+    resp
+}
+
+enum FirstSegment {
+    Bytes(Bytes),
+    Upstream(reqwest::Response),
+}
+
+fn build_continuous_stream_response(
+    state: RelayState,
+    token: String,
+    target: StreamTarget,
+    start: u64,
+    total_size: u64,
+    content_type: &str,
+    client_requested_range: bool,
+    first: FirstSegment,
+    initial_next_offset: u64,
+) -> Response {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(16);
+
+    tokio::spawn(async move {
+        let meter = state.meter.clone();
+        let mut cur_offset = initial_next_offset;
+
+        // 1. 吐出首片
+        match first {
+            FirstSegment::Bytes(b) => {
+                if !b.is_empty() {
+                    let len = b.len();
+                    meter.record_bytes(len).await;
+                    if tx.send(Ok(b)).await.is_err() {
+                        return;
+                    }
+                }
+            }
+            FirstSegment::Upstream(resp) => {
+                let mut s = resp.bytes_stream();
+                while let Some(item) = s.next().await {
+                    match item {
+                        Ok(b) => {
+                            let len = b.len();
+                            meter.record_bytes(len).await;
+                            if tx.send(Ok(b)).await.is_err() {
+                                return;
+                            }
+                        }
+                        Err(e) => {
+                            let _ = tx
+                                .send(Err(std::io::Error::new(std::io::ErrorKind::Other, e)))
+                                .await;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. 无缝续接后续 32MB 分片直到文件末尾
+        while cur_offset < total_size {
+            let cached = {
+                let mut cache = state.cache.lock().await;
+                cache.get_covering(&token, cur_offset)
+            };
+            if let Some(chunk) = cached {
+                state.meter.record_prefetch_hit();
+                let slice_start = (cur_offset - chunk.start) as usize;
+                let payload = chunk.data.slice(slice_start..);
+                if payload.is_empty() {
+                    break;
+                }
+                let advance = payload.len() as u64;
+                cur_offset += advance;
+                if cur_offset < total_size {
+                    spawn_prefetch(state.clone(), token.clone(), target.clone(), cur_offset, total_size);
+                }
+                meter.record_bytes(payload.len()).await;
+                if tx.send(Ok(payload)).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+
+            let (seg_start, seg_end) = clamp_range(cur_offset, None, Some(total_size));
+            let range_str = format!("bytes={}-{}", seg_start, seg_end);
+            let up_req = apply_custom_headers(
+                state
+                    .client
+                    .get(&target.url)
+                    .header(header::RANGE, &range_str),
+                &target.headers,
+            );
+            let up_resp = match up_req.send().await {
+                Ok(r) if r.status().is_success() || r.status() == StatusCode::PARTIAL_CONTENT => r,
+                Ok(r) => {
+                    let _ = tx
+                        .send(Err(std::io::Error::new(
+                            std::io::ErrorKind::Other,
+                            format!("upstream status {}", r.status()),
+                        )))
+                        .await;
+                    return;
+                }
+                Err(e) => {
+                    let _ = tx
+                        .send(Err(std::io::Error::new(std::io::ErrorKind::Other, e)))
+                        .await;
+                    return;
+                }
+            };
+
+            let next_prefetch = seg_end + 1;
+            if next_prefetch < total_size {
+                spawn_prefetch(state.clone(), token.clone(), target.clone(), next_prefetch, total_size);
+            }
+
+            let mut received: u64 = 0;
+            let mut s = up_resp.bytes_stream();
+            while let Some(item) = s.next().await {
+                match item {
+                    Ok(b) => {
+                        received += b.len() as u64;
+                        meter.record_bytes(b.len()).await;
+                        if tx.send(Ok(b)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx
+                            .send(Err(std::io::Error::new(std::io::ErrorKind::Other, e)))
+                            .await;
+                        return;
+                    }
+                }
+            }
+            if received == 0 {
+                break;
+            }
+            cur_offset += received;
+        }
+    });
+
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|item| (item, rx))
+    });
+
+    let remaining = total_size.saturating_sub(start);
+    let mut resp = Response::new(Body::from_stream(stream));
+    *resp.status_mut() = if client_requested_range {
+        StatusCode::PARTIAL_CONTENT
+    } else {
+        StatusCode::OK
+    };
+    resp.headers_mut()
+        .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Ok(v) = HeaderValue::from_str(content_type) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&remaining.to_string()) {
+        resp.headers_mut().insert(header::CONTENT_LENGTH, v);
+    }
+    if client_requested_range {
+        let cr = format!("bytes {}-{}/{}", start, total_size.saturating_sub(1), total_size);
+        if let Ok(v) = HeaderValue::from_str(&cr) {
+            resp.headers_mut().insert(header::CONTENT_RANGE, v);
+        }
+    }
     resp
 }
 
@@ -866,10 +1077,10 @@ mod tests {
             .register_stream(format!("http://127.0.0.1:{}/video.mp4", up_port), custom_headers)
             .await;
 
-        // 1. 请求字节 0 起（即使请求 0-19MB，Relay 也应只拉取并返回首段 8MB）
+        // 1. 闭区间请求 0-(8MB-1)：验证首段 8MB 夹取与自定义 Header 透传
         let r1 = client
             .get(&relay_url)
-            .header(header::RANGE, "bytes=0-")
+            .header(header::RANGE, format!("bytes=0-{}", FIRST_CHUNK_SIZE - 1))
             .send()
             .await
             .unwrap();
@@ -888,7 +1099,7 @@ mod tests {
         }
         assert!(relay.stats().await.cached_chunks >= 1);
 
-        // 2. 请求 8MB 起始位置，应该直接命中预读缓存
+        // 2. 开区间请求 8MB 起始位置，应该命中预读缓存并无缝续传到文件末尾
         let r2 = client
             .get(&relay_url)
             .header(header::RANGE, format!("bytes={}-", FIRST_CHUNK_SIZE))
@@ -900,6 +1111,18 @@ mod tests {
         assert_eq!(b2.len(), total_len - FIRST_CHUNK_SIZE as usize);
         assert_eq!(&b2[..16], &payload[FIRST_CHUNK_SIZE as usize..FIRST_CHUNK_SIZE as usize + 16]);
         assert!(relay.stats().await.prefetch_hits >= 1);
+
+        // 3. 开区间从 0 开始应无缝拼完全部字节（避免 mpv 播完前 8MB 误判 EOF 循环前 3 秒）
+        let r3 = client
+            .get(&relay_url)
+            .header(header::RANGE, "bytes=0-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r3.status(), StatusCode::PARTIAL_CONTENT);
+        let b3 = r3.bytes().await.unwrap();
+        assert_eq!(b3.len(), total_len);
+        assert_eq!(&b3[total_len - 16..], &payload[total_len - 16..]);
 
         // 3. 切集自动释放全部预读缓存
         relay.clear_session().await;
