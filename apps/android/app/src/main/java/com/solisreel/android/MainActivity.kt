@@ -817,7 +817,7 @@ fun SolisMainApp(
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-showQuickSubDialog(
+fun HomeScreen(
     posterColumns: Int,
     onPlayVod: (PlayerSession) -> Unit,
     onNavigateToSearch: (String) -> Unit = {}
