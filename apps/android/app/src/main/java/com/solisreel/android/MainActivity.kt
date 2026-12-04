@@ -6,6 +6,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.snapshotFlow
+
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.*
@@ -394,7 +397,7 @@ var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_col
                         }
 
                         else -> {
-                            SolisMainApp(
+                            (
                                 themeName = themeName,
                                 fontScale = fontScale,
                                 posterColumns = posterColumns,
@@ -627,14 +630,16 @@ fun SolisMainApp(
                         HomeScreen(
                             posterColumns = posterColumns,
                             onPlayVod = { session -> activePlayer = session },
-                            onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
+                            onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
+                        isPlayerActive = (activePlayer != null)
                         )
                     }
                     1 -> SearchScreen(
                             posterColumns = posterColumns,
                             initialQuery = pendingSearchQuery,
                             onConsumeInitialQuery = { pendingSearchQuery = null },
-                            onPlayVod = { session -> activePlayer = session }
+                            onPlayVod = { session -> activePlayer = session },
+                    isPlayerActive = (activePlayer != null)
                         )
                     2 -> LiveScreen(
                         onPlayChannel = { channel ->
@@ -820,7 +825,8 @@ fun SolisMainApp(
 fun HomeScreen(
     posterColumns: Int,
     onPlayVod: (PlayerSession) -> Unit,
-    onNavigateToSearch: (String) -> Unit = {}
+    onNavigateToSearch: (String) -> Unit = {},
+    isPlayerActive: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -837,6 +843,8 @@ fun HomeScreen(
     var selectedRouteIndex by remember { mutableIntStateOf(0) }
     var currentPage by remember { mutableStateOf(1) }
     var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
+    val gridState = rememberLazyGridState()
     
     LaunchedEffect(Unit) {
         val loaded = loadVodSources()
@@ -848,7 +856,7 @@ fun HomeScreen(
     }
 fun loadHome(sid: String) {
 if (sid.isBlank()) return
-vodClasses = emptyList(); vodItems = emptyList(); selectedTypeId = null; homeError = null; currentPage = 1
+vodClasses = emptyList(); vodItems = emptyList(); selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 scope.launch {
 loading = true
@@ -871,10 +879,42 @@ loading = false
 
 LaunchedEffect(selectedSourceKey) {
 if (selectedSourceKey.isNotBlank()) {
-selectedTypeId = null; currentPage = 1
+selectedTypeId = null; currentPage = 1; hasMore = true
 loadHome(selectedSourceKey)
 }
 }
+    LaunchedEffect(gridState, selectedTypeId, vodItems.size, loadingMore, hasMore) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastVisible ->
+                val tid = selectedTypeId ?: return@collect
+                val sid = selectedSourceKey
+                if (sid.isNotBlank() && lastVisible >= vodItems.size - 4 && vodItems.isNotEmpty() && !loadingMore && hasMore) {
+                    loadingMore = true
+                    try {
+                        val nextPage = currentPage + 1
+                        val res = withContext(Dispatchers.IO) {
+                            SolisNative.call("cms_category", JSONObject().apply {
+                                put("sourceKey", sid)
+                                put("source_id", sid)
+                                put("typeId", tid)
+                                put("type_id", tid)
+                                put("page", nextPage)
+                            })
+                        }
+                        val more = parseVodItems(res, sid, sources.find { it.key == sid }?.name ?: sid)
+                        if (more.isNotEmpty()) {
+                            vodItems = vodItems + more
+                            currentPage = nextPage
+                        } else {
+                            hasMore = false
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        loadingMore = false
+                    }
+                }
+            }
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
      
@@ -1015,7 +1055,7 @@ item {
 FilterChip(
 selected = selectedTypeId == null,
 onClick = {
-selectedTypeId = null; currentPage = 1
+selectedTypeId = null; currentPage = 1; hasMore = true
 loadHome(selectedSourceKey)
 },
 label = { Text("推荐") }
@@ -1025,7 +1065,7 @@ items(vodClasses) { c ->
 FilterChip(
 selected = selectedTypeId == c.typeId,
 onClick = {
-selectedTypeId = c.typeId; currentPage = 1
+selectedTypeId = c.typeId; currentPage = 1; hasMore = true
 val sid = selectedSourceKey
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 scope.launch {
@@ -1058,7 +1098,8 @@ label = { Text(c.typeName) }
                 columns = GridCells.Fixed(posterColumns),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                    state = gridState
             ) {
                 items(vodItems) { item ->
                     Card(
@@ -1132,51 +1173,18 @@ label = { Text(c.typeName) }
                         }
                     }
                 }
-            if (selectedTypeId != null && vodItems.isNotEmpty()) {
-    item(span = { GridItemSpan(maxLineSpan) }) {
-        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-            OutlinedButton(
-                enabled = !loadingMore,
-                onClick = {
-                    val sid = selectedSourceKey
-                    val tid = selectedTypeId ?: return@OutlinedButton
-                    val nextPage = currentPage + 1
-                    loadingMore = true
-                    scope.launch {
-                        try {
-                            val res = withContext(Dispatchers.IO) {
-                                SolisNative.call("cms_category", JSONObject().apply {
-                                    put("sourceKey", sid)
-                                    put("source_id", sid)
-                                    put("typeId", tid)
-                                    put("type_id", tid)
-                                    put("page", nextPage)
-                                })
+                    if (loadingMore) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                             }
-                            val more = parseVodItems(res, sid, sources.find { it.key == sid }?.name ?: sid)
-                            if (more.isNotEmpty()) {
-                                vodItems = vodItems + more
-                                currentPage = nextPage
-                            } else {
-                                Toast.makeText(context, "没有更多了", Toast.LENGTH_SHORT).show()
-                            }
-                        } catch (e: Throwable) {
-                            Toast.makeText(context, "加载更多失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                        } finally {
-                            loadingMore = false
                         }
                     }
-                }
-            ) {
-                Text(if (loadingMore) "加载中..." else "加载更多")
-            }
-        }
-    }
-} }
+   }
         }
     }
 
-    detailData?.let { detail ->
+    if (!isPlayerActive) detailData?.let { detail ->
    Dialog(
             onDismissRequest = { detailData = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2672,12 +2680,20 @@ fun Media3PlayerOverlay(
                         if (!isLocked && gesturesEnabled && !session.isLive) {
                             var startPosMs = 0L
                             var dragAccumX = 0f
+                    var dragAllowed = false
                             detectHorizontalDragGestures(
-                                onDragStart = {
+                                onDragStart =  { offset ->
+                            val edgeX = (videoBoxSize.width * 0.12f).coerceAtLeast(120f)
+                            val bottomY = videoBoxSize.height - (videoBoxSize.height * 0.15f).coerceAtLeast(140f)
+                            dragAllowed = videoBoxSize.width > 0 && videoBoxSize.height > 0 &&
+                                offset.x in edgeX..(videoBoxSize.width - edgeX) &&
+                                offset.y in 90f..bottomY
+                            if (!dragAllowed) return@onDragStart
                                     startPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                                     dragAccumX = 0f
                                 },
                                 onHorizontalDrag = { _, dragAmount ->
+                            if (!dragAllowed) return@onHorizontalDrag
                                     dragAccumX += dragAmount
                                     val w = videoBoxSize.width.coerceAtLeast(1).toFloat()
                                     val dur = exoPlayer.duration.coerceAtLeast(0L)
@@ -2706,8 +2722,12 @@ fun Media3PlayerOverlay(
                             val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE) as? AudioManager
                             val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
                             var dragAccumY = 0f
+                            var verticalAllowed = false
                             detectVerticalDragGestures(
                                 onDragStart = { offset ->
+                                    val bottomGuard = (videoBoxSize.height * 0.15f).coerceAtLeast(140f)
+                                    verticalAllowed = offset.y in 90f..(videoBoxSize.height - bottomGuard)
+                                    if (!verticalAllowed) return@onDragStart
                                     isLeftSide = offset.x < (videoBoxSize.width / 2f)
                                     dragAccumY = 0f
                                     val curB = activity?.window?.attributes?.screenBrightness ?: -1f
@@ -2715,6 +2735,7 @@ fun Media3PlayerOverlay(
                                     startVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
                                 },
                                 onVerticalDrag = { _, dragAmount ->
+                                    if (!verticalAllowed) return@onVerticalDrag
                                     dragAccumY -= dragAmount
                                     val h = videoBoxSize.height.coerceAtLeast(1).toFloat()
                                     val ratio = dragAccumY / h
@@ -2732,7 +2753,7 @@ fun Media3PlayerOverlay(
                                         gestureHint = "音量 ${(nextV * 100 / maxVol)}%"
                                     }
                                 },
-                                onDragEnd = { gestureHint = null },
+                                onDragEnd = { if (!verticalAllowed) return@onDragEnd; gestureHint = null },
                                 onDragCancel = { gestureHint = null }
                             )
                         }
