@@ -105,11 +105,13 @@ fun SearchScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var activeDetail by remember { mutableStateOf<SearchVodDetail?>(null) }
     var selectedRouteIndex by remember { mutableIntStateOf(0) }
-
+    var selectedSourceFilter by remember { mutableStateOf<String?>(null) }
+    
     fun runSearch(rawKeyword: String) {
         val kw = rawKeyword.trim()
         if (kw.isEmpty()) return
-
+        selectedSourceFilter = null
+        
         query = kw
         val updatedHistory = (listOf(kw) + history.filterNot { it == kw }).take(MAX_SEARCH_HISTORY)
         history = updatedHistory
@@ -218,7 +220,14 @@ fun SearchScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-
+        val displayedResults = if (selectedSourceFilter == null) results else results.filter { it.sourceName == selectedSourceFilter }
+      if (results.isNotEmpty()) {
+          val sourceCounts = results.groupingBy { it.sourceName }.eachCount().entries.sortedByDescending { it.value }
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+              item { FilterChip(selected = selectedSourceFilter == null, onClick = { selectedSourceFilter = null }, label = { Text("全部 (${results.size})", maxLines = 1) }) }
+              items(sourceCounts) { entry -> FilterChip(selected = selectedSourceFilter == entry.key, onClick = { selectedSourceFilter = entry.key }, label = { Text("${entry.key} (${entry.value})", maxLines = 1) }) }
+          }
+      }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(posterColumns.coerceIn(2, 5)),
@@ -226,10 +235,10 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(
-                    items = results,
-                    key = { "${it.sourceKey}_${it.id}_${it.title}" }
-                ) { item ->
+                itemsIndexed(
+                    items = displayedResults,
+                    key = { index, it -> "${it.sourceKey}_${it.id}_${it.title}_$index" }
+                ) { _, item ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -244,6 +253,8 @@ fun SearchScreen(
                                                 JSONObject().apply {
                                                     put("sourceKey", item.sourceKey)
                                                     put("id", item.id)
+                                                    put("source_id", item.sourceKey)
+                                                    put("vod_id", item.id)
                                                 }
                                             )
                                         }
@@ -363,7 +374,8 @@ fun SearchScreen(
                             OutlinedButton(
                                 onClick = {
                                     val session = PlayerSession(
-                                        title = detail.title,
+                                        title = "${detail.title} - ${episode.name}",
+                                        directUrl = episode.url,
                                         isLive = false,
                                         sourceKey = detail.sourceKey,
                                         vodId = detail.id,
@@ -371,7 +383,7 @@ fun SearchScreen(
                                         episodes = episodes,
                                         currentIndex = epIdx
                                     )
-                                    activeDetail = null
+                                  
                                     onPlayVod(session)
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
