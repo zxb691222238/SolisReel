@@ -103,15 +103,33 @@ impl LocalStore {
             if normalized_api.is_empty() {
                 continue;
             }
-            let is_spider = src.is_spider();
-            let existing = if is_spider {
-                guard.sources.iter_mut().find(|s| s.id == src.id)
+            let incoming_group = src
+                .group_name
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("");
+            let scoped_id = if incoming_group.is_empty() || src.id.starts_with(&format!("{}::", incoming_group)) {
+                src.id.clone()
             } else {
-                guard.sources.iter_mut().find(|s| {
-                    s.id == src.id
-                        || (!s.is_spider() && s.api.trim_end_matches('/') == normalized_api)
-                })
+                format!("{}::{}", incoming_group, src.id)
             };
+            let is_spider = src.is_spider();
+
+            // 仅在同一订阅分组内执行更新覆盖；不同订阅分组的同名线路互不覆盖
+            let existing = guard.sources.iter_mut().find(|s| {
+                let s_group = s.group_name.as_deref().map(str::trim).unwrap_or("");
+                if s_group != incoming_group {
+                    return false;
+                }
+                if is_spider {
+                    s.id == src.id || s.id == scoped_id
+                } else {
+                    s.id == src.id
+                        || s.id == scoped_id
+                        || (!s.is_spider() && s.api.trim_end_matches('/') == normalized_api)
+                }
+            });
+
             if let Some(existing) = existing {
                 existing.name = src.name;
                 existing.api = normalized_api;
@@ -122,13 +140,23 @@ impl LocalStore {
                 existing.jar_md5 = src.jar_md5;
                 existing.searchable = src.searchable;
                 existing.quick_search = src.quick_search;
-                existing.base_url = src.base_url; 
+                existing.base_url = src.base_url;
                 if src.group_name.is_some() {
                     existing.group_name = src.group_name.clone();
                 }
             } else {
                 let mut item = src;
                 item.api = normalized_api;
+                // 若已有其他分组占用了原始 id，则使用带分组前缀的唯一 id，保证所有订阅的每条线路都能共存显示
+                if guard.sources.iter().any(|s| s.id == item.id) {
+                    let mut candidate = scoped_id;
+                    let mut idx = 2usize;
+                    while guard.sources.iter().any(|s| s.id == candidate) {
+                        candidate = format!("{}#{}", item.id, idx);
+                        idx += 1;
+                    }
+                    item.id = candidate;
+                }
                 guard.sources.push(item);
             }
         }
