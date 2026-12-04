@@ -3327,7 +3327,39 @@ function initMisaPlayerControls() {
     });
   });
 
-  const panels = ['sleep', 'volume', 'sub', 'settings', 'intro', 'outro', 'speed'];
+  $('btn-bar-intro')?.addEventListener('click', async (e) => {
+    e.stopImmediatePropagation();
+    wake();
+    const cur = Math.max(0, Math.round(Number($('seek-slider')?.value || 0)));
+    const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
+    const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
+    const nextIntro = (prevIntro > 0 && (cur <= 0 || Math.abs(cur - prevIntro) <= 3)) ? 0 : cur;
+    if ($('drawer-skip-intro')) $('drawer-skip-intro').value = String(nextIntro);
+    if (state.playerContext?.req) state.playerContext.req.skip_intro_secs = nextIntro;
+    $('btn-bar-intro')?.classList.toggle('active', nextIntro > 0);
+    $('btn-bar-intro').title = nextIntro > 0 ? `跳过片头 (${fmtTime(nextIntro)})` : '跳过片头（点击记录当前位置）';
+    await invoke('player_update_skip_times', { skipIntroSecs: nextIntro, skipOutroSecs: prevOutro }).catch(() => {});
+    showToast(nextIntro > 0 ? `已记录片头跳过：${fmtTime(nextIntro)}（${nextIntro}秒）` : '已清除片头跳过', 2800);
+  }, { capture: true });
+
+  $('btn-bar-outro')?.addEventListener('click', async (e) => {
+    e.stopImmediatePropagation();
+    wake();
+    const cur = Math.max(0, Math.round(Number($('seek-slider')?.value || 0)));
+    const dur = Math.max(0, Math.round(Number($('seek-slider')?.max || 0)));
+    const rem = dur > cur ? (dur - cur) : 0;
+    const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
+    const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
+    const nextOutro = (prevOutro > 0 && (rem <= 0 || Math.abs(rem - prevOutro) <= 3)) ? 0 : rem;
+    if ($('drawer-skip-outro')) $('drawer-skip-outro').value = String(nextOutro);
+    if (state.playerContext?.req) state.playerContext.req.skip_outro_secs = nextOutro;
+    $('btn-bar-outro')?.classList.toggle('active', nextOutro > 0);
+    $('btn-bar-outro').title = nextOutro > 0 ? `跳过片尾 (最后 ${fmtTime(nextOutro)})` : '跳过片尾（点击记录剩余时长）';
+    await invoke('player_update_skip_times', { skipIntroSecs: prevIntro, skipOutroSecs: nextOutro }).catch(() => {});
+    showToast(nextOutro > 0 ? `已记录片尾跳过：最后 ${fmtTime(nextOutro)}（${nextOutro}秒）` : '已清除片尾跳过', 2800);
+  }, { capture: true });
+
+  const panels = ['sleep', 'volume', 'sub', 'settings', 'speed'];
   panels.forEach((name) => {
     const btn = $('btn-bar-' + name);
     if (!btn) return;
@@ -3336,7 +3368,7 @@ function initMisaPlayerControls() {
       if (!pop) return;
       e.stopImmediatePropagation();
       wake();
-      const targetPanel = (name === 'intro' || name === 'outro') ? 'skip' : name;
+      const targetPanel = name;
       const same = !pop.classList.contains('hidden') && pop.dataset.panel === name;
       pop.classList.toggle('hidden', same);
       pop.dataset.panel = same ? '' : name;
@@ -3347,8 +3379,6 @@ function initMisaPlayerControls() {
         const match = el.id === 'popover-panel-' + targetPanel;
         el.classList.toggle('hidden', same || !match);
       });
-      if (!same && name === 'intro') setTimeout(() => $('drawer-skip-intro')?.focus(), 40);
-      if (!same && name === 'outro') setTimeout(() => $('drawer-skip-outro')?.focus(), 40);
       requestAnimationFrame(() => syncViewportToNative());
       setTimeout(() => syncViewportToNative(), 60);
       if (same) {

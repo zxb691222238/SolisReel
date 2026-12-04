@@ -2313,12 +2313,33 @@ fun Media3PlayerOverlay(
         }
     }
 
-    LaunchedEffect(exoPlayer) {
+    var introSkippedForEp by remember(session.currentIndex, session.directUrl) { mutableStateOf(false) }
+    var outroTriggeredForEp by remember(session.currentIndex, session.directUrl) { mutableStateOf(false) }
+
+    LaunchedEffect(exoPlayer, session.currentIndex, session.directUrl) {
         while (true) {
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
             if (!isSeeking) {
                 currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                if (!session.isLive && durationMs > 0L) {
+                    if (!introSkippedForEp && skipIntroSec > 0 && currentPosMs < skipIntroSec * 1000L && skipIntroSec * 1000L < durationMs - 5000L) {
+                        introSkippedForEp = true
+                        exoPlayer.seekTo(skipIntroSec * 1000L)
+                        Toast.makeText(context, "已自动跳过片头 ${formatTimeMs(skipIntroSec * 1000L)}", Toast.LENGTH_SHORT).show()
+                    }
+                    if (!outroTriggeredForEp && skipOutroSec > 0 && currentPosMs >= durationMs - skipOutroSec * 1000L && currentPosMs > 5000L) {
+                        outroTriggeredForEp = true
+                        if (sleepMinutes == -1) {
+                            sleepMinutes = 0
+                            exoPlayer.pause()
+                            Toast.makeText(context, "已到片尾，睡眠定时已暂停播放", Toast.LENGTH_LONG).show()
+                        } else if (autoNext && session.currentIndex + 1 < session.episodes.size) {
+                            Toast.makeText(context, "已自动跳过片尾，连播下一集", Toast.LENGTH_SHORT).show()
+                            onSwitchEpisode(session.currentIndex + 1)
+                        }
+                    }
+                }
             }
             kotlinx.coroutines.delay(500L)
         }
@@ -2946,13 +2967,35 @@ fun Media3PlayerOverlay(
                         }, modifier = Modifier.size(36.dp)) {
                             Icon(androidx.compose.material.icons.Icons.Filled.Subtitles, contentDescription = "字幕", tint = iconTint(subtitlesEnabled), modifier = Modifier.size(20.dp))
                         }
-                        // 5. 跳过片头
-                        IconButton(onClick = { activeBottomPanel = if (activeBottomPanel == "skip_intro") "" else "skip_intro" }, modifier = Modifier.size(36.dp)) {
-                            Icon(androidx.compose.material.icons.Icons.Filled.FirstPage, contentDescription = "跳过片头", tint = iconTint(skipIntroSec > 0 || activeBottomPanel == "skip_intro"), modifier = Modifier.size(21.dp))
+                        // 5. 跳过片头（点击自动记录当前播放进度为片头跳过时间，同位置再点清除）
+                        IconButton(onClick = {
+                            val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt()
+                            val nextIntro = if (skipIntroSec > 0 && (curSec <= 0 || kotlin.math.abs(curSec - skipIntroSec) <= 3)) 0 else curSec
+                            skipIntroSec = nextIntro
+                            PlayerPrefs.setSkipIntroSec(context, nextIntro)
+                            Toast.makeText(
+                                context,
+                                if (nextIntro > 0) "已记录片头跳过：${formatTimeMs(nextIntro * 1000L)}（${nextIntro}秒）" else "已清除片头跳过",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }, modifier = Modifier.size(36.dp)) {
+                            Icon(androidx.compose.material.icons.Icons.Filled.FirstPage, contentDescription = "跳过片头", tint = iconTint(skipIntroSec > 0), modifier = Modifier.size(21.dp))
                         }
-                        // 6. 跳过片尾
-                        IconButton(onClick = { activeBottomPanel = if (activeBottomPanel == "skip_outro") "" else "skip_outro" }, modifier = Modifier.size(36.dp)) {
-                            Icon(androidx.compose.material.icons.Icons.Filled.LastPage, contentDescription = "跳过片尾", tint = iconTint(skipOutroSec > 0 || activeBottomPanel == "skip_outro"), modifier = Modifier.size(21.dp))
+                        // 6. 跳过片尾（点击自动记录当前剩余时长为片尾跳过时间，同位置再点清除）
+                        IconButton(onClick = {
+                            val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt()
+                            val durSec = (exoPlayer.duration.coerceAtLeast(0L) / 1000L).toInt()
+                            val remSec = if (durSec > curSec) durSec - curSec else 0
+                            val nextOutro = if (skipOutroSec > 0 && (remSec <= 0 || kotlin.math.abs(remSec - skipOutroSec) <= 3)) 0 else remSec
+                            skipOutroSec = nextOutro
+                            PlayerPrefs.setSkipOutroSec(context, nextOutro)
+                            Toast.makeText(
+                                context,
+                                if (nextOutro > 0) "已记录片尾跳过：最后 ${formatTimeMs(nextOutro * 1000L)}（${nextOutro}秒）" else "已清除片尾跳过",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }, modifier = Modifier.size(36.dp)) {
+                            Icon(androidx.compose.material.icons.Icons.Filled.LastPage, contentDescription = "跳过片尾", tint = iconTint(skipOutroSec > 0), modifier = Modifier.size(21.dp))
                         }
                         // 7. 视频详细信息
                         IconButton(onClick = { activeBottomPanel = if (activeBottomPanel == "info") "" else "info" }, modifier = Modifier.size(36.dp)) {
