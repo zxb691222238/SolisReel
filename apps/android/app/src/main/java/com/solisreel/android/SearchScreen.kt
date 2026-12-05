@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -124,6 +125,7 @@ fun SearchScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
     var selectedSourceFilter by remember { mutableStateOf<String?>(null) }
+    var sourcesExpanded by remember(results) { mutableStateOf(false) }
     
     fun runSearch(rawKeyword: String) {
         val kw = rawKeyword.trim()
@@ -167,11 +169,22 @@ fun SearchScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
+    val displayedResults = if (selectedSourceFilter == null) {
+        results
+    } else {
+        results.filter { it.sourceName == selectedSourceFilter }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(posterColumns.coerceIn(2, 5)),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(modifier = Modifier.fillMaxWidth()) {
         if (onBack != null) {
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("← 返回") }
@@ -246,83 +259,128 @@ fun SearchScreen(
         }
     }
       }
+                }
 
-        if (history.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    text = "历史搜索",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    text = errorMessage ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
                 )
-                TextButton(
-                    onClick = {
-                        history = emptyList()
-                        clearSearchHistory(context)
-                    }
+            }
+        }
+
+        if (results.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                val grouped = results.groupBy { it.sourceName }
+                val chipItems = listOf<Pair<String?, String>>(
+                    null to "全部 (${results.size})"
+                ) + grouped.entries.map { (sourceName, list) ->
+                    sourceName to "$sourceName (${list.size})"
+                }
+                val visibleChips = if (sourcesExpanded) chipItems else chipItems.take(6)
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("清空")
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "已命中 ${grouped.size} 个源 · 共 ${results.size} 条结果",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (chipItems.size > 6) {
+                                Text(
+                                    text = if (sourcesExpanded) "收起 ▲" else "展开 (+${chipItems.size - 6}) ▼",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clickable { sourcesExpanded = !sourcesExpanded }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        visibleChips.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { (sourceKey, label) ->
+                                    val isSelected = selectedSourceFilter == sourceKey
+                                    Surface(
+                                        onClick = { selectedSourceFilter = sourceKey },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        },
+                                        contentColor = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    }
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                history.take(10).forEach { term ->
-                    SuggestionChip(
-                        onClick = { runSearch(term) },
-                        label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+
+        if (results.isEmpty() && !isSearching && errorMessage.isNullOrBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "输入关键词搜索全网影视资源",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
-
-        if (!errorMessage.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = errorMessage.orEmpty(),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        val displayedResults = if (selectedSourceFilter == null) results else results.filter { it.sourceName == selectedSourceFilter }
-      if (results.isNotEmpty()) {
-          val sourceCounts = results.groupingBy { it.sourceName }.eachCount().entries.sortedByDescending { it.value }
-Surface(
-shape = RoundedCornerShape(18.dp),
-color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-modifier = Modifier.fillMaxWidth()
-) {
-Column(
-modifier = Modifier.padding(12.dp),
-verticalArrangement = Arrangement.spacedBy(8.dp)
-) {
-Text(
-"找到 ${results.size} 条结果 · ${sourceCounts.size} 个源命中",
-style = MaterialTheme.typography.labelMedium,
-color = MaterialTheme.colorScheme.onSurfaceVariant
-)
-          FlowRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              FilterChip(selected = selectedSourceFilter == null, onClick = { selectedSourceFilter = null }, label = { Text("全部 (${results.size})", maxLines = 1) })
-               sourceCounts.forEach { entry -> FilterChip(selected = selectedSourceFilter == entry.key, onClick = { selectedSourceFilter = entry.key }, label = { Text("${entry.key} (${entry.value})", maxLines = 1) }) }
-          }
-}
-}
-      }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(posterColumns.coerceIn(2, 5)),
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 itemsIndexed(
                     items = displayedResults,
                     key = { index, it -> "${it.sourceKey}_${it.id}_${it.title}_$index" }
@@ -429,7 +487,6 @@ if (item.sourceName.isNotBlank()) {
                         }
                     }
                 }
-            }
 
             if (isSearching || isLoadingDetail) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
