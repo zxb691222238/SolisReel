@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,10 +53,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class CastMember(
     val name: String,
@@ -69,6 +74,10 @@ fun VodDetailFullScreen(
     onPlayEpisode: (routeName: String, episodes: List<VodEpisode>, index: Int) -> Unit,
     onQuickSearch: (String) -> Unit
 ) {
+var scrapedMeta by remember(detail.title) { mutableStateOf<ScrapedMeta?>(null) }
+LaunchedEffect(detail.title) {
+scrapedMeta = withContext(Dispatchers.IO) { MetadataScraper.fetchMetadata(detail.title) }
+}
     val context = LocalContext.current
     var isFavorite by remember(detail.sourceKey, detail.id) {
         mutableStateOf(PlayerPrefs.isFavorite(context, detail.sourceKey, detail.id))
@@ -171,6 +180,32 @@ fun VodDetailFullScreen(
         addTokens(extractedActors, "主演")
         list
     }
+val displayYear = scrapedMeta?.year?.trim()?.takeIf { it.isNotEmpty() } ?: extractedYear
+val displayArea = scrapedMeta?.area?.trim()?.takeIf { it.isNotEmpty() } ?: extractedArea
+val displayGenres = scrapedMeta?.genres?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.joinToString(" · ") ?: extractedType
+val doubanRatingTag = scrapedMeta?.rating?.trim()?.takeIf { it.isNotEmpty() }?.let { "豆瓣 $it" }
+val mergedMetaTags: List<String> = remember(displayYear, displayArea, displayGenres, extractedRemarks, doubanRatingTag) {
+    listOfNotNull(doubanRatingTag, displayYear, displayArea, displayGenres, extractedRemarks)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+}
+val displaySynopsis = remember(cleanSynopsis, detail.description, scrapedMeta) {
+    val scrapedSummary = scrapedMeta?.summary?.trim().orEmpty()
+    if ((detail.description.trim().length < 20 || cleanSynopsis.length < 20) && scrapedSummary.isNotEmpty()) {
+        scrapedSummary
+    } else {
+        cleanSynopsis
+    }
+}
+val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
+    val scraped = scrapedMeta?.cast?.filter { it.name.isNotBlank() }.orEmpty()
+    if (scraped.isNotEmpty()) {
+        scraped
+    } else {
+        castMembers.map { CastAvatar(name = it.name, role = it.role, avatarUrl = "") }
+    }
+}
 
     Box(
         modifier = Modifier
@@ -314,13 +349,13 @@ fun VodDetailFullScreen(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        if (metaTags.isNotEmpty()) {
+                        if (mergedMetaTags.isNotEmpty()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                for (tag: String in metaTags) {
-                                    val isRemarks = tag == extractedRemarks.trim() && extractedRemarks.isNotBlank()
+                                for (tag: String in mergedMetaTags) {
+                                    val isRemarks = (tag == extractedRemarks.trim() && extractedRemarks.isNotBlank()) || tag == doubanRatingTag
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = if (isRemarks) {
@@ -364,7 +399,7 @@ fun VodDetailFullScreen(
                 }
             }
 
-            if (cleanSynopsis.isNotBlank()) {
+            if (displaySynopsis.isNotBlank()) {
                 item {
                     Column(
                         modifier = Modifier
@@ -373,7 +408,7 @@ fun VodDetailFullScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = cleanSynopsis,
+                            text = displaySynopsis,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = if (synopsisExpanded) Int.MAX_VALUE else 4,
@@ -627,7 +662,7 @@ fun VodDetailFullScreen(
                 }
             }
 
-            if (castMembers.isNotEmpty()) {
+            if (displayCast.isNotEmpty() {
                 item {
                     Surface(
                         modifier = Modifier
@@ -643,47 +678,91 @@ fun VodDetailFullScreen(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "演职员",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                for (member: CastMember in castMembers) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { onQuickSearch(member.name) }
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = member.name,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = member.role,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(
+text = "演职员",
+style = MaterialTheme.typography.titleMedium,
+fontWeight = FontWeight.Bold,
+color = MaterialTheme.colorScheme.onSurface
+)
+Text(
+text = "点击头像或名字全源搜索",
+style = MaterialTheme.typography.labelSmall,
+color = MaterialTheme.colorScheme.onSurfaceVariant
+)
+}
+LazyRow(
+horizontalArrangement = Arrangement.spacedBy(12.dp)
+) {
+items(displayCast) { member ->
+Column(
+modifier = Modifier
+.width(84.dp)
+.clip(RoundedCornerShape(14.dp))
+.clickable { onQuickSearch(member.name) },
+horizontalAlignment = Alignment.CenterHorizontally
+) {
+Surface(
+modifier = Modifier
+.width(84.dp)
+.height(110.dp),
+shape = RoundedCornerShape(14.dp),
+color = MaterialTheme.colorScheme.surfaceContainerHigh
+) {
+if (member.avatarUrl.isNotBlank()) {
+val avatarRequest = remember(member.avatarUrl) {
+buildPosterRequest(context, member.avatarUrl)
+}
+AsyncImage(
+model = avatarRequest,
+contentDescription = member.name,
+contentScale = ContentScale.Crop,
+modifier = Modifier.fillMaxSize()
+)
+} else {
+Box(
+modifier = Modifier.fillMaxSize(),
+contentAlignment = Alignment.Center
+) {
+Text(
+text = member.name.trim().firstOrNull()?.toString() ?: "?",
+style = MaterialTheme.typography.headlineMedium,
+fontWeight = FontWeight.SemiBold,
+color = MaterialTheme.colorScheme.onSurfaceVariant
+)
+}
+}
+}
+Spacer(modifier = Modifier.height(6.dp))
+Text(
+text = member.name,
+style = MaterialTheme.typography.bodySmall,
+fontWeight = FontWeight.Bold,
+color = MaterialTheme.colorScheme.onSurface,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis,
+textAlign = TextAlign.Center,
+modifier = Modifier.fillMaxWidth()
+)
+if (member.role.isNotBlank()) {
+Text(
+text = member.role,
+style = MaterialTheme.typography.labelSmall,
+color = MaterialTheme.colorScheme.onSurfaceVariant,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis,
+textAlign = TextAlign.Center,
+modifier = Modifier.fillMaxWidth()
+)
+}
+}
+}
+}
+                               
                     }
                 }
             }
