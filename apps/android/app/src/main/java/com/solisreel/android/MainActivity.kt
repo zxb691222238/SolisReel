@@ -1057,7 +1057,7 @@ loadHome(selectedSourceKey)
                             } catch (_: Throwable) {
                             } finally {
                                 loadingMore = false
-                    }}
+                    }
                 }
                 }
             }
