@@ -2834,3 +2834,9 @@ html:is([data-theme="light"], [data-theme="paper"], [data-theme="sakura"], [data
 #view-player.clean-hud .player-viewport {
   cursor: none !important;
 }
+
+/* 播放界面中文标签按钮 */
+.hud-svg-btn { width: auto !important; min-width: 38px; height: auto !important; min-height: 38px; flex-direction: column; gap: 2px; padding: 4px 8px; border-radius: 10px !important; }
+.hud-svg-btn .hud-label { font-size: 11px; line-height: 1; letter-spacing: 0.02em; white-space: nowrap; }
+.hud-svg-btn.sm .hud-label { display: none; }
+.player-icon-bar { gap: clamp(4px, 1.2vw, 16px) !important; flex-wrap: wrap; }

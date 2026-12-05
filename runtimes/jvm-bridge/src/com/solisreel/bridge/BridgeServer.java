@@ -321,7 +321,46 @@ public class BridgeServer {
             String xunlei = asString(rawCookies.get("xunlei")).trim();
             if (xunlei.isEmpty()) xunlei = asString(rawCookies.get("thunder")).trim();
 
-            String sig = quark + "|" + uc + "|" + baidu + "|" + pan115 + "|" + aliyun + "|" + bili + "|" + xunlei;
+            String pan123 = asString(rawCookies.get("pan123")).trim();
+            if (pan123.isEmpty()) pan123 = asString(rawCookies.get("cloud123")).trim();
+            if (pan123.isEmpty()) pan123 = asString(rawCookies.get("123")).trim();
+            String guangya = asString(rawCookies.get("guangya")).trim();
+            String ucTv = asString(rawCookies.get("uc_tv")).trim();
+            if (!pan123.isEmpty() || !guangya.isEmpty() || !ucTv.isEmpty()) {
+                File sd0 = android.os.Environment.getExternalStorageDirectory();
+                File fd0 = new Application().getFilesDir();
+                File[] extraDirs = {
+                    new File(sd0, "TV"), new File(sd0, "tvfan"), new File(sd0, "TVBox"),
+                    new File(fd0, "TV"), new File(fd0, "TVBox"), sd0
+                };
+                for (File d : extraDirs) {
+                    if (!d.exists()) d.mkdirs();
+                    boolean isTvbox = d.getName().equalsIgnoreCase("TVBox");
+                    if (!pan123.isEmpty()) {
+                        String v = isTvbox ? toTvboxAccountJson(pan123) : pan123;
+                        writeUtf8Quietly(new File(d, "123_cookie.txt"), v);
+                        writeUtf8Quietly(new File(d, "cloud123.txt"), v);
+                    }
+                    if (!guangya.isEmpty()) {
+                        String v = isTvbox ? toTvboxAccountJson(guangya) : guangya;
+                        writeUtf8Quietly(new File(d, "guangya.txt"), v);
+                    }
+                    if (!ucTv.isEmpty()) {
+                        String v = isTvbox ? toTvboxAccountJson(ucTv) : ucTv;
+                        writeUtf8Quietly(new File(d, "uc_token.txt"), v);
+                    }
+                }
+            }
+            if (!xunlei.isEmpty()) {
+                File sd1 = android.os.Environment.getExternalStorageDirectory();
+                File fd1 = new Application().getFilesDir();
+                for (File d : new File[]{new File(sd1, "TV"), new File(sd1, "TVBox"), new File(fd1, "TVBox"), new File(fd1, "TV")}) {
+                    if (!d.exists()) d.mkdirs();
+                    writeUtf8Quietly(new File(d, "xunlei_cookie.txt"), d.getName().equalsIgnoreCase("TVBox") ? toTvboxAccountJson(xunlei) : xunlei);
+                }
+            }
+
+            String sig = quark + "|" + uc + "|" + baidu + "|" + pan115 + "|" + aliyun + "|" + bili + "|" + xunlei + "|" + pan123 + "|" + guangya + "|" + ucTv;
             if (sig.equals(lastSyncedCookieSignature)) {
                 return;
             }
