@@ -2489,14 +2489,64 @@ function bindEvents() {
   $('btn-refresh-live').addEventListener('click', () => loadLiveChannels());
 
   // 键盘快捷键
-  window.addEventListener('keydown', (e) => {
-    if (state.currentView !== 'player') return;
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-    wakePlayerHud();
-    if (e.code === 'Space') {
-      e.preventDefault();
-      invoke('player_toggle_pause').catch(() => {});
-    } else if (e.code === 'ArrowLeft') {
+window.addEventListener('keydown', async (e) => {
+const target = e.target;
+const active = document.activeElement;
+const isEditable = (el) => el && el.nodeType === 1 && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
+  const inEditable = isEditable(target) || isEditable(active);
+const isSpace = e.code === 'Space' || e.key === ' ';
+const isEnter = e.code === 'Enter' || e.key === 'Enter';
+const isEscape = e.code === 'Escape' || e.key === 'Escape';
+if (inEditable) {
+if (isSpace || isEnter) return;
+if (isEscape) {
+if (typeof target?.blur === 'function') target.blur();
+else if (typeof active?.blur === 'function') active.blur();
+} else {
+return;
+}
+}
+  if (state.currentView !== 'player') {
+if (isEscape) {
+e.preventDefault();
+e.stopPropagation();
+if (state.drawerOpen) {
+toggleDrawer(false);
+return;
+}
+const qrModal = $('drive-qr-modal');
+if (qrModal && !qrModal.classList.contains('hidden')) {
+closeDriveQrModal();
+return;
+}
+const openModal = document.querySelector('.modal:not(.hidden), .modal-overlay:not(.hidden), [id$="-modal"]:not(.hidden)');
+if (openModal) {
+const closeBtn = openModal.querySelector('.modal-close, .close-btn, [data-close], [id$="-close"], [id*="close"]');
+if (closeBtn) closeBtn.click();
+else openModal.classList.add('hidden');
+return;
+}
+if (state.currentView === 'detail' && $('btn-detail-back')) {
+$('btn-detail-back').click();
+} else if (state.currentView !== 'home') {
+const targetView = state.previousView && state.previousView !== 'player' && state.previousView !== state.currentView ? state.previousView : 'home';
+switchView(targetView);
+}
+}
+return;
+}
+wakePlayerHud();
+if (isSpace) {
+e.preventDefault();
+e.stopPropagation();
+if ($('btn-bar-play')) $('btn-bar-play').click();
+else invoke('player_toggle_pause').catch(() => {});
+} else if (isEnter) {
+e.preventDefault();
+e.stopPropagation();
+invoke('window_toggle_fullscreen').catch(() => {});
+  
+} else if (e.code === 'ArrowLeft') {
       invoke('player_seek_relative', { delta: -10 }).catch(() => {});
     } else if (e.code === 'ArrowRight') {
       if (e.repeat) return;
@@ -2527,16 +2577,39 @@ function bindEvents() {
       invoke('window_toggle_fullscreen').catch(() => {});
     } else if (e.key === 'h' || e.key === 'H') {
       toggleCleanHud();
-    } else if (e.key === 'Escape') {
-      if (document.body.classList.contains('player-clean-hud')) {
-        toggleCleanHud(false);
-      } else if (state.drawerOpen) {
-        toggleDrawer(false);
-      } else {
-        $('btn-player-back').click();
-      }
-    }
-  });
+  } else if (isEscape) {
+e.preventDefault();
+e.stopPropagation();
+let inFullscreen = Boolean(document.fullscreenElement);
+if (!inFullscreen) {
+try {
+const win = window.__TAURI__?.window?.getCurrentWindow?.();
+if (win?.isFullscreen) inFullscreen = Boolean(await win.isFullscreen());
+} catch {}
+}
+if (inFullscreen) {
+if (document.fullscreenElement) {
+document.exitFullscreen().catch(() => {});
+} else {
+try {
+const win = window.__TAURI__?.window?.getCurrentWindow?.();
+if (win?.setFullscreen) await win.setFullscreen(false);
+else await invoke('window_toggle_fullscreen');
+} catch {
+invoke('window_toggle_fullscreen').catch(() => {});
+}
+}
+return;
+}
+if (document.body.classList.contains('player-clean-hud')) {
+toggleCleanHud(false);
+} else if (state.drawerOpen) {
+toggleDrawer(false);
+} else {
+$('btn-player-back')?.click();
+}
+}
+}, true);
 
   const ro = new ResizeObserver(() => syncViewportToNative());
   ro.observe($('player-video-canvas') || $('player-viewport'));
@@ -3378,23 +3451,7 @@ function initMisaPlayerControls() {
     stepVolumeByWheel(e.deltaY < 0 ? 1 : -1);
   }, { passive: false });
 
-  // 播放页快捷键：Space 播放/暂停，Enter 全屏切换
-  window.addEventListener('keydown', (e) => {
-    if (state.currentView !== 'player') return;
-    const tag = (e.target?.tagName || '').toUpperCase();
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (e.code === 'Space' || e.key === ' ') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      wake();
-      invoke('player_toggle_pause').catch(() => {});
-    } else if (e.code === 'Enter' || e.key === 'Enter') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      invoke('window_toggle_fullscreen').catch(() => {});
-    }
-  }, { capture: true });
-  $('btn-settings-download')?.addEventListener('click', async () => {
+ $('btn-settings-download')?.addEventListener('click', async () => {
     const url = state.playerContext?.req?.url || '';
     if (!url) { showToast('当前没有正在播放的视频流'); return; }
     try {
