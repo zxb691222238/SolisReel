@@ -662,7 +662,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                 }
             }
 
-            if (displayCast.isNotEmpty)() {
+            if (displayCast.isNotEmpty()) {
                 item {
                     Surface(
                         modifier = Modifier
@@ -762,7 +762,8 @@ modifier = Modifier.fillMaxWidth()
 }
 }
 }
-                               
+                            }
+                        }
                     }
                 }
             }
