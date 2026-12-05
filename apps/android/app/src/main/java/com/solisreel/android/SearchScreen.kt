@@ -318,12 +318,12 @@ fun SearchScreen(
                             }
                         }
 
-                        visibleChips.chunked(3).forEach { rowItems ->
+                        for (rowItems in visibleChips.chunked(3)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                rowItems.forEach { (sourceKey, label) ->
+                                for ((sourceKey, label) in rowItems) {
                                     val isSelected = selectedSourceFilter == sourceKey
                                     Surface(
                                         onClick = { selectedSourceFilter = sourceKey },
