@@ -292,7 +292,92 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 writeQuiet(tvfanDir, "Cloud-drive.txt", cloudJson)
                 writeQuiet(tvDir, "Cloud-drive.txt", cloudJson)
             }
-
+        fun deleteQuiet(dir: File, name: String): Boolean {
+            return try {
+                val f = File(dir, name)
+                if (f.exists()) f.delete() else false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+fun updateBaiduTokenm(tokenmFile: File, baiduVal: String): Boolean {
+            return try {
+                val tokenJson = if (tokenmFile.exists()) {
+                    try {
+                        JSONObject(tokenmFile.readText(StandardCharsets.UTF_8))
+                    } catch (_: Throwable) {
+                        JSONObject()
+                    }
+                } else {
+                    JSONObject()
+                }
+                val keys = listOf("baidu_cookie", "bd_cookie", "baidu", "pan_baidu", "bdyun")
+                var changed = false
+                if (baiduVal.isNotEmpty()) {
+                    for (k in keys) {
+                        tokenJson.put(k, baiduVal)
+                    }
+                    changed = true
+                } else {
+                    for (k in keys) {
+                        if (tokenJson.has(k)) {
+                            tokenJson.remove(k)
+                            changed = true
+                        }
+                    }
+                }
+                if (baiduVal.isNotEmpty() || (changed && tokenmFile.exists())) {
+                    tokenmFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                    tokenmFile.writeText(tokenJson.toString(2), StandardCharsets.UTF_8)
+                }
+                changed && baiduVal.isEmpty()
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        val filesDir = context.filesDir
+        val filesTvDir = File(filesDir, "TV")
+        val filesCookieDir = File(filesDir, "cookie")
+        val extFilesDir = context.getExternalFilesDir(null)
+        val extTvDir = extFilesDir?.let { File(it, "TV") }
+        val filesDirBaiduNames = listOf("baidu_cookie.txt", "bd_cookie.txt", "baidu.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
+        val filesTvBaiduNames = listOf("baidu_cookie.txt", "bd_cookie.txt", "baidu.txt", "baidupan.txt, "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
+        val filesCookieBaiduNames = listOf("baidu.txt", "baidu_cookie.txt", "bd_cookie.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
+        val extBaiduNames = listOf("baidu_cookie.txt", "bd_cookie.txt", "baidu.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
+        val extTvBaiduNames = listOf("baidu_cookie.txt", "baidu.txt", "bd_cookie.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
+        var baiduCleared = false
+        if (baidu.isNotEmpty()) {
+            for (name in filesDirBaiduNames) writeQuiet(filesDir, name, baidu)
+            for (name in filesTvBaiduNames) writeQuiet(filesTvDir, name, baidu)
+            for (name in filesCookieBaiduNames) writeQuiet(filesCookieDir, name, baidu)
+            if (extFilesDir != null) {
+                for (name in extBaiduNames) writeQuiet(extFilesDir, name, baidu)
+            }
+            if (extTvDir != null) {
+                for (name in extTvBaiduNames) writeQuiet(extTvDir, name, baidu)
+            }
+        } else {
+            for (name in filesDirBaiduNames) if (deleteQuiet(filesDir, name)) baiduCleared = true
+            for (name in filesTvBaiduNames) if (deleteQuiet(filesTvDir, name)) baiduCleared = true
+            for (name in filesCookieBaiduNames) if (deleteQuiet(filesCookieDir, name)) baiduCleared = true
+            if (extFilesDir != null) {
+                for (name in extBaiduNames) if (deleteQuiet(extFilesDir, name)) baiduCleared = true
+            }
+            if (extTvDir != null) {
+                for (name in extTvBaiduNames) if (deleteQuiet(extTvDir, name)) baiduCleared = true
+            }
+            for (root in roots) {
+                for (d in listOf(File(root, "TV"), File(root, "tvfan"), File(root, "TVBox"))) {
+                    if (deleteQuiet(d, ".baiducookie")) baiduCleared = true
+                    if (deleteQuiet(d, "baidu_cookie.txt")) baiduCleared = true
+                }
+            }
+        }
+        if (updateBaiduTokenm(File(filesDir, "tokenm.json"), baidu)) baiduCleared = true
+        if (updateBaiduTokenm(File(filesTvDir, "tokenm.json"), baidu)) baiduCleared = true
+            extFilesDir?.let { if (updateBaiduTokenm(File(it, "tokenm.json"), baidu)) baiduCleared = true }
+            extTvDir?.let { if (updateBaiduTokenm(File(it, "tokenm.json"), baidu)) baiduCleared = true }
+            
             val wexPrefs = context.getSharedPreferences("NewWexFnw_preferences", Context.MODE_PRIVATE).edit()
             val defPrefs = context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE).edit()
             if (quark.isNotEmpty()) {
@@ -319,6 +404,38 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             if (bili.isNotEmpty()) defPrefs.putString("bili_cookie", bili)
             wexPrefs.apply()
             defPrefs.apply()
+            val tvboxPrefs = context.getSharedPreferences("tvbox_cookie", Context.MODE_PRIVATE)
+            val tvboxEdit = tvboxPrefs.edit()
+            val defRawPrefs = context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
+            if (baidu.isNotEmpty()) {
+                defPrefs.putString("bd_cookie", baidu).putString("baidu", baidu).apply()
+                tvboxEdit.putString("baidu_cookie", baidu)
+                    .putString("bd_cookie", baidu)
+                    .putString("baidu", baidu)
+                    .apply()
+            } else {
+                if (defRawPrefs.contains("baidu_cookie") || defRawPrefs.contains("bd_cookie") ||
+                    defRawPrefs.contains("baidu") || defRawPrefs.contains("Wex_baidu_cookie") ||
+                    tvboxPrefs.contains("baidu_cookie") || tvboxPrefs.contains("bd_cookie") ||
+                    tvboxPrefs.contains("baidu")
+                ) {
+                    baiduCleared = true
+                }
+                wexPrefs.remove("Wex_baidu_cookie").apply()
+                defPrefs.remove("baidu_cookie")
+                    .remove("bd_cookie")
+                    .remove("baidu")
+                    .remove("Wex_baidu_cookie")
+                    .apply()
+                tvboxEdit.remove("baidu_cookie")
+                    .remove("bd_cookie")
+                    .remove("baidu")
+                    .apply()
+            }
+            if (baidu.isEmpty() && baiduCleared) {
+                syncedDriveCookiesCache.remove("baidu_cookie.txt")
+                resetCachedAdapters()
+            }
         }
     }
     private fun formatExceptionError(e: Throwable): String {
