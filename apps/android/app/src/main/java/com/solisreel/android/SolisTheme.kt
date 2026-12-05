@@ -1,5 +1,29 @@
 package com.solisreel.android
 
+import android.content.Context
+import android.net.Uri
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import java.io.File
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -248,7 +272,21 @@ fun SolisPillChip(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(50)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "solis_pill_scale"
+    )
     val baseModifier = modifier
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
         .clip(shape)
         .then(
             if (selected) {
@@ -267,7 +305,7 @@ fun SolisPillChip(
                     )
             }
         )
-        .clickable(onClick = onClick)
+        .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 7.dp)
 
     Row(
@@ -303,16 +341,30 @@ fun SolisGradientCtaButton(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(25.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "solis_cta_scale"
+    )
     Box(
         modifier = modifier
             .height(50.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(
                 Brush.horizontalGradient(
                     listOf(MaterialTheme.colorScheme.primary, accentEnd)
                 )
             )
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -346,5 +398,139 @@ fun SolisGlassCard(
         tonalElevation = 0.dp
     ) {
         Column(content = content)
+    }
+}
+
+object SolisBgPrefs {
+    private const val PREF_NAME = "solis_theme_bg"
+    private const val KEY_BG_PATH = "custom_bg_path"
+    private const val KEY_SCRIM_ALPHA = "bg_scrim_alpha"
+    private const val DEFAULT_SCRIM_ALPHA = 0.76f
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+    fun getCustomBgPath(context: Context): String =
+        prefs(context).getString(KEY_BG_PATH, "") ?: ""
+
+    fun setCustomBgPath(context: Context, path: String) {
+        prefs(context).edit().putString(KEY_BG_PATH, path).apply()
+    }
+
+    fun getBgScrimAlpha(context: Context): Float =
+        prefs(context).getFloat(KEY_SCRIM_ALPHA, DEFAULT_SCRIM_ALPHA).coerceIn(0.42f, 0.94f)
+
+    fun setBgScrimAlpha(context: Context, alpha: Float) {
+        prefs(context).edit().putFloat(KEY_SCRIM_ALPHA, alpha.coerceIn(0.42f, 0.94f)).apply()
+    }
+
+    fun copyUriToCustomBg(context: Context, uri: Uri): String? {
+        return try {
+            val dest = File(context.filesDir, "solis_custom_bg.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return null
+            val path = dest.absolutePath
+            setCustomBgPath(context, path)
+            path
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}
+
+@Composable
+fun SolisAmbientBackdrop(
+    theme: SolisThemeSpec,
+    customBgPath: String?,
+    bgAlpha: Float = 0.76f,
+    modifier: Modifier = Modifier
+) {
+    val hasCustomBg = !customBgPath.isNullOrBlank() && File(customBgPath).exists()
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(theme.scheme.background)
+    ) {
+        if (hasCustomBg) {
+            AsyncImage(
+                model = File(customBgPath!!),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(theme.scheme.background.copy(alpha = bgAlpha.coerceIn(0.42f, 0.94f)))
+            )
+        } else {
+            val transition = rememberInfiniteTransition(label = "solis_aurora_backdrop")
+            val phase by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 14000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "solis_aurora_phase"
+            )
+            val glow1 = theme.previewColor.copy(alpha = 0.20f)
+            val glow2 = theme.accentEnd.copy(alpha = 0.17f)
+            val glow3 = theme.scheme.tertiary.copy(alpha = 0.15f)
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val maxDim = size.maxDimension
+
+                val center1 = Offset(
+                    x = w * (0.18f + 0.12f * phase),
+                    y = h * (0.16f + 0.08f * (1f - phase))
+                )
+                val radius1 = maxDim * 0.56f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow1, Color.Transparent),
+                        center = center1,
+                        radius = radius1
+                    ),
+                    radius = radius1,
+                    center = center1
+                )
+
+                val center2 = Offset(
+                    x = w * (0.84f - 0.14f * phase),
+                    y = h * (0.34f + 0.14f * phase)
+                )
+                val radius2 = maxDim * 0.50f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow2, Color.Transparent),
+                        center = center2,
+                        radius = radius2
+                    ),
+                    radius = radius2,
+                    center = center2
+                )
+
+                val center3 = Offset(
+                    x = w * (0.42f + 0.16f * (1f - phase)),
+                    y = h * (0.82f - 0.10f * phase)
+                )
+                val radius3 = maxDim * 0.48f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow3, Color.Transparent),
+                        center = center3,
+                        radius = radius3
+                    ),
+                    radius = radius3,
+                    center = center3
+                )
+            }
+        }
     }
 }
