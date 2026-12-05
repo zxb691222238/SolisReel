@@ -87,7 +87,12 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
     
     val builder = ImageRequest.Builder(context)
         .data(cleanUrl)
-        .crossfade(true)
+        .size(270, 380)
+        .allowHardware(true)
+        .allowRgb565(true)
+        .crossfade(false)
+        .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
     val safeUa = sanitizeHeaderValue(userAgent ?: DEFAULT_MOBILE_CHROME_UA).ifEmpty { DEFAULT_MOBILE_CHROME_UA }
     runCatching { builder.addHeader("User-Agent", safeUa) }
     val safeReferer = referer?.let(::sanitizeHeaderValue)
