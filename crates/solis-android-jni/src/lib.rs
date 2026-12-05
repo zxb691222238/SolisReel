@@ -357,9 +357,9 @@ Ok(serde_json::to_value(bundle)?)
                 .cloned()
                 .collect();
             spider_sources.sort_by_key(|s| { let prio = if active_source_id == Some(s.id.as_str()) { 0u8 } else if active_group.is_some() && s.group_name.as_deref().map(str::trim) == active_group.as_deref() { 1u8 } else { 2u8 }; (prio, s.avg_latency_ms) });
-            spider_sources.truncate(24);
+            spider_sources.truncate(60);
 
-            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(10));
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(24));
             let mut join_set = tokio::task::JoinSet::new();
             let kw = keyword.to_string();
             for src in spider_sources {
@@ -368,10 +368,10 @@ Ok(serde_json::to_value(bundle)?)
                 let kw = kw.clone();
                 join_set.spawn(async move {
                     let _permit = sem.acquire_owned().await;
-                    core.spider.search_single(&src, &kw, 3).await
+                    core.spider.search_single(&src, &kw, 4).await
                 });
             }
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(6), async {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(7), async {
                 while let Some(joined) = join_set.join_next().await {
                     if let Ok((s_items, s_health)) = joined {
                         res.items.extend(s_items);
