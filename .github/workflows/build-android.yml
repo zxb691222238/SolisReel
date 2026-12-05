@@ -51,7 +51,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Android Debug APK
+      - name: Build Android Release APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
@@ -64,7 +64,7 @@ jobs:
             export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
             gradle -p apps/android assembleRelease --no-daemon
           else            
-          gradle -p apps/android assembleDebug --no-daemon
+          gradle -p apps/android assembleRelease --no-daemon
           fi
           
       - name: Upload APK artifact
@@ -73,4 +73,3 @@ jobs:
           name: SolisReel-Android-arm64-v8a
           path: |
             apps/android/app/build/outputs/apk/release/*.apk
-             apps/android/app/build/outputs/apk/debug/*.apk
