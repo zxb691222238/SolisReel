@@ -2524,6 +2524,12 @@ fun Media3PlayerOverlay(
     var videoHeight by remember { mutableIntStateOf(0) }
     var resolvedUrl by remember { mutableStateOf<String?>(null) }
     var resolving by remember { mutableStateOf(true) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var playErrorMsg by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(session.vodId, session.currentIndex, reloadNonce) {
+        isBuffering = true
+        playErrorMsg = null
+    }
     var speed by remember { mutableFloatStateOf(PlayerPrefs.getDefaultSpeed(context)) }
     var loudnessPercent by remember { mutableFloatStateOf(100f) }
     var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
@@ -2641,6 +2647,14 @@ fun Media3PlayerOverlay(
                 }
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> isBuffering = true
+                    Player.STATE_READY -> {
+                        isBuffering = false
+                        playErrorMsg = null
+                    }
+                    Player.STATE_ENDED, Player.STATE_IDLE -> isBuffering = false
+                }
                 if (playbackState == Player.STATE_READY) { exoPlayer.setPlaybackSpeed(speed) }
                 if (playbackState == Player.STATE_ENDED) {
                     if (sleepMinutes == -1) {
@@ -2652,6 +2666,10 @@ fun Media3PlayerOverlay(
                         onSwitchEpisode(session.currentIndex + 1)
                     }
                 }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                isBuffering = false
+                playErrorMsg = "播放失败（${error.errorCodeName}）：${error.localizedMessage ?: "无法加载视频流"}"
+            }
             }
         }
         exoPlayer.addListener(listener)
@@ -2696,7 +2714,17 @@ fun Media3PlayerOverlay(
         }
         resolvedUrl = finalUrl
         resolving = false
-        if (finalUrl.isNotBlank()) {
+        val trimmedUrl = finalUrl.trim()
+        val hasValidScheme = trimmedUrl.startsWith("http://", ignoreCase = true) ||
+            trimmedUrl.startsWith("https://", ignoreCase = true) ||
+            trimmedUrl.startsWith("file://", ignoreCase = true) ||
+            trimmedUrl.startsWith("rtsp://", ignoreCase = true) ||
+            trimmedUrl.startsWith("rtmp://", ignoreCase = true)
+        if (trimmedUrl.isBlank() || !hasValidScheme || trimmedUrl.contains("127.0.0.1:5266?url=&")) {
+            isBuffering = false
+            playErrorMsg = "该线路未返回有效播放地址，请尝试切换其他线路或网盘"
+        }
+        if (playErrorMsg == null) {
             val dsFactory = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setDefaultRequestProperties(headerMap)
@@ -2739,9 +2767,7 @@ fun Media3PlayerOverlay(
             contentAlignment = Alignment.Center
         ) {
             // 1. 底层全屏播放画布（始终 fillMaxSize，唤醒/隐藏按钮完全不影响画面尺寸）
-            if (resolving) {
-                CircularProgressIndicator(color = Color.White)
-            } else {
+            if (!resolving) {
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
@@ -2944,6 +2970,53 @@ fun Media3PlayerOverlay(
                         contentDescription = if (isLocked) "解锁" else "锁屏",
                         tint = Color.White
                     )
+                }
+            }
+
+            // 2.5 画面中央缓冲与错误提示浮层
+            if ((resolving || isBuffering) && playErrorMsg == null) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                        Text("正在加载视频...", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            if (playErrorMsg != null) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.82f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 24.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        Text(
+                            text = playErrorMsg ?: "",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = { reloadNonce += 1 }) {
+                                Text("重试")
+                            }
+                            Button(onClick = { onClose() }) {
+                                Text("返回换源")
+                            }
+                        }
+                    }
                 }
             }
 
