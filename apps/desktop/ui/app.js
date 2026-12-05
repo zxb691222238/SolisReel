@@ -2706,10 +2706,17 @@ function initStep3SettingsTools() {
     {
       id: 'guangya',
       name: '光鸭云盘',
-      loginUrl: 'https://' + 'www.123pan.com/',
+      loginUrl: 'https://www.guangyapan.com/',
       hint: '粘贴光鸭 / 123 云盘 Cookie 或 Token。',
       icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4a8 8 0 0 1 7.4 5M20 4v5h-5M12 20a8 8 0 0 1-7.4-5M4 20v-5h5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    },
+    }, 
+    {
+      id: '123pan',
+      name: '123网盘',
+      loginUrl: 'https://www.123pan.com/',
+      hint: '粘贴 123 云盘 Cookie 或 Token。',
+      icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
+      },
     {
       id: 'aliyun',
       name: '阿里云盘',
