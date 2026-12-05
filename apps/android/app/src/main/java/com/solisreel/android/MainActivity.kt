@@ -176,7 +176,7 @@ import kotlin.math.roundToInt
 
 private const val CMS_CACHE_TTL_MS = 180_000L
 private val cmsResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
-object HomeSessionCache {
+private object HomeSessionCache {
     var sourceKey: String = ""; var classes: List<VodClass> = emptyList(); var recommendedItems: List<VodItem> = emptyList(); var currentItems: List<VodItem> = emptyList(); var selectedTypeId: String? = null
 }
 
