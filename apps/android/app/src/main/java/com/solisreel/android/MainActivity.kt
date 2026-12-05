@@ -1,5 +1,8 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.solisreel.android
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.media.AudioManager
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -472,62 +475,7 @@ fun SolisTheme(
     fontScale: Float,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeName.lowercase()) {
-        "light" -> lightColorScheme(
-            primary = Color(0xFF0F766E),
-            secondary = Color(0xFF0284C7),
-            background = Color(0xFFF8FAFC),
-            surface = Color(0xFFFFFFFF)
-        )
-        "paper" -> lightColorScheme(
-            primary = Color(0xFFC27D2C),
-            secondary = Color(0xFF2E8B7A),
-            background = Color(0xFFF8F4EC),
-            surface = Color(0xFFFFFDF8)
-        )
-        "sakura" -> lightColorScheme(
-            primary = Color(0xFFD85B83),
-            secondary = Color(0xFFE07A5F),
-            background = Color(0xFFFFF5F7),
-            surface = Color(0xFFFFFFFF)
-        )
-        "mint_light" -> lightColorScheme(
-            primary = Color(0xFF169B72),
-            secondary = Color(0xFF0D9488),
-            background = Color(0xFFF0FAF6),
-            surface = Color(0xFFFFFFFF)
-        )
-        "sky_light" -> lightColorScheme(
-            primary = Color(0xFF2B7CE9),
-            secondary = Color(0xFF0284C7),
-            background = Color(0xFFF1F7FE),
-            surface = Color(0xFFFFFFFF)
-        )
-        "midnight" -> darkColorScheme(
-            primary = Color(0xFF38BDF8),
-            secondary = Color(0xFF818CF8),
-            background = Color(0xFF020617),
-            surface = Color(0xFF0F172A)
-        )
-        "twilight" -> darkColorScheme(
-            primary = Color(0xFFC084FC),
-            secondary = Color(0xFFF472B6),
-            background = Color(0xFF1A1026),
-            surface = Color(0xFF27173A)
-        )
-        "emerald" -> darkColorScheme(
-            primary = Color(0xFF34D399),
-            secondary = Color(0xFF2DD4BF),
-            background = Color(0xFF041C15),
-            surface = Color(0xFF092B21)
-        )
-        else -> darkColorScheme(
-            primary = Color(0xFF60A5FA),
-            secondary = Color(0xFF34D399),
-            background = Color(0xFF121212),
-            surface = Color(0xFF1E1E1E)
-        )
-    }
+    val activeTheme = remember(themeName) { resolveSolisTheme(themeName) }
 
     val currentDensity = LocalDensity.current
     CompositionLocalProvider(
@@ -537,7 +485,7 @@ fun SolisTheme(
         )
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = activeTheme.scheme,
             content = content
         )
     }
@@ -558,6 +506,9 @@ fun SolisMainApp(
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
     val context = LocalContext.current
+    val activeTheme = remember(themeName) { resolveSolisTheme(themeName) }
+    var customBgPath by remember { mutableStateOf(SolisBgPrefs.getCustomBgPath(context)) }
+    var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
     val scope = rememberCoroutineScope()
     var showQuickSubDialog by remember { mutableStateOf(false) }
     var quickSubName by remember { mutableStateOf("") }
@@ -599,8 +550,10 @@ fun SolisMainApp(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box    Box(modifier = Modifier.fillMaxSize()) {
+        SolisAmbientBackdrop(theme = activeTheme, customBgPath = customBgPath, bgAlpha = bgScrimAlpha, modifier = Modifier.fillMaxSize())
         Scaffold(
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = { Text("SolisReel 曜影") },
@@ -614,37 +567,76 @@ fun SolisMainApp(
                 )
             },
             bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Default.Home, contentDescription = "首页") },
-                        label = { Text("首页") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                       icon = { Icon(Icons.Default.Search, contentDescription = "搜索") },
-                        label = { Text("搜索") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                       icon = { Icon(Icons.Default.LiveTv, contentDescription = "直播") },
-                        label = { Text("直播") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 3,
-                        onClick = { selectedTab = 3 },
-                       icon = { Icon(Icons.Default.History, contentDescription = "历史") },
-                        label = { Text("历史") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 4,
-                        onClick = { selectedTab = 4 },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
-                        label = { Text("设置") }
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val navItems = listOf(
+                            "首页" to Icons.Default.Home,
+                            "搜索" to Icons.Default.Search,
+                            "直播" to Icons.Default.LiveTv,
+                            "历史" to Icons.Default.History,
+                            "设置" to Icons.Default.Settings
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            navItems.forEachIndexed { index, (label, icon) ->
+                                val selected = selectedTab == index
+                                val pillModifier = if (selected) {
+                                    Modifier.background(
+                                        brush = Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                                            )
+                                        ),
+                                        shape = RoundedCornerShape(20.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(pillModifier)
+                                        .clickable { selectedTab = index }
+                                        .padding(vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         ) { innerPadding ->
@@ -722,6 +714,10 @@ fun SolisMainApp(
                         onThemeChange = onThemeChange,
                         onFontScaleChange = onFontScaleChange,
                         onPosterColumnsChange = onPosterColumnsChange,
+                        customBgPath = customBgPath,
+                        bgScrimAlpha = bgScrimAlpha,
+                        onCustomBgPathChange = { customBgPath = it },
+                        onBgScrimAlphaChange = { bgScrimAlpha = it },
                         onSourcesUpdated = { homeRefreshTick++ }
                     )
                 }
@@ -1873,12 +1869,16 @@ fun SettingsScreen(
     onThemeChange: (String) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onPosterColumnsChange: (Int) -> Unit,
-    onSourcesUpdated: () -> Unit = {}
+    onSourcesUpdated: () -> Unit = {},
+    customBgPath: String,
+    bgScrimAlpha: Float,
+    onCustomBgPathChange: (String) -> Unit,
+    onBgScrimAlphaChange: (Float) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val themes = listOf("dark", "midnight", "twilight", "emerald", "light", "paper", "sakura", "mint_light", "sky_light")
-
+    val bgPicker = rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri -> if (uri != null) { val saved = SolisBgPrefs.copyUriToCustomBg(context, uri); if (saved != null) { onCustomBgPathChange(saved); Toast.makeText(context, "已设置自定义背景图", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "背景图读取失败", Toast.LENGTH_SHORT).show() } } }
     var subscriptionName by remember { mutableStateOf("") }
     var showDriveWebDialog by remember { mutableStateOf(false) }
     var managerRefreshKey by remember { mutableIntStateOf(0) }
@@ -1994,15 +1994,12 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         when (settingsTab) {
             0 -> {
         Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            themes.forEach { t ->
-                FilterChip(
-                    selected = themeName == t,
-                    onClick = { onThemeChange(t) },
-                    label = { Text(when (t) { "dark" -> "深邃暗黑"; "midnight" -> "午夜深蓝"; "twilight" -> "暮光星紫"; "emerald" -> "松石暗绿"; "light" -> "极简浅色"; "paper" -> "暖纸米白"; "sakura" -> "樱花浅粉"; "mint_light" -> "薄荷清风"; "sky_light" -> "晴空蔚蓝"; else -> t }) }
-                )
-            }
-        }
+     FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { SOLIS_THEMES.forEach { spec -> FilterChip(selected = themeName == spec.id, onClick = { onThemeChange(spec.id) }, leadingIcon = { Box(modifier = Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(spec.previewColor)) }, label = { Text(spec.name) }) } }
+Spacer(Modifier.height(8.dp))
+Text("自定义背景与动态极光", style = MaterialTheme.typography.labelLarge)
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { bgPicker.launch("image/*") }, modifier = Modifier.weight(1f)) { Text("选择相册背景图") }; OutlinedButton(onClick = { SolisBgPrefs.setCustomBgPath(context, ""); onCustomBgPathChange("") }, enabled = customBgPath.isNotBlank(), modifier = Modifier.weight(1f)) { Text("恢复动态极光") } }
+Text("背景通透度", style = MaterialTheme.typography.labelLarge)
+FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0.58f to "通透 58%", 0.76f to "均衡 76%", 0.88f to "沉浸 88%").forEach { (alpha, label) -> FilterChip(selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.02f, onClick = { SolisBgPrefs.setBgScrimAlpha(context, alpha); onBgScrimAlphaChange(alpha) }, label = { Text(label) }) } }
 
         Text("全局字体缩放: ${"%.2f".format(fontScale)}x")
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
