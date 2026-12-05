@@ -2583,43 +2583,11 @@ function initStep3SettingsTools() {
     URL.revokeObjectURL(url);
   }
 
-  async function refreshRuntimeComponents() {
-    const container = $('runtime-components-list');
-    if (!container) return;
-    const list = await invoke('list_runtime_components');
-    const items = Array.isArray(list) ? list : [];
-    if (!items.length) {
-      container.innerHTML = '<div class="muted">暂无运行组件</div>';
-      return;
-    }
-    container.innerHTML = items.map((item) => {
-      const isAddon = item.kind === 'unidbg';
-      return `
-      <div class="runtime-card">
-        <div class="runtime-card-main">
-          <div class="runtime-card-title-row">
-            <strong>${esc(item.name || item.kind || '')}</strong>
-            <span class="status-badge ${item.installed ? 'ok' : 'warn'}">${item.installed ? '已安装' : '未安装'}</span>
-            ${isAddon
-              ? `<span class="status-badge ${item.running ? 'ok' : 'idle'}">${item.running ? '已随 JVM 启用' : '随 JVM 自动启用'}</span>`
-              : `<span class="status-badge ${item.running ? 'ok' : 'idle'}">${item.running ? '运行中' : '未运行'}</span>`}
-          </div>
-          <div class="runtime-card-meta">
-            <span>${isAddon ? '协同方式: <code>JVM Bridge Classpath 自动加载</code>' : `Bridge: <code>${esc(item.bridge_url || '未启动')}</code>`}</span>
-            <span title="${esc(item.install_dir || '-')}">目录: <code>${esc(item.install_dir || '-')}</code></span>
-          </div>
-          ${item.detail ? `<div class="runtime-card-detail">${esc(item.detail)}</div>` : ''}
-        </div>
-        <div class="runtime-actions">
-          ${!isAddon && !item.running ? `<button type="button" class="btn-glass btn-sm" data-runtime-start="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">启动</button>` : ''}
-          ${!isAddon && item.running ? `<button type="button" class="btn-glass btn-sm" data-runtime-stop="${esc(item.kind || '')}" data-runtime-name="${esc(item.name || item.kind || '')}">停止</button>` : ''}
-          <button type="button" class="btn-gold btn-sm" data-install-kind="${escapeHtml(item.kind)}" data-runtime-name="${esc(item.name || item.kind || '')}">${item.installed ? '重装' : '一键安装'}</button>
-        </div>
-      </div>
-    `;
-    }).join(''); container.querySelectorAll('[data-runtime-start]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-start'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('start_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已启动 ${name}（下次重启将自动启动）`); } catch (e) { showToast(`启动失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-runtime-stop]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-runtime-stop'); const name = btn.getAttribute('data-runtime-name') || kind; try { await invoke('stop_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(`已停止 ${name}（已取消自动启动）`); } catch (e) { showToast(`停止失败: ${e}`, 4500); } }); }); container.querySelectorAll('[data-install-kind]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-install-kind'); const name = btn.getAttribute('data-runtime-name') || kind; const origText = btn.textContent; btn.disabled = true; btn.textContent = '下载安装中...'; showToast(`正在下载安装 ${name}，请稍候...`, 5000); try { const res = await invoke('install_runtime_component', { kind }); await refreshRuntimeComponents(); showToast(res?.message || '组件安装完成'); } catch (e) { btn.disabled = false; btn.textContent = origText; showToast(`安装失败: ${e}`, 4500); } }); });
-  }
-
+    const runtimeInstallProgress = {};
+  let runtimeInstallListenerBound = false;
+  function updateRuntimeCardProgress(kind) { const container = $('runtime-components-list'); if (!container) return; const prog = runtimeInstallProgress[kind]; const btn = container.querySelector(`[data-install-kind="${kind}"]`); if (btn && prog) { btn.disabled = true; btn.textContent = `安装中 ${Math.round(prog.percent)}%`; } const detailEl = container.querySelector(`[data-runtime-detail="${kind}"]`); if (detailEl && prog?.message) { detailEl.textContent = prog.message; detailEl.style.display = ''; } const wrapEl = container.querySelector(`[data-runtime-progress-wrap="${kind}"]`); const barEl = container.querySelector(`[data-runtime-progress-bar="${kind}"]`); if (wrapEl && barEl) { if (prog) { wrapEl.style.display = ''; barEl.style.width = `${Math.max(0, Math.min(100, prog.percent))}%`; } else { wrapEl.style.display = 'none'; barEl.style.width = '0%'; } } }
+  function ensureRuntimeInstallListener() { if (runtimeInstallListenerBound) return; const listen = window.__TAURI__?.event?.listen; if (typeof listen !== 'function') return; runtimeInstallListenerBound = true; listen('runtime-install-progress', (e) => { const payload = e?.payload || {}; const kind = payload.kind; if (!kind) return; const percent = Math.max(0, Math.min(100, Number(payload.percent ?? 0))); const message = String(payload.message || ''); runtimeInstallProgress[kind] = { percent, message }; updateRuntimeCardProgress(kind); if (percent >= 100) { setTimeout(() => { delete runtimeInstallProgress[kind]; refreshRuntimeComponents(); }, 800); } }); }
+  async function refreshRuntimeComponents() { ensureRuntimeInstallListener(); const container = $('runtime-components-list'); if (!container) return; const list = await invoke('list_runtime_components'); const items = Array.isArray(list) ? list : []; const unidbgItem = items.find((it) => it.kind === 'unidbg'); const visibleItems = items.filter((it) => it.kind !== 'unidbg'); if (!visibleItems.length) { container.innerHTML = '<div class="muted">暂无运行组件</div>'; return; } container.innerHTML = visibleItems.map((item) => { const kind = item.kind || ''; const prog = runtimeInstallProgress[kind]; const statusCls = item.installed ? 'ok' : (item.required ? 'warn' : 'idle'); const statusText = item.installed ? '已安装' : (item.required ? '缺失(必需)' : '未安装'); const unidbgBadge = (kind === 'jvm' && unidbgItem) ? `<span class="status-badge ${unidbgItem.installed ? 'ok' : 'warn'}" title="${esc(unidbgItem.detail || '')}">含加固壳支持 (Unidbg)${unidbgItem.installed ? '' : ' · 未安装'}</span>` : ''; const detailText = (prog && prog.message) ? prog.message : (item.detail || ''); const btnText = prog ? `安装中 ${Math.round(prog.percent)}%` : (item.installed ? '重装' : '一键安装'); const btnDisabled = prog ? 'disabled' : ''; return `<div class="runtime-card" data-runtime-card="${esc(kind)}"><div class="runtime-card-main"><div class="runtime-card-title-row"><span class="runtime-card-title">${esc(item.name || kind)}</span><span class="status-badge ${statusCls}">${statusText}</span>${item.version ? `<span class="muted">v${esc(item.version)}</span>` : ''}${unidbgBadge}</div><div class="runtime-card-meta">${esc(item.description || '')}</div><div class="runtime-card-detail" data-runtime-detail="${esc(kind)}" style="${detailText ? '' : 'display:none;'}">${esc(detailText)}</div><div class="runtime-progress-track" data-runtime-progress-wrap="${esc(kind)}" style="height:3px;background:rgba(255,255,255,0.1);border-radius:999px;overflow:hidden;margin-top:6px;${prog ? '' : 'display:none;'}"><div data-runtime-progress-bar="${esc(kind)}" style="height:100%;width:${prog ? Math.max(0, Math.min(100, prog.percent)) : 0}%;background:var(--gold,#e0b050);transition:width 0.2s ease;"></div></div></div><div class="runtime-card-actions"><button type="button" class="btn btn-sm" data-install-kind="${esc(kind)}" data-runtime-name="${esc(item.name || kind)}" ${btnDisabled}>${btnText}</button></div></div>`; }).join(''); container.querySelectorAll('[data-install-kind]').forEach((btn) => { btn.addEventListener('click', async () => { const kind = btn.getAttribute('data-install-kind'); const name = btn.getAttribute('data-runtime-name') || kind; const origText = btn.textContent; btn.disabled = true; btn.textContent = '下载安装中...'; showToast(`正在下载安装 ${name}，请稍候...`, 5000); try { const res = await invoke('install_runtime_component', { kind }); delete runtimeInstallProgress[kind]; await refreshRuntimeComponents(); showToast(res?.message || '组件安装完成'); } catch (e) { delete runtimeInstallProgress[kind]; btn.disabled = false; btn.textContent = origText; updateRuntimeCardProgress(kind); showToast(`安装失败: ${e}`, 4500); } }); }); }
   const DRIVE_PROVIDERS = [
     {
       id: 'quark',
