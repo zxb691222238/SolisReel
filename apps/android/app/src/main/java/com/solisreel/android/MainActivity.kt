@@ -2712,8 +2712,8 @@ fun Media3PlayerOverlay(
     var isFullscreen by remember { mutableStateOf(true) }
     var showControls by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
-    var skipIntroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipIntroSec(context)) }
-    var skipOutroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipOutroSec(context)) }
+    
+    
     var showEpisodePicker by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -2721,7 +2721,7 @@ fun Media3PlayerOverlay(
     var showCastDialog by remember { mutableStateOf(false) }
     var activeBottomPanel by remember { mutableStateOf("") } // "", "volume", "speed", "info"
     var sleepMinutes by remember { mutableIntStateOf(0) } // 0=关, -1=播完本集, >0=倒计时分钟
-    var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(context)) }; val currentTitle = session.title.substringBefore(" - "); val currentEpName = session.episodes.getOrNull(session.currentIndex)?.name ?: ""; var danmakuItems by remember(currentTitle, currentEpName) { mutableStateOf<List<DanmakuItem>>(emptyList()) }; LaunchedEffect(currentTitle, currentEpName) { danmakuItems = withContext(Dispatchers.IO) { DanmakuFetcher.fetchDanmaku(currentTitle, currentEpName) } }; val seriesKey = currentTitle.ifBlank { "default" }; var introSkipSec by remember(seriesKey) { mutableStateOf(PlayerPrefs.getIntroSkipSec(context, seriesKey)) }; var outroSkipSec by remember(seriesKey) { mutableStateOf(PlayerPrefs.getOutroSkipSec(context, seriesKey)) }; var introSkippedThisEp by remember(session.currentIndex, session.directUrl) { mutableStateOf(false) }
+    var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(context)) }; val currentTitle = session.title.substringBefore(" - "); val currentEpName = session.episodes.getOrNull(session.currentIndex)?.name ?: ""; var danmakuItems by remember(currentTitle, currentEpName) { mutableStateOf<List<DanmakuItem>>(emptyList()) }; LaunchedEffect(currentTitle, currentEpName) { danmakuItems = withContext(Dispatchers.IO) { DanmakuFetcher.fetchDanmaku(currentTitle, currentEpName) } }; val seriesKey = session.title.ifBlank { session.vodId }.trim().ifBlank { "default" }; var skipIntroSec by remember(seriesKey) { mutableStateOf(PlayerPrefs.getIntroSkipSec(context, seriesKey)) }; var skipOutroSec by remember(seriesKey) { mutableStateOf(PlayerPrefs.getOutroSkipSec(context, seriesKey)) }
     var danmakuList by remember(session.currentIndex, session.directUrl) { mutableStateOf<List<Triple<Long, String, Int>>>(emptyList()) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var onlineSubQuery by remember(session.title) { mutableStateOf(session.title.substringBefore(" - ")) }
@@ -2801,7 +2801,7 @@ fun Media3PlayerOverlay(
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
             if (!isSeeking) {
-                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L); if (!introSkippedThisEp && introSkipSec > 0 && durationMs > introSkipSec * 1000L + 10_000L && currentPosMs < introSkipSec * 1000L) { introSkippedThisEp = true; exoPlayer.seekTo(introSkipSec * 1000L) }; if (!outroTriggeredForEp && outroSkipSec > 0 && durationMs > outroSkipSec * 1000L + 30_000L && (durationMs - currentPosMs) in 1..(outroSkipSec * 1000L) && session.currentIndex + 1 < session.episodes.size) { outroTriggeredForEp = true; onSwitchEpisode(session.currentIndex + 1) }
+                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 if (!session.isLive && durationMs > 0L) {
                     if (!introSkippedForEp && skipIntroSec > 0 && currentPosMs < skipIntroSec * 1000L && skipIntroSec * 1000L < durationMs - 5000L) {
                         introSkippedForEp = true
@@ -3461,7 +3461,7 @@ fun Media3PlayerOverlay(
                                                 selected = skipIntroSec == sec,
                                                 onClick = {
                                                     skipIntroSec = sec
-                                                    PlayerPrefs.setSkipIntroSec(context, sec)
+                                                    PlayerPrefs.setIntroSkipSec(context, seriesKey, sec)
                                                     Toast.makeText(context, "片头跳过已设为 ${sec} 秒", Toast.LENGTH_SHORT).show()
                                                 },
                                                 label = { Text("${sec}s") }
@@ -3481,7 +3481,7 @@ fun Media3PlayerOverlay(
                                                 selected = skipOutroSec == sec,
                                                 onClick = {
                                                     skipOutroSec = sec
-                                                    PlayerPrefs.setSkipOutroSec(context, sec)
+                                                    PlayerPrefs.setOutroSkipSec(context, seriesKey, sec)
                                                     Toast.makeText(context, "片尾跳过已设为 ${sec} 秒", Toast.LENGTH_SHORT).show()
                                                 },
                                                 label = { Text("${sec}s") }
@@ -3520,14 +3520,7 @@ fun Media3PlayerOverlay(
                         }
                     }
 
-                   LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { item { TextButton(onClick = { danmakuEnabled = !danmakuEnabled; PlayerPrefs.setDanmakuEnabled(context, danmakuEnabled) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = Color.White, fontSize = 12.sp) } }; item { TextButton(onClick = { introSkipSec = when (introSkipSec) { 0 -> 60; 60 -> 90; 90 -> 120; else -> 0 }; PlayerPrefs.setIntroSkipSec(context, seriesKey, introSkipSec) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (introSkipSec > 0) "片头${introSkipSec}s" else "片头", color = Color.White, fontSize = 12.sp) } }; item { TextButton(onClick = { outroSkipSec = when (outroSkipSec) { 0 -> 60; 60 -> 90; 90 -> 120; else -> 0 }; PlayerPrefs.setOutroSkipSec(context, seriesKey, outroSkipSec) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (outroSkipSec > 0) "片尾${outroSkipSec}s" else "片尾", color = Color.White, fontSize = 12.sp) } } // 底部横向滚动中文功能栏
-                       item { FilterChip(selected = activeBottomPanel == "speed", onClick = { activeBottomPanel = if (activeBottomPanel == "speed") "" else "speed" }, label = { Text("倍速 ${speed}x") }) }
-                       if (!session.isLive && session.episodes.size > 1) { item { FilterChip(selected = showEpisodePicker, onClick = { showEpisodePicker = true }, label = { Text("选集") }) } }
-                       item { FilterChip(selected = skipIntroSec > 0, onClick = { val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt(); val nextIntro = if (skipIntroSec > 0 && (curSec <= 0 || kotlin.math.abs(curSec - skipIntroSec) <= 3)) 0 else curSec; skipIntroSec = nextIntro; PlayerPrefs.setSkipIntroSec(context, nextIntro); Toast.makeText(context, if (nextIntro > 0) "已记录片头跳过：${formatTimeMs(nextIntro * 1000L)} (${nextIntro}秒)" else "已清除片头跳过", Toast.LENGTH_SHORT).show() }, label = { Text("片头 ${skipIntroSec}s") }) }
-                       item { FilterChip(selected = skipOutroSec > 0, onClick = { val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt(); val durSec = (exoPlayer.duration.coerceAtLeast(0L) / 1000L).toInt(); val remSec = if (durSec > curSec) durSec - curSec else 0; val nextOutro = if (skipOutroSec > 0 && (remSec <= 0 || kotlin.math.abs(remSec - skipOutroSec) <= 3)) 0 else remSec; skipOutroSec = nextOutro; PlayerPrefs.setSkipOutroSec(context, nextOutro); Toast.makeText(context, if (nextOutro > 0) "已记录片尾跳过：最后 ${formatTimeMs(nextOutro * 1000L)} (${nextOutro}秒)" else "已清除片尾跳过", Toast.LENGTH_SHORT).show() }, label = { Text("片尾 ${skipOutroSec}s") }) }
-                       item { FilterChip(selected = showSettingsSheet, onClick = { showSettingsSheet = true }, label = { Text("设置") }) }
-                       item { FilterChip(selected = isLandscape, onClick = { manualOrientation = true; isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT }, label = { Text(if (isLandscape) "竖屏" else "横屏") }) }
-                       item { FilterChip(selected = false, onClick = { reloadNonce += 1; Toast.makeText(context, "正在刷新播放流...", Toast.LENGTH_SHORT).show() }, label = { Text("刷新") }) }
+                   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { reloadNonce += 1; Toast.makeText(context, "正在刷新播放流...", Toast.LENGTH_SHORT).show() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("刷新", color = Color.White, fontSize = 13.sp) }; Spacer(modifier = Modifier.weight(1f)); LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { item { TextButton(onClick = { danmakuEnabled = !danmakuEnabled; PlayerPrefs.setDanmakuEnabled(context, danmakuEnabled) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt(); val newVal = if (skipIntroSec > 0) 0 else if (curSec > 5) curSec else 90; skipIntroSec = newVal; PlayerPrefs.setIntroSkipSec(context, seriesKey, newVal); Toast.makeText(context, if (newVal > 0) "已设置本剧跳过片头 ${newVal}s" else "已取消本剧跳过片头", Toast.LENGTH_SHORT).show() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (skipIntroSec > 0) "片头 ${skipIntroSec}s" else "片头", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt(); val durSec = (exoPlayer.duration.coerceAtLeast(0L) / 1000L).toInt(); val remSec = if (durSec > curSec) durSec - curSec else 0; val newVal = if (skipOutroSec > 0) 0 else if (remSec in 5..600) remSec else 90; skipOutroSec = newVal; PlayerPrefs.setOutroSkipSec(context, seriesKey, newVal); Toast.makeText(context, if (newVal > 0) "已设置本剧跳过片尾 ${newVal}s" else "已取消本剧跳过片尾", Toast.LENGTH_SHORT).show() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (skipOutroSec > 0) "片尾 ${skipOutroSec}s" else "片尾", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { activeBottomPanel = if (activeBottomPanel == "speed") "" else "speed" }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("倍速 ${speed}x", color = Color.White, fontSize = 13.sp) } }; if (!session.isLive && session.episodes.size > 1) { item { TextButton(onClick = { showEpisodePicker = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("选集", color = Color.White, fontSize = 13.sp) } } }; item { TextButton(onClick = { showSettingsSheet = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("设置", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { manualOrientation = true; isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (isLandscape) "竖屏" else "横屏", color = Color.White, fontSize = 13.sp) } } }
                    }
                 }
             }
