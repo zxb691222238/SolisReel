@@ -438,33 +438,17 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                     }
                 }
             }
-        if (displayCast.isNotEmpty()) { item { Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) { Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("演职员", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("点击头像或名字全源搜索", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(displayCast) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(84.dp, 110.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(context, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(member.name.take(1), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) } }; Spacer(Modifier.height(6.dp)); Text(member.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); Text(member.role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } }
+        if (displayCast.isNotEmpty()) { item { Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp, border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)), modifier = Modifier.fillMaxWidth()) { Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("演职员", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("点击头像或名字全源搜索", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(displayCast) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(84.dp, 110.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(context, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(member.name.take(1), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) } }; Spacer(Modifier.height(6.dp)); Text(member.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); Text(member.role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } } }
         
             item {
-                Button(
+                SolisGradientCtaButton(text = if (historyItem != null) "▶ 继续播放" else "▶ 播放",
                     onClick = {
                         if (currentRoute != null && episodes.isNotEmpty()) {
                             val playIdx = if (safeEpisodeIndex >= 0) safeEpisodeIndex else 0
                             onPlayEpisode(currentRoute.name, episodes, playIdx)
                         }
                     },
-                    enabled = currentRoute != null && episodes.isNotEmpty(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(50.dp),
-                    shape = RoundedCornerShape(25.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text(
-                        text = if (historyItem != null) "▶ 继续播放" else "▶ 播放",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                )
             }
 
             if (routes.isNotEmpty()) {
@@ -475,7 +459,9 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                             .padding(horizontal = 16.dp),
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 1.dp
+                        tonalElevation = 1.dp,
+                       shadowElevation = 2.dp,
+                       border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)) 
                     ) {
                         Column(
                             modifier = Modifier
@@ -506,39 +492,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 routes.forEachIndexed { index, route ->
-                                    val selected = index == safeRouteIndex
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        },
-                                        border = if (selected) {
-                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable {
-                                                selectedRouteIndex = index
-                                                selectedEpisodeIndex = 0
-                                                selectedPageIndex = 0
-                                            }
-                                    ) {
-                                        Text(
-                                            text = if (selected) "✓ ${route.name}" else route.name,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                        )
-                                    }
+                                    val selected = index == safeRouteIndex; SolisPillChip(text = route.name, selected = selected, leadingCheck = true, onClick = { selectedRouteIndex = index; selectedEpisodeIndex = 0; selectedPageIndex = 0 })
                                 }
                             }
 
@@ -558,30 +512,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     itemsIndexed(pageLabels) { pageIndex, label ->
-                                        val selected = pageIndex == safePageIndex
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            },
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .clickable { selectedPageIndex = pageIndex }
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                            )
-                                        }
+                                        val selected = pageIndex == safePageIndex; SolisPillChip(text = label, selected = selected, leadingCheck = false, onClick = { selectedPageIndex = pageIndex })
                                     }
                                 }
                             }
