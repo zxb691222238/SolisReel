@@ -438,7 +438,8 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                     }
                 }
             }
-
+        if (displayCast.isNotEmpty()) { item { Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) { Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("演职员", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("点击头像或名字全源搜索", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(displayCast) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(84.dp, 110.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(context, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(member.name.take(1), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) } }; Spacer(Modifier.height(6.dp)); Text(member.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); Text(member.role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } }
+        
             item {
                 Button(
                     onClick = {
@@ -662,110 +663,6 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                 }
             }
 
-            if (displayCast.isNotEmpty()) {
-                item {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 1.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.SpaceBetween,
-verticalAlignment = Alignment.CenterVertically
-) {
-Text(
-text = "演职员",
-style = MaterialTheme.typography.titleMedium,
-fontWeight = FontWeight.Bold,
-color = MaterialTheme.colorScheme.onSurface
-)
-Text(
-text = "点击头像或名字全源搜索",
-style = MaterialTheme.typography.labelSmall,
-color = MaterialTheme.colorScheme.onSurfaceVariant
-)
-}
-LazyRow(
-horizontalArrangement = Arrangement.spacedBy(12.dp)
-) {
-items(displayCast) { member ->
-Column(
-modifier = Modifier
-.width(84.dp)
-.clip(RoundedCornerShape(14.dp))
-.clickable { onQuickSearch(member.name) },
-horizontalAlignment = Alignment.CenterHorizontally
-) {
-Surface(
-modifier = Modifier
-.width(84.dp)
-.height(110.dp),
-shape = RoundedCornerShape(14.dp),
-color = MaterialTheme.colorScheme.surfaceContainerHigh
-) {
-if (member.avatarUrl.isNotBlank()) {
-val avatarRequest = remember(member.avatarUrl) {
-buildPosterRequest(context, member.avatarUrl)
-}
-AsyncImage(
-model = avatarRequest,
-contentDescription = member.name,
-contentScale = ContentScale.Crop,
-modifier = Modifier.fillMaxSize()
-)
-} else {
-Box(
-modifier = Modifier.fillMaxSize(),
-contentAlignment = Alignment.Center
-) {
-Text(
-text = member.name.trim().firstOrNull()?.toString() ?: "?",
-style = MaterialTheme.typography.headlineMedium,
-fontWeight = FontWeight.SemiBold,
-color = MaterialTheme.colorScheme.onSurfaceVariant
-)
-}
-}
-}
-Spacer(modifier = Modifier.height(6.dp))
-Text(
-text = member.name,
-style = MaterialTheme.typography.bodySmall,
-fontWeight = FontWeight.Bold,
-color = MaterialTheme.colorScheme.onSurface,
-maxLines = 1,
-overflow = TextOverflow.Ellipsis,
-textAlign = TextAlign.Center,
-modifier = Modifier.fillMaxWidth()
-)
-if (member.role.isNotBlank()) {
-Text(
-text = member.role,
-style = MaterialTheme.typography.labelSmall,
-color = MaterialTheme.colorScheme.onSurfaceVariant,
-maxLines = 1,
-overflow = TextOverflow.Ellipsis,
-textAlign = TextAlign.Center,
-modifier = Modifier.fillMaxWidth()
-)
-}
-}
-}
-}
-                            }
-                        }
-                    }
-                }
             }
         }
     }
