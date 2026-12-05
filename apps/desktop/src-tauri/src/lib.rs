@@ -1144,7 +1144,7 @@ async fn cms_search(
 ) -> Result<SearchResponse, String> {
     let sources = state.core.store.list_sources().await;
     let settings = state.core.store.get_settings().await;
-    let per_source_timeout = settings.search_timeout_secs.clamp(2, 8);
+    let per_source_timeout = 2;
 
     let scoped_sources: Vec<SourceSite> =
         if let Some(sid) = source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1205,7 +1205,7 @@ async fn cms_search(
         if is_group_scoped {
             filtered.collect()
         } else {
-            filtered.take(24).collect()
+            filtered.take(60).collect()
         }
     };
 
@@ -1222,7 +1222,7 @@ async fn cms_search(
     }
 
     if !spider_candidates.is_empty() {
-        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(12));
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(24));
         let mut join_set = tokio::task::JoinSet::new();
         for src in spider_candidates.drain(..) {
             let sem_clone = sem.clone();
@@ -1234,7 +1234,7 @@ async fn cms_search(
             });
         }
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(4);
         while let Ok(Some(joined)) = tokio::time::timeout_at(deadline, join_set.join_next()).await {
             if let Ok((s_items, s_health)) = joined {
                 res.items.extend(s_items);
