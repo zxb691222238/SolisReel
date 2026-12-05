@@ -888,6 +888,8 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(false) }
     var homeError by remember { mutableStateOf<String?>(null) }
     var vodClasses by remember { mutableStateOf<List<VodClass>>(emptyList()) }
+    var homeRecommendedItems by remember(selectedSourceKey) { mutableStateOf<List<VodItem>>(emptyList()) }
+    var homeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var categoryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selectedTypeId by remember { mutableStateOf<String?>(null) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
@@ -907,9 +909,10 @@ fun HomeScreen(
     }
 fun loadHome(sid: String, forceRefresh: Boolean = false) {
         if (sid.isBlank()) return
+        homeJob?.cancel()
         if (forceRefresh) invalidateCmsCacheForSource(sid)
         selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
-        val sname = sources.firstOrNull { it.key == sid }?.name ?: sid; var hasSnapshot = false; if (!forceRefresh && vodItems.isEmpty()) { val snap = PlayerPrefs.loadHomeSnapshot(context, sid); if (!snap.isNullOrBlank()) { val sc = parseVodClasses(snap); val si = parseVodItems(snap, sid, sname); if (sc.isNotEmpty() || si.isNotEmpty()) { vodClasses = sc; vodItems = si; loading = false; hasSnapshot = true } } }
+        val sname = sources.firstOrNull { it.key == sid }?.name ?: sid; var hasSnapshot = false; if (!forceRefresh && vodItems.isEmpty()) { val snap = PlayerPrefs.loadHomeSnapshot(context, sid); if (!snap.isNullOrBlank()) { val sc = parseVodClasses(snap); val si = parseVodItems(snap, sid, sname); if (sc.isNotEmpty() || si.isNotEmpty()) { vodClasses = sc; vodItems = si; if (si.isNotEmpty()) homeRecommendedItems = si; loading = false; hasSnapshot = true } } }
         val homeCacheKey = "home|$sid"
         val cachedHome = if (!forceRefresh) getCachedCmsJson(homeCacheKey) else null
         if (cachedHome != null) {
@@ -917,9 +920,10 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
             val cachedItems = parseVodItems(cachedHome, sid, sname)
             vodClasses = cachedClasses
             vodItems = cachedItems
+                if (cachedItems.isNotEmpty()) homeRecommendedItems = cachedItems
             loading = false
             if (cachedItems.size >= 24 || cachedClasses.isEmpty()) return
-            scope.launch {
+            homeJob = scope.launch {
                 val extraItems = runCatching {
                     withContext(Dispatchers.IO) {
                         coroutineScope {
@@ -945,12 +949,13 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                         }
                     }
                     vodItems = merged
+                    if (merged.isNotEmpty()) homeRecommendedItems = merged
                 }
             }
             return
         }
         if (!hasSnapshot) { vodClasses = emptyList(); vodItems = emptyList() }
-        scope.launch {
+        homeJob = scope.launch {
             if (!hasSnapshot) loading = true
             homeError = null
             var loadedClasses: List<VodClass> = emptyList()
@@ -964,6 +969,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                 loadedItems = parseVodItems(res, sid, sname)
                 vodClasses = loadedClasses
                 vodItems = loadedItems
+                        if (loadedItems.isNotEmpty()) homeRecommendedItems = loadedItems
             }.isSuccess
             if (!bundleOk) {
                 runCatching {
@@ -975,6 +981,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                     loadedItems = parseVodItems(res, sid, sname)
                     vodClasses = loadedClasses
                     vodItems = loadedItems
+                        if (loadedItems.isNotEmpty()) homeRecommendedItems = loadedItems
                 }.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("source", "android"); put("message", "cms_home: ${e.message}") }) }
             }
             if (loadedItems.size < 24 && loadedClasses.isNotEmpty() && homeError == null) {
@@ -1004,6 +1011,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                         }
                     }
                     vodItems = merged
+                    if (merged.isNotEmpty()) homeRecommendedItems = merged
                 }
             }
             loading = false
@@ -1192,7 +1200,7 @@ keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) 
                                         val isSelected = src.key == selectedSourceKey
                                         Surface(
                                             onClick = {
-                                                categoryJob?.cancel(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
+                                                homeJob?.cancel(); categoryJob?.cancel(); homeRecommendedItems = emptyList(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
                                 invalidateCmsCacheForSource(src.key)
                                 PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key, forceRefresh = true) else selectedSourceKey = src.key
                                                 showSourcePicker = false
@@ -1262,7 +1270,7 @@ text = "推荐",
 selected = selectedTypeId == null,
 onClick = {
 categoryJob?.cancel(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
-loadHome(selectedSourceKey)
+if (homeRecommendedItems.isNotEmpty()) { vodItems = homeRecommendedItems; loading = false; homeError = null } else { loadHome(selectedSourceKey) }
 },
 )
 }
@@ -1536,6 +1544,8 @@ fun LiveScreen(
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var selectedChannelGroup by remember { mutableStateOf<String?>(null) }
+    var liveSourcesExpanded by remember { mutableStateOf(false) }
+    var liveGroupsExpanded by remember { mutableStateOf(false) }
     
     LaunchedEffect(Unit) {
         loading = true
@@ -1567,10 +1577,14 @@ fun LiveScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         if (liveSources.isNotEmpty()) {
-            val nameCounts = liveSources.groupingBy { it.name }.eachCount(); val nameSeen = mutableMapOf<String, Int>(); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                liveSources.forEach { src -> val seq = (nameSeen[src.name] ?: 0) + 1; nameSeen[src.name] = seq; val displayName = if ((nameCounts[src.name] ?: 0) > 1) "${src.name} ($seq)" else src.name
+            val nameCounts = liveSources.groupingBy { it.name }.eachCount(); val nameSeen = mutableMapOf<String, Int>(); val sourceItems = liveSources.map { src -> val seq = (nameSeen[src.name] ?: 0) + 1; nameSeen[src.name] = seq; src to (if ((nameCounts[src.name] ?: 0) > 1) "${src.name} ($seq)" else src.name) }; val visibleSources = if (liveSourcesExpanded || sourceItems.size <= 3) sourceItems else sourceItems.take(3)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    visibleSources.chunked(3).forEach { rowItems ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { (src, displayName) ->
                     FilterChip(
-                        selected = src.key == selectedLiveKey,
+                        modifier = Modifier.weight(1f),
+                                selected = src.key == selectedLiveKey,
                         onClick = {
                             selectedLiveKey = src.key; selectedChannelGroup = null
                             scope.launch {
@@ -1592,10 +1606,18 @@ fun LiveScreen(
                                 }
                             }
                         },
-                        label = { Text(displayName) }
-                    )
+                        label = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                )
+                            }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    if (sourceItems.size > 3) {
+                        TextButton(onClick = { liveSourcesExpanded = !liveSourcesExpanded }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.align(Alignment.End)) {
+                            Text(if (liveSourcesExpanded) "收起 ▲" else "展开 (+${sourceItems.size - 3}) ▼")
+                        }
+                    }
                 }
-            }
             Spacer(modifier = Modifier.height(8.dp))
         }
 
@@ -1610,7 +1632,23 @@ fun LiveScreen(
         } else {
             val groups = channels.map { it.group.ifBlank { "默认分组" } }.distinct()
             val filteredChannels = if (selectedChannelGroup == null) channels else channels.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) { FilterChip(selected = selectedChannelGroup == null, onClick = { selectedChannelGroup = null }, label = { Text("全部 (${channels.size})") }); groups.forEach { grp -> FilterChip(selected = selectedChannelGroup == grp, onClick = { selectedChannelGroup = grp }, label = { Text(grp) }) } }
+            val groupItems: List<Pair<String?, String>> = listOf(null to "全部 (${channels.size})") + groups.map { it to it }
+            val visibleGroups = if (liveGroupsExpanded || groupItems.size <= 3) groupItems else groupItems.take(3)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                visibleGroups.chunked(3).forEach { rowItems ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { (grpKey, grpLabel) ->
+                            FilterChip(modifier = Modifier.weight(1f), selected = selectedChannelGroup == grpKey, onClick = { selectedChannelGroup = grpKey }, label = { Text(grpLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                if (groupItems.size > 3) {
+                    TextButton(onClick = { liveGroupsExpanded = !liveGroupsExpanded }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.align(Alignment.End)) {
+                        Text(if (liveGroupsExpanded) "收起 ▲" else "展开 (+${groupItems.size - 3}) ▼")
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
