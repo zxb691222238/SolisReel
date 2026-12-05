@@ -769,4 +769,3 @@ modifier = Modifier.fillMaxWidth()
             }
         }
     }
-}
