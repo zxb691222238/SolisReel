@@ -509,7 +509,7 @@ function renderSitePickerModal() {
     card.addEventListener('click', async () => {
       $('home-source-select').value = s.id;
       try {
-        localStorage.setItem('solisreel.lastHomeSourceId', s.id);
+        localStorage.setItem('solis_last_source_id', s.id);
         localStorage.setItem('solisreel.lastPickerGroup', state.pickerGroup || '全部');
       } catch (_) {}
       state.homeCategoryId = '';
@@ -816,7 +816,7 @@ async function refreshSources() {
       opt.textContent = `${s.name} (${s.avg_latency_ms}ms)`;
       select.appendChild(opt);
     });
-    const savedHomeId = (() => { try { return localStorage.getItem('solisreel.lastHomeSourceId') || ''; } catch (_) { return ''; } })();
+    const savedHomeId = (() => { try { return localStorage.getItem('solis_last_source_id') || ''; } catch (_) { return ''; } })();
     if (prevSelected && enabledSources.some((s) => s.id === prevSelected)) {
       select.value = prevSelected;
     } else if (savedHomeId && enabledSources.some((s) => s.id === savedHomeId)) {
@@ -2048,7 +2048,7 @@ function bindEvents() {
 
   $('btn-hero-sources')?.addEventListener('click', () => switchView('settings'));
   $('home-source-select').addEventListener('change', () => {
-    try { localStorage.setItem('solisreel.lastHomeSourceId', $('home-source-select').value || ''); } catch (_) {}
+    try { localStorage.setItem('solis_last_source_id', $('home-source-select').value || ''); } catch (_) {}
     updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
     loadHomeGrid();
   });
@@ -2089,7 +2089,7 @@ function bindEvents() {
       e.preventDefault();
       $('home-source-select').value = target.id;
       try {
-        localStorage.setItem('solisreel.lastHomeSourceId', target.id);
+        localStorage.setItem('solis_last_source_id', target.id);
         localStorage.setItem('solisreel.lastPickerGroup', state.pickerGroup || '全部');
       } catch (_) {}
       state.homeCategoryId = '';
