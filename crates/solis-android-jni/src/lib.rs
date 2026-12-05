@@ -368,10 +368,10 @@ Ok(serde_json::to_value(bundle)?)
                 let kw = kw.clone();
                 join_set.spawn(async move {
                     let _permit = sem.acquire_owned().await;
-                    core.spider.search_single(&src, &kw, 4).await
+                    core.spider.search_single(&src, &kw, 2).await
                 });
             }
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(7), async {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(4), async {
                 while let Some(joined) = join_set.join_next().await {
                     if let Ok((s_items, s_health)) = joined {
                         res.items.extend(s_items);
