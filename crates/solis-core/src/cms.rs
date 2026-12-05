@@ -489,17 +489,27 @@ pub fn parse_subscription_bundle_with_base(
     }
 
     // 1. 多仓 urls 列表
-    if let Some(urls) = val.get("urls").and_then(|v| v.as_array()) {
-        for u in urls {
-            if let Some(repo_url) = u.get("url").and_then(|v| v.as_str()) {
-                let ru = repo_url.trim();
-                if ru.starts_with("http://") || ru.starts_with("https://") {
-                    bundle.sub_repo_urls.push(ru.to_string());
-                }
+    for key in ["urls", "storeHouse", "storehouse"] {
+        if let Some(urls) = val.get(key).and_then(|v| v.as_array()) {
+            for u in urls {
+               if let Some(repo_url) = u.get("url").and_then(|v| v.as_str()) {
+                   let ru = repo_url.trim();
+                   let normalized = if ru.len() >= 7 && ru[..7].eq_ignore_ascii_case("http://") {
+                      format!("http://{}", &ru[7..])
+                      } else if ru.len() >= 8 && ru[..8].eq_ignore_ascii_case("https://") {
+                       format!("https://{}", &ru[8..])
+                           
+} else {
+                       resolve_relative_url(ru, base_url)
+                       };
+                   if (normalized.starts_with("http://") || normalized.starts_with("https://"))
+                       && !bundle.sub_repo_urls.contains(&normalized) {
+                       bundle.sub_repo_urls.push(normalized);
+                   }
+               }
             }
-        }
-    }
-
+        }}
+        
     // 2. 影视站点 sites
     if let Some(sites) = val.get("sites").and_then(|v| v.as_array()) {
         for site in sites {
@@ -984,18 +994,23 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
     // 2. 尝试 JSON / JSON5（TVBox 单仓或多仓）
     if let Ok(mut bundle) = parse_subscription_bundle_with_base(&text, Some(trimmed)) {
         if !bundle.sub_repo_urls.is_empty() {
-            for repo_url in bundle.sub_repo_urls.clone().into_iter().take(8) {
+       use std::collections::{HashSet, VecDeque};
+            let mut visited = HashSet::new();
+            visited.insert(trimmed.to_string());
+            let mut queue: VecDeque<(String, u8)> = VecDeque::new();
+            for url in bundle.sub_repo_urls.clone() {
+               if visited.insert(url.clone()) {
+                   queue.push_back((url, 1));
+               }
+            }
+            let mut fetched = 0usize;
+            while let Some((repo_url, depth)) = queue.pop_front() {
+               if fetched >= 12 { break; }
+               fetched += 1;
                 if let Ok(sub_text) = fetch_text_tvbox(client, &repo_url).await {
                     if let Ok(sub_bundle) = parse_subscription_bundle_with_base(&sub_text, Some(&repo_url)) {
-                        bundle.sources.extend(sub_bundle.sources);
-                        bundle.lives.extend(sub_bundle.lives);
-                        bundle.parses.extend(sub_bundle.parses);
-                        bundle.skipped_android_dex += sub_bundle.skipped_android_dex;
-                        bundle.spider_jar_count += sub_bundle.spider_jar_count;
-                        bundle.spider_js_count += sub_bundle.spider_js_count;
-                        bundle.spider_py_count += sub_bundle.spider_py_count;
-                    }
-                }
+                        if depth < 2 { for next_url in sub_bundle.sub_repo_urls { if visited.insert(next_url.clone()) { queue.push_back((next_url, depth + 1)); } } }
+                        bundle.sources.extend(sub_bundle.sources); bundle.lives.extend(sub_bundle.lives); bundle.parses.extend(sub_bundle.parses); bundle.skipped_android_dex += sub_bundle.skipped_android_dex; bundle.spider_jar_count += sub_bundle.spider_jar_count; bundle.spider_js_count += sub_bundle.spider_js_count; bundle.spider_py_count += sub_bundle.spider_py_count; } } }
             }
         }
         if !bundle.sources.is_empty()
