@@ -892,6 +892,7 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(false) }
     var homeError by remember { mutableStateOf<String?>(null) }
     var vodClasses by remember { mutableStateOf<List<VodClass>>(emptyList()) }
+    var categoryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selectedTypeId by remember { mutableStateOf<String?>(null) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
     var selectedRouteIndex by remember { mutableIntStateOf(0) }
@@ -1195,7 +1196,7 @@ keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) 
                                         val isSelected = src.key == selectedSourceKey
                                         Surface(
                                             onClick = {
-                                                selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
+                                                categoryJob?.cancel(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
                                 invalidateCmsCacheForSource(src.key)
                                 PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key, forceRefresh = true) else selectedSourceKey = src.key
                                                 showSourcePicker = false
@@ -1263,7 +1264,7 @@ item {
 FilterChip(
 selected = selectedTypeId == null,
 onClick = {
-selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
+categoryJob?.cancel(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 loadHome(selectedSourceKey)
 },
 label = { Text("推荐") }
@@ -1273,25 +1274,25 @@ items(vodClasses) { c ->
 FilterChip(
 selected = selectedTypeId == c.typeId,
 onClick = {
-selectedTypeId = c.typeId; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
+categoryJob?.cancel(); selectedTypeId = c.typeId; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 val sid = selectedSourceKey
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 val catCacheKey = "cat|$sid|${c.typeId}|1"
 val cachedCat = getCachedCmsJson(catCacheKey)
-if (cachedCat != null) {
+val cachedParsed = cachedCat?.let { parseVodItems(it, sid, sname) } ?: emptyList(); if (cachedParsed.isNotEmpty()) {
     homeError = null
-    vodItems = parseVodItems(cachedCat, sid, sname)
+    vodItems = cachedParsed
     loading = false
-} else scope.launch {
+} else categoryJob = scope.launch {
     loading = true; homeError = null
     runCatching {
         val res = withContext(Dispatchers.IO) {
             SolisNative.call("cms_category", JSONObject().apply { put("source_id", sid); put("type_id", c.typeId); put("page", 1) })
         }
-        putCachedCmsJson(catCacheKey, (res as? String) ?: res?.toString() ?: "")
-        vodItems = parseVodItems(res, sid, sname)
-}.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("message", "cms_category fail: ${e.message}") }) }
-loading = false
+        val parsed = parseVodItems(res, sid, sname); if (parsed.isNotEmpty()) putCachedCmsJson(catCacheKey, (res as? String) ?: res?.toString() ?: "")
+        if (selectedTypeId == c.typeId && selectedSourceKey == sid) vodItems = parsed
+}.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) { if (selectedTypeId == c.typeId && selectedSourceKey == sid) homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("message", "cms_category fail: ${e.message}") }) } }
+if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
 }
 },
 label = { Text(c.typeName) }
