@@ -118,8 +118,8 @@ fun VodDetailFullScreen(
         mutableIntStateOf(if (safeEpisodeIndex >= 0) safeEpisodeIndex / 50 else 0)
     }
 
-    val cleanSynopsis = remember(detail.content) {
-        detail.content
+    val cleanSynopsis = remember(detail.description) {
+        detail.description
             .replace(Regex("<[^>]*>"), "")
             .replace("&nbsp;", " ")
             .trim()
@@ -127,14 +127,14 @@ fun VodDetailFullScreen(
     var synopsisExpanded by rememberSaveable(detail.id, detail.sourceKey) { mutableStateOf(false) }
     var synopsisOverflow by remember { mutableStateOf(false) }
 
-    val metaTags = remember(detail.year, detail.area, detail.typeName, detail.remarks) {
-        listOf(detail.year, detail.area, detail.typeName, detail.remarks)
+    val extractedYear: String = remember(cleanSynopsis) { Regex("(?:年份|年代)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty().ifEmpty { Regex("\b(19\d{2}|20\d{2})\b").find(cleanSynopsis)?.value.orEmpty() } }; val extractedArea: String = remember(cleanSynopsis) { Regex("(?:地区|国家)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedType: String = remember(cleanSynopsis) { Regex("(?:类型|分类)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedRemarks: String = remember(cleanSynopsis) { Regex("(?:状态|备注|更新|评分)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedDirector: String = remember(cleanSynopsis) { Regex("导演\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedActors: String = remember(cleanSynopsis) { Regex("(?:主演|演员)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val metaTags: List<String> = remember(extractedYear, extractedArea, extractedType, extractedRemarks) {
+        listOf<String>(extractedYear, extractedArea, extractedType, extractedRemarks)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
     }
 
-    val castMembers = remember(detail.director, detail.actors) {
+    val castMembers = remember(extractedDirector, extractedActors) {
         val list = mutableListOf<CastMember>()
         val seen = mutableSetOf<String>()
         fun addTokens(raw: String, role: String) {
@@ -147,8 +147,8 @@ fun VodDetailFullScreen(
                     }
                 }
         }
-        addTokens(detail.director, "导演")
-        addTokens(detail.actors, "主演")
+        addTokens(extractedDirector, "导演")
+        addTokens(extractedActors, "主演")
         list
     }
 
@@ -299,8 +299,8 @@ fun VodDetailFullScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                metaTags.forEach { tag ->
-                                    val isRemarks = tag == detail.remarks.trim() && detail.remarks.isNotBlank()
+                                for (tag: String in metaTags) {
+                                    val isRemarks = tag == extractedRemarks.trim() && extractedRemarks.isNotBlank()
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = if (isRemarks) {
@@ -324,10 +324,10 @@ fun VodDetailFullScreen(
                             }
                         }
 
-                        val crewSummary = remember(detail.director, detail.actors) {
+                        val crewSummary = remember(extractedDirector, extractedActors) {
                             buildList {
-                                if (detail.director.isNotBlank()) add("导演：${detail.director.trim()}")
-                                if (detail.actors.isNotBlank()) add("主演：${detail.actors.trim()}")
+                                if (extractedDirector.isNotBlank()) add("导演：${extractedDirector.trim()}")
+                                if (extractedActors.isNotBlank()) add("主演：${extractedActors.trim()}")
                             }.joinToString("\n")
                         }
                         if (crewSummary.isNotBlank()) {
@@ -634,7 +634,7 @@ fun VodDetailFullScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                castMembers.forEach { member ->
+                                for (member: CastMember in castMembers) {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
