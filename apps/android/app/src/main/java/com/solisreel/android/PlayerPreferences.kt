@@ -260,4 +260,69 @@ object PlayerPrefs {
             target.delete()
         }.getOrDefault(false)
     }
+
+    private const val KEY_SERIES_INTRO_SKIP_PREFIX = "series_intro_skip_sec_"
+    private const val KEY_SERIES_OUTRO_SKIP_PREFIX = "series_outro_skip_sec_"
+    private const val MAX_SERIES_SKIP_SEC = 600
+    private const val KEY_DANMAKU_ENABLED = "danmaku_enabled"
+    private const val KEY_HOME_SNAPSHOT_SOURCE = "home_snapshot_source"
+    private const val KEY_HOME_SNAPSHOT_JSON = "home_snapshot_json"
+    private const val MAX_HOME_SNAPSHOT_CHARS = 300_000
+    
+    fun getIntroSkipSec(context: Context, seriesKey: String): Int {
+        if (seriesKey.isBlank()) return 0
+        return prefs(context).getInt(KEY_SERIES_INTRO_SKIP_PREFIX + seriesKey, 0).coerceIn(0, MAX_SERIES_SKIP_SEC)
+    }
+
+    fun setIntroSkipSec(context: Context, seriesKey: String, sec: Int) {
+        if (seriesKey.isBlank()) return
+        val editor = prefs(context).edit()
+        if (sec <= 0) {
+            editor.remove(KEY_SERIES_INTRO_SKIP_PREFIX + seriesKey)
+        } else {
+            editor.putInt(KEY_SERIES_INTRO_SKIP_PREFIX + seriesKey, sec.coerceAtMost(MAX_SERIES_SKIP_SEC))
+        }
+        editor.apply()
+    }
+
+    fun getOutroSkipSec(context: Context, seriesKey: String): Int {
+        if (seriesKey.isBlank()) return 0
+        return prefs(context).getInt(KEY_SERIES_OUTRO_SKIP_PREFIX + seriesKey, 0).coerceIn(0, MAX_SERIES_SKIP_SEC)
+    }
+
+    fun setOutroSkipSec(context: Context, seriesKey: String, sec: Int) {
+        if (seriesKey.isBlank()) return
+        val editor = prefs(context).edit()
+        if (sec <= 0) {
+            editor.remove(KEY_SERIES_OUTRO_SKIP_PREFIX + seriesKey)
+        } else {
+            editor.putInt(KEY_SERIES_OUTRO_SKIP_PREFIX + seriesKey, sec.coerceAtMost(MAX_SERIES_SKIP_SEC))
+        }
+        editor.apply()
+    }
+
+    fun isDanmakuEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DANMAKU_ENABLED, true)
+
+    fun setDanmakuEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DANMAKU_ENABLED, enabled).apply()
+    }
+
+    fun saveHomeSnapshot(context: Context, sourceKey: String, json: String) {
+        if (sourceKey.isBlank() || json.isBlank() || json.length > MAX_HOME_SNAPSHOT_CHARS) return
+        prefs(context).edit()
+            .putString(KEY_HOME_SNAPSHOT_SOURCE, sourceKey)
+            .putString(KEY_HOME_SNAPSHOT_JSON, json)
+            .apply()
+    }
+
+    fun loadHomeSnapshot(context: Context, sourceKey: String): String? {
+        if (sourceKey.isBlank()) return null
+        val p = prefs(context)
+        val savedSource = p.getString(KEY_HOME_SNAPSHOT_SOURCE, null) ?: return null
+        if (savedSource != sourceKey) return null
+        return p.getString(KEY_HOME_SNAPSHOT_JSON, null)?.takeIf { it.isNotBlank() }
+    }
+    
+    
 }
