@@ -487,10 +487,10 @@ if (item.sourceName.isNotBlank()) {
                         }
                     }
                 }
-
-            if (isSearching || isLoadingDetail) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            }
+        }
+        
+        if (isSearching || isLoadingDetail) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
     }
     if (!isPlayerActive) {
