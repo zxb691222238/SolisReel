@@ -176,6 +176,9 @@ import kotlin.math.roundToInt
 
 private const val CMS_CACHE_TTL_MS = 180_000L
 private val cmsResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
+object HomeSessionCache {
+    var sourceKey: String = ""; var classes: List<VodClass> = emptyList(); var recommendedItems: List<VodItem> = emptyList(); var currentItems: List<VodItem> = emptyList(); var selectedTypeId: String? = null
+}
 
 private fun getCachedCmsJson(cacheKey: String): String? {
     val entry = cmsResponseCache[cacheKey] ?: return null
@@ -878,20 +881,21 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+  val hasHomeSessionCache = remember { HomeSessionCache.sourceKey.isNotBlank() && HomeSessionCache.currentItems.isNotEmpty() }
     var sources by remember { mutableStateOf<List<VodSource>>(emptyList()) }
-    var selectedSourceKey by remember { mutableStateOf("") }
+    var selectedSourceKey by remember { mutableStateOf(if (hasHomeSessionCache) HomeSessionCache.sourceKey else "") }
     var inlineQuery by remember { mutableStateOf("") }
     var inlineSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHistory by remember { mutableStateOf(loadSearchHistory(context)) }
-    var vodItems by remember { mutableStateOf<List<VodItem>>(emptyList()) }
+    var vodItems by remember { mutableStateOf(if (hasHomeSessionCache) HomeSessionCache.currentItems else emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var homeError by remember { mutableStateOf<String?>(null) }
-    var vodClasses by remember { mutableStateOf<List<VodClass>>(emptyList()) }
-    var homeRecommendedItems by remember(selectedSourceKey) { mutableStateOf<List<VodItem>>(emptyList()) }
+    var vodClasses by remember { mutableStateOf(if (hasHomeSessionCache) HomeSessionCache.classes else emptyList()) }
+    var homeRecommendedItems by remember(selectedSourceKey) { mutableStateOf(if (hasHomeSessionCache && selectedSourceKey == HomeSessionCache.sourceKey) HomeSessionCache.recommendedItems else emptyList()) }
     var homeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var categoryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var selectedTypeId by remember { mutableStateOf<String?>(null) }
+    var selectedTypeId by remember { mutableStateOf(if (hasHomeSessionCache) HomeSessionCache.selectedTypeId else null) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
     var selectedRouteIndex by remember { mutableIntStateOf(0) }
     var currentPage by remember { mutableStateOf(1) }
@@ -1020,11 +1024,11 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
 
 LaunchedEffect(selectedSourceKey) {
 if (selectedSourceKey.isNotBlank()) {
-selectedTypeId = null; currentPage = 1; hasMore = true
+if (HomeSessionCache.sourceKey == selectedSourceKey && HomeSessionCache.currentItems.isNotEmpty()) return@LaunchedEffect; selectedTypeId = null; currentPage = 1; hasMore = true
 loadHome(selectedSourceKey)
 }
 }
-    LaunchedEffect(selectedSourceKey, selectedTypeId) {
+    LaunchedEffect(selectedSourceKey, vodClasses, vodItems, homeRecommendedItems, selectedTypeId) { if (selectedSourceKey.isNotBlank() && (vodItems.isNotEmpty() || homeRecommendedItems.isNotEmpty())) { HomeSessionCache.sourceKey = selectedSourceKey; if (vodClasses.isNotEmpty()) HomeSessionCache.classes = vodClasses; if (homeRecommendedItems.isNotEmpty()) HomeSessionCache.recommendedItems = homeRecommendedItems; if (vodItems.isNotEmpty()) HomeSessionCache.currentItems = vodItems; HomeSessionCache.selectedTypeId = selectedTypeId } }; LaunchedEffect(selectedSourceKey, selectedTypeId) {
         snapshotFlow {
             val info = gridState.layoutInfo
             (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
@@ -1201,7 +1205,7 @@ keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) 
                                         Surface(
                                             onClick = {
                                                 homeJob?.cancel(); categoryJob?.cancel(); homeRecommendedItems = emptyList(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
-                                invalidateCmsCacheForSource(src.key)
+                                HomeSessionCache.sourceKey = ""; HomeSessionCache.classes = emptyList(); HomeSessionCache.recommendedItems = emptyList(); HomeSessionCache.currentItems = emptyList(); HomeSessionCache.selectedTypeId = null; vodClasses = emptyList(); vodItems = emptyList(); invalidateCmsCacheForSource(src.key)
                                 PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key, forceRefresh = true) else selectedSourceKey = src.key
                                                 showSourcePicker = false
                                             },
@@ -2756,7 +2760,8 @@ fun Media3PlayerOverlay(
     var isSeeking by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableStateOf(0L) }
     val exoPlayer = remember {
-        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build()
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 45_000, 500, 1_500).build()
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).setLoadControl(loadControl).build()
     }
 
     fun applySystemBars(hide: Boolean) {
