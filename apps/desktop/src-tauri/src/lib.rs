@@ -667,7 +667,23 @@ async fn import_subscription(
     input: String,
     custom_name: Option<String>,
 ) -> Result<ImportSummary, String> {
-    let bundle = cms::import_subscription_bundle(&state.core.client, &input, custom_name.as_deref())
+    let trimmed_input = input.trim();
+    let normalized_input = if trimmed_input
+        .get(..8)
+        .map(|p| p.eq_ignore_ascii_case("https://"))
+        .unwrap_or(false)
+    {
+        format!("https://{}", &trimmed_input[8..])
+    } else if trimmed_input
+        .get(..7)
+        .map(|p| p.eq_ignore_ascii_case("http://"))
+        .unwrap_or(false)
+    {
+        format!("http://{}", &trimmed_input[7..])
+    } else {
+        trimmed_input.to_string()
+    };
+    let bundle = cms::import_subscription_bundle(&state.core.client, &normalized_input, custom_name.as_deref())
         .await
         .map_err(|e| e.to_string())?;
 
@@ -809,6 +825,47 @@ async fn toggle_source(
         .core
         .store
         .toggle_source(&id, enabled)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn rename_source_group(
+    state: State<'_, AppState>,
+    old_group: String,
+    new_group: String,
+) -> Result<Vec<SourceSite>, String> {
+    state
+        .core
+        .store
+        .rename_source_group(&old_group, &new_group)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remove_source_group(
+    state: State<'_, AppState>,
+    group_name: String,
+) -> Result<Vec<SourceSite>, String> {
+    state
+        .core
+        .store
+        .remove_source_group(&group_name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_source_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<Vec<SourceSite>, String> {
+    state
+        .core
+        .store
+        .set_source_enabled(&id, enabled)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1045,32 +1102,35 @@ async fn cms_detail(
     }
 }
 
+fn normalize_search_text(s: &str) -> String {
+    s.chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !c.is_ascii_punctuation()
+                && !"·：:，,。！？!?.、—–-_~～()（）【】[]《》<>\"'“”‘’/\|".contains(*c)
+        })
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
 fn search_relevance_score(item: &VodItem, keyword: &str) -> u32 {
-    let kw = keyword.trim().to_lowercase();
-    if kw.is_empty() {
-        return 10;
+    let name = normalize_search_text(&item.vod_name);
+    let kw = normalize_search_text(keyword);
+    if kw.is_empty() || name.is_empty() {
+        return 0;
     }
-    let name = item.vod_name.trim().to_lowercase();
-    let remarks = item.vod_remarks.trim().to_lowercase();
     if name == kw {
         return 100;
     }
     if name.contains(&kw) {
-        return 80;
-    }
-    let tokens: Vec<&str> = kw.split_whitespace().filter(|t| !t.is_empty()).collect();
-    if tokens.len() > 1 && tokens.iter().all(|t| name.contains(t)) {
         return 70;
     }
-    let kw_chars: Vec<char> = kw.chars().filter(|c| !c.is_whitespace()).collect();
-    if !kw_chars.is_empty() {
+    let kw_chars: Vec<char> = kw.chars().collect();
+    if kw_chars.len() >= 2 {
         let matched = kw_chars.iter().filter(|c| name.contains(**c)).count();
-        if matched * 2 >= kw_chars.len() && (kw_chars.len() <= 2 || matched >= 2) {
-            return 40 + ((matched * 25) / kw_chars.len()) as u32;
+        if matched * 10 >= kw_chars.len() * 6 {
+            return 35;
         }
-    }
-    if remarks.contains(&kw) {
-        return 30;
     }
     0
 }
@@ -1188,15 +1248,12 @@ async fn cms_search(
     let mut scored: Vec<(u32, VodItem)> = res
         .items
         .into_iter()
-        .filter_map(|item| {
-            let score = search_relevance_score(&item, &keyword);
-            if score > 0 {
-                Some((score, item))
-            } else {
-                None
-            }
-        })
+        .map(|item| (search_relevance_score(&item, &keyword), item))
         .collect();
+    let has_relevant = scored.iter().any(|(score, _)| *score >= 35);
+    if has_relevant {
+        scored.retain(|(score, _)| *score >= 35);
+    }
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.latency_ms.cmp(&b.1.latency_ms)));
     res.items = scored.into_iter().map(|(_, item)| item).collect();
 
@@ -1658,12 +1715,23 @@ async fn export_backup_json(state: State<'_, AppState>) -> Result<serde_json::Va
 
 #[tauri::command]
 async fn import_backup_json(state: State<'_, AppState>, raw: String) -> Result<String, String> {
+    let unwrapped = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| {
+            v.as_object()
+                .and_then(|o| o.get("content"))
+                .and_then(|c| c.as_str())
+                .map(|s| s.to_string())
+        });
+    let payload = unwrapped.as_deref().unwrap_or(&raw);
     let summary = state
         .core
         .store
-        .import_backup_json(&raw)
+        .import_backup_json(payload)
         .await
         .map_err(|e| e.to_string())?;
+    let settings = state.core.store.get_settings().await;
+    state.core.spider.set_drive_cookies(settings.drive_cookies);
     state.core.logs.push("INFO", "backup", &summary);
     Ok(summary)
 }
@@ -2130,6 +2198,9 @@ async fn report_sniffed_url(
             remove_source,
             remove_sources_batch,
             toggle_source,
+            rename_source_group,
+            remove_source_group,
+            set_source_enabled,
             probe_source_health,
             list_lives,
             remove_live,
