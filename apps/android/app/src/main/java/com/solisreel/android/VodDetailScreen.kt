@@ -441,7 +441,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
         if (displayCast.isNotEmpty()) { item { Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp, border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)), modifier = Modifier.fillMaxWidth()) { Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("演职员", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("点击头像或名字全源搜索", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(displayCast) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(84.dp, 110.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(context, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(member.name.take(1), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) } }; Spacer(Modifier.height(6.dp)); Text(member.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); Text(member.role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } } 
         
             item {
-                SolisGradientCtaButton(text = if (historyItem != null) "▶ 继续播放" else "▶ 播放",
+                SolisGradientCtaButton(text = if (historyItem != null) "▶ 继续播放" else "▶ 播放", modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         if (currentRoute != null && episodes.isNotEmpty()) {
                             val playIdx = if (safeEpisodeIndex >= 0) safeEpisodeIndex else 0
@@ -468,8 +468,9 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                 .fillMaxWidth()
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
+                    ) {
+                        var routesExpanded by remember(detail.id) { mutableStateOf(false) }
+                        Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -480,21 +481,57 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                                Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = "${routes.size} 条线路",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                routes.forEachIndexed { index, route ->
-                                    val selected = index == safeRouteIndex; SolisPillChip(text = route.name, selected = selected, leadingCheck = true, onClick = { selectedRouteIndex = index; selectedEpisodeIndex = 0; selectedPageIndex = 0 })
+                                if (routes.size > 3) {
+                                    Text(
+                                        text = if (routesExpanded) "收起 ▲" else "展开 (+${routes.size - 3}) ▼",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { routesExpanded = !routesExpanded }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
+                            }
+
+                            val visibleRoutes = if (routesExpanded) routes else routes.take(3)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            visibleRoutes.withIndex().chunked(3).forEach { rowRoutes ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowRoutes.forEach { (index, route) ->
+                                        val selected = index == safeRouteIndex
+                                        SolisPillChip(
+                                            text = route.name,
+                                            selected = selected,
+                                            leadingCheck = true,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                selectedRouteIndex = index
+                                                selectedEpisodeIndex = 0
+                                                selectedPageIndex = 0
+                                            }
+                                        )
+                                    }
+                                    repeat(3 - rowRoutes.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
 
                             val pageSize = 50
                             val pageCount = ((episodes.size + pageSize - 1) / pageSize).coerceAtLeast(1)
