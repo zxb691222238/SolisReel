@@ -1,5 +1,17 @@
 package com.solisreel.android
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +98,9 @@ private data class SearchVodDetail(
     val title: String,
     val sourceKey: String,
     val sourceName: String,
-    val routes: List<SearchVodRoute>
+    val routes: List<SearchVodRoute>,
+val poster: String = "",
+val description: String = ""
 )
 @OptIn(ExperimentalLayoutApi::class)
 
@@ -108,8 +122,7 @@ fun SearchScreen(
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingDetail by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var activeDetail by remember { mutableStateOf<SearchVodDetail?>(null) }
-    var selectedRouteIndex by remember { mutableIntStateOf(0) }
+    var detailData by remember { mutableStateOf<VodDetail?>(null) }
     var selectedSourceFilter by remember { mutableStateOf<String?>(null) }
     
     fun runSearch(rawKeyword: String) {
@@ -165,28 +178,74 @@ fun SearchScreen(
                 Text(text = "快捷搜索", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
+      Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(24.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+    tonalElevation = 2.dp
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "输入片名、演员或关键词",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-             maxLines = 1, textStyle = MaterialTheme.typography.bodyMedium,
-                placeholder = { Text("输入片名、演员或关键词") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { runSearch(query) })
             )
-            Button(
-                onClick = { runSearch(query) },
-                enabled = !isSearching && query.isNotBlank(), modifier = Modifier.height(48.dp)
+        }
+        if (query.isNotEmpty()) {
+            IconButton(
+                onClick = { query = "" },
+                modifier = Modifier.size(28.dp)
             ) {
-                Text("搜索")
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "清空",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+        TextButton(
+            onClick = { runSearch(query) },
+            enabled = !isSearching && query.isNotBlank(),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "搜索",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+      }
 
         if (history.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
@@ -236,10 +295,26 @@ fun SearchScreen(
         val displayedResults = if (selectedSourceFilter == null) results else results.filter { it.sourceName == selectedSourceFilter }
       if (results.isNotEmpty()) {
           val sourceCounts = results.groupingBy { it.sourceName }.eachCount().entries.sortedByDescending { it.value }
+Surface(
+shape = RoundedCornerShape(18.dp),
+color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+modifier = Modifier.fillMaxWidth()
+) {
+Column(
+modifier = Modifier.padding(12.dp),
+verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+Text(
+"找到 ${results.size} 条结果 · ${sourceCounts.size} 个源命中",
+style = MaterialTheme.typography.labelMedium,
+color = MaterialTheme.colorScheme.onSurfaceVariant
+)
           FlowRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               FilterChip(selected = selectedSourceFilter == null, onClick = { selectedSourceFilter = null }, label = { Text("全部 (${results.size})", maxLines = 1) })
                sourceCounts.forEach { entry -> FilterChip(selected = selectedSourceFilter == entry.key, onClick = { selectedSourceFilter = entry.key }, label = { Text("${entry.key} (${entry.value})", maxLines = 1) }) }
           }
+}
+}
       }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyVerticalGrid(
@@ -279,8 +354,14 @@ fun SearchScreen(
                                                 reportSearchError("cms_detail[${item.sourceKey}/${item.id}]: $err")
                                             }
                                         } else {
-                                            selectedRouteIndex = 0
-                                            activeDetail = detail
+                                            detailData = VodDetail(
+    id = item.id,
+    title = detail.title.ifBlank { item.title },
+    poster = detail.poster.ifBlank { item.poster },
+    description = detail.description,
+    sourceKey = item.sourceKey,
+    routes = detail.routes.map { VodRoute(it.name, it.episodes) }
+)
                                         }
                                     } catch (e: Throwable) {
                                         val msg = e.message ?: e.javaClass.simpleName
@@ -295,6 +376,7 @@ fun SearchScreen(
                             }
                     ) {
                         Column {
+Box(modifier = Modifier.fillMaxWidth()) {
                             AsyncImage(
                                 model = buildPosterRequest(context, item.poster),
                                 contentDescription = item.title,
@@ -304,6 +386,24 @@ fun SearchScreen(
                                     .aspectRatio(0.72f)
                                     .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                             )
+if (item.sourceName.isNotBlank()) {
+    Surface(
+        color = Color.Black.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(6.dp)
+    ) {
+        Text(
+            text = item.sourceName,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+}
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(
                                     text = item.title,
@@ -337,89 +437,40 @@ fun SearchScreen(
         }
     }
     if (!isPlayerActive) {
-    activeDetail?.let { detail ->
-        val safeRouteIdx = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
-        val currentRoute = detail.routes.getOrNull(safeRouteIdx)
-        AlertDialog(
-            onDismissRequest = { activeDetail = null },
-            title = {
-                Text(
-                    text = detail.title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (detail.routes.size > 1) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            itemsIndexed(detail.routes) { idx, route ->
-                                FilterChip(
-                                    selected = idx == safeRouteIdx,
-                                    onClick = { selectedRouteIndex = idx },
-                                    label = { Text(route.name, maxLines = 1) }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    } else if (currentRoute != null) {
-                        Text(
-                            text = currentRoute.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+        detailData?.let { detail ->
+            Dialog(
+                onDismissRequest = { detailData = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                VodDetailFullScreen(
+                    detail = detail,
+                    onBack = { detailData = null },
+                    onPlayEpisode = { routeName, episodes, epIndex ->
+                        val epName = episodes.getOrNull(epIndex)?.name.orEmpty()
+                        val playTitle = if (epName.isNotBlank()) "${detail.title} - $epName" else detail.title
+                        onPlayVod(
+                            PlayerSession(
+                                title = playTitle,
+                                directUrl = episodes.getOrNull(epIndex)?.url.orEmpty(),
+                                isLive = false,
+                                sourceKey = detail.sourceKey,
+                                vodId = detail.id,
+                                routeName = routeName,
+                                episodes = episodes,
+                                currentIndex = epIndex
+                            )
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                    },
+                    onQuickSearch = { kw ->
+                        detailData = null
+                        query = kw
+                        runSearch(kw)
                     }
-
-                    val episodes = currentRoute?.episodes.orEmpty()
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(episodes) { epIdx, episode ->
-                            OutlinedButton(
-                                onClick = {
-                                    val session = PlayerSession(
-                                        title = "${detail.title} - ${episode.name}",
-                                        directUrl = episode.url,
-                                        isLive = false,
-                                        sourceKey = detail.sourceKey,
-                                        vodId = detail.id,
-                                        routeName = currentRoute?.name.orEmpty(),
-                                        episodes = episodes,
-                                        currentIndex = epIdx
-                                    )
-                                  
-                                    onPlayVod(session)
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = episode.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { activeDetail = null }) {
-                    Text("关闭")
-                }
+                )
             }
-        )
+        }
     }
-    }
+
 }
 
 private fun cleanPosterUrl(rawUrl: String): String {
@@ -559,6 +610,13 @@ private fun parseSearchDetail(raw: String, fallback: SearchVodItem): SearchVodDe
 
     val routes = mutableListOf<SearchVodRoute>()
     val routesArr = obj.optJSONArray("routes")
+    val poster = obj.optString("vod_pic")
+        .ifBlank { obj.optString("poster") }
+        .ifBlank { obj.optString("pic") }
+        .ifBlank { fallback.poster }
+    val description = obj.optString("vod_content")
+        .ifBlank { obj.optString("description") }
+        .ifBlank { obj.optString("vod_blurb") }
     if (routesArr != null) {
         for (i in 0 until routesArr.length()) {
             val routeObj = routesArr.optJSONObject(i) ?: continue
@@ -603,7 +661,9 @@ private fun parseSearchDetail(raw: String, fallback: SearchVodItem): SearchVodDe
         title = title,
         sourceKey = sourceKey,
         sourceName = sourceName,
-        routes = routes
+        routes = routes,
+        poster = poster,
+        description = description
     )
 }
 
