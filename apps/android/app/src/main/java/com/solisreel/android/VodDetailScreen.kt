@@ -127,7 +127,27 @@ fun VodDetailFullScreen(
     var synopsisExpanded by rememberSaveable(detail.id, detail.sourceKey) { mutableStateOf(false) }
     var synopsisOverflow by remember { mutableStateOf(false) }
 
-    val extractedYear: String = remember(cleanSynopsis) { Regex("(?:年份|年代)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty().ifEmpty { Regex("\b(19\d{2}|20\d{2})\b").find(cleanSynopsis)?.value.orEmpty() } }; val extractedArea: String = remember(cleanSynopsis) { Regex("(?:地区|国家)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedType: String = remember(cleanSynopsis) { Regex("(?:类型|分类)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedRemarks: String = remember(cleanSynopsis) { Regex("(?:状态|备注|更新|评分)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedDirector: String = remember(cleanSynopsis) { Regex("导演\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val extractedActors: String = remember(cleanSynopsis) { Regex("(?:主演|演员)\s*[:：]\s*([^\n\r|｜]+)").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty() }; val metaTags: List<String> = remember(extractedYear, extractedArea, extractedType, extractedRemarks) {
+   val extractedYear: String = remember(cleanSynopsis) {
+       Regex("""(?:年份|年代)\s*[:：]\s*([^\n\r|]+)""")
+           .find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+           .ifEmpty { Regex("""\b(19\d{2}|20\d{2})\b""").find(cleanSynopsis)?.value.orEmpty() }
+   }
+   val extractedArea: String = remember(cleanSynopsis) {
+       Regex("""(?:地区|国家)\s*[:：]\s*([^\n\r|]+)""").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+   }
+   val extractedType: String = remember(cleanSynopsis) {
+       Regex("""(?:类型|分类)\s*[:：]\s*([^\n\r|]+)""").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+   }
+   val extractedRemarks: String = remember(cleanSynopsis) {
+       Regex("""(?:状态|备注|更新|评分)\s*[:：]\s*([^\n\r|]+)""").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+   }
+   val extractedDirector: String = remember(cleanSynopsis) {
+       Regex("""导演\s*[:：]\s*([^\n\r|]+)""").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+   }
+   val extractedActors: String = remember(cleanSynopsis) {
+       Regex("""(?:主演|演员)\s*[:：]\s*([^\n\r|]+)""").find(cleanSynopsis)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+   }
+   val metaTags: List<String> = remember(extractedYear, extractedArea, extractedType, extractedRemarks) {
         listOf<String>(extractedYear, extractedArea, extractedType, extractedRemarks)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
