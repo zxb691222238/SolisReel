@@ -64,7 +64,8 @@ val keystoreFile = keystorePath?.let { file(it) }
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("debug")
+isDebuggable = false
         }
     }
 }
