@@ -1194,7 +1194,7 @@ keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) 
                                         val isSelected = src.key == selectedSourceKey
                                         Surface(
                                             onClick = {
-                                                selectedTypeId = null; currentPage = 1; hasMore = true
+                                                selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
                                 invalidateCmsCacheForSource(src.key)
                                 PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key, forceRefresh = true) else selectedSourceKey = src.key
                                                 showSourcePicker = false
@@ -1262,7 +1262,7 @@ item {
 FilterChip(
 selected = selectedTypeId == null,
 onClick = {
-selectedTypeId = null; currentPage = 1; hasMore = true
+selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 loadHome(selectedSourceKey)
 },
 label = { Text("推荐") }
@@ -1272,7 +1272,7 @@ items(vodClasses) { c ->
 FilterChip(
 selected = selectedTypeId == c.typeId,
 onClick = {
-selectedTypeId = c.typeId; currentPage = 1; hasMore = true
+selectedTypeId = c.typeId; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 val sid = selectedSourceKey
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 val catCacheKey = "cat|$sid|${c.typeId}|1"
@@ -1317,7 +1317,7 @@ label = { Text(c.typeName) }
                 modifier = Modifier.fillMaxSize(),
                     state = gridState
             ) {
-                items(vodItems) { item ->
+                itemsIndexed(vodItems, key = { idx, item -> "${item.sourceKey}_${item.id}_$idx" }, contentType = { _, _ -> "vod_card" }) { _, item ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1363,8 +1363,9 @@ label = { Text(c.typeName) }
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column {
+                            val posterReq = remember(item.poster) { buildPosterRequest(context, item.poster) }
                             AsyncImage(
-                                model = buildPosterRequest(context, item.poster),
+                                model = posterReq,
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
