@@ -358,6 +358,19 @@ impl RuntimeHost {
         runtimes_dir: &Path,
         client: &reqwest::Client,
     ) -> Result<String> {
+        self.install_runtime_with_progress(kind, runtimes_dir, client, |_, _| {}).await
+    }
+
+    pub async fn install_runtime_with_progress<F>(
+        &self,
+        kind: &str,
+        runtimes_dir: &Path,
+        client: &reqwest::Client,
+        mut on_progress: F,
+    ) -> Result<String>
+    where
+        F: FnMut(u8, &str),
+    {
         self.ensure_bridge_scripts(runtimes_dir)?;
 
         match kind {
@@ -373,7 +386,20 @@ impl RuntimeHost {
                 }
 
                 let jre_url = "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse";
-                download_to_file(client, jre_url, &jre_zip).await?;
+                on_progress(5, "准备下载 JRE...");
+                download_to_file_with_progress(client, jre_url, &jre_zip, |dl, total| {
+                    let dl_mb = dl as f64 / (1024.0 * 1024.0);
+                    if total > 0 {
+                        let ratio = (dl as f64 / total as f64).min(1.0);
+                        let pct = (ratio * 100.0).round() as u8;
+                        let overall = 5 + (ratio * 60.0).round() as u8;
+                        let total_mb = total as f64 / (1024.0 * 1024.0);
+                        on_progress(overall.min(65), &format!("下载 JRE {pct}% ({dl_mb:.1}/{total_mb:.1} MB)"));
+                    } else {
+                        on_progress(30, &format!("下载 JRE ({dl_mb:.1} MB)"));
+                    }
+                }).await?;
+                on_progress(66, "正在解压 JRE...");
                 extract_zip(&jre_zip, &jre_tmp).await?;
                 let _ = tokio::fs::remove_file(&jre_zip).await;
 
@@ -392,6 +418,7 @@ impl RuntimeHost {
                 })?;
                 let _ = tokio::fs::remove_dir_all(&jre_tmp).await;
 
+                on_progress(70, "正在安装 dex2jar...");
                 let dex2jar_dir = jvm_dir.join("dex2jar");
                 let dex2jar_zip = jvm_dir.join("_dex2jar.zip");
                 match install_dex2jar(client, &dex2jar_zip, &dex2jar_dir).await {
@@ -413,6 +440,47 @@ impl RuntimeHost {
                 }
 
                 let _ = self.ensure_bridge_scripts(runtimes_dir);
+                let unidbg_dir = runtimes_dir.join("unidbg");
+                tokio::fs::create_dir_all(&unidbg_dir).await?;
+                const UNIDBG_ARTIFACTS: &[&str] = &[
+                    "net/dongliu/apk-parser/2.6.10/apk-parser-2.6.10.jar",
+                    "com/github/zhkl0228/capstone/3.1.8/capstone-3.1.8.jar",
+                    "org/apache/commons/commons-collections4/4.5.0/commons-collections4-4.5.0.jar",
+                    "commons-io/commons-io/2.21.0/commons-io-2.21.0.jar",
+                    "com/github/zhkl0228/demumble/1.0.4/demumble-1.0.4.jar",
+                    "com/alibaba/fastjson/1.2.83/fastjson-1.2.83.jar",
+                    "net/java/dev/jna/jna/5.10.0/jna-5.10.0.jar",
+                    "com/github/zhkl0228/keystone/0.9.7/keystone-0.9.7.jar",
+                    "org/scijava/native-lib-loader/2.3.5/native-lib-loader-2.3.5.jar",
+                    "org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar",
+                    "com/github/zhkl0228/unidbg-android/0.9.9/unidbg-android-0.9.9.jar",
+                    "com/github/zhkl0228/unidbg-api/0.9.9/unidbg-api-0.9.9.jar",
+                    "com/github/zhkl0228/unidbg-dynarmic/0.9.9/unidbg-dynarmic-0.9.9.jar",
+                    "com/github/zhkl0228/unicorn/1.0.15/unicorn-1.0.15.jar",
+                ];
+                let total_artifacts = UNIDBG_ARTIFACTS.len();
+                for (idx, rel) in UNIDBG_ARTIFACTS.iter().enumerate() {
+                    let filename = rel.rsplit('/').next().unwrap_or("dep.jar");
+                    let dest = unidbg_dir.join(filename);
+                    let pct = 85 + ((idx * 13) / total_artifacts.max(1)) as u8;
+                    on_progress(pct.min(98), &format!("安装加固壳支持 ({}/{})...", idx + 1, total_artifacts));
+                    if dest.exists() {
+                        continue;
+                    }
+                    let tmp = unidbg_dir.join(format!("{filename}.part"));
+                    let aliyun_url = format!("https://maven.aliyun.com/repository/public/{rel}");
+                    let central_url = format!("https://repo1.maven.org/maven2/{rel}");
+                    if download_to_file(client, &aliyun_url, &tmp).await.is_err() {
+                        download_to_file(client, &central_url, &tmp)
+                            .await
+                            .with_context(|| format!("下载 {filename} 失败（阿里云与 Maven Central 均不可达）"))?;
+                    }
+                    if dest.exists() {
+                        let _ = tokio::fs::remove_file(&dest).await;
+                    }
+                    tokio::fs::rename(&tmp, &dest).await?;
+                }
+                on_progress(100, "JVM 环境安装完成");
                 Ok(format!("installed JVM runtime (JRE 17) at {}", jre_dest.display()))
             }
             "js" => {
@@ -424,9 +492,12 @@ impl RuntimeHost {
                 if node_tmp.exists() {
                     let _ = tokio::fs::remove_dir_all(&node_tmp).await;
                 }
-
+                on_progress(5, "准备安装 Node.js...");
+                
                 let node_url = "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip";
-                download_to_file(client, node_url, &node_zip).await?;
+                on_progress(20, "正在下载 Node.js...");
+                download_to_file(client, node_url, &node_zip).await?
+                on_progress(70, "正在解压 Node.js...");;
                 extract_zip(&node_zip, &node_tmp).await?;
                 let _ = tokio::fs::remove_file(&node_zip).await;
 
@@ -437,18 +508,20 @@ impl RuntimeHost {
                     format!("copy {} to {}", node_exe.display(), node_dest.display())
                 })?;
                 let _ = tokio::fs::remove_dir_all(&node_tmp).await;
-
+                on_progress(100, "Node.js 安装完成");
                 Ok(format!("installed Node.js runtime at {}", node_dest.display()))
             }
             "python" => {
                 let py_dir = runtimes_dir.join("python");
                 let py_zip = py_dir.join("_python.zip");
-
+                on_progress(10, "准备下载 Python...");
                 let py_url = "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip";
+                on_progress(20, "正在下载 Python...");
                 download_to_file(client, py_url, &py_zip).await?;
+                on_progress(65, "正在解压 Python...");
                 extract_zip(&py_zip, &py_dir).await?;
                 let _ = tokio::fs::remove_file(&py_zip).await;
-
+                on_progress(85, "正在配置 Python 依赖...");
                 if let Err(err) = enable_python_embed_site_packages(&py_dir).await {
                     self.logs.push(
                         "warn",
@@ -467,7 +540,7 @@ impl RuntimeHost {
                         );
                     }
                 }
-
+                on_progress(100, "Python 安装完成");
                 Ok(format!("installed Python runtime at {}", py_dir.display()))
             }
             "unidbg" => {
@@ -490,7 +563,10 @@ impl RuntimeHost {
                     "com/github/zhkl0228/unicorn/1.0.15/unicorn-1.0.15.jar",
                 ];
                 let mut downloaded = 0usize;
-                for rel in UNIDBG_ARTIFACTS {
+                on_progress(5, "准备安装加固壳支持 (Unidbg)...");
+                for (idx, rel) in UNIDBG_ARTIFACTS.iter().enumerate() {
+                    let pct = 10 + ((idx * 85) / UNIDBG_ARTIFACTS.len().max(1)) as u8;
+                    on_progress(pct.min(95), &format!("安装加固壳支持 ({}/{})...", idx + 1, UNIDBG_ARTIFACTS.len()));
                     let filename = rel.rsplit('/').next().unwrap_or("dep.jar");
                     let dest = unidbg_dir.join(filename);
                     let tmp = unidbg_dir.join(format!("{filename}.part"));
@@ -507,6 +583,8 @@ impl RuntimeHost {
                     tokio::fs::rename(&tmp, &dest).await?;
                     downloaded += 1;
                 }
+               
+                on_progress(100, "Unidbg 安装完成");
                 Ok(format!(
                     "已安装 {downloaded} 个 Unidbg 0.9.9 · Dynarmic 核心依赖到 {}",
                     unidbg_dir.display()
@@ -647,7 +725,15 @@ async fn install_dex2jar(
     Ok(())
 }
 
-async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()> {
+async fn download_to_file_with_progress<F>(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    mut on_progress: F,
+) -> Result<()>
+where
+    F: FnMut(u64, u64),
+{
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
 
@@ -660,7 +746,7 @@ async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> R
     let response = client
         .get(url)
         .header(reqwest::header::USER_AGENT, "SolisReel")
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(300))
         .send()
         .await
         .with_context(|| format!("request {url}"))?;
@@ -670,18 +756,54 @@ async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> R
         return Err(anyhow!("download {url} failed with HTTP {status}"));
     }
 
-    let mut file = tokio::fs::File::create(dest)
+    let total_bytes = response.content_length().unwrap_or(0);
+    let part_name = format!(
+        "{}.part",
+        dest.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download")
+    );
+    let part_path = dest.with_file_name(part_name);
+    if part_path.exists() {
+        let _ = tokio::fs::remove_file(&part_path).await;
+    }
+
+    let mut file = tokio::fs::File::create(&part_path)
         .await
-        .with_context(|| format!("create file {}", dest.display()))?;
+        .with_context(|| format!("create temp file {}", part_path.display()))?;
     let mut stream = response.bytes_stream();
+    let mut downloaded_bytes: u64 = 0;
+    let mut last_reported: u64 = 0;
+    const REPORT_INTERVAL: u64 = 256 * 1024;
+
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.with_context(|| format!("read response chunk from {url}"))?;
         file.write_all(&bytes)
             .await
-            .with_context(|| format!("write chunk to {}", dest.display()))?;
+            .with_context(|| format!("write chunk to {}", part_path.display()))?;
+        downloaded_bytes += bytes.len() as u64;
+        if downloaded_bytes.saturating_sub(last_reported) >= REPORT_INTERVAL {
+            last_reported = downloaded_bytes;
+            on_progress(downloaded_bytes, total_bytes);
+        }
     }
+    on_progress(downloaded_bytes, total_bytes);
+
     file.flush().await?;
+    file.sync_all().await?;
+    drop(file);
+
+    if dest.exists() {
+        let _ = tokio::fs::remove_file(dest).await;
+    }
+    tokio::fs::rename(&part_path, dest)
+        .await
+        .with_context(|| format!("rename {} to {}", part_path.display(), dest.display()))?;
     Ok(())
+}
+
+async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()> {
+    download_to_file_with_progress(client, url, dest, |_, _| {}).await
 }
 
 async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
@@ -690,6 +812,15 @@ async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
         .with_context(|| format!("create extract dir {}", dest_dir.display()))?;
 
     let output = if cfg!(target_os = "windows") {
+        let mut tar = Command::new("tar.exe");
+        tar.arg("-xf").arg(zip_path).arg("-C").arg(dest_dir);
+        #[cfg(windows)]
+        tar.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(status) = tar.status().await {
+            if status.success() {
+                return Ok(());
+            }
+        }
         let zip_str = zip_path.to_string_lossy().replace('\'', "''");
         let dest_str = dest_dir.to_string_lossy().replace('\'', "''");
         let ps_cmd = format!(
