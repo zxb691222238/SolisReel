@@ -2666,10 +2666,10 @@ fun Media3PlayerOverlay(
                         onSwitchEpisode(session.currentIndex + 1)
                     }
                 }
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 isBuffering = false
                 playErrorMsg = "播放失败（${error.errorCodeName}）：${error.localizedMessage ?: "无法加载视频流"}"
-            }
             }
         }
         exoPlayer.addListener(listener)
