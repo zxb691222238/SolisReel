@@ -1010,7 +1010,7 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
                 if let Ok(sub_text) = fetch_text_tvbox(client, &repo_url).await {
                     if let Ok(sub_bundle) = parse_subscription_bundle_with_base(&sub_text, Some(&repo_url)) {
                         if depth < 2 { for next_url in sub_bundle.sub_repo_urls { if visited.insert(next_url.clone()) { queue.push_back((next_url, depth + 1)); } } }
-                        bundle.sources.extend(sub_bundle.sources); bundle.lives.extend(sub_bundle.lives); bundle.parses.extend(sub_bundle.parses); bundle.skipped_android_dex += sub_bundle.skipped_android_dex; bundle.spider_jar_count += sub_bundle.spider_jar_count; bundle.spider_js_count += sub_bundle.spider_js_count; bundle.spider_py_count += sub_bundle.spider_py_count; } } }
+                        bundle.sources.extend(sub_bundle.sources); bundle.lives.extend(sub_bundle.lives); bundle.parses.extend(sub_bundle.parses); bundle.skipped_android_dex += sub_bundle.skipped_android_dex; bundle.spider_jar_count += sub_bundle.spider_jar_count; bundle.spider_js_count += sub_bundle.spider_js_count; bundle.spider_py_count += sub_bundle.spider_py_count; } } 
             }
         }
         if !bundle.sources.is_empty()
