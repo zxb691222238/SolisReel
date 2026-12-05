@@ -1257,17 +1257,18 @@ if (vodClasses.isNotEmpty()) {
 Spacer(modifier = Modifier.height(6.dp))
 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 item {
-FilterChip(
+SolisPillChip(
+text = "推荐",
 selected = selectedTypeId == null,
 onClick = {
 categoryJob?.cancel(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 loadHome(selectedSourceKey)
 },
-label = { Text("推荐") }
 )
 }
 items(vodClasses) { c ->
-FilterChip(
+SolisPillChip(
+text = c.typeName,
 selected = selectedTypeId == c.typeId,
 onClick = {
 categoryJob?.cancel(); selectedTypeId = c.typeId; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
@@ -1291,7 +1292,6 @@ val cachedParsed = cachedCat?.let { parseVodItems(it, sid, sname) } ?: emptyList
 if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
 }
 },
-label = { Text(c.typeName) }
 )
 }
 }
@@ -1358,34 +1358,58 @@ label = { Text(c.typeName) }
                                     }
                                 }
                             },
+shape = RoundedCornerShape(16.dp),
+border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column {
                             val posterReq = remember(item.poster) { buildPosterRequest(context, item.poster) }
-                            AsyncImage(
-                                model = posterReq,
-                                contentDescription = item.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(0.72f)
-                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                            )
-                            Column(modifier = Modifier.padding(6.dp)) {
-                                Text(
-                                    text = item.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = item.remarks.ifBlank { item.sourceName },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                        Box(
+    modifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(0.72f)
+        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+) {
+    AsyncImage(
+        model = posterReq,
+        contentDescription = item.title,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                )
+            )
+    )
+    val badgeText = item.remarks.ifBlank { item.sourceName }
+    if (badgeText.isNotBlank()) {
+        Text(
+            text = badgeText,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+    }
+}
+Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+    Text(
+        text = item.title,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        fontWeight = FontWeight.Bold
+    )
+}
                         }
                     }
                 }
