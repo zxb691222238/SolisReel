@@ -27,6 +27,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.media3.common.Player
+import android.content.Intent
+import android.net.Uri
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlin.math.abs
 import androidx.media3.common.VideoSize
@@ -2735,6 +2739,7 @@ fun Media3PlayerOverlay(
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var resolvedUrl by remember { mutableStateOf<String?>(null) }
+    var resolvedHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var resolving by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var playErrorMsg by remember { mutableStateOf<String?>(null) }
@@ -2926,6 +2931,7 @@ fun Media3PlayerOverlay(
             headerMap["User-Agent"] = "okhttp/3.15"
         }
         resolvedUrl = finalUrl
+        resolvedHeaders = headerMap.toMap()
         resolving = false
         val trimmedUrl = finalUrl.trim()
         val hasValidScheme = trimmedUrl.startsWith("http://", ignoreCase = true) ||
@@ -2943,7 +2949,8 @@ fun Media3PlayerOverlay(
                 .setDefaultRequestProperties(headerMap)
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
-            val mediaSource = DefaultMediaSourceFactory(dsFactory, extractorsFactory)
+                val lowerPath = finalUrl.substringBefore('?').substringBefore('#').lowercase()
+            val mediaSource = (if (lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".mpd")) DefaultMediaSourceFactory(dsFactory, extractorsFactory) else ProgressiveMediaSource.Factory(dsFactory, extractorsFactory))
                 .createMediaSource(MediaItem.fromUri(finalUrl))
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
@@ -3216,14 +3223,38 @@ fun Media3PlayerOverlay(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
+                      val rawError = playErrorMsg ?: ""
+                      val targetUrl = (resolvedUrl ?: session.directUrl).trim()
+                      val isIsoError = targetUrl.substringBefore('?').substringBefore('#').lowercase().endsWith(".iso") || rawError.lowercase().contains(".iso")
                         Text(
-                            text = playErrorMsg ?: "",
+                            text = if (isIsoError) "$rawError\n提示：.iso 文件可能为蓝光镜像或特殊封装，可尝试切换「外置播放器」或「返回换源」" else rawError,
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(onClick = { reloadNonce += 1 }) {
                                 Text("重试")
+                            }
+                            Button(onClick = {
+                                if (targetUrl.isBlank()) {
+                                    Toast.makeText(context, "暂无可用播放链接", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    try {
+                                        val extIntent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(Uri.parse(targetUrl), "video/*")
+                                            if (resolvedHeaders.isNotEmpty()) {
+                                                val headerArray = resolvedHeaders.flatMap { (k, v) -> listOf(k, v) }.toTypedArray()
+                                                putExtra("headers", headerArray)
+                                            }
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(Intent.createChooser(extIntent, "选择外置播放器"))
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "未找到可用的外置播放器", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }) {
+                                Text("外置播放器")
                             }
                             Button(onClick = { onClose() }) {
                                 Text("返回换源")
@@ -3305,7 +3336,7 @@ fun Media3PlayerOverlay(
             }
 
             // 4. 画面正中悬浮播放控制（上一集 / 播放暂停 / 下一集）
-            if (showControls && !isLocked && !resolving) {
+            if (showControls && !isLocked && !resolving && playErrorMsg == null) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically
