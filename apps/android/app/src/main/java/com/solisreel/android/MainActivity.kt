@@ -550,7 +550,7 @@ fun SolisMainApp(
         }
     }
 
-    Box    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
         SolisAmbientBackdrop(theme = activeTheme, customBgPath = customBgPath, bgAlpha = bgScrimAlpha, modifier = Modifier.fillMaxSize())
         Scaffold(
             containerColor = Color.Transparent,
