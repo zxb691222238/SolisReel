@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1016,13 +1018,17 @@ selectedTypeId = null; currentPage = 1; hasMore = true
 loadHome(selectedSourceKey)
 }
 }
-    LaunchedEffect(gridState, selectedTypeId, vodItems.size, loadingMore, hasMore) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { lastVisible ->
+    LaunchedEffect(selectedSourceKey, selectedTypeId) {
+        snapshotFlow {
+            val info = gridState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+        }
+            .distinctUntilChanged().collect { (last, total) ->
                 val tid = selectedTypeId ?: return@collect
                 val sid = selectedSourceKey
-                if (sid.isNotBlank() && lastVisible >= 0 && lastVisible >= vodItems.size - 9 && vodItems.isNotEmpty() && !loadingMore && hasMore) {
-                            loadingMore = true
+                if (sid.isNotBlank() && total > 0 && last >= total - 9 && !loadingMore && hasMore) {
+                    loadingMore = true
+                    scope.launch {
                             try {
                                 val nextPage = currentPage + 1
                                 val catCacheKey = "cat|$sid|$tid|$nextPage"
@@ -1051,7 +1057,8 @@ loadHome(selectedSourceKey)
                             } catch (_: Throwable) {
                             } finally {
                                 loadingMore = false
-                    }
+                    }}
+                }
                 }
             }
     }
