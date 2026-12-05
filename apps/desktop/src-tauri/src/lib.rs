@@ -1578,6 +1578,7 @@ async fn stop_runtime_component(
 
 #[tauri::command]
 async fn install_runtime_component(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     kind: String,
 ) -> Result<serde_json::Value, String> {
@@ -1589,7 +1590,7 @@ async fn install_runtime_component(
         .await;
     let msg = state
         .runtime_host
-        .install_runtime(&norm, &state.core.spider.runtimes_dir(), &state.core.client)
+        .install_runtime_with_progress(&norm, &state.core.spider.runtimes_dir(), &state.core.client, |pct, msg| { let _ = app.emit("runtime-install-progress", serde_json::json!({ "kind": norm, "percent": pct, "message": msg })); })
         .await
         .map_err(|e| e.to_string())?;
     let final_msg = if norm == "unidbg" {
