@@ -165,7 +165,45 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+
+private const val CMS_CACHE_TTL_MS = 180_000L
+private val cmsResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
+
+private fun getCachedCmsJson(cacheKey: String): String? {
+    val entry = cmsResponseCache[cacheKey] ?: return null
+    if (System.currentTimeMillis() - entry.first > CMS_CACHE_TTL_MS) {
+        cmsResponseCache.remove(cacheKey)
+        return null
+    }
+    return entry.second
+}
+
+private fun putCachedCmsJson(cacheKey: String, json: String) {
+    if (json.isBlank()) return
+    val ok = runCatching {
+        val obj = JSONObject(json)
+        obj.optBoolean("ok", true) && !obj.has("error")
+    }.getOrDefault(true)
+    if (ok) {
+        cmsResponseCache[cacheKey] = System.currentTimeMillis() to json
+    }
+}
+
+private fun invalidateCmsCacheForSource(sourceId: String) {
+    if (sourceId.isBlank()) return
+    val prefixHome = "home|$sourceId"
+    val prefixCat = "cat|$sourceId|"
+    val prefixDetail = "detail|$sourceId|"
+    val it = cmsResponseCache.keys.iterator()
+    while (it.hasNext()) {
+        val k = it.next()
+        if (k == prefixHome || k.startsWith(prefixCat) || k.startsWith(prefixDetail)) {
+            it.remove()
+        }
+    }
+}
 
 data class VodSource(
     val key: String,
@@ -866,28 +904,110 @@ fun HomeScreen(
             selectedSourceKey = if (!lastKey.isNullOrBlank() && loaded.any { it.key == lastKey }) lastKey else loaded.first().key
         }
     }
-fun loadHome(sid: String) {
-if (sid.isBlank()) return
-vodClasses = emptyList(); vodItems = emptyList(); selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
-val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
-scope.launch {
-loading = true
-homeError = null
-    val bundleOk = runCatching {
-val res = SolisNative.call("cms_home_bundle", JSONObject().apply { put("source_id", sid); put("page", 1) })
-vodClasses = parseVodClasses(res)
-vodItems = parseVodItems(res, sid, sname)
-}.isSuccess
-if (!bundleOk) {
-runCatching {
-val res = SolisNative.call("cms_home", JSONObject().apply { put("sourceKey", sid); put("page", 1) })
-vodClasses = emptyList()
-vodItems = parseVodItems(res, sid, sname)
-}.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("scope", "android.home"); put("message", "loadHome($sid): ${e.message}") }) }
-}
-loading = false
-}
-}
+fun loadHome(sid: String, forceRefresh: Boolean = false) {
+        if (sid.isBlank()) return
+        if (forceRefresh) invalidateCmsCacheForSource(sid)
+        selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
+        val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
+        val homeCacheKey = "home|$sid"
+        val cachedHome = if (!forceRefresh) getCachedCmsJson(homeCacheKey) else null
+        if (cachedHome != null) {
+            val cachedClasses = parseVodClasses(cachedHome)
+            val cachedItems = parseVodItems(cachedHome, sid, sname)
+            vodClasses = cachedClasses
+            vodItems = cachedItems
+            loading = false
+            if (cachedItems.size >= 24 || cachedClasses.isEmpty()) return
+            scope.launch {
+                val extraItems = runCatching {
+                    withContext(Dispatchers.IO) {
+                        coroutineScope {
+                            cachedClasses.take(2).map { cls ->
+                                async {
+                                    val catKey = "cat|$sid|${cls.typeId}|1"
+                                    val catRes = getCachedCmsJson(catKey) ?: SolisNative.call("cms_category", JSONObject().apply {
+                                        put("sourceKey", sid); put("source_id", sid)
+                                        put("typeId", cls.typeId); put("type_id", cls.typeId); put("page", 1)
+                                    }).also { putCachedCmsJson(catKey, it) }
+                                    parseVodItems(catRes, sid, sname)
+                                }
+                            }.awaitAll().flatten()
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                if (extraItems.isNotEmpty() && selectedSourceKey == sid && selectedTypeId == null) {
+                    val seenIds = cachedItems.mapTo(HashSet()) { it.id }
+                    val merged = ArrayList(cachedItems)
+                    for (extra in extraItems) {
+                        if (extra.id.isNotBlank() && seenIds.add(extra.id)) {
+                            merged.add(extra)
+                        }
+                    }
+                    vodItems = merged
+                }
+            }
+            return
+        }
+        vodClasses = emptyList(); vodItems = emptyList()
+        scope.launch {
+            loading = true
+            homeError = null
+            var loadedClasses: List<VodClass> = emptyList()
+            var loadedItems: List<VodItem> = emptyList()
+            val bundleOk = runCatching {
+                val res = withContext(Dispatchers.IO) {
+                    SolisNative.call("cms_home_bundle", JSONObject().apply { put("source_id", sid); put("page", 1) })
+                }
+                putCachedCmsJson(homeCacheKey, res)
+                loadedClasses = parseVodClasses(res)
+                loadedItems = parseVodItems(res, sid, sname)
+                vodClasses = loadedClasses
+                vodItems = loadedItems
+            }.isSuccess
+            if (!bundleOk) {
+                runCatching {
+                    val res = withContext(Dispatchers.IO) {
+                        SolisNative.call("cms_home", JSONObject().apply { put("sourceKey", sid); put("page", 1) })
+                    }
+                    putCachedCmsJson(homeCacheKey, res)
+                    loadedClasses = emptyList()
+                    loadedItems = parseVodItems(res, sid, sname)
+                    vodClasses = loadedClasses
+                    vodItems = loadedItems
+                }.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("source", "android"); put("message", "cms_home: ${e.message}") }) }
+            }
+            if (loadedItems.size < 24 && loadedClasses.isNotEmpty() && homeError == null) {
+                val extraItems = runCatching {
+                    withContext(Dispatchers.IO) {
+                        coroutineScope {
+                            loadedClasses.take(2).map { cls ->
+                                async {
+                                    val catKey = "cat|$sid|${cls.typeId}|1"
+                                    val cachedCat = if (!forceRefresh) getCachedCmsJson(catKey) else null
+                                    val catRes = cachedCat ?: SolisNative.call("cms_category", JSONObject().apply {
+                                        put("sourceKey", sid); put("source_id", sid)
+                                        put("typeId", cls.typeId); put("type_id", cls.typeId); put("page", 1)
+                                    }).also { putCachedCmsJson(catKey, it) }
+                                    parseVodItems(catRes, sid, sname)
+                                }
+                            }.awaitAll().flatten()
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                if (extraItems.isNotEmpty() && selectedSourceKey == sid && selectedTypeId == null) {
+                    val seenIds = loadedItems.mapTo(HashSet()) { it.id }
+                    val merged = ArrayList(loadedItems)
+                    for (extra in extraItems) {
+                        if (extra.id.isNotBlank() && seenIds.add(extra.id)) {
+                            merged.add(extra)
+                        }
+                    }
+                    vodItems = merged
+                }
+            }
+            loading = false
+        }
+    }
 
 LaunchedEffect(selectedSourceKey) {
 if (selectedSourceKey.isNotBlank()) {
@@ -900,29 +1020,36 @@ loadHome(selectedSourceKey)
             .collect { lastVisible ->
                 val tid = selectedTypeId ?: return@collect
                 val sid = selectedSourceKey
-                if (sid.isNotBlank() && lastVisible >= vodItems.size - 4 && vodItems.isNotEmpty() && !loadingMore && hasMore) {
-                    loadingMore = true
-                    try {
-                        val nextPage = currentPage + 1
-                        val res = withContext(Dispatchers.IO) {
-                            SolisNative.call("cms_category", JSONObject().apply {
-                                put("sourceKey", sid)
-                                put("source_id", sid)
-                                put("typeId", tid)
-                                put("type_id", tid)
-                                put("page", nextPage)
-                            })
-                        }
-                        val more = parseVodItems(res, sid, sources.find { it.key == sid }?.name ?: sid)
-                        if (more.isNotEmpty()) {
-                            vodItems = vodItems + more
-                            currentPage = nextPage
-                        } else {
-                            hasMore = false
-                        }
-                    } catch (_: Throwable) {
-                    } finally {
-                        loadingMore = false
+                if (sid.isNotBlank() && lastVisible >= 0 && lastVisible >= vodItems.size - 9 && vodItems.isNotEmpty() && !loadingMore && hasMore) {
+                            loadingMore = true
+                            try {
+                                val nextPage = currentPage + 1
+                                val catCacheKey = "cat|$sid|$tid|$nextPage"
+                                val res = getCachedCmsJson(catCacheKey) ?: withContext(Dispatchers.IO) {
+                                    SolisNative.call("cms_category", JSONObject().apply {
+                                        put("sourceKey", sid)
+                                        put("source_id", sid)
+                                        put("typeId", tid)
+                                        put("type_id", tid)
+                                        put("page", nextPage)
+                                    })
+                                }.also { putCachedCmsJson(catCacheKey, it) }
+                                val more = parseVodItems(res, sid, sources.find { it.key == sid }?.name ?: sid)
+                                if (more.isNotEmpty()) {
+                                    val seenIds = vodItems.mapTo(HashSet()) { it.id }
+                                    val dedupMore = more.filter { it.id.isBlank() || seenIds.add(it.id) }
+                                    if (dedupMore.isNotEmpty()) {
+                                        vodItems = vodItems + dedupMore
+                                        currentPage = nextPage
+                                    } else {
+                                        hasMore = false
+                                    }
+                                } else {
+                                    hasMore = false
+                                }
+                            } catch (_: Throwable) {
+                            } finally {
+                                loadingMore = false
                     }
                 }
             }
@@ -1059,8 +1186,9 @@ keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) 
                                         val isSelected = src.key == selectedSourceKey
                                         Surface(
                                             onClick = {
-                                                selectedTypeId = null; currentPage = 1
-                                                PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key) else selectedSourceKey = src.key
+                                                selectedTypeId = null; currentPage = 1; hasMore = true
+                                invalidateCmsCacheForSource(src.key)
+                                PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key, forceRefresh = true) else selectedSourceKey = src.key
                                                 showSourcePicker = false
                                             },
                                             shape = MaterialTheme.shapes.small,
@@ -1139,11 +1267,20 @@ onClick = {
 selectedTypeId = c.typeId; currentPage = 1; hasMore = true
 val sid = selectedSourceKey
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
-scope.launch {
-loading = true; homeError = null
-runCatching {
-val res = SolisNative.call("cms_category", JSONObject().apply { put("source_id", sid); put("type_id", c.typeId); put("page", 1) })
-vodItems = parseVodItems(res, sid, sname)
+val catCacheKey = "cat|$sid|${c.typeId}|1"
+val cachedCat = getCachedCmsJson(catCacheKey)
+if (cachedCat != null) {
+    homeError = null
+    vodItems = parseVodItems(cachedCat, sid, sname)
+    loading = false
+} else scope.launch {
+    loading = true; homeError = null
+    runCatching {
+        val res = withContext(Dispatchers.IO) {
+            SolisNative.call("cms_category", JSONObject().apply { put("source_id", sid); put("type_id", c.typeId); put("page", 1) })
+        }
+        putCachedCmsJson(catCacheKey, res)
+        vodItems = parseVodItems(res, sid, sname)
 }.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("message", "cms_category fail: ${e.message}") }) }
 loading = false
 }
@@ -1184,17 +1321,18 @@ label = { Text(c.typeName) }
                                 scope.launch {
                                     loading = true
                                     try {
-                                        val res = withContext(Dispatchers.IO) {
-                                                    SolisNative.call(
-                                                        "cms_detail",
-                                                        JSONObject().apply {
-                                                            put("sourceKey", item.sourceKey)
-                                                            put("id", item.id)
-                                                            put("source_id", item.sourceKey)
-                                                            put("vod_id", item.id)
-                                                        }
-                                                    )
-                                                }
+                                        val detailCacheKey = "detail|${item.sourceKey}|${item.id}"
+                                val res = getCachedCmsJson(detailCacheKey) ?: withContext(Dispatchers.IO) {
+                                    SolisNative.call(
+                                        "cms_detail",
+                                        JSONObject().apply {
+                                            put("sourceKey", item.sourceKey)
+                                            put("id", item.id)
+                                            put("source_id", item.sourceKey)
+                                            put("vod_id", item.id)
+                                        }
+                                    )
+                                }.also { putCachedCmsJson(detailCacheKey, it) }
                                         val parsed = parseVodDetail(res, item)
                                                 val isSearchOnly = parsed.routes.isEmpty() || parsed.routes.all { r ->
                                                     r.name.contains("搜索") || r.name.equals("msearch", ignoreCase = true) ||
