@@ -180,8 +180,8 @@ private fun getCachedCmsJson(cacheKey: String): String? {
     return entry.second
 }
 
-private fun putCachedCmsJson(cacheKey: String, json: String) {
-    if (json.isBlank()) return
+private fun putCachedCmsJson(cacheKey: String, json: String): String {
+    if (json.isBlank()) return json
     val ok = runCatching {
         val obj = JSONObject(json)
         obj.optBoolean("ok", true) && !obj.has("error")
@@ -189,6 +189,7 @@ private fun putCachedCmsJson(cacheKey: String, json: String) {
     if (ok) {
         cmsResponseCache[cacheKey] = System.currentTimeMillis() to json
     }
+    return json
 }
 
 private fun invalidateCmsCacheForSource(sourceId: String) {
