@@ -496,8 +496,8 @@ impl RuntimeHost {
                 
                 let node_url = "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip";
                 on_progress(20, "正在下载 Node.js...");
-                download_to_file(client, node_url, &node_zip).await?
-                on_progress(70, "正在解压 Node.js...");;
+                download_to_file(client, node_url, &node_zip).await?;
+                on_progress(70, "正在解压 Node.js...");
                 extract_zip(&node_zip, &node_tmp).await?;
                 let _ = tokio::fs::remove_file(&node_zip).await;
 
