@@ -911,7 +911,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
         if (sid.isBlank()) return
         if (forceRefresh) invalidateCmsCacheForSource(sid)
         selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
-        val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
+        val sname = sources.firstOrNull { it.key == sid }?.name ?: sid; var hasSnapshot = false; if (!forceRefresh && vodItems.isEmpty()) { val snap = PlayerPrefs.loadHomeSnapshot(context, sid); if (!snap.isNullOrBlank()) { val sc = parseVodClasses(snap); val si = parseVodItems(snap, sid, sname); if (sc.isNotEmpty() || si.isNotEmpty()) { vodClasses = sc; vodItems = si; loading = false; hasSnapshot = true } } }
         val homeCacheKey = "home|$sid"
         val cachedHome = if (!forceRefresh) getCachedCmsJson(homeCacheKey) else null
         if (cachedHome != null) {
@@ -951,9 +951,9 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
             }
             return
         }
-        vodClasses = emptyList(); vodItems = emptyList()
+        if (!hasSnapshot) { vodClasses = emptyList(); vodItems = emptyList() }
         scope.launch {
-            loading = true
+            if (!hasSnapshot) loading = true
             homeError = null
             var loadedClasses: List<VodClass> = emptyList()
             var loadedItems: List<VodItem> = emptyList()
@@ -961,7 +961,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                 val res = withContext(Dispatchers.IO) {
                     SolisNative.call("cms_home_bundle", JSONObject().apply { put("source_id", sid); put("page", 1) })
                 }
-                putCachedCmsJson(homeCacheKey, (res as? String) ?: res?.toString() ?: "")
+                val rawJson = (res as? String) ?: res?.toString() ?: ""; putCachedCmsJson(homeCacheKey, rawJson); if (rawJson.isNotBlank()) PlayerPrefs.saveHomeSnapshot(context, sid, rawJson)
                 loadedClasses = parseVodClasses(res)
                 loadedItems = parseVodItems(res, sid, sname)
                 vodClasses = loadedClasses
@@ -972,7 +972,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                     val res = withContext(Dispatchers.IO) {
                         SolisNative.call("cms_home", JSONObject().apply { put("sourceKey", sid); put("page", 1) })
                     }
-                    putCachedCmsJson(homeCacheKey, (res as? String) ?: res?.toString() ?: "")
+                    val rawJson = (res as? String) ?: res?.toString() ?: ""; putCachedCmsJson(homeCacheKey, rawJson); if (rawJson.isNotBlank()) PlayerPrefs.saveHomeSnapshot(context, sid, rawJson)
                     loadedClasses = emptyList()
                     loadedItems = parseVodItems(res, sid, sname)
                     vodClasses = loadedClasses
@@ -2656,7 +2656,7 @@ fun Media3PlayerOverlay(
     var showCastDialog by remember { mutableStateOf(false) }
     var activeBottomPanel by remember { mutableStateOf("") } // "", "volume", "speed", "info"
     var sleepMinutes by remember { mutableIntStateOf(0) } // 0=关, -1=播完本集, >0=倒计时分钟
-    var danmakuEnabled by remember { mutableStateOf(false) }
+    var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(context)) }; val currentTitle = session.title.substringBefore(" - "); val currentEpName = session.episodes.getOrNull(session.currentIndex)?.name ?: ""; var danmakuItems by remember(currentTitle, currentEpName) { mutableStateOf<List<DanmakuItem>>(emptyList()) }; LaunchedEffect(currentTitle, currentEpName) { danmakuItems = withContext(Dispatchers.IO) { DanmakuFetcher.fetchDanmaku(currentTitle, currentEpName) } }; val seriesKey = currentTitle.ifBlank { "default" }; var introSkipSec by remember(seriesKey) { mutableStateOf(PlayerPrefs.getIntroSkipSec(context, seriesKey)) }; var outroSkipSec by remember(seriesKey) { mutableStateOf(PlayerPrefs.getOutroSkipSec(context, seriesKey)) }; var introSkippedThisEp by remember(session.currentIndex, session.directUrl) { mutableStateOf(false) }
     var danmakuList by remember(session.currentIndex, session.directUrl) { mutableStateOf<List<Triple<Long, String, Int>>>(emptyList()) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var onlineSubQuery by remember(session.title) { mutableStateOf(session.title.substringBefore(" - ")) }
@@ -2735,7 +2735,7 @@ fun Media3PlayerOverlay(
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
             if (!isSeeking) {
-                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L); if (!introSkippedThisEp && introSkipSec > 0 && durationMs > introSkipSec * 1000L + 10_000L && currentPosMs < introSkipSec * 1000L) { introSkippedThisEp = true; exoPlayer.seekTo(introSkipSec * 1000L) }; if (!outroTriggeredForEp && outroSkipSec > 0 && durationMs > outroSkipSec * 1000L + 30_000L && (durationMs - currentPosMs) in 1..(outroSkipSec * 1000L) && session.currentIndex + 1 < session.episodes.size) { outroTriggeredForEp = true; onSwitchEpisode(session.currentIndex + 1) }
                 if (!session.isLive && durationMs > 0L) {
                     if (!introSkippedForEp && skipIntroSec > 0 && currentPosMs < skipIntroSec * 1000L && skipIntroSec * 1000L < durationMs - 5000L) {
                         introSkippedForEp = true
@@ -2935,7 +2935,7 @@ fun Media3PlayerOverlay(
                 )
             }
 
-            // 1.5 实时弹幕滚动叠加层（按 currentPosMs 同步，不影响播放画面尺寸）
+            PlayerDanmakuLayer(items = danmakuItems, positionMs = currentPosMs, enabled = danmakuEnabled, modifier = Modifier.fillMaxSize()) //（按 currentPosMs 同步，不影响播放画面尺寸）
             if (danmakuEnabled && danmakuList.isNotEmpty() && !resolving) {
                 val windowMs = 8500L
                 val visibleComments = remember(currentPosMs / 250L, danmakuList) {
@@ -3454,7 +3454,7 @@ fun Media3PlayerOverlay(
                         }
                     }
 
-                   LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { // 底部横向滚动中文功能栏
+                   LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { item { TextButton(onClick = { danmakuEnabled = !danmakuEnabled; PlayerPrefs.setDanmakuEnabled(context, danmakuEnabled) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = Color.White, fontSize = 12.sp) } }; item { TextButton(onClick = { introSkipSec = when (introSkipSec) { 0 -> 60; 60 -> 90; 90 -> 120; else -> 0 }; PlayerPrefs.setIntroSkipSec(context, seriesKey, introSkipSec) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (introSkipSec > 0) "片头${introSkipSec}s" else "片头", color = Color.White, fontSize = 12.sp) } }; item { TextButton(onClick = { outroSkipSec = when (outroSkipSec) { 0 -> 60; 60 -> 90; 90 -> 120; else -> 0 }; PlayerPrefs.setOutroSkipSec(context, seriesKey, outroSkipSec) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (outroSkipSec > 0) "片尾${outroSkipSec}s" else "片尾", color = Color.White, fontSize = 12.sp) } } // 底部横向滚动中文功能栏
                        item { FilterChip(selected = activeBottomPanel == "speed", onClick = { activeBottomPanel = if (activeBottomPanel == "speed") "" else "speed" }, label = { Text("倍速 ${speed}x") }) }
                        if (!session.isLive && session.episodes.size > 1) { item { FilterChip(selected = showEpisodePicker, onClick = { showEpisodePicker = true }, label = { Text("选集") }) } }
                        item { FilterChip(selected = skipIntroSec > 0, onClick = { val curSec = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt(); val nextIntro = if (skipIntroSec > 0 && (curSec <= 0 || kotlin.math.abs(curSec - skipIntroSec) <= 3)) 0 else curSec; skipIntroSec = nextIntro; PlayerPrefs.setSkipIntroSec(context, nextIntro); Toast.makeText(context, if (nextIntro > 0) "已记录片头跳过：${formatTimeMs(nextIntro * 1000L)} (${nextIntro}秒)" else "已清除片头跳过", Toast.LENGTH_SHORT).show() }, label = { Text("片头 ${skipIntroSec}s") }) }
