@@ -929,7 +929,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                                     val catRes = getCachedCmsJson(catKey) ?: SolisNative.call("cms_category", JSONObject().apply {
                                         put("sourceKey", sid); put("source_id", sid)
                                         put("typeId", cls.typeId); put("type_id", cls.typeId); put("page", 1)
-                                    }).also { putCachedCmsJson(catKey, it) }
+                                    }).also { raw -> putCachedCmsJson(catKey, (raw as? String) ?: raw?.toString() ?: "") }
                                     parseVodItems(catRes, sid, sname)
                                 }
                             }.awaitAll().flatten()
@@ -959,7 +959,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                 val res = withContext(Dispatchers.IO) {
                     SolisNative.call("cms_home_bundle", JSONObject().apply { put("source_id", sid); put("page", 1) })
                 }
-                putCachedCmsJson(homeCacheKey, res)
+                putCachedCmsJson(homeCacheKey, (res as? String) ?: res?.toString() ?: "")
                 loadedClasses = parseVodClasses(res)
                 loadedItems = parseVodItems(res, sid, sname)
                 vodClasses = loadedClasses
@@ -970,7 +970,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                     val res = withContext(Dispatchers.IO) {
                         SolisNative.call("cms_home", JSONObject().apply { put("sourceKey", sid); put("page", 1) })
                     }
-                    putCachedCmsJson(homeCacheKey, res)
+                    putCachedCmsJson(homeCacheKey, (res as? String) ?: res?.toString() ?: "")
                     loadedClasses = emptyList()
                     loadedItems = parseVodItems(res, sid, sname)
                     vodClasses = loadedClasses
@@ -988,7 +988,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
                                     val catRes = cachedCat ?: SolisNative.call("cms_category", JSONObject().apply {
                                         put("sourceKey", sid); put("source_id", sid)
                                         put("typeId", cls.typeId); put("type_id", cls.typeId); put("page", 1)
-                                    }).also { putCachedCmsJson(catKey, it) }
+                                    }).also { raw -> putCachedCmsJson(catKey, (raw as? String) ?: raw?.toString() ?: "") }
                                     parseVodItems(catRes, sid, sname)
                                 }
                             }.awaitAll().flatten()
@@ -1034,7 +1034,7 @@ loadHome(selectedSourceKey)
                                         put("type_id", tid)
                                         put("page", nextPage)
                                     })
-                                }.also { putCachedCmsJson(catCacheKey, it) }
+                                }.also { raw -> putCachedCmsJson(catCacheKey, (raw as? String) ?: raw?.toString() ?: "") }
                                 val more = parseVodItems(res, sid, sources.find { it.key == sid }?.name ?: sid)
                                 if (more.isNotEmpty()) {
                                     val seenIds = vodItems.mapTo(HashSet()) { it.id }
@@ -1280,7 +1280,7 @@ if (cachedCat != null) {
         val res = withContext(Dispatchers.IO) {
             SolisNative.call("cms_category", JSONObject().apply { put("source_id", sid); put("type_id", c.typeId); put("page", 1) })
         }
-        putCachedCmsJson(catCacheKey, res)
+        putCachedCmsJson(catCacheKey, (res as? String) ?: res?.toString() ?: "")
         vodItems = parseVodItems(res, sid, sname)
 }.onFailure { e -> homeError = e.message; SolisNative.call("push_log", JSONObject().apply { put("level", "error"); put("message", "cms_category fail: ${e.message}") }) }
 loading = false
@@ -1333,7 +1333,7 @@ label = { Text(c.typeName) }
                                             put("vod_id", item.id)
                                         }
                                     )
-                                }.also { putCachedCmsJson(detailCacheKey, it) }
+                                }.also { raw -> putCachedCmsJson(detailCacheKey, (raw as? String) ?: raw?.toString() ?: "") }
                                         val parsed = parseVodDetail(res, item)
                                                 val isSearchOnly = parsed.routes.isEmpty() || parsed.routes.all { r ->
                                                     r.name.contains("搜索") || r.name.equals("msearch", ignoreCase = true) ||
