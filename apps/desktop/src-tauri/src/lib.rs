@@ -1107,7 +1107,7 @@ fn normalize_search_text(s: &str) -> String {
         .filter(|c| {
             !c.is_whitespace()
                 && !c.is_ascii_punctuation()
-                && !"·：:，,。！？!?.、—–-_~～()（）【】[]《》<>\"'“”‘’/\|".contains(*c)
+                && !"·：:，,。！？!?.、—–-_~～()（）【】[]《》<>\"'“”‘’/|".contains(*c)
         })
         .flat_map(|c| c.to_lowercase())
         .collect()
