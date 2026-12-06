@@ -1764,6 +1764,12 @@ files: &["uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"],
 tokenm_keys: &["uc_cookie", "uc"],
 },
 DriveSyncSpec {
+id: "uc_tv",
+aliases: &["uc_tv", "uctv", "uc_token"],
+files: &["uc_token.txt", "uctv_token.txt", "uc_tv.txt", "uc_tv_token.txt"],
+tokenm_keys: &["uc_token", "uc_tv", "uctv_token", "uc_tv_token"],
+},
+DriveSyncSpec {
 id: "baidu",
 aliases: &["baidu"],
 files: &["baidu_cookie.txt", "bd_cookie.txt", ".baidu", "baidu.txt", "pan_baidu_cookie.txt", ".baiducookie"],

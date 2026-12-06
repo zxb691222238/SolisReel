@@ -266,7 +266,7 @@ public class BridgeServer {
                 return;
             }
 
-            if (driveCookies != null && !driveCookies.isEmpty()) {
+            if (driveCookies != null) {
                 syncDriveCookiesToRuntime(driveCookies);
             }
 
@@ -291,7 +291,150 @@ public class BridgeServer {
 
     private static volatile String lastQuarkCookie = "";
     private static volatile String lastUcCookie = "";
-    private static volatile String lastSyncedCookieSignature = "";
+    private static volatile String lastSyncedCookieSignature = null;
+
+    private static final class DriveSpec {
+        final String id;
+        final String[] aliases;
+        final String[] files;
+        final String[] tokenmKeys;
+        final String[] prefKeys;
+
+        DriveSpec(String id, String[] aliases, String[] files, String[] tokenmKeys, String[] prefKeys) {
+            this.id = id;
+            this.aliases = aliases;
+            this.files = files;
+            this.tokenmKeys = tokenmKeys;
+            this.prefKeys = prefKeys;
+        }
+    }
+
+    private static final DriveSpec[] DRIVE_SYNC_SPECS = new DriveSpec[]{
+            new DriveSpec(
+                    "quark",
+                    new String[]{"quark"},
+                    new String[]{"quark_cookie.txt", ".quark", "quark.txt", ".quarkcookie"},
+                    new String[]{"quark_cookie", "quark"},
+                    new String[]{"quark_cookie", "quark", "quark_token", "Wex_quark_cookie"}
+            ),
+            new DriveSpec(
+                    "uc",
+                    new String[]{"uc"},
+                    new String[]{"uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"},
+                    new String[]{"uc_cookie", "uc"},
+                    new String[]{"uc_cookie", "uc", "uc_token", "Wex_ucpan_cookie", "Wex_uc_cookie"}
+            ),
+            new DriveSpec(
+                    "uc_tv",
+                    new String[]{"uc_tv", "uctv", "uc_token"},
+                    new String[]{"uc_token.txt", "uctv_token.txt", "uc_tv.txt", "uc_tv_token.txt"},
+                    new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token"},
+                    new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token"}
+            ),
+            new DriveSpec(
+                    "baidu",
+                    new String[]{"baidu"},
+                    new String[]{"baidu_cookie.txt", "bd_cookie.txt", ".baidu", "baidu.txt", "pan_baidu_cookie.txt", ".baiducookie"},
+                    new String[]{"baidu_cookie", "baidu", "bd_cookie", "pan_baidu_cookie"},
+                    new String[]{"baidu_cookie", "baidu", "bd_cookie", "baidu_token", "pan_baidu_cookie", "Wex_baidu_cookie"}
+            ),
+            new DriveSpec(
+                    "aliyun",
+                    new String[]{"aliyun", "ali"},
+                    new String[]{"ali_token.txt", "aliyun_token.txt", "token.txt", "aliyundrive.txt", "aliyun.txt", ".alitoken"},
+                    new String[]{"ali_token", "aliyun_token", "token", "aliyundrive_token", "ali"},
+                    new String[]{"ali_token", "aliyun_token", "token", "aliyundrive_token", "ali_cookie"}
+            ),
+            new DriveSpec(
+                    "115",
+                    new String[]{"115", "pan115"},
+                    new String[]{"115_cookie.txt", "pan115_cookie.txt", "115.txt", ".115cookie"},
+                    new String[]{"115_cookie", "pan115_cookie", "pan115", "115"},
+                    new String[]{"115_cookie", "pan115_cookie", "pan115", "115", "Wex_pan115_cookie", "Wex_115_cookie"}
+            ),
+            new DriveSpec(
+                    "tianyi",
+                    new String[]{"tianyi", "189"},
+                    new String[]{"tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"},
+                    new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"},
+                    new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189"}
+            ),
+            new DriveSpec(
+                    "yidong",
+                    new String[]{"yidong", "139", "yd"},
+                    new String[]{"yd_cookie.txt", "yidong_cookie.txt", "139_cookie.txt", "yidong.txt"},
+                    new String[]{"yd_cookie", "yidong_cookie", "139_cookie", "yidong"},
+                    new String[]{"yd_cookie", "yidong_cookie", "139_cookie", "yidong", "yd", "139"}
+            ),
+            new DriveSpec(
+                    "123pan",
+                    new String[]{"123pan", "pan123", "cloud123", "123"},
+                    new String[]{"123_cookie.txt", "pan123_cookie.txt", "123pan.txt", "cloud123.txt"},
+                    new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123"},
+                    new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123", "123"}
+            ),
+            new DriveSpec(
+                    "xunlei",
+                    new String[]{"xunlei", "thunder"},
+                    new String[]{"xunlei_cookie.txt", "thunder_cookie.txt", "xunlei.txt", "xunlei_token.txt", ".xunleicookie"},
+                    new String[]{"xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"},
+                    new String[]{"xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"}
+            ),
+            new DriveSpec(
+                    "bili",
+                    new String[]{"bili", "bilibili"},
+                    new String[]{"bili_cookie.txt", "bilibili_cookie.txt"},
+                    new String[]{"bili_cookie", "bilibili_cookie", "bili"},
+                    new String[]{"bili_cookie", "bilibili_cookie", "bili", "bilibili"}
+            ),
+            new DriveSpec(
+                    "guangya",
+                    new String[]{"guangya"},
+                    new String[]{"guangya_cookie.txt", "guangya.txt"},
+                    new String[]{"guangya_cookie", "guangya"},
+                    new String[]{"guangya_cookie", "guangya"}
+            )
+    };
+
+    private static String extractRawCredential(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return "";
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            JsonObject obj = tryParseJsonObject(trimmed);
+            if (obj != null) {
+                String c = obj.has("cookie") && !obj.get("cookie").isJsonNull() ? obj.get("cookie").getAsString().trim() : "";
+                if (!c.isEmpty()) return c;
+                String t = obj.has("token") && !obj.get("token").isJsonNull() ? obj.get("token").getAsString().trim() : "";
+                if (!t.isEmpty()) return t;
+            }
+        }
+        return trimmed;
+    }
+
+    private static String resolveSpecCredential(Map<String, Object> rawCookies, DriveSpec spec) {
+        if (rawCookies == null) return "";
+        String v = extractRawCredential(asString(rawCookies.get(spec.id)));
+        if (!v.isEmpty()) return v;
+        for (String alias : spec.aliases) {
+            v = extractRawCredential(asString(rawCookies.get(alias)));
+            if (!v.isEmpty()) return v;
+        }
+        for (Map.Entry<String, Object> entry : rawCookies.entrySet()) {
+            String k = entry.getKey() == null ? "" : entry.getKey().trim().toLowerCase();
+            if (k.equals(spec.id)) {
+                v = extractRawCredential(asString(entry.getValue()));
+                if (!v.isEmpty()) return v;
+            }
+            for (String alias : spec.aliases) {
+                if (k.equals(alias)) {
+                    v = extractRawCredential(asString(entry.getValue()));
+                    if (!v.isEmpty()) return v;
+                }
+            }
+        }
+        return "";
+    }
 
     private static String toTvboxAccountJson(String raw) {
         String trimmed = raw == null ? "" : raw.trim();
@@ -308,59 +451,17 @@ public class BridgeServer {
 
     private static void syncDriveCookiesToRuntime(Map<String, Object> rawCookies) {
         try {
-            String quark = asString(rawCookies.get("quark")).trim();
-            String uc = asString(rawCookies.get("uc")).trim();
-            if (!quark.isEmpty()) lastQuarkCookie = quark;
-            if (!uc.isEmpty()) lastUcCookie = uc;
-            String baidu = asString(rawCookies.get("baidu")).trim();
-            String pan115 = asString(rawCookies.get("pan115")).trim();
-            if (pan115.isEmpty()) pan115 = asString(rawCookies.get("115")).trim();
-            String aliyun = asString(rawCookies.get("aliyun")).trim();
-            String bili = asString(rawCookies.get("bili")).trim();
-            if (bili.isEmpty()) bili = asString(rawCookies.get("bilibili")).trim();
-            String xunlei = asString(rawCookies.get("xunlei")).trim();
-            if (xunlei.isEmpty()) xunlei = asString(rawCookies.get("thunder")).trim();
-
-            String pan123 = asString(rawCookies.get("pan123")).trim();
-            if (pan123.isEmpty()) pan123 = asString(rawCookies.get("cloud123")).trim();
-            if (pan123.isEmpty()) pan123 = asString(rawCookies.get("123")).trim();
-            String guangya = asString(rawCookies.get("guangya")).trim();
-            String ucTv = asString(rawCookies.get("uc_tv")).trim();
-            if (!pan123.isEmpty() || !guangya.isEmpty() || !ucTv.isEmpty()) {
-                File sd0 = android.os.Environment.getExternalStorageDirectory();
-                File fd0 = new Application().getFilesDir();
-                File[] extraDirs = {
-                    new File(sd0, "TV"), new File(sd0, "tvfan"), new File(sd0, "TVBox"),
-                    new File(fd0, "TV"), new File(fd0, "TVBox"), sd0
-                };
-                for (File d : extraDirs) {
-                    if (!d.exists()) d.mkdirs();
-                    boolean isTvbox = d.getName().equalsIgnoreCase("TVBox");
-                    if (!pan123.isEmpty()) {
-                        String v = isTvbox ? toTvboxAccountJson(pan123) : pan123;
-                        writeUtf8Quietly(new File(d, "123_cookie.txt"), v);
-                        writeUtf8Quietly(new File(d, "cloud123.txt"), v);
-                    }
-                    if (!guangya.isEmpty()) {
-                        String v = isTvbox ? toTvboxAccountJson(guangya) : guangya;
-                        writeUtf8Quietly(new File(d, "guangya.txt"), v);
-                    }
-                    if (!ucTv.isEmpty()) {
-                        String v = isTvbox ? toTvboxAccountJson(ucTv) : ucTv;
-                        writeUtf8Quietly(new File(d, "uc_token.txt"), v);
-                    }
-                }
+            Map<String, String> resolved = new LinkedHashMap<>();
+            StringBuilder sigBuilder = new StringBuilder();
+            for (DriveSpec spec : DRIVE_SYNC_SPECS) {
+                String val = resolveSpecCredential(rawCookies, spec);
+                resolved.put(spec.id, val);
+                sigBuilder.append(spec.id).append('=').append(val).append('|');
             }
-            if (!xunlei.isEmpty()) {
-                File sd1 = android.os.Environment.getExternalStorageDirectory();
-                File fd1 = new Application().getFilesDir();
-                for (File d : new File[]{new File(sd1, "TV"), new File(sd1, "TVBox"), new File(fd1, "TVBox"), new File(fd1, "TV")}) {
-                    if (!d.exists()) d.mkdirs();
-                    writeUtf8Quietly(new File(d, "xunlei_cookie.txt"), d.getName().equalsIgnoreCase("TVBox") ? toTvboxAccountJson(xunlei) : xunlei);
-                }
-            }
+            lastQuarkCookie = resolved.getOrDefault("quark", "");
+            lastUcCookie = resolved.getOrDefault("uc", "");
 
-            String sig = quark + "|" + uc + "|" + baidu + "|" + pan115 + "|" + aliyun + "|" + bili + "|" + xunlei + "|" + pan123 + "|" + guangya + "|" + ucTv;
+            String sig = sigBuilder.toString();
             if (sig.equals(lastSyncedCookieSignature)) {
                 return;
             }
@@ -369,101 +470,110 @@ public class BridgeServer {
             Application app = new Application();
             File sdcard = android.os.Environment.getExternalStorageDirectory();
             File filesDir = app.getFilesDir();
+            File extDir = app.getExternalFilesDir(null);
             File tvDir = new File(sdcard, "TV");
             File filesTvDir = new File(filesDir, "TV");
+            File extTvDir = extDir != null ? new File(extDir, "TV") : null;
             File tvfanDir = new File(sdcard, "tvfan");
+            File filesTvfanDir = new File(filesDir, "tvfan");
             File tvboxDir = new File(sdcard, "TVBox");
             File filesTvboxDir = new File(filesDir, "TVBox");
-            File[] dirs = {sdcard, tvDir, filesTvDir, tvfanDir, tvboxDir, filesTvboxDir};
-            for (File d : dirs) {
-                if (!d.exists()) d.mkdirs();
+            File sdCookieDir = new File(sdcard, "cookie");
+            File filesCookieDir = new File(filesDir, "cookie");
+
+            List<File> plainDirs = new ArrayList<>();
+            Collections.addAll(plainDirs, sdcard, tvDir, tvfanDir, sdCookieDir, filesDir, filesTvDir, filesTvfanDir, filesCookieDir);
+            if (extDir != null) plainDirs.add(extDir);
+            if (extTvDir != null) plainDirs.add(extTvDir);
+            File[] tvboxDirs = {tvboxDir, filesTvboxDir};
+
+            for (File d : plainDirs) {
+                if (d != null && !d.exists()) d.mkdirs();
+            }
+            for (File d : tvboxDirs) {
+                if (d != null && !d.exists()) d.mkdirs();
             }
 
-            // 1) Wex / 王二小 / 饭太硬 文件通道 (裸 cookie)
-            if (!quark.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
-                    writeUtf8Quietly(new File(d, ".quarkcookie"), quark);
-                    writeUtf8Quietly(new File(d, "quark_cookie.txt"), quark);
-                }
-                String qJson = toTvboxAccountJson(quark);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "quark_cookie.txt"), qJson);
-                    writeUtf8Quietly(new File(d, ".quarkcookie"), quark);
-                }
-            }
-            if (!uc.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
-                    writeUtf8Quietly(new File(d, ".ucpancookie"), uc);
-                    writeUtf8Quietly(new File(d, "uc_cookie.txt"), uc);
-                }
-                String uJson = toTvboxAccountJson(uc);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "uc_cookie.txt"), uJson);
-                    writeUtf8Quietly(new File(d, ".ucpancookie"), uc);
-                }
-            }
-            if (!baidu.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
-                    writeUtf8Quietly(new File(d, ".baiducookie"), baidu);
-                    writeUtf8Quietly(new File(d, "baidu_cookie.txt"), baidu);
-                    writeUtf8Quietly(new File(d, "baidu.txt"), baidu);
-                }
-                String bJson = toTvboxAccountJson(baidu);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "baidu.txt"), bJson);
-                    writeUtf8Quietly(new File(d, "baidu_cookie.txt"), bJson);
-                    writeUtf8Quietly(new File(d, ".baiducookie"), baidu);
-                }
-            }
-            if (!pan115.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir}) {
-                    writeUtf8Quietly(new File(d, ".115cookie"), pan115);
-                    writeUtf8Quietly(new File(d, "115_cookie.txt"), pan115);
-                    writeUtf8Quietly(new File(d, "115.txt"), pan115);
-                }
-                String p115Json = toTvboxAccountJson(pan115);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "115.txt"), p115Json);
-                    writeUtf8Quietly(new File(d, "115_cookie.txt"), p115Json);
-                    writeUtf8Quietly(new File(d, ".115cookie"), pan115);
-                }
-            }
-            if (!aliyun.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir, tvfanDir, sdcard}) {
-                    writeUtf8Quietly(new File(d, "ali_token.txt"), aliyun);
-                    writeUtf8Quietly(new File(d, ".alitoken"), aliyun);
-                }
-                String aJson = toTvboxAccountJson(aliyun);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "aliyun.txt"), aJson);
-                    writeUtf8Quietly(new File(d, "ali_token.txt"), aJson);
-                    writeUtf8Quietly(new File(d, ".alitoken"), aliyun);
-                }
-            }
-            if (!bili.isEmpty()) {
-                for (File d : new File[]{tvDir, tvfanDir}) {
-                    writeUtf8Quietly(new File(d, "bili_cookie.txt"), bili);
-                }
-                String biJson = toTvboxAccountJson(bili);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "bili_cookie.txt"), biJson);
-                }
-            }
-            if (!xunlei.isEmpty()) {
-                for (File d : new File[]{tvDir, filesTvDir}) {
-                    writeUtf8Quietly(new File(d, ".xunleicookie"), xunlei);
-                    writeUtf8Quietly(new File(d, "xunlei_token.txt"), xunlei);
-                    writeUtf8Quietly(new File(d, "xunlei.txt"), xunlei);
-                }
-                String xlJson = toTvboxAccountJson(xunlei);
-                for (File d : new File[]{tvboxDir, filesTvboxDir}) {
-                    writeUtf8Quietly(new File(d, "xunlei.txt"), xlJson);
-                    writeUtf8Quietly(new File(d, "xunlei_token.txt"), xlJson);
-                    writeUtf8Quietly(new File(d, ".xunleicookie"), xunlei);
+            // 1) 全 11 网盘凭证文件通道（裸值 + TVBox JSON 包装）
+            for (DriveSpec spec : DRIVE_SYNC_SPECS) {
+                String val = resolved.getOrDefault(spec.id, "");
+                if (!val.isEmpty()) {
+                    for (File d : plainDirs) {
+                        for (String fileName : spec.files) {
+                            writeUtf8Quietly(new File(d, fileName), val);
+                        }
+                    }
+                    String tvboxJson = toTvboxAccountJson(val);
+                    for (File d : tvboxDirs) {
+                        for (String fileName : spec.files) {
+                            String payload = fileName.startsWith(".") ? val : tvboxJson;
+                            writeUtf8Quietly(new File(d, fileName), payload);
+                        }
+                    }
+                } else {
+                    for (File d : plainDirs) {
+                        for (String fileName : spec.files) {
+                            deleteQuietly(new File(d, fileName));
+                        }
+                    }
+                    for (File d : tvboxDirs) {
+                        for (String fileName : spec.files) {
+                            deleteQuietly(new File(d, fileName));
+                        }
+                    }
                 }
             }
 
-            // 2) Fty Cloud-drive.txt JSON 通道 (quarkCookie / ucCookie / baiduCookie / aliToken / 115Cookie)
+            // 2) tokenm.json 通道（对齐安卓端多目录合并）
+            File[] tokenmFiles = {
+                    new File(sdcard, "tokenm.json"),
+                    new File(tvDir, "tokenm.json"),
+                    new File(tvboxDir, "tokenm.json"),
+                    new File(filesDir, "tokenm.json"),
+                    new File(filesTvDir, "tokenm.json"),
+                    new File(filesTvboxDir, "tokenm.json"),
+                    extDir != null ? new File(extDir, "tokenm.json") : null,
+                    extTvDir != null ? new File(extTvDir, "tokenm.json") : null
+            };
+            for (File tf : tokenmFiles) {
+                if (tf == null) continue;
+                JsonObject tokenm = null;
+                if (tf.exists() && tf.isFile()) {
+                    try {
+                        tokenm = tryParseJsonObject(java.nio.file.Files.readString(tf.toPath(), StandardCharsets.UTF_8));
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (tokenm == null) tokenm = new JsonObject();
+                boolean hasAny = false;
+                for (DriveSpec spec : DRIVE_SYNC_SPECS) {
+                    String val = resolved.getOrDefault(spec.id, "");
+                    if (!val.isEmpty()) {
+                        hasAny = true;
+                        for (String key : spec.tokenmKeys) {
+                            tokenm.addProperty(key, val);
+                        }
+                    } else {
+                        for (String key : spec.tokenmKeys) {
+                            tokenm.remove(key);
+                        }
+                    }
+                }
+                if (hasAny || tf.exists()) {
+                    writeUtf8Quietly(tf, tokenm.toString());
+                }
+            }
+
+            // 3) Fty / PG Cloud-drive.txt JSON 通道
+            String quark = resolved.getOrDefault("quark", "");
+            String uc = resolved.getOrDefault("uc", "");
+            String baidu = resolved.getOrDefault("baidu", "");
+            String aliyun = resolved.getOrDefault("aliyun", "");
+            String pan115 = resolved.getOrDefault("115", "");
+            String xunlei = resolved.getOrDefault("xunlei", "");
+            String pan123 = resolved.getOrDefault("123pan", "");
+            String guangya = resolved.getOrDefault("guangya", "");
+            String ucTv = resolved.getOrDefault("uc_tv", "");
             JsonObject cloudJson = new JsonObject();
             if (!quark.isEmpty()) {
                 cloudJson.addProperty("quarkCookie", quark);
@@ -472,6 +582,10 @@ public class BridgeServer {
             if (!uc.isEmpty()) {
                 cloudJson.addProperty("ucCookie", uc);
                 cloudJson.addProperty("uc_cookie", uc);
+            }
+            if (!ucTv.isEmpty()) {
+                cloudJson.addProperty("ucToken", ucTv);
+                cloudJson.addProperty("uc_token", ucTv);
             }
             if (!baidu.isEmpty()) {
                 cloudJson.addProperty("baiduCookie", baidu);
@@ -485,45 +599,56 @@ public class BridgeServer {
                 cloudJson.addProperty("115Cookie", pan115);
                 cloudJson.addProperty("pan115Cookie", pan115);
             }
+            if (!pan123.isEmpty()) {
+                cloudJson.addProperty("pan123Cookie", pan123);
+                cloudJson.addProperty("123_cookie", pan123);
+            }
+            if (!guangya.isEmpty()) {
+                cloudJson.addProperty("guangyaCookie", guangya);
+                cloudJson.addProperty("guangya_cookie", guangya);
+            }
+            if (!xunlei.isEmpty()) {
+                cloudJson.addProperty("xunleiCookie", xunlei);
+                cloudJson.addProperty("xunlei_cookie", xunlei);
+            }
             String cloudStr = cloudJson.toString();
             writeUtf8Quietly(new File(tvfanDir, "Cloud-drive.txt"), cloudStr);
             writeUtf8Quietly(new File(tvDir, "Cloud-drive.txt"), cloudStr);
-            writeUtf8Quietly(new File(filesDir, "tvfan/Cloud-drive.txt"), cloudStr);
+            writeUtf8Quietly(new File(filesTvfanDir, "Cloud-drive.txt"), cloudStr);
 
-            // 3) SharedPreferences 通道 (默认表 + NewWexFnw_preferences)
+            // 4) 3 套 SharedPreferences 通道（默认偏好 + NewWexFnw_preferences + tvbox_cookie）
             android.content.SharedPreferences.Editor defEd =
                     android.preference.PreferenceManager.getDefaultSharedPreferences(app).edit();
             android.content.SharedPreferences.Editor wexEd =
                     app.getSharedPreferences("NewWexFnw_preferences", 0).edit();
-            if (!quark.isEmpty()) {
-                defEd.putString("quark_cookie", quark);
-                defEd.putString("Wex_quark_cookie", quark);
-                wexEd.putString("Wex_quark_cookie", quark);
-            }
-            if (!uc.isEmpty()) {
-                defEd.putString("uc_cookie", uc);
-                defEd.putString("Wex_ucpan_cookie", uc);
-                wexEd.putString("Wex_ucpan_cookie", uc);
-            }
-            if (!baidu.isEmpty()) {
-                defEd.putString("baidu_cookie", baidu);
-                defEd.putString("Wex_baidu_cookie", baidu);
-                wexEd.putString("Wex_baidu_cookie", baidu);
-            }
-            if (!pan115.isEmpty()) {
-                defEd.putString("115_cookie", pan115);
-                defEd.putString("Wex_pan115_cookie", pan115);
-                wexEd.putString("Wex_pan115_cookie", pan115);
-                wexEd.putString("Wex_115_cookie", pan115);
-            }
-            if (!aliyun.isEmpty()) {
-                defEd.putString("ali_token", aliyun);
-            }
-            if (!bili.isEmpty()) {
-                defEd.putString("bili_cookie", bili);
+            android.content.SharedPreferences.Editor tvbEd =
+                    app.getSharedPreferences("tvbox_cookie", 0).edit();
+            for (DriveSpec spec : DRIVE_SYNC_SPECS) {
+                String val = resolved.getOrDefault(spec.id, "");
+                for (String key : spec.prefKeys) {
+                    if (!val.isEmpty()) {
+                        defEd.putString(key, val);
+                        wexEd.putString(key, val);
+                        tvbEd.putString(key, val);
+                    } else {
+                        defEd.remove(key);
+                        wexEd.remove(key);
+                        tvbEd.remove(key);
+                    }
+                }
             }
             defEd.apply();
             wexEd.apply();
+            tvbEd.apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void deleteQuietly(File file) {
+        try {
+            if (file != null && file.exists() && file.isFile()) {
+                file.delete();
+            }
         } catch (Throwable ignored) {
         }
     }
