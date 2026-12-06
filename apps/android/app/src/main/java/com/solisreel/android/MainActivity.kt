@@ -2123,7 +2123,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-       Text("当前版本：SolisReel 曜影 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+       Text("当前版本：SolisReel 曜影 v${remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志")
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tabTitles.indices.forEach { idx ->
@@ -3027,7 +3027,8 @@ fun Media3PlayerOverlay(
                     else -> session.directUrl
                 }
             }.getOrDefault(session.directUrl)
-        } var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
+        } 
+        var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
         if (headerMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             headerMap["User-Agent"] = "okhttp/3.15"
         }
