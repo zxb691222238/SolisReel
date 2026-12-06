@@ -183,7 +183,7 @@ private val cmsResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
 private val vodDetailCache = ConcurrentHashMap<String, Pair<Long, VodDetail>>()
 private fun getCachedVodDetail(key: String): VodDetail? { val e = vodDetailCache[key] ?: return null; if (System.currentTimeMillis() - e.first > CMS_CACHE_TTL_MS) { vodDetailCache.remove(key); return null }; return e.second.takeIf { it.routes.isNotEmpty() } }
 private fun putCachedVodDetail(key: String, detail: VodDetail) { if (detail.routes.isEmpty()) return; if (vodDetailCache.size >= 80) { val now = System.currentTimeMillis(); vodDetailCache.entries.removeIf { now - it.value.first > CMS_CACHE_TTL_MS }; if (vodDetailCache.size >= 80) vodDetailCache.clear() }; vodDetailCache[key] = System.currentTimeMillis() to detail }
-rivate object HomeSessionCache {
+private object HomeSessionCache {
     var sourceKey: String = ""; var classes: List<VodClass> = emptyList(); var recommendedItems: List<VodItem> = emptyList(); var currentItems: List<VodItem> = emptyList(); var selectedTypeId: String? = null
 }
 
