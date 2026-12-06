@@ -211,15 +211,12 @@ impl RawMpvInstance {
                 set_opt("interpolation", "no");
             }
 
-            // 主窗口原生子窗口嵌入（--wid），否则使用独立原生窗口兜底
+            // 主窗口原生子窗口嵌入（--wid），否则保持 force-window=no 直到真实起播再开窗
             if settings.player_window_mode != "standalone" {
                 if let Some(hwnd) = embedded_hwnd {
                     set_opt("wid", &hwnd.to_string());
-                } else {
-                    set_opt("force-window", "yes");
                 }
             } else {
-                set_opt("force-window", "yes");
                 set_opt("osc", "yes");
                 set_opt("input-default-bindings", "yes");
                 set_opt("input-vo-keyboard", "yes");
