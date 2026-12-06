@@ -108,12 +108,13 @@ class AndroidJsBridge(private val context: Context) {
             }
 
             val inlineCode = req.optString("script", req.optString("code", ""))
-            val scriptCode = if (inlineCode.isNotBlank()) {
+            val rawJs = if (inlineCode.isNotBlank()) {
                 inlineCode
             } else {
                 loadScript(siteId, api, baseUrl)
             }
-
+        val scriptCode = transformEsmToClassic(rawJs)
+        
             val wv = ensureWebView()
             val callId = UUID.randomUUID().toString()
             val future = CompletableFuture<String>()
@@ -144,6 +145,71 @@ class AndroidJsBridge(private val context: Context) {
         }
     }
 
+    private fun transformEsmToClassic(script: String): String {
+    if (script.isBlank()) return script
+    var result = script
+
+    val importNamespaceRegex = Regex("""^[ \t]*import[ \t]*\*[ \t]*as[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
+    result = importNamespaceRegex.replace(result) { match ->
+        val name = match.groupValues[1]
+        "var $name = (typeof window !== \"undefined\" ? (window[\"$name\"] || window) : {});"
+    }
+
+    val importNamedRegex = Regex("""^[ \t]*import[ \t]*\{([^}]*)\}[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
+    result = importNamedRegex.replace(result) { match ->
+        val specifiers = match.groupValues[1].split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (specifiers.isEmpty()) {
+            "// esm named import removed"
+        } else {
+            specifiers.joinToString(" ") { spec ->
+                val parts = spec.split(Regex("""\s+as\s+"""))
+                val imported = parts[0].trim()
+                val local = if (parts.size > 1) parts[1].trim() else imported
+                "var $local = (typeof window !== \"undefined\" ? window[\"$imported\"] : undefined);"
+            }
+        }
+    }
+        val importDefaultRegex = Regex("""^[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
+    result = importDefaultRegex.replace(result) { match ->
+        val name = match.groupValues[1]
+        "var $name = (typeof window !== \"undefined\" ? window[\"$name\"] : undefined);"
+    }
+
+    val importSideEffectRegex = Regex("""^[ \t]*import[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
+    result = importSideEffectRegex.replace(result, "// esm side-effect import removed")
+
+    val importRemainingRegex = Regex("""^[ \t]*import[ \t]+[^;]*?[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
+    result = importRemainingRegex.replace(result) { match ->
+        match.value.lines().joinToString("\n") { "// $it" }
+    }
+
+    val exportDefaultRegex = Regex("""^[ \t]*export[ \t]+default[ \t]+""", RegexOption.MULTILINE)
+    result = exportDefaultRegex.replace(result, "var __solisDefaultExport = ")
+
+    val exportAsyncFnRegex = Regex("""^[ \t]*export[ \t]+async[ \t]+function[ \t]+""", RegexOption.MULTILINE)
+    result = exportAsyncFnRegex.replace(result, "async function ")
+
+    val exportFnRegex = Regex("""^[ \t]*export[ \t]+function[ \t]+""", RegexOption.MULTILINE)
+    result = exportFnRegex.replace(result, "function ")
+
+    val exportVarRegex = Regex("""^[ \t]*export[ \t]+(?:const|let|var)[ \t]+""", RegexOption.MULTILINE)
+    result = exportVarRegex.replace(result, "var ")
+
+    val exportListRegex = Regex("""^[ \t]*export[ \t]*\{[^}]*\}[ \t]*;?""", RegexOption.MULTILINE)
+    result = exportListRegex.replace(result) { match ->
+        match.value.lines().joinToString("\n") { "// $it" }
+    }
+
+    val hasDefaultExport = Regex("""\b__solisDefaultExport\b""").containsMatchIn(result)
+    val hasJsEvalReturn = Regex("""\bfunction[ \t]+__jsEvalReturn\b""").containsMatchIn(result) ||
+        Regex("""\b(?:var|let|const)[ \t]+__jsEvalReturn\b""").containsMatchIn(result)
+    if (hasDefaultExport && !hasJsEvalReturn) {
+        result += "\nfunction __jsEvalReturn(){ return __solisDefaultExport; }\n"
+    }
+
+    return result
+    }
+    
     private fun loadScript(siteId: String, api: String, baseUrl: String): String {
         if (api.isBlank()) {
             throw IllegalArgumentException("Missing api script path or URL")
