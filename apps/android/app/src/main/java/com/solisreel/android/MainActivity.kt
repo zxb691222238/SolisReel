@@ -292,6 +292,7 @@ data class PlayerSession(
     val headers: Map<String, String> = emptyMap(),
     val poster: String = ""
 )
+private var solisSafeBootMode: Boolean = false
 
 class MainActivity : ComponentActivity() {
     private var spiderBridge: AndroidSpiderBridge? = null
@@ -373,7 +374,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState); val prefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); if (prefs.getBoolean("booting", false)) { solisSafeBootMode = true }; prefs.edit().putBoolean("booting", true).apply(); window.decorView.postDelayed({ prefs.edit().putBoolean("booting", false).apply() }, 4000L)
         AndroidSpiderBridge.updateCurrentActivity(this)
         requestAllFilesAccessIfNeeded(force = false)
         val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -1098,7 +1099,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
         }
     }
 
-LaunchedEffect(selectedSourceKey) {
+LaunchedEffect(selectedSourceKey) { if (solisSafeBootMode) { solisSafeBootMode = false; loading = false; homeError = "检测到上次启动闪退（可能是刚导入的线路不兼容），已进入安全模式。请点左上角『线路 ▼』切换其他线路，或前往『设置』删除异常订阅。"; return@LaunchedEffect }
 if (selectedSourceKey.isNotBlank()) {
 if (HomeSessionCache.sourceKey == selectedSourceKey && HomeSessionCache.currentItems.isNotEmpty()) return@LaunchedEffect; selectedTypeId = null; currentPage = 1; hasMore = true
 loadHome(selectedSourceKey)
@@ -1391,7 +1392,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-        } else if (vodItems.isEmpty() && homeError != null) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(homeError ?: "加载失败", color = MaterialTheme.colorScheme.error); Button(onClick = { loadHome(selectedSourceKey) }) { Text("重试") } } } } else if (vodItems.isEmpty()) {
+        } else if (vodItems.isEmpty() && homeError != null) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { val displayErr = homeError?.let { if (it.contains("JSONArray.length()") || it.contains("NullPointerException")) "该线路上游接口返回数据异常（空列表），请点击重试或切换其他线路" else it } ?: "加载失败"; Text(displayErr, color = MaterialTheme.colorScheme.error); Button(onClick = { loadHome(selectedSourceKey) }) { Text("重试") } } } } else if (vodItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("输入关键词搜索或切换点播源浏览")
             }
@@ -1412,7 +1413,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                             onNavigateToSearch(item.title)
                                             return@clickable
                                         }
-                               detailLoadJob?.cancel(); val detailCacheKey = "detail|${item.sourceKey}|${item.id}"; val cachedDetail = getCachedVodDetail(detailCacheKey); if (cachedDetail != null) { detailLoadingRoutes = false; if (onOpenDetail != null) onOpenDetail(cachedDetail) else { detailData = cachedDetail; selectedRouteIndex = 0 }; return@clickable }; if (onOpenDetail == null) { detailData = VodDetail(id = item.id, title = item.title, poster = item.poster, description = "", sourceKey = item.sourceKey, routes = emptyList()); selectedRouteIndex = 0; detailLoadingRoutes = true }; detailLoadJob =  scope.launch {
+                               val curSrcName = sources.firstOrNull { it.key == item.sourceKey }?.name ?: ""; val isConfigAction = item.id.trim().startsWith("{") || item.id.startsWith("action", ignoreCase = true) || curSrcName.contains("配置") || curSrcName.contains("设置") || curSrcName.contains("中心"); if (isConfigAction) { scope.launch { withContext(Dispatchers.IO) { runCatching { SolisNative.call("cms_detail", JSONObject().apply { put("sourceKey", item.sourceKey); put("id", item.id); put("source_id", item.sourceKey); put("vod_id", item.id) }) } } }; return@clickable }; detailLoadJob?.cancel(); val detailCacheKey = "detail|${item.sourceKey}|${item.id}"; val cachedDetail = getCachedVodDetail(detailCacheKey); if (cachedDetail != null) { detailLoadingRoutes = false; if (onOpenDetail != null) onOpenDetail(cachedDetail) else { detailData = cachedDetail; selectedRouteIndex = 0 }; return@clickable }; if (onOpenDetail == null) { detailData = VodDetail(id = item.id, title = item.title, poster = item.poster, description = "", sourceKey = item.sourceKey, routes = emptyList()); selectedRouteIndex = 0; detailLoadingRoutes = true }; detailLoadJob =  scope.launch {
                                     loading = true
                                     try {
                                         val detailCacheKey = "detail|${item.sourceKey}|${item.id}"
