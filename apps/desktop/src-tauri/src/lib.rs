@@ -2509,7 +2509,244 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
+            get_app_version, fetch_douban_meta,
         ])
         .run(tauri::generate_context!())
         .expect("运行 SolisReel Tauri 应用失败");
+}
+#[tauri::command]
+fn get_app_version() -> String { format!("v{}", env!("CARGO_PKG_VERSION")) }
+fn clean_douban_title(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    for (open, close) in [('(', ')'), ('（', '）'), ('[', ']'), ('【', '】')] {
+        while let Some(start) = s.find(open) {
+            if let Some(rel_end) = s[start + open.len_utf8()..].find(close) {
+                let end = start + open.len_utf8() + rel_end + close.len_utf8();
+                s.replace_range(start..end, " ");
+            } else {
+                break;
+            }
+        }
+    }
+    let cleaned: String = s
+        .split_whitespace()
+        .take_while(|tok| {
+            let lower = tok.to_ascii_lowercase();
+            let is_season = (lower.starts_with('s')
+                && lower.len() >= 2
+                && lower[1..].chars().all(|c| c.is_ascii_digit() || c == 'e'))
+                || (tok.starts_with('第') && (tok.ends_with('季') || tok.ends_with('集')));
+            let is_tag = matches!(
+                lower.as_str(),
+                "1080p" | "720p" | "2160p" | "4k" | "bluray" | "bdrip" | "webrip" | "web-dl"
+                    | "hd" | "uhd" | "remux" | "x264" | "x265" | "hevc" | "aac"
+            );
+            !is_season && !is_tag
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let result = cleaned.trim().to_string();
+    if result.is_empty() {
+        raw.trim().to_string()
+    } else {
+        result
+    }
+}
+
+#[tauri::command]
+async fn fetch_douban_meta(
+    state: State<'_, AppState>,
+    title: String,
+) -> Result<serde_json::Value, String> {
+    let query = clean_douban_title(&title);
+    if query.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+
+    const DOUBAN_ORIGIN: &str = concat!("https://", "m.douban", ".com");
+    const MOBILE_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40(0x1800282a) NetType/WIFI Language/zh_CN";
+    const REFERER: &str = concat!("https://", "m.douban", ".com/");
+    let timeout = std::time::Duration::from_secs(3);
+
+    let search_url = format!("{}/rexxar/api/v2/search/weixin", DOUBAN_ORIGIN);
+    let search_resp = match state
+        .core
+        .client
+        .get(&search_url)
+        .timeout(timeout)
+        .header("User-Agent", MOBILE_UA)
+        .header("Referer", REFERER)
+        .query(&[("q", query.as_str()), ("start", "0"), ("count", "5")])
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => match r.json::<serde_json::Value>().await {
+            Ok(v) => v,
+            Err(_) => return Ok(serde_json::json!({})),
+        },
+        _ => return Ok(serde_json::json!({})),
+    };
+
+    let items = search_resp
+        .get("items")
+        .and_then(|v| v.as_array())
+        .or_else(|| {
+            search_resp
+                .get("subjects")
+                .and_then(|s| s.get("items"))
+                .and_then(|v| v.as_array())
+        });
+
+    let first_item = match items.and_then(|arr| {
+        arr.iter().find(|item| {
+            let t = item.get("target_type").and_then(|v| v.as_str()).unwrap_or("");
+            t == "movie" || t == "tv" || t.is_empty()
+        })
+    }) {
+        Some(item) => item,
+        None => return Ok(serde_json::json!({})),
+    };
+
+    let target_type = match first_item.get("target_type").and_then(|v| v.as_str()) {
+        Some("tv") => "tv",
+        _ => "movie",
+    };
+
+    let id_str = first_item
+        .get("target")
+        .and_then(|t| t.get("id"))
+        .or_else(|| first_item.get("target_id"))
+        .or_else(|| first_item.get("id"))
+        .and_then(|v| {
+            v.as_str()
+                .map(|s| s.to_string())
+                .or_else(|| v.as_i64().map(|n| n.to_string()))
+        });
+
+    let id = match id_str {
+        Some(id) if !id.is_empty() => id,
+        _ => return Ok(serde_json::json!({})),
+    };
+
+    let detail_url = format!("{}/rexxar/api/v2/{}/{}", DOUBAN_ORIGIN, target_type, id);
+    let credits_url = format!(
+        "{}/rexxar/api/v2/{}/{}/credits",
+        DOUBAN_ORIGIN, target_type, id
+    );
+
+    let (detail_res, credits_res) = tokio::join!(
+        state
+            .core
+            .client
+            .get(&detail_url)
+            .timeout(timeout)
+            .header("User-Agent", MOBILE_UA)
+            .header("Referer", REFERER)
+            .send(),
+        state
+            .core
+            .client
+            .get(&credits_url)
+            .timeout(timeout)
+            .header("User-Agent", MOBILE_UA)
+            .header("Referer", REFERER)
+            .send()
+    );
+
+    let detail = match detail_res {
+        Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.unwrap_or_default(),
+        _ => return Ok(serde_json::json!({})),
+    };
+
+    let credits = match credits_res {
+        Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.unwrap_or_default(),
+        _ => serde_json::Value::Null,
+    };
+
+    let rating = detail
+        .get("rating")
+        .and_then(|r| r.get("value"))
+        .and_then(|v| v.as_f64())
+        .filter(|&v| v > 0.0);
+
+    let year = detail
+        .get("year")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let area = detail
+        .get("countries")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+        .unwrap_or_default();
+
+    let genres: Vec<String> = detail
+        .get("genres")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let summary = detail
+        .get("intro")
+        .or_else(|| detail.get("summary"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut cast = Vec::new();
+    if let Some(groups) = credits.get("credits").and_then(|v| v.as_array()) {
+        for group in groups {
+            let group_title = group.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(celebs) = group.get("celebrities").and_then(|v| v.as_array()) {
+                for c in celebs {
+                    if cast.len() >= 12 {
+                        break;
+                    }
+                    let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let role = c
+                        .get("character")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(group_title);
+                    let avatar_url = c
+                        .get("avatar")
+                        .and_then(|a| a.get("normal").or_else(|| a.get("large")))
+                        .or_else(|| c.get("cover_url"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    cast.push(serde_json::json!({
+                        "name": name,
+                        "role": role,
+                        "avatar_url": avatar_url,
+                    }));
+                }
+            }
+            if cast.len() >= 12 {
+                break;
+            }
+        }
+    }
+
+    Ok(serde_json::json!({
+        "rating": rating,
+        "year": year,
+        "area": area,
+        "genres": genres,
+        "summary": summary,
+        "cast": cast,
+    }))
 }
