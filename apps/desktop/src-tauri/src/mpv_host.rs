@@ -178,7 +178,7 @@ impl RawMpvInstance {
             set_opt("gpu-api", "d3d11");
             set_opt("vid", "auto");
             set_opt("hwdec", "auto-copy");
-            set_opt("force-window", "immediate");
+            set_opt("force-window", "no");
             set_opt("volume-max", "200");
             set_opt("volume", &format!("{:.0}", settings.default_volume.clamp(0.0, 200.0)));
             set_opt("speed", &format!("{:.2}", settings.default_speed.clamp(0.25, 4.0)));
