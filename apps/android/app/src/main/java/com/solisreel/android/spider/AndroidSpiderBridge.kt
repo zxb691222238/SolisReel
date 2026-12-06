@@ -450,7 +450,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 File(filesDir, "tokenm.json"),
                 File(File(filesDir, "TV"), "tokenm.json"),
                 extDir?.let { File(it, "tokenm.json") },
-                extDir?.let { File(it, "TV"), "tokenm.json" },
+                extDir?.let { File(File(it, "TV"), "tokenm.json") },
             )
         }
 
