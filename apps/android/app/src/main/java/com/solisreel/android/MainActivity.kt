@@ -511,6 +511,7 @@ fun SolisMainApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
        var showHomeSearchOverlay by remember { mutableStateOf(false) }
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
+    var activeDetail by remember { mutableStateOf<VodDetail?>(null) }
     var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
     val context = LocalContext.current
     val activeTheme = remember(themeName) { resolveSolisTheme(themeName) }
@@ -680,7 +681,8 @@ fun SolisMainApp(
                             onPlayVod = { session -> activePlayer = session },
                             onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
                         onOpenQuickSearch = { showHomeSearchOverlay = true },
-                            isPlayerActive = (activePlayer != null)
+                            isPlayerActive = (activePlayer != null),
+                            onOpenDetail = { detail -> activeDetail = detail }
                         )
                     }
                     1 -> SearchScreen(
@@ -688,7 +690,8 @@ fun SolisMainApp(
                             initialQuery = pendingSearchQuery,
                             onConsumeInitialQuery = { pendingSearchQuery = null },
                             onPlayVod = { session -> activePlayer = session },
-                    isPlayerActive = (activePlayer != null)
+                    isPlayerActive = (activePlayer != null),
+                            onOpenDetail = { detail -> activeDetail = detail }
                         )
                     2 -> LiveScreen(
                         onPlayChannel = { channel ->
@@ -854,6 +857,70 @@ fun SolisMainApp(
         )
     }
 
+        if (showHomeSearchOverlay) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                BackHandler(enabled = activeDetail == null && activePlayer == null) {
+                    showHomeSearchOverlay = false
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    SearchScreen(
+                        posterColumns = posterColumns,
+                        onPlayVod = { session -> activePlayer = session },
+                        isPlayerActive = (activePlayer != null),
+                        onBack = { showHomeSearchOverlay = false },
+                        initialQuery = pendingSearchQuery,
+                        onConsumeInitialQuery = { pendingSearchQuery = null },
+                        onOpenDetail = { detail -> activeDetail = detail }
+                    )
+                }
+            }
+        }
+
+        if (activePlayer == null) {
+            activeDetail?.let { detail ->
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    BackHandler { activeDetail = null }
+                    VodDetailFullScreen(
+                        detail = detail,
+                        onBack = { activeDetail = null },
+                        onPlayEpisode = { routeName, eps, idx ->
+                            val epName = eps.getOrNull(idx)?.name.orEmpty()
+                            val playTitle = if (epName.isNotBlank()) "${detail.title} - $epName" else detail.title
+                            activePlayer = PlayerSession(
+                                title = playTitle,
+                                isLive = false,
+                                sourceKey = detail.sourceKey,
+                                vodId = detail.id,
+                                routeName = routeName,
+                                episodes = eps,
+                                currentIndex = idx,
+                                directUrl = eps.getOrNull(idx)?.url.orEmpty(),
+                                poster = detail.poster
+                            )
+                        },
+                        onQuickSearch = { kw ->
+                            activeDetail = null
+                            pendingSearchQuery = kw
+                            if (!showHomeSearchOverlay) {
+                                selectedTab = 1
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
     activePlayer?.let { session ->
             Media3PlayerOverlay(
                 session = session,
@@ -871,7 +938,6 @@ fun SolisMainApp(
             )
         }
     }
-    if (showHomeSearchOverlay && activePlayer == null) { Dialog(onDismissRequest = { showHomeSearchOverlay = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) { Surface(modifier = Modifier.fillMaxSize()) { SearchScreen(posterColumns = posterColumns, onPlayVod = { session -> activePlayer = session }, isPlayerActive = (activePlayer != null), onBack = { showHomeSearchOverlay = false }, initialQuery = null, onConsumeInitialQuery = {}) } } }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
@@ -881,7 +947,8 @@ fun HomeScreen(
     onPlayVod: (PlayerSession) -> Unit,
     onNavigateToSearch: (String) -> Unit = {},
    onOpenQuickSearch: () -> Unit = {},
-    isPlayerActive: Boolean = false
+    isPlayerActive: Boolean = false,
+    onOpenDetail: ((VodDetail) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -1362,9 +1429,10 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                                 }
                                                 if (isSearchOnly) {
                                                     onNavigateToSearch(parsed.title.ifBlank { item.title })
+                                                } else if (onOpenDetail != null) {
+                                                    onOpenDetail(parsed)
                                                 } else {
                                                     detailData = parsed
-    
                                         selectedRouteIndex = 0
                                                 }
                                     } catch (e: Throwable) {
@@ -1440,11 +1508,12 @@ Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
         }
     }
 
-    if (!isPlayerActive) detailData?.let { detail ->
-   Dialog(
-            onDismissRequest = { detailData = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+    if (!isPlayerActive && onOpenDetail == null) detailData?.let { detail ->
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
         ) {
+            BackHandler { detailData = null }
             VodDetailFullScreen(
                 detail = detail,
                 onBack = { detailData = null },
@@ -2369,6 +2438,30 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
         }
            
             MobileCacheManagementCard()
+            val appVersionName = remember(context) {
+                runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull().orEmpty().ifBlank { "0.1" }
+            }
+            SolisSectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "软件版本",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "SolisReel 曜影 v$appVersionName",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             }
         }
     }

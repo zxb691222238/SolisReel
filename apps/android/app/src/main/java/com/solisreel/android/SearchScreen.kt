@@ -1,5 +1,6 @@
 package com.solisreel.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -10,8 +11,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -112,7 +111,8 @@ fun SearchScreen(
     onConsumeInitialQuery: () -> Unit,
     onPlayVod: (PlayerSession) -> Unit,
     isPlayerActive: Boolean = false,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    onOpenDetail: ((VodDetail) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -412,14 +412,19 @@ fun SearchScreen(
                                                 reportSearchError("cms_detail[${item.sourceKey}/${item.id}]: $err")
                                             }
                                         } else {
-                                            detailData = VodDetail(
-    id = item.id,
-    title = detail.title.ifBlank { item.title },
-    poster = detail.poster.ifBlank { item.poster },
-    description = detail.description,
-    sourceKey = item.sourceKey,
-    routes = detail.routes.map { VodRoute(it.name, it.episodes) }
-)
+                                            val constructedDetail = VodDetail(
+                                                id = item.id,
+                                                title = detail.title.ifBlank { item.title },
+                                                poster = detail.poster.ifBlank { item.poster },
+                                                description = detail.description,
+                                                sourceKey = item.sourceKey,
+                                                routes = detail.routes.map { VodRoute(it.name, it.episodes) }
+                                            )
+                                            if (onOpenDetail != null) {
+                                                onOpenDetail(constructedDetail)
+                                            } else {
+                                                detailData = constructedDetail
+                                            }
                                         }
                                     } catch (e: Throwable) {
                                         val msg = e.message ?: e.javaClass.simpleName
@@ -493,12 +498,13 @@ if (item.sourceName.isNotBlank()) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
     }
-    if (!isPlayerActive) {
+    if (!isPlayerActive && onOpenDetail == null) {
         detailData?.let { detail ->
-            Dialog(
-                onDismissRequest = { detailData = null },
-                properties = DialogProperties(usePlatformDefaultWidth = false)
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
             ) {
+                BackHandler { detailData = null }
                 VodDetailFullScreen(
                     detail = detail,
                     onBack = { detailData = null },

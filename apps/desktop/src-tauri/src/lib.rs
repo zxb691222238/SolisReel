@@ -2060,15 +2060,56 @@ async fn drive_qr_poll(
     Ok(res)
 }
 
+fn extra_provider_urls(provider: &str) -> Vec<tauri::Url> {
+    let raw: &[&str] = match provider {
+        "guangya" => &[
+            "https://www.guangyapan.com/",
+            "https://guangyapan.com/",
+            "https://pan.guangyapan.com/",
+            "https://api.guangyapan.com/",
+        ],
+        "123pan" | "pan123" => &[
+            "https://www.123pan.com/",
+            "https://123pan.com/",
+            "https://login.123pan.com/",
+            "https://www.123684.com/",
+            "https://www.123865.com/",
+        ],
+        "aliyun" | "ali" => &[
+            "https://www.alipan.com/",
+            "https://www.aliyundrive.com/",
+            "https://auth.alipan.com/",
+        ],
+        "quark" => &["https://pan.quark.cn/", "https://uop.quark.cn/"],
+        "uc" | "uc_tv" => &["https://drive.uc.cn/", "https://api.open.uc.cn/"],
+        "baidu" => &["https://pan.baidu.com/", "https://passport.baidu.com/"],
+        "xunlei" => &["https://pan.xunlei.com/", "https://xluser-ssl.xunlei.com/"],
+        "bilibili" | "bili" => &["https://www.bilibili.com/", "https://passport.bilibili.com/"],
+        "pan115" | "115" => &["https://115.com/", "https://passportapi.115.com/"],
+        "tianyi" | "189" => &["https://cloud.189.cn/", "https://m.cloud.189.cn/"],
+        "yidong" | "139" => &["https://yun.139.com/", "https://caiyun.139.com/"],
+        _ => &[],
+    };
+    raw.iter()
+        .filter_map(|s| tauri::Url::parse(s).ok())
+        .collect()
+}
+
 fn collect_window_cookies(
     win: &tauri::WebviewWindow,
     primary_url: &tauri::Url,
+    provider: &str,
 ) -> std::collections::BTreeMap<String, String> {
     let mut map = std::collections::BTreeMap::new();
     let mut urls = vec![primary_url.clone()];
     if let Ok(cur) = win.url() {
-        if cur != *primary_url {
+        if !urls.iter().any(|u| u == &cur) {
             urls.push(cur);
+        }
+    }
+    for u in extra_provider_urls(provider) {
+        if !urls.iter().any(|existing| existing == &u) {
+            urls.push(u);
         }
     }
     for u in urls {
@@ -2084,6 +2125,75 @@ fn collect_window_cookies(
     }
     map
 }
+
+fn decode_uri_component_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const DRIVE_STORAGE_PROBE_JS: &str = r#"(function(){
+  try {
+    var exactKeys = ['authorToken','refresh_token','access_token','credentials','Authorization','authorization','authToken','auth_token','pan_token','token','userToken','jwt','userInfo','user_info'];
+    var ignoreRe = /^(theme|lang|locale|device|uuid|client|hm_|_ga|sensors|um_|debug|last_|history)/i;
+    function pickVal(raw) {
+      if (!raw || typeof raw !== 'string') return '';
+      var s = raw.trim();
+      if (!s || s === 'null' || s === 'undefined' || s === '{}' || s === '[]') return '';
+      if (s.charAt(0) === '{') {
+        try {
+          var obj = JSON.parse(s);
+          var nested = ['authorToken','refresh_token','access_token','token','accessToken','refreshToken','jwt','Authorization'];
+          for (var i = 0; i < nested.length; i++) {
+            var v = obj[nested[i]] || (obj.data && obj.data[nested[i]]) || (obj.user && obj.user[nested[i]]);
+            if (typeof v === 'string' && v.trim().length >= 16) return v.trim();
+          }
+        } catch (e) {}
+      }
+      return s.length >= 16 ? s : '';
+    }
+    var stores = [window.localStorage, window.sessionStorage];
+    var found = '';
+    for (var si = 0; si < stores.length && !found; si++) {
+      var st = stores[si];
+      if (!st) continue;
+      for (var i = 0; i < exactKeys.length && !found; i++) {
+        try {
+          var v = pickVal(st.getItem(exactKeys[i]));
+          if (v) found = v;
+        } catch (e) {}
+      }
+      if (!found) {
+        for (var j = 0; j < st.length && !found; j++) {
+          var k = st.key(j) || '';
+          if (ignoreRe.test(k)) continue;
+          if (/token|auth|jwt|credential|session/i.test(k)) {
+            var pv = pickVal(st.getItem(k));
+            if (pv) found = pv;
+          }
+        }
+      }
+    }
+    if (found) {
+      document.cookie = '__solis_ls_token=' + encodeURIComponent(found) + '; path=/; max-age=30';
+    }
+  } catch (e) {}
+})();"#;
 
 #[tauri::command]
 async fn open_drive_login_window(
@@ -2113,8 +2223,9 @@ async fn open_drive_login_window(
         .logs
         .push("INFO", "drive", format!("opened login window for {}", key));
 
-    let baseline_keys: std::collections::HashSet<String> = collect_window_cookies(&win, &parsed)
+    let baseline_keys: std::collections::HashSet<String> = collect_window_cookies(&win, &parsed, &key)
         .keys()
+        .filter(|k| k.as_str() != "__solis_ls_token")
         .cloned()
         .collect();
     let app_handle = app.clone();
@@ -2129,8 +2240,15 @@ async fn open_drive_login_window(
             let Some(w) = app_handle.get_webview_window(&label_bg) else {
                 break;
             };
-            let jar = collect_window_cookies(&w, &url_bg);
-            let logged_in = if !required.is_empty() {
+            let _ = w.eval(DRIVE_STORAGE_PROBE_JS);
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            let mut jar = collect_window_cookies(&w, &url_bg, &key_bg);
+            let ls_token = jar
+                .remove("__solis_ls_token")
+                .map(|raw| decode_uri_component_lossy(&raw).trim().to_string())
+                .filter(|s| s.len() >= 16);
+
+            let cookie_logged_in = if !required.is_empty() {
                 required.iter().all(|k| jar.contains_key(*k))
             } else {
                 jar.iter().any(|(k, v)| {
@@ -2143,27 +2261,51 @@ async fn open_drive_login_window(
                         || lk.contains("sid")
                         || lk.contains("uid")
                         || lk.contains("auth")
+                        || lk.contains("jwt")
+                        || lk.contains("user")
+                        || lk.contains("login")
+                        || lk.contains("access")
+                        || lk.contains("refresh")
+                        || lk.contains("skey")
                 })
             };
-            if logged_in {
+
+            let prefer_storage = matches!(
+                key_bg.as_str(),
+                "123pan" | "pan123" | "guangya" | "aliyun" | "ali" | "xunlei"
+            );
+            let has_token_credential = ls_token.is_some() && (prefer_storage || required.is_empty());
+
+            if cookie_logged_in || has_token_credential {
                 let cookie_str = jar
                     .iter()
                     .map(|(k, v)| format!("{k}={v}"))
                     .collect::<Vec<_>>()
                     .join("; ");
-                if persist_drive_cookie(&core, &key_bg, &cookie_str).await.is_ok() {
+                let credential = if let Some(tok) = ls_token.as_deref() {
+                    if cookie_logged_in && !cookie_str.is_empty() && !matches!(key_bg.as_str(), "123pan" | "pan123" | "aliyun" | "ali") {
+                        cookie_str
+                    } else {
+                        tok.to_string()
+                    }
+                } else {
+                    cookie_str
+                };
+                if !credential.trim().is_empty()
+                    && persist_drive_cookie(&core, &key_bg, &credential).await.is_ok()
+                {
                     let _ = app_handle.emit(
                         "drive-cookie-updated",
                         serde_json::json!({ "provider": key_bg }),
                     );
                     let _ = w.close();
+                    break;
                 }
-                break;
             }
         }
     });
 
-    Ok(format!("已打开 {} 登录窗口，登录成功后将自动保存 Cookie", key.to_uppercase()))
+    Ok(format!("已打开 {} 登录窗口，登录成功后将自动保存凭证", key.to_uppercase()))
 } 
 #[tauri::command]
 async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, String> {
