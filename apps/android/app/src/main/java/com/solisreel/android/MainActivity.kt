@@ -180,7 +180,10 @@ import kotlin.math.roundToInt
 
 private const val CMS_CACHE_TTL_MS = 180_000L
 private val cmsResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
-private object HomeSessionCache {
+private val vodDetailCache = ConcurrentHashMap<String, Pair<Long, VodDetail>>()
+private fun getCachedVodDetail(key: String): VodDetail? { val e = vodDetailCache[key] ?: return null; if (System.currentTimeMillis() - e.first > CMS_CACHE_TTL_MS) { vodDetailCache.remove(key); return null }; return e.second.takeIf { it.routes.isNotEmpty() } }
+private fun putCachedVodDetail(key: String, detail: VodDetail) { if (detail.routes.isEmpty()) return; if (vodDetailCache.size >= 80) { val now = System.currentTimeMillis(); vodDetailCache.entries.removeIf { now - it.value.first > CMS_CACHE_TTL_MS }; if (vodDetailCache.size >= 80) vodDetailCache.clear() }; vodDetailCache[key] = System.currentTimeMillis() to detail }
+rivate object HomeSessionCache {
     var sourceKey: String = ""; var classes: List<VodClass> = emptyList(); var recommendedItems: List<VodItem> = emptyList(); var currentItems: List<VodItem> = emptyList(); var selectedTypeId: String? = null
 }
 
@@ -968,6 +971,8 @@ fun HomeScreen(
     var categoryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selectedTypeId by remember { mutableStateOf(if (hasHomeSessionCache) HomeSessionCache.selectedTypeId else null) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
+    var detailLoadingRoutes by remember { mutableStateOf(false) }
+    var detailLoadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selectedRouteIndex by remember { mutableIntStateOf(0) }
     var currentPage by remember { mutableStateOf(1) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -1407,11 +1412,11 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                             onNavigateToSearch(item.title)
                                             return@clickable
                                         }
-                                scope.launch {
+                               detailLoadJob?.cancel(); val detailCacheKey = "detail|${item.sourceKey}|${item.id}"; val cachedDetail = getCachedVodDetail(detailCacheKey); if (cachedDetail != null) { detailLoadingRoutes = false; if (onOpenDetail != null) onOpenDetail(cachedDetail) else { detailData = cachedDetail; selectedRouteIndex = 0 }; return@clickable }; if (onOpenDetail == null) { detailData = VodDetail(id = item.id, title = item.title, poster = item.poster, description = "", sourceKey = item.sourceKey, routes = emptyList()); selectedRouteIndex = 0; detailLoadingRoutes = true }; detailLoadJob =  scope.launch {
                                     loading = true
                                     try {
                                         val detailCacheKey = "detail|${item.sourceKey}|${item.id}"
-                                val res = getCachedCmsJson(detailCacheKey) ?: withContext(Dispatchers.IO) {
+                                val res = withContext(Dispatchers.IO) {
                                     SolisNative.call(
                                         "cms_detail",
                                         JSONObject().apply {
@@ -1421,22 +1426,22 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                             put("vod_id", item.id)
                                         }
                                     )
-                                }.also { raw -> putCachedCmsJson(detailCacheKey, (raw as? String) ?: raw?.toString() ?: "") }
+                                }
                                         val parsed = parseVodDetail(res, item)
                                                 val isSearchOnly = parsed.routes.isEmpty() || parsed.routes.all { r ->
                                                     r.name.contains("搜索") || r.name.equals("msearch", ignoreCase = true) ||
                                                         r.episodes.all { ep -> ep.url.isBlank() || ep.url.startsWith("msearch:", ignoreCase = true) || ep.url == parsed.title }
                                                 }
                                                 if (isSearchOnly) {
-                                                    onNavigateToSearch(parsed.title.ifBlank { item.title })
+                                                    detailLoadingRoutes = false; detailData = null; onNavigateToSearch(parsed.title.ifBlank { item.title })
                                                 } else if (onOpenDetail != null) {
-                                                    onOpenDetail(parsed)
+                                                    if (parsed.routes.isNotEmpty()) putCachedVodDetail(detailCacheKey, parsed); detailLoadingRoutes = false; onOpenDetail(parsed)
                                                 } else {
-                                                    detailData = parsed
+                                                    if (parsed.routes.isNotEmpty()) putCachedVodDetail(detailCacheKey, parsed); detailLoadingRoutes = false; detailData = parsed
                                         selectedRouteIndex = 0
                                                 }
                                     } catch (e: Throwable) {
-                                        Toast.makeText(context, "获取详情失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        if (e is kotlinx.coroutines.CancellationException) throw e; detailLoadingRoutes = false; Toast.makeText(context, "获取详情失败: ${e.message}", Toast.LENGTH_SHORT).show()
                                     } finally {
                                         loading = false
                                     }
@@ -1509,14 +1514,14 @@ Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
     }
 
     if (!isPlayerActive && onOpenDetail == null) detailData?.let { detail ->
-        Surface(
+        androidx.compose.runtime.key(androidx.compose.ui.platform.LocalConfiguration.current.orientation) { Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            BackHandler { detailData = null }
+            BackHandler { detailLoadJob?.cancel(); detailLoadingRoutes = false; detailData = null }
             VodDetailFullScreen(
-                detail = detail,
-                onBack = { detailData = null },
+                detail = detail, isLoadingRoutes = detailLoadingRoutes,
+                onBack = { detailLoadJob?.cancel(); detailLoadingRoutes = false; detailData = null },
                 onPlayEpisode = { routeName, eps, idx ->
                     onPlayVod(
                         PlayerSession(
@@ -1537,7 +1542,7 @@ Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
                     onNavigateToSearch(kw)
                 }
             )
-        }
+        } }
         /*     AlertDialog(
             onDismissRequest = { detailData = null },
             title = { Text(detail.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -2118,6 +2123,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+       Text("当前版本：SolisReel 曜影 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志")
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tabTitles.indices.forEach { idx ->
@@ -2991,7 +2997,7 @@ fun Media3PlayerOverlay(
     LaunchedEffect(session.directUrl, session.currentIndex, session.isLive, reloadNonce) {
         resolving = true
         val headerMap = session.headers.toMutableMap()
-        val finalUrl = if (session.isLive) {
+        var finalUrl = if (session.isLive) {
             session.directUrl
         } else {
             runCatching {
@@ -3021,7 +3027,7 @@ fun Media3PlayerOverlay(
                     else -> session.directUrl
                 }
             }.getOrDefault(session.directUrl)
-        }
+        } var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
         if (headerMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             headerMap["User-Agent"] = "okhttp/3.15"
         }
@@ -3051,7 +3057,7 @@ fun Media3PlayerOverlay(
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             exoPlayer.play()
-            exoPlayer.setPlaybackSpeed(speed)
+            exoPlayer.setPlaybackSpeed(speed); val fallbackUrl = proxyDirectUrl; if (!fallbackUrl.isNullOrBlank()) { launch { kotlinx.coroutines.delay(8000L); if ((exoPlayer.currentPosition <= 0L && !exoPlayer.isPlaying) || playErrorMsg != null) { playErrorMsg = null; isBuffering = true; proxyDirectHeaders.forEach { (k, v) -> headerMap[k] = v }; resolvedUrl = fallbackUrl; resolvedHeaders = headerMap.toMap(); val directDsFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headerMap); val directExtractors = androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true); val directLower = fallbackUrl.substringBefore('?').substringBefore('#').lowercase(); val directMediaSource = (if (directLower.endsWith(".m3u8") || directLower.endsWith(".mpd")) DefaultMediaSourceFactory(directDsFactory, directExtractors) else ProgressiveMediaSource.Factory(directDsFactory, directExtractors)).createMediaSource(MediaItem.fromUri(fallbackUrl)); exoPlayer.setMediaSource(directMediaSource); exoPlayer.prepare(); exoPlayer.playWhenReady = true; exoPlayer.play(); exoPlayer.setPlaybackSpeed(speed); Toast.makeText(context, "本地代理较慢，已自动切换直连加速", Toast.LENGTH_SHORT).show() } } }
         }
     }
 
