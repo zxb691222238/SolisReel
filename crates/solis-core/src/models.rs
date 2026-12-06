@@ -81,6 +81,8 @@ pub struct VodItem {
     pub source_id: String,
     pub source_name: String,
     #[serde(default)]
+    pub action: String,
+    #[serde(default)]
     pub latency_ms: u64,
 }
 

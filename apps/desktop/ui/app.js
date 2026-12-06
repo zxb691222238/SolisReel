@@ -1060,9 +1060,24 @@ function renderPosterGrid(container, items, emptyText) {
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
       </div>
     `;
-    card.addEventListener('click', () => {
+    card.addEventListener('click', async () => {
       const vid = String(item.vod_id || '').trim();
       const vname = String(item.vod_name || '').trim();
+      const act = String(item.action || '').trim();
+      if (act) {
+        try {
+          const res = await invoke('cms_spider_action', { sourceId: item.source_id, action: act });
+          const msg = String(res?.toast || res?.result || '').trim();
+          if (msg) {
+            showToast(`${vname || '操作'}：${msg}`, 3600);
+          } else {
+            showToast(`已触发「${vname || act}」（若需弹窗扫码/输 Cookie，请前往「设置 → 网盘与工具」登录即可自动同步）`, 4200);
+          }
+        } catch (err) {
+          showToast(`执行「${vname || act}」失败: ${err}`, 4000);
+        }
+        return;
+      }
       if (/^msearch:/i.test(vid) || vid === 'no_data') {
         if (vname) {
           const input = $('home-search-input');

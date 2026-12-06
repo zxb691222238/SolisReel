@@ -10,6 +10,7 @@ public class View {
     }
 
     public Context getContext() { return context; }
+    public ViewParent getParent() { return null; }
     public void setVisibility(int visibility) {}
     public void setOnClickListener(OnClickListener l) {}
     public void setOnLongClickListener(OnLongClickListener l) {}

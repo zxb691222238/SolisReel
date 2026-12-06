@@ -1158,6 +1158,7 @@ fn parse_vod_list(val: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodI
                 vod_area: value_to_string(item.get("vod_area")),
                 source_id: source.id.clone(),
                 source_name: source.name.clone(),
+                action: value_to_string(item.get("action")),
                 latency_ms,
             })
         })
@@ -1208,6 +1209,7 @@ pub fn parse_xml_vod_list(xml: &str, source: &SourceSite, latency_ms: u64) -> Ve
                 vod_area: extract_xml_tag(block, "area"),
                 source_id: source.id.clone(),
                 source_name: source.name.clone(),
+                action: String::new(),
                 latency_ms,
             });
         }

@@ -72,6 +72,10 @@ public abstract class Spider {
         return null;
     }
 
+    public String action(String action) throws Exception {
+        return "";
+    }
+
     public String getProxyUrl() {
         return "";
     }

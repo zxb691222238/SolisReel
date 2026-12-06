@@ -53,6 +53,12 @@ public class Context {
     }
 
     public Object getSystemService(String name) {
+        if ("wifi".equals(name)) {
+            return new android.net.wifi.WifiManager();
+        }
+        if ("clipboard".equals(name)) {
+            return new ClipboardManager();
+        }
         return null;
     }
 

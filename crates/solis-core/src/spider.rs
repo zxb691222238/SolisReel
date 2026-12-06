@@ -374,6 +374,18 @@ impl SpiderRuntimeManager {
         Ok(self.fetch_home_feed(source, page).await?.list)
     }
 
+    pub async fn run_action(&self, source: &SourceSite, action_payload: &str) -> Result<Value> {
+        let (body, _) = self
+            .invoke(
+                source,
+                "action",
+                json!({ "action": action_payload }),
+                Some(Duration::from_secs(12)),
+            )
+            .await?;
+        Ok(body)
+    }
+
     pub async fn fetch_category(&self, source: &SourceSite, type_id: &str, page: u32) -> Result<Vec<VodItem>> {
         self.fetch_category_with_filters(source, type_id, page, None).await
     }
@@ -799,6 +811,7 @@ fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<
                 vod_area: get_str(item, &["vod_area", "area"]).unwrap_or_default(),
                 source_id: source.id.clone(),
                 source_name: source.name.clone(),
+                action: get_str(item, &["action"]).unwrap_or_default(),
                 latency_ms,
             })
         })

@@ -1103,6 +1103,26 @@ public class BridgeServer {
                 String afterQuark = maybeFallbackQuarkDirectPlay(rawPlay, flag, id);
                 return unwrapDeadLocalProxyPlay(afterQuark);
             }
+            case "action": {
+                String act = asString(params.get("action"));
+                android.widget.Toast.beginCapture();
+                String actRes = "";
+                try {
+                    actRes = spider.action(act);
+                } finally {
+                    // Always drain captured toasts after spider action completes
+                }
+                String toasts = android.widget.Toast.drainCapturedToasts();
+                if (toasts.isEmpty()) {
+                    try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+                    toasts = android.widget.Toast.drainCapturedToasts();
+                }
+                JsonObject out = new JsonObject();
+                out.addProperty("ok", true);
+                out.addProperty("result", actRes == null ? "" : actRes);
+                out.addProperty("toast", toasts);
+                return out.toString();
+            }
             default:
                 throw new IllegalArgumentException("Unsupported action: " + action);
         }
