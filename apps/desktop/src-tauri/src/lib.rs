@@ -1732,10 +1732,257 @@ async fn import_backup_json(state: State<'_, AppState>, raw: String) -> Result<S
         .await
         .map_err(|e| e.to_string())?;
     let settings = state.core.store.get_settings().await;
+let mut synced_cookies = settings.drive_cookies.clone();
+if !settings.quark_cookie.trim().is_empty() && !synced_cookies.contains_key("quark") {
+synced_cookies.insert("quark".to_string(), settings.quark_cookie.clone());
+}
+if let Some(data_dir) = state.core.store.file_path().parent() {
+sync_all_drive_cookies_to_desktop_disk(data_dir, &synced_cookies);
+}
     state.core.spider.set_drive_cookies(settings.drive_cookies);
     state.core.logs.push("INFO", "backup", &summary);
     Ok(summary)
 }
+struct DriveSyncSpec {
+id: &'static str,
+aliases: &'static [&'static str],
+files: &'static [&'static str],
+tokenm_keys: &'static [&'static str],
+}
+
+const DRIVE_SYNC_SPECS: &[DriveSyncSpec] = &[
+DriveSyncSpec {
+id: "quark",
+aliases: &["quark"],
+files: &["quark_cookie.txt", ".quark", "quark.txt", ".quarkcookie"],
+tokenm_keys: &["quark_cookie", "quark"],
+},
+DriveSyncSpec {
+id: "uc",
+aliases: &["uc"],
+files: &["uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"],
+tokenm_keys: &["uc_cookie", "uc"],
+},
+DriveSyncSpec {
+id: "baidu",
+aliases: &["baidu"],
+files: &["baidu_cookie.txt", "bd_cookie.txt", ".baidu", "baidu.txt", "pan_baidu_cookie.txt", ".baiducookie"],
+tokenm_keys: &["baidu_cookie", "baidu", "bd_cookie", "pan_baidu_cookie"],
+},
+DriveSyncSpec {
+id: "aliyun",
+aliases: &["aliyun", "ali"],
+files: &["ali_token.txt", "aliyun_token.txt", "token.txt", "aliyundrive.txt", "aliyun.txt", ".alitoken"],
+tokenm_keys: &["ali_token", "aliyun_token", "token", "aliyundrive_token", "ali"],
+},
+DriveSyncSpec {
+id: "115",
+aliases: &["115", "pan115"],
+files: &["115_cookie.txt", "pan115_cookie.txt", "115.txt", ".115cookie"],
+tokenm_keys: &["115_cookie", "pan115_cookie", "pan115", "115"],
+},
+DriveSyncSpec {
+id: "tianyi",
+aliases: &["tianyi", "189"],
+files: &["tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"],
+tokenm_keys: &["tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"],
+},
+DriveSyncSpec {
+id: "yidong",
+aliases: &["yidong", "139", "yd"],
+files: &["yd_cookie.txt", "yidong_cookie.txt", "139_cookie.txt", "yidong.txt"],
+tokenm_keys: &["yd_cookie", "yidong_cookie", "139_cookie", "yidong"],
+},
+DriveSyncSpec {
+id: "123pan",
+aliases: &["123pan", "pan123"],
+files: &["123_cookie.txt", "pan123_cookie.txt", "123pan.txt", "cloud123.txt"],
+tokenm_keys: &["123_cookie", "pan123_cookie", "123pan", "pan123"],
+},
+DriveSyncSpec {
+id: "xunlei",
+aliases: &["xunlei"],
+files: &["xunlei_cookie.txt", "thunder_cookie.txt", "xunlei.txt", "xunlei_token.txt", ".xunleicookie"],
+tokenm_keys: &["xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"],
+},
+DriveSyncSpec {
+id: "bili",
+aliases: &["bili", "bilibili"],
+files: &["bili_cookie.txt", "bilibili_cookie.txt"],
+tokenm_keys: &["bili_cookie", "bilibili_cookie", "bili"],
+},
+DriveSyncSpec {
+id: "guangya",
+aliases: &["guangya"],
+files: &["guangya_cookie.txt", "guangya.txt"],
+tokenm_keys: &["guangya_cookie", "guangya"],
+},
+];
+fn extract_raw_credential(raw: &str) -> String {
+let trimmed = raw.trim();
+if trimmed.is_empty() {
+return String::new();
+}
+if trimmed.starts_with('{') && trimmed.ends_with('}') {
+if let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed) {
+for key in ["cookie", "token"] {
+if let Some(val) = map.get(key).and_then(|v| v.as_str()) {
+let s = val.trim();
+if !s.is_empty() {
+return s.to_string();
+}
+}
+}
+}
+}
+trimmed.to_string()
+}
+
+fn resolve_drive_cookie_value(
+drive_cookies: &std::collections::HashMap<String, String>,
+spec: &DriveSyncSpec,
+) -> Option<String> {
+if let Some(v) = drive_cookies.get(spec.id) {
+let s = extract_raw_credential(v);
+if !s.is_empty() {
+return Some(s);
+}
+}
+for alias in spec.aliases {
+if let Some(v) = drive_cookies.get(*alias) {
+let s = extract_raw_credential(v);
+if !s.is_empty() {
+return Some(s);
+}
+}
+}
+for (k, v) in drive_cookies {
+let kl = k.trim().to_ascii_lowercase();
+if kl == spec.id || spec.aliases.iter().any(|a| *a == kl) {
+let s = extract_raw_credential(v);
+if !s.is_empty() {
+return Some(s);
+}
+}
+}
+None
+}
+
+fn sync_all_drive_cookies_to_desktop_disk(
+data_dir: &std::path::Path,
+drive_cookies: &std::collections::HashMap<String, String>,
+) {
+let target_dirs = [
+data_dir.to_path_buf(),
+data_dir.join("TV"),
+data_dir.join("cookie"),
+data_dir.join("runtimes").join("jvm"),
+data_dir.join("runtimes").join("jvm").join("TV"),
+];
+for dir in &target_dirs {
+let tokenm_path = dir.join("tokenm.json");
+let mut tokenm_map = std::fs::read_to_string(&tokenm_path)
+.ok()
+.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+.and_then(|v| v.as_object().cloned())
+.unwrap_or_default();
+let mut has_write = false;
+let mut tokenm_changed = false;
+for spec in DRIVE_SYNC_SPECS {
+if let Some(val) = resolve_drive_cookie_value(drive_cookies, spec) {
+let _ = std::fs::create_dir_all(dir);
+for file_name in spec.files {
+let _ = std::fs::write(dir.join(file_name), &val);
+}
+for key in spec.tokenm_keys {
+if tokenm_map.get(*key).and_then(|v| v.as_str()) != Some(val.as_str()) {
+tokenm_map.insert((*key).to_string(), serde_json::Value::String(val.clone()));
+tokenm_changed = true;
+}
+}
+has_write = true;
+} else {
+for file_name in spec.files {
+let p = dir.join(file_name);
+if p.exists() {
+let _ = std::fs::remove_file(p);
+}
+}
+for key in spec.tokenm_keys {
+if tokenm_map.remove(*key).is_some() {
+tokenm_changed = true;
+}
+}
+}
+}
+if has_write || (tokenm_path.exists() && tokenm_changed) {
+let _ = std::fs::create_dir_all(dir);
+if let Ok(json) = serde_json::to_string_pretty(&serde_json::Value::Object(tokenm_map)) {
+let _ = std::fs::write(&tokenm_path, json);
+}
+}
+}
+}
+
+fn pickup_drive_cookies_from_desktop_disk(
+data_dir: &std::path::Path,
+drive_cookies: &mut std::collections::HashMap<String, String>,
+) -> bool {
+let scan_dirs = [
+data_dir.join("runtimes").join("jvm"),
+data_dir.join("runtimes").join("jvm").join("TV"),
+data_dir.to_path_buf(),
+data_dir.join("TV"),
+data_dir.join("cookie"),
+];
+let mut picked_up = false;
+for spec in DRIVE_SYNC_SPECS {
+if resolve_drive_cookie_value(drive_cookies, spec).is_some() {
+continue;
+}
+let mut found: Option<String> = None;
+for dir in &scan_dirs {
+for file_name in spec.files {
+if let Ok(content) = std::fs::read_to_string(dir.join(file_name)) {
+let val = extract_raw_credential(&content);
+if !val.is_empty() {
+found = Some(val);
+break;
+}
+}
+}
+if found.is_some() {
+break;
+}
+}
+if found.is_none() {
+for dir in &scan_dirs {
+if let Ok(raw) = std::fs::read_to_string(dir.join("tokenm.json")) {
+if let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw) {
+for key in spec.tokenm_keys {
+if let Some(v) = map.get(*key).and_then(|v| v.as_str()) {
+let val = extract_raw_credential(v);
+if !val.is_empty() {
+found = Some(val);
+break;
+}
+}
+}
+}
+}
+if found.is_some() {
+break;
+}
+}
+}
+if let Some(val) = found {
+drive_cookies.insert(spec.id.to_string(), val);
+picked_up = true;
+}
+}
+picked_up
+}
+
 
 #[tauri::command]
 async fn get_drive_cookies(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
@@ -1769,6 +2016,13 @@ async fn persist_drive_cookie(
         .await
         .map_err(|e| e.to_string())?;
     core.spider.set_drive_cookies(updated.drive_cookies.clone());
+let mut synced_cookies = updated.drive_cookies.clone();
+if !updated.quark_cookie.trim().is_empty() && !synced_cookies.contains_key("quark") {
+synced_cookies.insert("quark".to_string(), updated.quark_cookie.clone());
+}
+if let Some(data_dir) = core.store.file_path().parent() {
+sync_all_drive_cookies_to_desktop_disk(data_dir, &synced_cookies);
+}
     core.logs
         .push("INFO", "drive", format!("updated cookie for {}", key));
     Ok(updated.drive_cookies)
@@ -2026,6 +2280,27 @@ async fn report_sniffed_url(
             .expect("初始化 SolisCore 失败"),
     );
     let initial_settings = rt.block_on(core.store.get_settings());
+let mut initial_settings = initial_settings;
+if let Some(data_dir) = store_path.parent() {
+let mut startup_cookies = initial_settings.drive_cookies.clone();
+if !initial_settings.quark_cookie.trim().is_empty() && !startup_cookies.contains_key("quark") {
+startup_cookies.insert("quark".to_string(), initial_settings.quark_cookie.clone());
+}
+let picked_up = pickup_drive_cookies_from_desktop_disk(data_dir, &mut startup_cookies);
+if picked_up {
+initial_settings.drive_cookies = startup_cookies.clone();
+if initial_settings.quark_cookie.trim().is_empty() {
+if let Some(q) = startup_cookies.get("quark") {
+initial_settings.quark_cookie = q.clone();
+}
+}
+if let Ok(saved) = rt.block_on(core.store.save_settings(initial_settings.clone())) {
+initial_settings = saved;
+}
+core.spider.set_drive_cookies(startup_cookies.clone());
+}
+sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
+}
     let mpv = Arc::new(MpvHost::new(initial_settings, None));
     let active_session = Arc::new(RwLock::new(None));
     let embedded_hwnd = Arc::new(RwLock::new(None));
