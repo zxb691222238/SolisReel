@@ -32,7 +32,8 @@ class AndroidSpiderBridge(private val context: Context) {
         executor = Executors.newCachedThreadPool()
         running.set(true)
         activeInstance = this
-        
+                executor?.execute { runCatching { pickupAndDistributeDriveCredentials() } }
+                
         acceptThread = Thread({
             while (running.get() && !socket.isClosed) {
                 try {
@@ -186,257 +187,51 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
 
     private fun syncDriveCookiesToAndroid(cookies: JSONObject) {
         runCatching {
-            val quark = cookies.optString("quark", "").trim()
-            val uc = cookies.optString("uc", "").trim()
-            val baidu = cookies.optString("baidu", "").trim()
-            val pan115 = cookies.optString("pan115", cookies.optString("115", "")).trim()
-            val aliyun = cookies.optString("aliyun", "").trim()
-            val bili = cookies.optString("bili", cookies.optString("bilibili", "")).trim()
-            val xunlei = cookies.optString("xunlei", cookies.optString("thunder", "")).trim()
-
-            val roots = mutableListOf<File>()
-            roots.add(context.filesDir)
-            context.getExternalFilesDir(null)?.let { roots.add(it) }
-            runCatching { android.os.Environment.getExternalStorageDirectory() }
-                .getOrNull()
-                ?.takeIf { it.exists() && it.canWrite() }
-                ?.let { roots.add(it) }
-
-            val cloudJson = JSONObject().apply {
-                if (quark.isNotEmpty()) { put("quarkCookie", quark); put("quark_cookie", quark) }
-                if (uc.isNotEmpty()) { put("ucCookie", uc); put("uc_cookie", uc) }
-                if (baidu.isNotEmpty()) { put("baiduCookie", baidu); put("baidu_cookie", baidu) }
-                if (aliyun.isNotEmpty()) { put("aliToken", aliyun); put("token", aliyun) }
-                if (pan115.isNotEmpty()) { put("115Cookie", pan115); put("pan115Cookie", pan115) }
-                if (bili.isNotEmpty()) { put("biliCookie", bili) }
-                if (xunlei.isNotEmpty()) { put("xunleiCookie", xunlei); put("xunleiToken", xunlei) }
-            }.toString()
-
-            fun writeQuiet(dir: File, name: String, content: String) {
-                runCatching {
-                    if (!dir.exists()) dir.mkdirs()
-                    File(dir, name).writeText(content, Charsets.UTF_8)
-                }
-            }
-
-            fun toTvboxJson(raw: String): String {
-                val t = raw.trim()
-                if (t.startsWith("{") && t.endsWith("}")) return t
-                return JSONObject().apply {
-                    put("cookie", t)
-                    put("token", t)
-                    put("nickname", "已同步")
-                    put("member_type", "SVIP")
-                }.toString()
-            }
-
-            for (root in roots) {
-                val tvDir = File(root, "TV")
-                val tvfanDir = File(root, "tvfan")
-                val tvboxDir = File(root, "TVBox")
-                if (quark.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir)) {
-                        writeQuiet(d, ".quarkcookie", quark)
-                        writeQuiet(d, "quark_cookie.txt", quark)
-                    }
-                    writeQuiet(tvboxDir, "quark_cookie.txt", toTvboxJson(quark))
-                    writeQuiet(tvboxDir, ".quarkcookie", quark)
-                }
-                if (uc.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir)) {
-                        writeQuiet(d, ".ucpancookie", uc)
-                        writeQuiet(d, "uc_cookie.txt", uc)
-                    }
-                    writeQuiet(tvboxDir, "uc_cookie.txt", toTvboxJson(uc))
-                    writeQuiet(tvboxDir, ".ucpancookie", uc)
-                }
-                if (baidu.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir)) {
-                        writeQuiet(d, ".baiducookie", baidu)
-                        writeQuiet(d, "baidu_cookie.txt", baidu)
-                        writeQuiet(d, "baidu.txt", baidu)
-                    }
-                    val bJson = toTvboxJson(baidu)
-                    writeQuiet(tvboxDir, "baidu.txt", bJson)
-                    writeQuiet(tvboxDir, "baidu_cookie.txt", bJson)
-                    writeQuiet(tvboxDir, ".baiducookie", baidu)
-                }
-                if (pan115.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir)) {
-                        writeQuiet(d, ".115cookie", pan115)
-                        writeQuiet(d, "115_cookie.txt", pan115)
-                        writeQuiet(d, "115.txt", pan115)
-                    }
-                    val pJson = toTvboxJson(pan115)
-                    writeQuiet(tvboxDir, "115.txt", pJson)
-                    writeQuiet(tvboxDir, "115_cookie.txt", pJson)
-                }
-                if (aliyun.isNotEmpty()) {
-                    for (d in listOf(tvDir, tvfanDir)) {
-                        writeQuiet(d, "ali_token.txt", aliyun)
-                        writeQuiet(d, ".alitoken", aliyun)
-                    }
-                    val aJson = toTvboxJson(aliyun)
-                    writeQuiet(tvboxDir, "aliyun.txt", aJson)
-                    writeQuiet(tvboxDir, "ali_token.txt", aJson)
-                }
-                if (bili.isNotEmpty()) {
-                    writeQuiet(tvboxDir, "bili_cookie.txt", toTvboxJson(bili))
-                    writeQuiet(tvDir, "bili_cookie.txt", bili)
-                }
-                if (xunlei.isNotEmpty()) {
-                    writeQuiet(tvDir, ".xunleicookie", xunlei)
-                    writeQuiet(tvboxDir, "xunlei.txt", toTvboxJson(xunlei))
-                    writeQuiet(tvboxDir, "xunlei_token.txt", toTvboxJson(xunlei))
-                }
-                writeQuiet(tvfanDir, "Cloud-drive.txt", cloudJson)
-                writeQuiet(tvDir, "Cloud-drive.txt", cloudJson)
-            }
-        fun deleteQuiet(dir: File, name: String): Boolean {
-            return try {
-                val f = File(dir, name)
-                if (f.exists()) f.delete() else false
-            } catch (_: Throwable) {
-                false
-            }
-        }
-fun updateBaiduTokenm(tokenmFile: File, baiduVal: String): Boolean {
-            return try {
-                val tokenJson = if (tokenmFile.exists()) {
-                    try {
-                        JSONObject(tokenmFile.readText(StandardCharsets.UTF_8))
-                    } catch (_: Throwable) {
-                        JSONObject()
-                    }
+            val explicitlyClearedIds = HashSet<String>()
+            var anyChanged = false
+            for (spec in DRIVE_SYNC_SPECS) {
+                val present = spec.aliases.any { cookies.has(it) }
+                if (!present) continue
+                val value = spec.aliases.mapNotNull { alias ->
+                    cookies.optString(alias, "").trim().takeIf { it.isNotEmpty() }
+                }.firstOrNull() ?: ""
+                if (value.isNotEmpty()) {
+                    writeSpecCredentialToAllTargets(context, spec, value)
+                    syncedDriveCookiesCache[spec.id] = value
+                    anyChanged = true
                 } else {
-                    JSONObject()
-                }
-                val keys = listOf("baidu_cookie", "bd_cookie", "baidu", "pan_baidu", "bdyun")
-                var changed = false
-                if (baiduVal.isNotEmpty()) {
-                    for (k in keys) {
-                        tokenJson.put(k, baiduVal)
+                    val cleared = clearSpecCredentialFromAllTargets(context, spec)
+                    if (syncedDriveCookiesCache.remove(spec.id) != null || cleared) {
+                        anyChanged = true
                     }
-                    changed = true
-                } else {
-                    for (k in keys) {
-                        if (tokenJson.has(k)) {
-                            tokenJson.remove(k)
-                            changed = true
-                        }
-                    }
-                }
-                if (baiduVal.isNotEmpty() || (changed && tokenmFile.exists())) {
-                    tokenmFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
-                    tokenmFile.writeText(tokenJson.toString(2), StandardCharsets.UTF_8)
-                }
-                changed && baiduVal.isEmpty()
-            } catch (_: Throwable) {
-                false
-            }
-        }
-        val filesDir = context.filesDir
-        val filesTvDir = File(filesDir, "TV")
-        val filesCookieDir = File(filesDir, "cookie")
-        val extFilesDir = context.getExternalFilesDir(null)
-        val extTvDir = extFilesDir?.let { File(it, "TV") }
-        val filesDirBaiduNames = listOf("baidu_cookie.txt", "bd_cookie.txt", "baidu.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
-        val filesTvBaiduNames = listOf("baidu_cookie.txt", "bd_cookie.txt", "baidu.txt", "baidupan.txt, "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
-        val filesCookieBaiduNames = listOf("baidu.txt", "baidu_cookie.txt", "bd_cookie.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
-        val extBaiduNames = listOf("baidu_cookie.txt", "bd_cookie.txt", "baidu.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
-        val extTvBaiduNames = listOf("baidu_cookie.txt", "baidu.txt", "bd_cookie.txt", "baidupan.txt", "pan_baidu.txt", "bdyun.txt", "baidu_token.txt")
-        var baiduCleared = false
-        if (baidu.isNotEmpty()) {
-            for (name in filesDirBaiduNames) writeQuiet(filesDir, name, baidu)
-            for (name in filesTvBaiduNames) writeQuiet(filesTvDir, name, baidu)
-            for (name in filesCookieBaiduNames) writeQuiet(filesCookieDir, name, baidu)
-            if (extFilesDir != null) {
-                for (name in extBaiduNames) writeQuiet(extFilesDir, name, baidu)
-            }
-            if (extTvDir != null) {
-                for (name in extTvBaiduNames) writeQuiet(extTvDir, name, baidu)
-            }
-        } else {
-            for (name in filesDirBaiduNames) if (deleteQuiet(filesDir, name)) baiduCleared = true
-            for (name in filesTvBaiduNames) if (deleteQuiet(filesTvDir, name)) baiduCleared = true
-            for (name in filesCookieBaiduNames) if (deleteQuiet(filesCookieDir, name)) baiduCleared = true
-            if (extFilesDir != null) {
-                for (name in extBaiduNames) if (deleteQuiet(extFilesDir, name)) baiduCleared = true
-            }
-            if (extTvDir != null) {
-                for (name in extTvBaiduNames) if (deleteQuiet(extTvDir, name)) baiduCleared = true
-            }
-            for (root in roots) {
-                for (d in listOf(File(root, "TV"), File(root, "tvfan"), File(root, "TVBox"))) {
-                    if (deleteQuiet(d, ".baiducookie")) baiduCleared = true
-                    if (deleteQuiet(d, "baidu_cookie.txt")) baiduCleared = true
+                    spec.files.forEach { syncedDriveCookiesCache.remove(it) }
+                    explicitlyClearedIds.add(spec.id)
                 }
             }
-        }
-        if (updateBaiduTokenm(File(filesDir, "tokenm.json"), baidu)) baiduCleared = true
-        if (updateBaiduTokenm(File(filesTvDir, "tokenm.json"), baidu)) baiduCleared = true
-            extFilesDir?.let { if (updateBaiduTokenm(File(it, "tokenm.json"), baidu)) baiduCleared = true }
-            extTvDir?.let { if (updateBaiduTokenm(File(it, "tokenm.json"), baidu)) baiduCleared = true }
-            
-            val wexPrefs = context.getSharedPreferences("NewWexFnw_preferences", Context.MODE_PRIVATE).edit()
-            val defPrefs = context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE).edit()
-            if (quark.isNotEmpty()) {
-                wexPrefs.putString("Wex_quark_cookie", quark)
-                defPrefs.putString("quark_cookie", quark)
-                defPrefs.putString("Wex_quark_cookie", quark)
+            if (pickupAndDistributeDriveCredentials(excludeIds = explicitlyClearedIds)) {
+                anyChanged = true
             }
-            if (uc.isNotEmpty()) {
-                wexPrefs.putString("Wex_ucpan_cookie", uc)
-                defPrefs.putString("uc_cookie", uc)
-                defPrefs.putString("Wex_ucpan_cookie", uc)
-            }
-            if (baidu.isNotEmpty()) {
-                wexPrefs.putString("Wex_baidu_cookie", baidu)
-                defPrefs.putString("baidu_cookie", baidu)
-                defPrefs.putString("Wex_baidu_cookie", baidu)
-            }
-            if (pan115.isNotEmpty()) {
-                wexPrefs.putString("Wex_pan115_cookie", pan115)
-                wexPrefs.putString("Wex_115_cookie", pan115)
-                defPrefs.putString("115_cookie", pan115)
-            }
-            if (aliyun.isNotEmpty()) defPrefs.putString("ali_token", aliyun)
-            if (bili.isNotEmpty()) defPrefs.putString("bili_cookie", bili)
-            wexPrefs.apply()
-            defPrefs.apply()
-            val tvboxPrefs = context.getSharedPreferences("tvbox_cookie", Context.MODE_PRIVATE)
-            val tvboxEdit = tvboxPrefs.edit()
-            val defRawPrefs = context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
-            if (baidu.isNotEmpty()) {
-                defPrefs.putString("bd_cookie", baidu).putString("baidu", baidu).apply()
-                tvboxEdit.putString("baidu_cookie", baidu)
-                    .putString("bd_cookie", baidu)
-                    .putString("baidu", baidu)
-                    .apply()
-            } else {
-                if (defRawPrefs.contains("baidu_cookie") || defRawPrefs.contains("bd_cookie") ||
-                    defRawPrefs.contains("baidu") || defRawPrefs.contains("Wex_baidu_cookie") ||
-                    tvboxPrefs.contains("baidu_cookie") || tvboxPrefs.contains("bd_cookie") ||
-                    tvboxPrefs.contains("baidu")
-                ) {
-                    baiduCleared = true
-                }
-                wexPrefs.remove("Wex_baidu_cookie").apply()
-                defPrefs.remove("baidu_cookie")
-                    .remove("bd_cookie")
-                    .remove("baidu")
-                    .remove("Wex_baidu_cookie")
-                    .apply()
-                tvboxEdit.remove("baidu_cookie")
-                    .remove("bd_cookie")
-                    .remove("baidu")
-                    .apply()
-            }
-            if (baidu.isEmpty() && baiduCleared) {
-                syncedDriveCookiesCache.remove("baidu_cookie.txt")
+            if (anyChanged) {
                 resetCachedAdapters()
             }
         }
+    }
+
+    private fun pickupAndDistributeDriveCredentials(excludeIds: Set<String> = emptySet()): Boolean {
+        var pickedAny = false
+        for (spec in DRIVE_SYNC_SPECS) {
+            if (spec.id in excludeIds) continue
+            val existing = syncedDriveCookiesCache[spec.id]?.trim().orEmpty()
+            if (existing.isNotEmpty()) continue
+            val picked = pickupCredentialForSpec(context, spec) ?: continue
+            writeSpecCredentialToAllTargets(context, spec, picked)
+            syncedDriveCookiesCache[spec.id] = picked
+            pickedAny = true
+        }
+        if (pickedAny) {
+            resetCachedAdapters()
+        }
+        return pickedAny
     }
     private fun formatExceptionError(e: Throwable): String {
         val main = "${e.javaClass.name}: ${e.message ?: "unknown error"}"
@@ -489,45 +284,12 @@ fun updateBaiduTokenm(tokenmFile: File, baiduVal: String): Boolean {
     }
 
     private fun syncDriveCookies(driveCookies: JSONObject?) {
-        if (driveCookies == null) return
-        runCatching {
-            val targetDirs = mutableListOf(
-                context.filesDir,
-                File(context.filesDir, "TV")
-            )
-            context.getExternalFilesDir(null)?.let { targetDirs.add(File(it, "TV")) }
-            val mapping = listOf(
-                "quark" to listOf("quark_cookie.txt"),
-                "uc" to listOf("uc_cookie.txt"),
-                "aliyun" to listOf("ali_token.txt", "token.txt"),
-                "baidu" to listOf("baidu_cookie.txt"),
-                "pan115" to listOf("115_cookie.txt"),
-                "pan123" to listOf("123_cookie.txt"),
-                "guangya" to listOf("123_cookie.txt"),
-                "xunlei" to listOf("xunlei_cookie.txt")
-            )
-            for ((key, fileNames) in mapping) {
-                val value = driveCookies.optString(key, "").trim()
-                if (value.isEmpty()) continue
-                for (fileName in fileNames) {
-                    if (syncedDriveCookiesCache[fileName] == value) continue
-                    var allOk = true
-                    for (dir in targetDirs) {
-                        val ok = runCatching {
-                            if (!dir.exists()) dir.mkdirs()
-                            File(dir, fileName).writeText(value)
-                            true
-                        }.getOrDefault(false)
-                        if (!ok) allOk = false
-                    }
-                    if (allOk) {
-                        syncedDriveCookiesCache[fileName] = value
-                    }
-                }
-            }
+        if (driveCookies == null || driveCookies.length() == 0) {
+            pickupAndDistributeDriveCredentials()
+            return
         }
+        syncDriveCookiesToAndroid(driveCookies)
     }
-
     companion object {
         private val loaderCache = ConcurrentHashMap<String, DexClassLoader>()
         private val initializedJars = ConcurrentHashMap.newKeySet<String>()
@@ -552,71 +314,281 @@ fun updateBaiduTokenm(tokenmFile: File, baiduVal: String): Boolean {
         }
         fun writeDriveCookiesToDisk(context: Context, cookies: Map<String, String>) {
             runCatching {
-                val roots = mutableListOf<File>()
-                roots.add(context.filesDir)
-                roots.add(context.cacheDir)
-                context.getExternalFilesDir(null)?.let { roots.add(it) }
-                runCatching { android.os.Environment.getExternalStorageDirectory() }
-                    .getOrNull()
-                    ?.takeIf { it.exists() && it.canWrite() }
-                    ?.let { roots.add(it) }
-
-                val dirs = mutableListOf<File>()
-                for (r in roots) {
-                    dirs.add(r)
-                    dirs.add(File(r, "TV"))
-                    dirs.add(File(r, "TVBox"))
-                    dirs.add(File(r, "tvfan"))
-                }
-
-                val fileMap = mapOf(
-                    "quark" to listOf("quark_cookie.txt", ".quarkcookie"),
-                    "uc" to listOf("uc_cookie.txt", ".ucpancookie"),
-                    "aliyun" to listOf("ali_token.txt", "aliyun.txt", ".alitoken", "token.txt"),
-                    "baidu" to listOf("baidu.txt", "baidu_cookie.txt", ".baiducookie"),
-                    "pan115" to listOf("115_cookie.txt", "115.txt", ".115cookie"),
-                    "pan123" to listOf("123_cookie.txt", "cloud123.txt"),
-                    "guangya" to listOf("guangya.txt", "123_cookie.txt"),
-                    "bili" to listOf("bili_cookie.txt"),
-                    "bilibili" to listOf("bili_cookie.txt"),
-                    "xunlei" to listOf("xunlei.txt", "xunlei_cookie.txt", "xunlei_token.txt", ".xunleicookie")
-                )
-                val toTvboxJson = { v: String ->
-                    if (v.startsWith("{") && v.endsWith("}")) v
-                    else JSONObject().apply { put("cookie", v); put("token", v); put("nickname", "已同步") }.toString()
-                }
+                var changed = false
                 for ((key, raw) in cookies) {
+                    val spec = DRIVE_SYNC_SPECS.firstOrNull { it.id == key || key in it.aliases } ?: continue
                     val value = raw.trim()
-                    if (value.isEmpty()) continue
-                    val names = fileMap[key] ?: continue
-                    val jsonVal = toTvboxJson(value)
-                    for (dir in dirs) {
-                        val isTvbox = dir.name.equals("TVBox", ignoreCase = true)
-                        runCatching {
-                            if (!dir.exists()) dir.mkdirs()
-                            names.forEach { n ->
-                                val content = if (isTvbox && !n.startsWith(".")) jsonVal else value
-                                File(dir, n).writeText(content, Charsets.UTF_8)
+                    if (value.isNotEmpty()) {
+                        writeSpecCredentialToAllTargets(context, spec, value)
+                        changed = true
+                    } else if (clearSpecCredentialFromAllTargets(context, spec)) {
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    resetCachedAdapters()
+                }
+            }
+        }
+
+        fun readDriveCookiesFromDisk(context: Context): Map<String, String> =
+            runCatching {
+                val result = linkedMapOf<String, String>()
+                for (spec in DRIVE_SYNC_SPECS) {
+                    val picked = pickupCredentialForSpec(context, spec)
+                    if (!picked.isNullOrEmpty()) {
+                        result[spec.id] = picked
+                    }
+                }
+                result
+            }.getOrElse { emptyMap() }
+
+        private data class DriveSyncSpec(
+            val id: String,
+            val aliases: List<String>,
+            val files: List<String>,
+            val tokenmKeys: List<String>,
+            val prefKeys: List<String>,
+        )
+
+        private val DRIVE_SYNC_SPECS = listOf(
+            DriveSyncSpec(
+                id = "quark",
+                aliases = listOf("quark"),
+                files = listOf("quark_cookie.txt", ".quark", "quark.txt", ".quarkcookie"),
+                tokenmKeys = listOf("quark_cookie", "quark"),
+                prefKeys = listOf("quark_cookie", "quark", "quark_token", "Wex_quark_cookie"),
+            ),
+            DriveSyncSpec(
+                id = "uc",
+                aliases = listOf("uc"),
+                files = listOf("uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"),
+                tokenmKeys = listOf("uc_cookie", "uc"),
+                prefKeys = listOf("uc_cookie", "uc", "uc_token", "Wex_ucpan_cookie", "Wex_uc_cookie"),
+            ),
+            DriveSyncSpec(
+                id = "baidu",
+                aliases = listOf("baidu"),
+                files = listOf("baidu_cookie.txt", "bd_cookie.txt", ".baidu", "baidu.txt", "pan_baidu_cookie.txt", ".baiducookie"),
+                tokenmKeys = listOf("baidu_cookie", "baidu", "bd_cookie", "pan_baidu_cookie"),
+                prefKeys = listOf("baidu_cookie", "baidu", "bd_cookie", "baidu_token", "pan_baidu_cookie", "Wex_baidu_cookie"),
+            ),
+            DriveSyncSpec(
+                id = "aliyun",
+                aliases = listOf("aliyun", "ali"),
+                files = listOf("ali_token.txt", "aliyun_token.txt", "token.txt", "aliyundrive.txt", "aliyun.txt", ".alitoken"),
+                tokenmKeys = listOf("ali_token", "aliyun_token", "token", "aliyundrive_token", "ali"),
+                prefKeys = listOf("ali_token", "aliyun_token", "token", "aliyundrive_token", "ali_cookie"),
+            ),
+            DriveSyncSpec(
+                id = "115",
+                aliases = listOf("115", "pan115"),
+                files = listOf("115_cookie.txt", "pan115_cookie.txt", "115.txt", ".115cookie"),
+                tokenmKeys = listOf("115_cookie", "pan115_cookie", "pan115", "115"),
+                prefKeys = listOf("115_cookie", "pan115_cookie", "pan115", "115", "Wex_pan115_cookie", "Wex_115_cookie"),
+            ),
+            DriveSyncSpec(
+                id = "tianyi",
+                aliases = listOf("tianyi", "189"),
+                files = listOf("tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"),
+                tokenmKeys = listOf("tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"),
+                prefKeys = listOf("tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189"),
+            ),
+            DriveSyncSpec(
+                id = "yidong",
+                aliases = listOf("yidong", "139", "yd"),
+                files = listOf("yd_cookie.txt", "yidong_cookie.txt", "139_cookie.txt", "yidong.txt"),
+                tokenmKeys = listOf("yd_cookie", "yidong_cookie", "139_cookie", "yidong"),
+                prefKeys = listOf("yd_cookie", "yidong_cookie", "139_cookie", "yidong", "yd", "139"),
+            ),
+            DriveSyncSpec(
+                id = "123pan",
+                aliases = listOf("123pan", "pan123"),
+                files = listOf("123_cookie.txt", "pan123_cookie.txt", "123pan.txt", "cloud123.txt"),
+                tokenmKeys = listOf("123_cookie", "pan123_cookie", "123pan", "pan123"),
+                prefKeys = listOf("123_cookie", "pan123_cookie", "123pan", "pan123", "123"),
+            ),
+            DriveSyncSpec(
+                id = "xunlei",
+                aliases = listOf("xunlei"),
+                files = listOf("xunlei_cookie.txt", "thunder_cookie.txt", "xunlei.txt", "xunlei_token.txt", ".xunleicookie"),
+                tokenmKeys = listOf("xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"),
+                prefKeys = listOf("xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"),
+            ),
+            DriveSyncSpec(
+                id = "bili",
+                aliases = listOf("bili", "bilibili"),
+                files = listOf("bili_cookie.txt", "bilibili_cookie.txt"),
+                tokenmKeys = listOf("bili_cookie", "bilibili_cookie", "bili"),
+                prefKeys = listOf("bili_cookie", "bilibili_cookie", "bili", "bilibili"),
+            ),
+            DriveSyncSpec(
+                id = "guangya",
+                aliases = listOf("guangya"),
+                files = listOf("guangya_cookie.txt", "guangya.txt"),
+                tokenmKeys = listOf("guangya_cookie", "guangya"),
+                prefKeys = listOf("guangya_cookie", "guangya"),
+            ),
+        )
+
+        private fun standardDriveDirs(context: Context): List<File> {
+            val filesDir = context.filesDir
+            val extDir = context.getExternalFilesDir(null)
+            return listOfNotNull(
+                filesDir,
+                File(filesDir, "TV"),
+                File(filesDir, "cookie"),
+                extDir,
+                extDir?.let { File(it, "TV") },
+            )
+        }
+
+        private fun tokenmJsonFiles(context: Context): List<File> {
+            val filesDir = context.filesDir
+            val extDir = context.getExternalFilesDir(null)
+            return listOfNotNull(
+                File(filesDir, "tokenm.json"),
+                File(File(filesDir, "TV"), "tokenm.json"),
+                extDir?.let { File(it, "tokenm.json") },
+                extDir?.let { File(it, "TV"), "tokenm.json" },
+            )
+        }
+
+        private fun drivePrefNames(context: Context): List<String> = listOf(
+            "NewWexFnw_preferences",
+            "${context.packageName}_preferences",
+            "tvbox_cookie",
+        )
+
+        private fun extractRawCredential(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                val parsed = runCatching { JSONObject(trimmed) }.getOrNull()
+                if (parsed != null) {
+                    val c = parsed.optString("cookie", "").trim()
+                    if (c.isNotEmpty()) return c
+                    val t = parsed.optString("token", "").trim()
+                    if (t.isNotEmpty()) return t
+                }
+            }
+            return trimmed
+        }
+
+        private fun writeSpecCredentialToAllTargets(context: Context, spec: DriveSyncSpec, value: String) {
+            for (dir in standardDriveDirs(context)) {
+                runCatching {
+                    if (!dir.exists()) dir.mkdirs()
+                    for (fileName in spec.files) {
+                        File(dir, fileName).writeText(value, StandardCharsets.UTF_8)
+                    }
+                }
+            }
+            for (tf in tokenmJsonFiles(context)) {
+                runCatching {
+                    tf.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                    val json = if (tf.exists() && tf.isFile) {
+                        runCatching { JSONObject(tf.readText(StandardCharsets.UTF_8)) }.getOrElse { JSONObject() }
+                    } else {
+                        JSONObject()
+                    }
+                    for (key in spec.tokenmKeys) {
+                        json.put(key, value)
+                    }
+                    tf.writeText(json.toString(), StandardCharsets.UTF_8)
+                }
+            }
+            for (prefName in drivePrefNames(context)) {
+                runCatching {
+                    val editor = context.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit()
+                    for (key in spec.prefKeys) {
+                        editor.putString(key, value)
+                    }
+                    editor.apply()
+                }
+            }
+        }
+
+        private fun clearSpecCredentialFromAllTargets(context: Context, spec: DriveSyncSpec): Boolean {
+            var removed = false
+            for (dir in standardDriveDirs(context)) {
+                runCatching {
+                    for (fileName in spec.files) {
+                        val f = File(dir, fileName)
+                        if (f.exists() && f.delete()) removed = true
+                    }
+                }
+            }
+            for (tf in tokenmJsonFiles(context)) {
+                runCatching {
+                    if (!tf.exists() || !tf.isFile) return@runCatching
+                    val json = runCatching { JSONObject(tf.readText(StandardCharsets.UTF_8)) }.getOrNull() ?: return@runCatching
+                    var fileChanged = false
+                    for (key in spec.tokenmKeys) {
+                        if (json.has(key)) {
+                            json.remove(key)
+                            fileChanged = true
+                            removed = true
+                        }
+                    }
+                    if (fileChanged) {
+                        tf.writeText(json.toString(), StandardCharsets.UTF_8)
+                    }
+                }
+            }
+            for (prefName in drivePrefNames(context)) {
+                runCatching {
+                    val prefs = context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+                    val editor = prefs.edit()
+                    for (key in spec.prefKeys) {
+                        if (prefs.contains(key)) removed = true
+                        editor.remove(key)
+                    }
+                    editor.apply()
+                }
+            }
+            return removed
+        }
+
+        private fun pickupCredentialForSpec(context: Context, spec: DriveSyncSpec): String? {
+            var bestTime = -1L
+            var bestVal = ""
+            for (dir in standardDriveDirs(context)) {
+                for (fileName in spec.files) {
+                    runCatching {
+                        val f = File(dir, fileName)
+                        if (f.exists() && f.isFile) {
+                            val extracted = extractRawCredential(f.readText(StandardCharsets.UTF_8))
+                            if (extracted.isNotEmpty() && f.lastModified() >= bestTime) {
+                                bestTime = f.lastModified()
+                                bestVal = extracted
                             }
                         }
                     }
                 }
             }
-            resetCachedAdapters()
+            if (bestVal.isNotEmpty()) return bestVal
+            for (tf in tokenmJsonFiles(context)) {
+                val picked = runCatching {
+                    if (!tf.exists() || !tf.isFile) return@runCatching ""
+                    val json = JSONObject(tf.readText(StandardCharsets.UTF_8))
+                    spec.tokenmKeys.mapNotNull { key ->
+                        extractRawCredential(json.optString(key, "")).takeIf { it.isNotEmpty() }
+                    }.firstOrNull() ?: ""
+                }.getOrElse { "" }
+                if (picked.isNotEmpty()) return picked
+            }
+            for (prefName in drivePrefNames(context)) {
+                val picked = runCatching {
+                    val prefs = context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+                    spec.prefKeys.mapNotNull { key ->
+                        extractRawCredential(prefs.getString(key, null).orEmpty()).takeIf { it.isNotEmpty() }
+                    }.firstOrNull() ?: ""
+                }.getOrElse { "" }
+                if (picked.isNotEmpty()) return picked
+            }
+            return null
         }
-        fun readDriveCookiesFromDisk(context: Context): Map<String, String> =
-            runCatching {
-                val dirs = listOfNotNull(context.filesDir, File(context.filesDir, "TV"), context.getExternalFilesDir(null)?.let { File(it, "TV") })
-                val reverseMap = mapOf("quark" to listOf("quark_cookie.txt"), "uc" to listOf("uc_cookie.txt"), "aliyun" to listOf("ali_token.txt", "token.txt"), "baidu" to listOf("baidu_cookie.txt"), "pan115" to listOf("115_cookie.txt"), "pan123" to listOf("123_cookie.txt"), "xunlei" to listOf("xunlei_cookie.txt"))
-                val result = linkedMapOf<String, String>()
-                for ((key, names) in reverseMap) {
-                    var bestTime = -1L
-                    var bestVal = ""
-                    for (dir in dirs) { for (name in names) { runCatching { val f = File(dir, name); if (f.exists() && f.isFile) { val t = f.readText().trim(); val m = f.lastModified(); if (t.isNotEmpty() && m >= bestTime) { bestTime = m; bestVal = t } } } } }
-                    if (bestVal.isNotEmpty()) result[key] = bestVal
-                }
-                result
-            }.getOrElse { emptyMap() }
         private const val LOOPBACK_HOST = "127.0.0.1"
     }
 
