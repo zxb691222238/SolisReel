@@ -174,10 +174,11 @@ impl RawMpvInstance {
             };
 
             // 核心 4K 240Hz OLED 参数（优先 gpu-next + DXGI Flip SwapChain 以兼容 Windows HDR 与 --wid 嵌入式渲染）
-            set_opt("vo", "gpu-next,gpu,direct3d");
+            set_opt("vo", "gpu");
             set_opt("gpu-api", "d3d11");
             set_opt("vid", "auto");
-            set_opt("hwdec", &settings.hwdec);
+            set_opt("hwdec", "auto-copy");
+            set_opt("force-window", "immediate");
             set_opt("volume-max", "200");
             set_opt("volume", &format!("{:.0}", settings.default_volume.clamp(0.0, 200.0)));
             set_opt("speed", &format!("{:.2}", settings.default_speed.clamp(0.25, 4.0)));
