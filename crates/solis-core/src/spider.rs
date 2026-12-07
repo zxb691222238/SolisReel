@@ -851,36 +851,55 @@ fn extract_detail_object(body: &Value) -> Option<&Value> {
 fn parse_headers_field(val: &Value) -> HashMap<String, String> {
     let raw = val.get("headers").or_else(|| val.get("header"));
     match raw {
-        Some(Value::Object(map)) => map
-            .iter()
-            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-            .collect(),
-        Some(Value::String(s)) => match serde_json::from_str::<serde_json::Value>(s) { Ok(Value::Object(map)) => map.iter().filter_map(|(k, v)| match v { Value::String(v) => Some((k.clone(), v.clone())), Value::Number(_) | Value::Bool(_) => Some((k.clone(), v.to_string())), _ => None }).collect(), _ => HashMap::new() },
+        Some(Value::Object(map)) => json_map_to_headers(map),
+        Some(Value::String(s)) => match serde_json::from_str::<Value>(s) {
+            Ok(Value::Object(map)) => json_map_to_headers(&map),
+            _ => HashMap::new(),
+        },
         _ => HashMap::new(),
     }
+}
+
+fn json_map_to_headers(map: &serde_json::Map<String, Value>) -> HashMap<String, String> {
+    map.iter()
+        .filter_map(|(k, v)| match v {
+            Value::String(s) => Some((k.clone(), s.clone())),
+            Value::Number(_) | Value::Bool(_) => Some((k.clone(), v.to_string())),
+            _ => None,
+        })
+        .collect()
+}
 
 fn extract_play_url(data: &Value) -> Option<String> {
     ["url", "play_url"].iter().find_map(|k| match data.get(*k) {
-        
-Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
-Some(v) if v.is_number() => Some(v.to_string()),
-Some(Value::Array(arr)) => extract_array_play_url(arr),
-_ => None,
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        Some(v) if v.is_number() => Some(v.to_string()),
+        Some(Value::Array(arr)) => extract_array_play_url(arr),
+        _ => None,
     })
 }
+
 fn extract_array_play_url(arr: &[Value]) -> Option<String> {
     arr.iter()
-.find_map(|item| match item {
-Value::String(s) if s.contains("://") => Some(s.clone()),
-Value::Object(_) => get_str(item, &["url", "play_url", "src"]).filter(|s| s.contains("://")),
-_ => None,
-})
-    .or_else(|| arr.get(1).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string))
-.or_else(|| arr.iter().find_map(|item| match item {
-Value::String(s) if !s.is_empty() => Some(s.clone()),
-Value::Object(_) => get_str(item, &["url", "play_url", "src"]).filter(|s| !s.is_empty()),
-_ => None,
-}))
+        .find_map(|item| match item {
+            Value::String(s) if s.contains("://") => Some(s.clone()),
+            Value::Object(_) => get_str(item, &["url", "play_url", "src"]).filter(|s| s.contains("://")),
+            _ => None,
+        })
+        .or_else(|| {
+            arr.get(1)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            arr.iter().find_map(|item| match item {
+                Value::String(s) if !s.is_empty() => Some(s.clone()),
+                Value::Object(_) => get_str(item, &["url", "play_url", "src"]).filter(|s| !s.is_empty()),
+                _ => None,
+            })
+        })
+}
 
 #[cfg(test)]
 mod tests {
