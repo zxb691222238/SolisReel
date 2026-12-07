@@ -1221,7 +1221,7 @@ onClick = { showSourcePicker = true },
 modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
 ) {
 Text(
-text = "线路 ▼", softWrap = false, textAlign = TextAlign.Center,
+text = "${currentSource.name.takeIf { it.isNotBlank() } ?: "线路"} ▼", softWrap = false, textAlign = TextAlign.Center,
 maxLines = 1,
 overflow = TextOverflow.Ellipsis
 )
