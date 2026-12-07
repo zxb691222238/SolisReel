@@ -296,8 +296,24 @@ data class PlayerSession(
 private var solisSafeBootMode: Boolean = false
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        @Volatile var configActionGuardUntilMs: Long = 0L
+    }
     private var spiderBridge: AndroidSpiderBridge? = null
 
+    override fun finish() {
+        if (System.currentTimeMillis() < configActionGuardUntilMs) return
+        super.finish()
+    }
+    override fun moveTaskToBack(nonRoot: Boolean): Boolean {
+        if (System.currentTimeMillis() < configActionGuardUntilMs) return false
+        return super.moveTaskToBack(nonRoot)
+    }
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (System.currentTimeMillis() < configActionGuardUntilMs) return
+        super.onBackPressed()
+    }
     private fun hasAllFilesAccess(): Boolean {
         return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             android.os.Environment.isExternalStorageManager()
@@ -1421,6 +1437,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                     curSrcName.contains("设置") ||
                     curSrcName.contains("中心")
                 if (isConfigAction) {
+                    MainActivity.configActionGuardUntilMs = System.currentTimeMillis() + 3500L
                     scope.launch {
                         runCatching {
                             val res = withContext(Dispatchers.IO) {
