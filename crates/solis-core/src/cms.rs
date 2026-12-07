@@ -328,7 +328,7 @@ pub fn extract_tvbox_json_text(raw: &str) -> String {
         return trimmed.to_string();
     }
     if let Some(pos) = raw.find("**") {
-        let tail = raw[pos + 2..].trim();
+        let tail = raw.get(pos + 2..).unwrap_or("").trim();
         if let Some(bytes) = decode_base64_bytes(tail) {
             if let Ok(decoded) = String::from_utf8(bytes) {
                 let c = clean_json5(&decoded);
@@ -394,8 +394,8 @@ pub fn split_jar_and_md5(raw: &str, base_url: Option<&str>) -> (Option<String>, 
     }
     let lower = trimmed.to_ascii_lowercase();
     let (url_part, md5_part) = if let Some(idx) = lower.find(";md5;") {
-        let u = trimmed[..idx].trim();
-        let m = trimmed[idx + 5..].trim();
+        let u = trimmed.get(..idx).unwrap_or("").trim();
+        let m = trimmed.get(idx + 5..).unwrap_or("").trim();
         (u, if m.is_empty() { None } else { Some(m.to_string()) })
     } else {
         (trimmed, None)
@@ -472,8 +472,8 @@ pub fn parse_subscription_bundle_with_base(
     raw: &str,
     base_url: Option<&str>,
 ) -> Result<ParsedBundle> {
-    let cleaned = extract_tvbox_json_text(raw);
-    let trimmed = cleaned.trim();
+    let cleaned = extract_tvbox_json_text(raw.trim_start_matches('\u{FEFF}').trim());
+    let trimmed = cleaned.trim_start_matches('\u{FEFF}').trim();
     if trimmed.is_empty() {
         return Err(anyhow!("订阅内容为空"));
     }
@@ -494,10 +494,10 @@ pub fn parse_subscription_bundle_with_base(
             for u in urls {
                if let Some(repo_url) = u.get("url").and_then(|v| v.as_str()) {
                    let ru = repo_url.trim();
-                   let normalized = if ru.len() >= 7 && ru[..7].eq_ignore_ascii_case("http://") {
-                      format!("http://{}", &ru[7..])
-                      } else if ru.len() >= 8 && ru[..8].eq_ignore_ascii_case("https://") {
-                       format!("https://{}", &ru[8..])
+                   let normalized = if ru.get(..7).map_or(false, |p| p.eq_ignore_ascii_case("http://")) {
+                      format!("http://{}", ru.get(7..).unwrap_or(""))
+                      } else if ru.get(..8).map_or(false, |p| p.eq_ignore_ascii_case("https://")) {
+                       format!("https://{}", ru.get(8..).unwrap_or(""))
                            
 } else {
                        resolve_relative_url(ru, base_url)
@@ -514,7 +514,7 @@ pub fn parse_subscription_bundle_with_base(
     if let Some(sites) = val.get("sites").and_then(|v| v.as_array()) {
         for site in sites {
      let raw_api = site.get("api").and_then(|v| v.as_str()).unwrap_or("").trim();
-            if raw_api.is_empty() {
+            let key_str = site.get("key").and_then(|v| v.as_str()).unwrap_or("").trim(); let name_str = site.get("name").and_then(|v| v.as_str()).unwrap_or("").trim(); if key_str.is_empty() || name_str.is_empty() || raw_api.is_empty() || raw_api.len() > 4096 {
                 continue;
             }
             let api = resolve_relative_url(raw_api, base_url);
@@ -531,7 +531,7 @@ pub fn parse_subscription_bundle_with_base(
                 .and_then(|v| v.as_str())
                 .map(|j| split_jar_and_md5(j, base_url))
                 .unwrap_or((None, None));
-            let has_jar = site_jar_url.is_some() || bundle.spider_jar_url.is_some();
+            let ext = ext.map(|mut s| { if s.len() > 128 * 1024 { let mut end = 128 * 1024; while !s.is_char_boundary(end) { end -= 1; } s.truncate(end); } s }); let has_jar = site_jar_url.is_some() || bundle.spider_jar_url.is_some();
 
             let Some(source_type) = classify_site_type(site_type, &api, ext.as_deref(), has_jar) else {
                 continue;
