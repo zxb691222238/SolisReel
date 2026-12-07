@@ -1224,7 +1224,7 @@ fn parse_catvod_js_bundle(js_text: &str, js_url: &str) -> ParsedBundle {
                                 } else {
                                     raw_api.to_string()
                                 };
-                                let ext = ext_to_option(site.get("ext"));
+                                let ext = ext_to_option(site.get("ext")).map(|e| { if e.starts_with("./") || e.starts_with("../") { resolve_relative_url(&e, Some(js_url)) } else { e } });
                                 let searchable = site
                                     .get("searchable")
                                     .and_then(|v| v.as_i64())
