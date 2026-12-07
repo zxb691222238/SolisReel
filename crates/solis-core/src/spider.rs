@@ -442,8 +442,35 @@ impl SpiderRuntimeManager {
             )
             .await?;
 
-        let obj = extract_detail_object(&body)
-            .ok_or_else(|| anyhow!("missing detail object in spider response"))?;
+        let dialog = body.get("dialog").cloned().filter(|v| !v.is_null());
+        let toast = body
+            .get("toast")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let obj = match extract_detail_object(&body) {
+            Some(o) => o,
+            None if dialog.is_some() || toast.is_some() => {
+                return Ok(VodDetail {
+                    vod_id: vod_id.to_string(),
+                    vod_name: String::new(),
+                    vod_pic: String::new(),
+                    vod_remarks: String::new(),
+                    vod_year: String::new(),
+                    vod_area: String::new(),
+                    vod_actor: String::new(),
+                    vod_director: String::new(),
+                    vod_content: String::new(),
+                    source_id: source.id.clone(),
+                    source_name: source.name.clone(),
+                    routes: Vec::new(),
+                    dialog,
+                    toast,
+                });
+            }
+            None => return Err(anyhow!("missing detail object in spider response")),
+        };
 
         let play_from = get_str(obj, &["vod_play_from", "play_from"]).unwrap_or_default();
         let play_url = get_str(obj, &["vod_play_url", "play_url"]).unwrap_or_default();
@@ -475,6 +502,8 @@ impl SpiderRuntimeManager {
             source_id: source.id.clone(),
             source_name: source.name.clone(),
             routes,
+            dialog,
+            toast,
         })
     }
 

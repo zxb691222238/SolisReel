@@ -1482,6 +1482,8 @@ pub fn parse_xml_vod_detail(xml: &str, source: &SourceSite) -> Result<VodDetail>
         source_id: source.id.clone(),
         source_name: source.name.clone(),
         routes,
+        dialog: None,
+        toast: None,
     })
 }
 
@@ -1721,6 +1723,8 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
         source_id: source.id.clone(),
         source_name: source.name.clone(),
         routes,
+        dialog: None,
+        toast: None,
     })
 }
 

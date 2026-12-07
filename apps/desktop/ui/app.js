@@ -80,11 +80,55 @@ const state = {
   homeLoadingMore: false,
   homeFeedCache: new Map(),
   homeLoadSeq: 0,
+  homeCatSeq: 0,
+  homeCategoryCache: new Map(),
+  detailCache: new Map(),
+  detailInflight: new Map(),
+  detailLoadSeq: 0,
   detailEpReverse: false,
   detailEpSearch: '',
   homeCategoryId: '',
   homeRecommendList: [],
 };
+
+function isConfigLikeSource(sourceId, item = null) {
+  if (item?.action) return true;
+  const src = state.sources.find((s) => s.id === sourceId);
+  const hint = `${src?.name || ''} ${src?.api || ''}`;
+  return /配置|中心|云盘|网盘|Config|MyDrive|PanConfig|FishConfig/i.test(hint);
+}
+
+async function fetchVodDetailCached(sourceId, vodId) {
+  const key = `${sourceId}:${vodId}`;
+  const hit = state.detailCache.get(key);
+  if (hit && (Date.now() - hit.ts) < 5 * 60 * 1000) {
+    return hit.detail;
+  }
+  if (state.detailInflight.has(key)) {
+    return state.detailInflight.get(key);
+  }
+  const p = invoke('cms_detail', { sourceId, vodId })
+    .then((detail) => {
+      if (detail && !detail.dialog?.dialog_id && Array.isArray(detail.routes) && detail.routes.length > 0) {
+        if (state.detailCache.size >= 80) {
+          const oldest = state.detailCache.keys().next().value;
+          if (oldest !== undefined) state.detailCache.delete(oldest);
+        }
+        state.detailCache.set(key, { detail, ts: Date.now() });
+      }
+      return detail;
+    })
+    .finally(() => {
+      state.detailInflight.delete(key);
+    });
+  state.detailInflight.set(key, p);
+  return p;
+}
+
+function prefetchVodDetail(sourceId, vodId) {
+  if (!sourceId || !vodId) return;
+  fetchVodDetailCached(sourceId, vodId).catch(() => {});
+}
 
 function proxyPosterUrl(raw) {
   const s = (raw || '').trim();
@@ -1039,11 +1083,11 @@ function filterBlockedVodItems(items) {
 }
 
 function cleanPosterUrl(raw) { return String(raw || '').split('@')[0].trim(); }
-function renderPosterGrid(container, items, emptyText) {
-  container.innerHTML = '';
+function renderPosterGrid(container, items, emptyText = '暂无内容', append = false) {
+  if (!append) container.innerHTML = '';
   const visibleItems = filterBlockedVodItems(items);
   if (!visibleItems || visibleItems.length === 0) {
-    container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
+    if (!append) container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     return;
   }
   visibleItems.forEach((item) => {
@@ -1058,10 +1102,21 @@ function renderPosterGrid(container, items, emptyText) {
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
       </div>
     `;
+    const vid = String(item.vod_id || '').trim();
+    const act = String(item.action || '').trim();
+    if (!act && vid && !/^msearch:/i.test(vid) && vid !== 'no_data' && !isConfigLikeSource(item.source_id, item)) {
+      let hoverTimer = null;
+      card.addEventListener('mouseenter', () => {
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => prefetchVodDetail(item.source_id, vid), 180);
+      });
+      card.addEventListener('mouseleave', () => {
+        clearTimeout(hoverTimer);
+        hoverTimer = null;
+      });
+    }
     card.addEventListener('click', async () => {
-      const vid = String(item.vod_id || '').trim();
       const vname = String(item.vod_name || '').trim();
-      const act = String(item.action || '').trim();
       if (act) {
         if (card.dataset.actionBusy === '1') return;
         card.dataset.actionBusy = '1';
@@ -1099,6 +1154,50 @@ function renderPosterGrid(container, items, emptyText) {
   });
 }
 
+function triggerAutoLoadMore() {
+  if (state.currentView !== 'home' || !state.homeCategoryId || !state.homeHasMore || state.homeLoadingMore || !state.homeResolvedSourceId) {
+    return;
+  }
+  loadHomeCategoryPage(state.homeResolvedSourceId, state.homeCategoryId, state.homePage + 1, true);
+}
+
+function checkHomeScrollLoadMore() {
+  if (state.currentView !== 'home' || !state.homeCategoryId || !state.homeHasMore || state.homeLoadingMore) return;
+  const wrap = $('home-load-more-wrap');
+  if (!wrap || wrap.classList.contains('hidden')) return;
+  const rect = wrap.getBoundingClientRect();
+  if (rect.top <= (window.innerHeight || document.documentElement.clientHeight) + 450) {
+    triggerAutoLoadMore();
+  }
+}
+
+let homeInfiniteObserver = null;
+function setupHomeInfiniteScroll() {
+  if (homeInfiniteObserver) return;
+  const wrap = $('home-load-more-wrap');
+  if (wrap && typeof IntersectionObserver !== 'undefined') {
+    homeInfiniteObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((en) => en.isIntersecting)) {
+          triggerAutoLoadMore();
+        }
+      },
+      { root: null, rootMargin: '450px 0px', threshold: 0 },
+    );
+    homeInfiniteObserver.observe(wrap);
+  }
+  let scrollTimer = null;
+  const onScroll = () => {
+    if (scrollTimer) return;
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null;
+      checkHomeScrollLoadMore();
+    }, 80);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.querySelector('.main-content')?.addEventListener('scroll', onScroll, { passive: true });
+}
+
 function syncHomeLoadMore() {
   const wrap = $('home-load-more-wrap');
   const btn = $('btn-home-load-more');
@@ -1107,7 +1206,10 @@ function syncHomeLoadMore() {
   wrap.classList.toggle('hidden', !show);
   if (show) {
     btn.disabled = !!state.homeLoadingMore;
-    btn.textContent = state.homeLoadingMore ? '加载中...' : `加载更多（第 ${state.homePage + 1} 页）`;
+    btn.textContent = state.homeLoadingMore
+      ? `正在自动加载第 ${state.homePage + 1} 页...`
+      : `加载更多（第 ${state.homePage + 1} 页）`;
+    requestAnimationFrame(() => checkHomeScrollLoadMore());
   }
 }
 
@@ -1186,24 +1288,38 @@ function renderHomeFilterPanel(sourceId) {
   }
 }
 
-async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false) {
+async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, forceRefresh = false) {
   const grid = $('home-poster-grid');
   if (!sourceId || !catId) return;
-  if (!append) {
-    state.homePage = 1;
-    state.homeCurrentItems = [];
-    state.homeHasMore = false;
-    grid.innerHTML = '<div class="empty-state">正在加载分类片单...</div>';
-  } else {
-    state.homeLoadingMore = true;
-  }
-  syncHomeLoadMore();
-
   const extend = {};
   for (const [k, v] of Object.entries(state.homeFilterValues || {})) {
     if (v !== '' && v != null) extend[k] = String(v);
   }
   const hasExtend = Object.keys(extend).length > 0;
+  const cacheKey = `${sourceId}|${catId}|${JSON.stringify(extend)}`;
+  const myCatSeq = append ? state.homeCatSeq : ++state.homeCatSeq;
+
+  if (!append) {
+    state.homePage = 1;
+    state.homeCurrentItems = [];
+    state.homeHasMore = false;
+    state.homeLoadingMore = false;
+    if (!forceRefresh) {
+      const cached = state.homeCategoryCache.get(cacheKey);
+      if (cached && (Date.now() - cached.ts) < 3 * 60 * 1000) {
+        state.homeCurrentItems = cached.list;
+        state.homeHasMore = cached.list.length > 0;
+        syncHomeLoadMore();
+        renderPosterGrid(grid, cached.list, '该分类或筛选条件下暂无片单', false);
+        return;
+      }
+    }
+    grid.innerHTML = '<div class="empty-state">正在加载分类片单...</div>';
+  } else {
+    if (state.homeLoadingMore) return;
+    state.homeLoadingMore = true;
+  }
+  syncHomeLoadMore();
 
   try {
     const items = await invoke('cms_category', {
@@ -1212,6 +1328,9 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false) {
       page,
       extend: hasExtend ? extend : null,
     });
+    if (myCatSeq !== state.homeCatSeq || state.homeCategoryId !== catId || state.homeResolvedSourceId !== sourceId) {
+      return;
+    }
     const list = Array.isArray(items) ? items : [];
     state.homePage = page;
     if (append) {
@@ -1219,12 +1338,23 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false) {
       const fresh = list.filter((x) => !seen.has(`${x.source_id}:${x.vod_id}`));
       state.homeCurrentItems = [...state.homeCurrentItems, ...fresh];
       state.homeHasMore = fresh.length > 0;
+      renderPosterGrid(grid, fresh, '该分类或筛选条件下暂无片单', true);
     } else {
       state.homeCurrentItems = list;
       state.homeHasMore = list.length > 0;
+      if (list.length > 0) {
+        if (state.homeCategoryCache.size >= 60) {
+          const oldest = state.homeCategoryCache.keys().next().value;
+          if (oldest !== undefined) state.homeCategoryCache.delete(oldest);
+        }
+        state.homeCategoryCache.set(cacheKey, { list, ts: Date.now() });
+      }
+      renderPosterGrid(grid, state.homeCurrentItems, '该分类或筛选条件下暂无片单', false);
     }
-    renderPosterGrid(grid, state.homeCurrentItems, '该分类或筛选条件下暂无片单');
   } catch (err) {
+    if (myCatSeq !== state.homeCatSeq || state.homeCategoryId !== catId || state.homeResolvedSourceId !== sourceId) {
+      return;
+    }
     if (!append) {
       renderPosterGrid(grid, [], `加载分类失败: ${err}`);
       state.homeHasMore = false;
@@ -1232,8 +1362,10 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false) {
       showToast(`加载更多失败: ${err}`);
     }
   } finally {
-    state.homeLoadingMore = false;
-    syncHomeLoadMore();
+    if (myCatSeq === state.homeCatSeq) {
+      state.homeLoadingMore = false;
+      syncHomeLoadMore();
+    }
   }
 }
 
@@ -1285,6 +1417,7 @@ function renderHomeCategories(sourceId) {
 async function loadHomeGrid(forceRefresh = false) {
   const grid = $('home-poster-grid');
   const mySeq = ++state.homeLoadSeq;
+  state.homeCatSeq++;
   const enabledSources = state.sources.filter((s) => s.enabled);
   if (enabledSources.length === 0) {
     state.homeCategories = [];
@@ -1293,6 +1426,7 @@ async function loadHomeGrid(forceRefresh = false) {
     state.homeFiltersExpanded = false;
     state.homeRecommendList = [];
     state.homeHasMore = false;
+    state.homeLoadingMore = false;
     renderHomeCategories(null);
     renderPosterGrid(grid, [], '暂无影视订阅源。可点击上方「导入订阅源」，或直接在顶部搜索框粘贴 MP4 / M3U8 直链回车立即观影！');
     return;
@@ -1303,6 +1437,13 @@ async function loadHomeGrid(forceRefresh = false) {
   const currentSrc = enabledSources.find((s) => s.id === sid);
   const srcLabel = currentSrc?.name || '当前线路';
 
+  if (forceRefresh) {
+    const prefix = `${sid || '__default__'}|`;
+    for (const k of Array.from(state.homeCategoryCache.keys())) {
+      if (k.startsWith(prefix)) state.homeCategoryCache.delete(k);
+    }
+  }
+
   // 立即切换到当前线路视图，避免残留上一个线路的旧片单
   state.homeCategories = [];
   state.homeFiltersMap = {};
@@ -1311,10 +1452,9 @@ async function loadHomeGrid(forceRefresh = false) {
   state.homeCategoryId = '';
   state.homePage = 1;
   state.homeHasMore = false;
+  state.homeLoadingMore = false;
 
-  const cached = !forceRefresh ? state.homeFeedCache.get(cacheKey) : null;
-  if (cached && (Date.now() - cached.ts) < 5 * 60 * 1000) {
-    const feed = cached.feed;
+  const applyHomeFeed = async (feed) => {
     const cats = Array.isArray(feed?.classes) ? feed.classes : [];
     const list = Array.isArray(feed?.list) ? feed.list : [];
     const filtersMap = feed?.filters && typeof feed.filters === 'object' ? feed.filters : {};
@@ -1323,8 +1463,19 @@ async function loadHomeGrid(forceRefresh = false) {
     state.homeRecommendList = list;
     const resolvedSid = sid || (list[0]?.source_id) || '';
     state.homeResolvedSourceId = resolvedSid;
+    if (list.length === 0 && cats.length > 0 && resolvedSid) {
+      state.homeCategoryId = String(cats[0].type_id || '');
+      renderHomeCategories(resolvedSid);
+      await loadHomeCategoryPage(resolvedSid, state.homeCategoryId, 1, false, forceRefresh);
+      return;
+    }
     renderHomeCategories(resolvedSid);
     renderPosterGrid(grid, list, '该源首页暂无片单');
+  };
+
+  const cached = !forceRefresh ? state.homeFeedCache.get(cacheKey) : null;
+  if (cached && (Date.now() - cached.ts) < 5 * 60 * 1000) {
+    await applyHomeFeed(cached.feed);
     return;
   }
 
@@ -1334,22 +1485,17 @@ async function loadHomeGrid(forceRefresh = false) {
   try {
     const feed = await invoke('cms_home_feed', { sourceId: sid, page: 1 });
     if (mySeq !== state.homeLoadSeq) return;
-    state.homeFeedCache.set(cacheKey, { feed, ts: Date.now() });
     const cats = Array.isArray(feed?.classes) ? feed.classes : [];
     const list = Array.isArray(feed?.list) ? feed.list : [];
-    const filtersMap = feed?.filters && typeof feed.filters === 'object' ? feed.filters : {};
-    state.homeCategories = cats;
-    state.homeFiltersMap = filtersMap;
+    if (cats.length > 0 || list.length > 0) {
+      state.homeFeedCache.set(cacheKey, { feed, ts: Date.now() });
+    }
     state.homeFilterValues = {};
     state.homeFiltersExpanded = false;
-    state.homeRecommendList = list;
     state.homeCategoryId = '';
     state.homePage = 1;
     state.homeHasMore = false;
-    const resolvedSid = sid || (list[0]?.source_id) || '';
-    state.homeResolvedSourceId = resolvedSid;
-    renderHomeCategories(resolvedSid);
-    renderPosterGrid(grid, list, '该源首页暂无片单');
+    await applyHomeFeed(feed);
   } catch (err) {
     if (mySeq !== state.homeLoadSeq) return;
     state.homeCategories = [];
@@ -1432,8 +1578,71 @@ function parsePersonTokens(raw) {
 }
 
 async function openVodDetail(sourceId, vodId, fallbackItem = null) {
+  const myDetailSeq = ++state.detailLoadSeq;
+  const configLike = isConfigLikeSource(sourceId, fallbackItem);
+  const srcObj = state.sources.find((s) => s.id === sourceId);
+  const srcName = fallbackItem?.source_name || srcObj?.name || '影视源';
+
+  if (!configLike && fallbackItem) {
+    const previewPic = proxyPosterUrl(fallbackItem.vod_pic || '');
+    $('detail-backdrop').style.backgroundImage = previewPic ? `url("${previewPic}")` : '';
+    $('detail-poster').setAttribute('referrerpolicy', 'no-referrer');
+    $('detail-poster').referrerPolicy = 'no-referrer';
+    $('detail-poster').src = previewPic;
+    $('detail-source-tag').textContent = `${srcName} · ${fallbackItem.vod_remarks || '加载中...'}`;
+    $('detail-title').textContent = fallbackItem.vod_name || '正在加载...';
+    const metaEl = $('detail-meta');
+    if (fallbackItem.vod_remarks) {
+      metaEl.innerHTML = `<div class="detail-meta-pills"><span class="detail-meta-pill">${escapeHtml(fallbackItem.vod_remarks)}</span></div>`;
+    } else {
+      metaEl.textContent = '';
+    }
+    const creditsEl = $('detail-credits');
+    if (creditsEl) {
+      creditsEl.classList.add('hidden');
+      creditsEl.innerHTML = '';
+    }
+    $('detail-desc').textContent = '正在加载详情与播放线路...';
+    $('detail-route-tabs').innerHTML = '';
+    $('detail-episode-grid').innerHTML = '<div class="empty-state">正在加载播放线路...</div>';
+    $('detail-ep-tools')?.classList.add('hidden');
+    const castBox = $('detail-douban-cast');
+    if (castBox) {
+      castBox.classList.add('hidden');
+      castBox.innerHTML = '';
+    }
+    const favKey = `${sourceId}:${vodId}`;
+    const isFav = state.favorites.some((f) => f.key === favKey);
+    $('btn-detail-fav').textContent = isFav ? '★ 已收藏' : '☆ 收藏';
+    switchView('detail');
+  }
+
   try {
-    const detail = await invoke('cms_detail', { sourceId, vodId });
+    const detail = await fetchVodDetailCached(sourceId, vodId);
+    if (myDetailSeq !== state.detailLoadSeq) return;
+    if (detail?.dialog?.dialog_id) {
+      if (state.currentView === 'detail') {
+        const backView = state.previousView && state.previousView !== 'detail' && state.previousView !== 'player'
+          ? state.previousView
+          : 'home';
+        switchView(backView);
+      }
+      openSpiderActionDialog(
+        sourceId,
+        fallbackItem?.vod_name || detail.vod_name || '源配置',
+        detail.dialog,
+        detail.toast || '',
+      );
+      return;
+    }
+    if (configLike && (!detail?.routes || detail.routes.length === 0)) {
+      if (detail?.toast) {
+        showToast(detail.toast, 3600);
+      } else {
+        showToast(`已触发「${fallbackItem?.vod_name || detail?.vod_name || '配置项'}」`, 2600);
+      }
+      return;
+    }
     if (fallbackItem) {
       if (!detail.vod_name) detail.vod_name = fallbackItem.vod_name || '';
       if (!detail.vod_pic) detail.vod_pic = fallbackItem.vod_pic || '';
@@ -1513,7 +1722,9 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null) {
     const curVodTitle = detail.vod_name || '';
 
     renderDetailRoutes();
-    switchView('detail');
+    if (state.currentView !== 'detail') {
+      switchView('detail');
+    }
 
     if (curVodTitle) {
       invoke('fetch_douban_meta', { title: curVodTitle }).then((meta) => {
@@ -1598,6 +1809,11 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null) {
       }).catch(() => {});
     }
   } catch (err) {
+    if (myDetailSeq !== state.detailLoadSeq) return;
+    if (!configLike && $('detail-episode-grid')) {
+      $('detail-desc').textContent = `加载失败: ${err}`;
+      $('detail-episode-grid').innerHTML = `<div class="empty-state">加载详情失败: ${escapeHtml(String(err))}</div>`;
+    }
     showToast(`加载详情失败: ${err}`);
   }
 }
@@ -2293,6 +2509,7 @@ function bindEvents() {
     if (!state.homeCategoryId || state.homeLoadingMore) return;
     loadHomeCategoryPage(state.homeResolvedSourceId, state.homeCategoryId, state.homePage + 1, true);
   });
+  setupHomeInfiniteScroll();
   $('btn-detail-cross-search')?.addEventListener('click', () => {
     const title = (state.detail?.vod_name || '').trim();
     if (!title) return;
@@ -4270,7 +4487,79 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
 
   let currentDialog = initialDialog;
   let inFlight = false;
+  let polling = false;
+  let pollTimer = null;
   let inputEls = {};
+
+  const dialogSnapshot = (d) =>
+    JSON.stringify({
+      id: d?.dialog_id || '',
+      t: d?.title || '',
+      m: d?.message || '',
+      b: d?.blocks || [],
+      i: d?.items || [],
+      cm: d?.choice_mode || '',
+      ci: d?.checked_item ?? -1,
+      btns: d?.buttons || {},
+    });
+  let lastSnap = dialogSnapshot(initialDialog);
+
+  const shouldPollDialog = (d) => {
+    if (!d?.dialog_id) return false;
+    const blocks = Array.isArray(d.blocks) ? d.blocks : [];
+    if (blocks.some((b) => b?.kind === 'image')) return true;
+    const text = `${d.title || ''} ${d.message || ''} ${blocks.map((b) => b?.text || '').join(' ')}`;
+    if (/二维码|扫码|请稍候|等待|登录|生成/i.test(text)) return true;
+    return (!Array.isArray(d.inputs) || d.inputs.length === 0) && (!Array.isArray(d.items) || d.items.length === 0);
+  };
+
+  const stopPoll = () => {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const schedulePoll = () => {
+    stopPoll();
+    if (!currentDialog || !shouldPollDialog(currentDialog) || overlay.classList.contains('hidden')) return;
+    pollTimer = setTimeout(async () => {
+      pollTimer = null;
+      if (inFlight || polling || !currentDialog?.dialog_id || overlay.classList.contains('hidden')) {
+        schedulePoll();
+        return;
+      }
+      polling = true;
+      try {
+        const res = await invoke('cms_spider_dialog_reply', {
+          sourceId,
+          payload: { dialog_id: currentDialog.dialog_id, event_type: 'poll' },
+        });
+        const msg = String(res?.toast || '').trim();
+        if (msg) showToast(msg, 3400);
+        if (res?.closed) {
+          closeModal();
+          await refreshHomeIfNeeded();
+          return;
+        }
+        if (res?.dialog?.dialog_id) {
+          const nextSnap = dialogSnapshot(res.dialog);
+          if (nextSnap !== lastSnap || msg) {
+            renderDialog(res.dialog, msg);
+          } else {
+            currentDialog = res.dialog;
+            schedulePoll();
+          }
+          return;
+        }
+      } catch (_) {
+        // 轮询出错时继续下一轮
+      } finally {
+        polling = false;
+      }
+      schedulePoll();
+    }, 900);
+  };
 
   const collectInputs = () => {
     const map = {};
@@ -4291,9 +4580,13 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
     const activeSid = $('home-source-select')?.value || '';
     if (activeSid !== sourceId) return;
     state.homeFeedCache.delete(sourceId || '__default__');
+    const prefix = `${sourceId}|`;
+    for (const k of Array.from(state.homeCategoryCache.keys())) {
+      if (k.startsWith(prefix)) state.homeCategoryCache.delete(k);
+    }
     try {
       if (state.homeCategoryId) {
-        await loadHomeCategoryPage(sourceId, state.homeCategoryId, 1, false);
+        await loadHomeCategoryPage(sourceId, state.homeCategoryId, 1, false, true);
       } else {
         await loadHomeGrid(true);
       }
@@ -4303,6 +4596,7 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
   };
 
   const closeModal = () => {
+    stopPoll();
     srSpiderDialogSession = null;
     overlay.classList.add('hidden');
     bodyEl.innerHTML = '';
@@ -4312,6 +4606,7 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
 
   const sendReply = async (replyParams) => {
     if (inFlight || !currentDialog?.dialog_id) return;
+    stopPoll();
     setBusy(true);
     try {
       const payload = {
@@ -4330,6 +4625,7 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
       await refreshHomeIfNeeded();
     } catch (err) {
       showToast(`提交弹窗操作失败: ${err}`, 3800);
+      schedulePoll();
     } finally {
       setBusy(false);
     }
@@ -4337,6 +4633,7 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
 
   const cancelDialog = async () => {
     if (inFlight) return;
+    stopPoll();
     if (!currentDialog?.dialog_id) {
       closeModal();
       return;
@@ -4359,6 +4656,7 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
 
   const renderDialog = (dlg, statusMsg = '') => {
     currentDialog = dlg;
+    lastSnap = dialogSnapshot(dlg);
     inputEls = {};
     titleEl.textContent = String(dlg?.title || fallbackTitle || '源配置');
     bodyEl.innerHTML = '';
@@ -4514,9 +4812,11 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
     if (firstInput) {
       setTimeout(() => firstInput.focus(), 30);
     }
+    schedulePoll();
   };
 
   srSpiderDialogSession = { cancel: cancelDialog };
   renderDialog(initialDialog, initialToast);
   overlay.classList.remove('hidden');
+  schedulePoll();
 }

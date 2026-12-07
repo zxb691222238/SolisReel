@@ -150,6 +150,10 @@ pub struct VodDetail {
     pub source_id: String,
     pub source_name: String,
     pub routes: Vec<PlayRoute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toast: Option<String>,
 }
 
 /// 观看历史记录（支持片头片尾跳过记忆、夸克直链/剧集续播）

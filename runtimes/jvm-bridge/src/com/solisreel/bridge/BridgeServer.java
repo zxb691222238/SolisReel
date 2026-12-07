@@ -325,14 +325,14 @@ public class BridgeServer {
                     new String[]{"uc"},
                     new String[]{"uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"},
                     new String[]{"uc_cookie", "uc"},
-                    new String[]{"uc_cookie", "uc", "uc_token", "Wex_ucpan_cookie", "Wex_uc_cookie"}
+                    new String[]{"uc_cookie", "uc", "Wex_ucpan_cookie", "Wex_uc_cookie"}
             ),
             new DriveSpec(
                     "uc_tv",
                     new String[]{"uc_tv", "uctv", "uc_token"},
                     new String[]{"uc_token.txt", "uctv_token.txt", "uc_tv.txt", "uc_tv_token.txt"},
-                    new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token"},
-                    new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token"}
+                    new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token", "Wex_ucpan_token", "ucToken"},
+                    new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token", "Wex_ucpan_token", "ucToken", "Wex_uc_token"}
             ),
             new DriveSpec(
                     "baidu",
@@ -360,7 +360,7 @@ public class BridgeServer {
                     new String[]{"tianyi", "189"},
                     new String[]{"tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"},
                     new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"},
-                    new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189"}
+                    new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189", "Wex_pan189_cookie"}
             ),
             new DriveSpec(
                     "yidong",
@@ -374,7 +374,7 @@ public class BridgeServer {
                     new String[]{"123pan", "pan123", "cloud123", "123"},
                     new String[]{"123_cookie.txt", "pan123_cookie.txt", "123pan.txt", "cloud123.txt"},
                     new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123"},
-                    new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123", "123"}
+                    new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123", "123", "Wex_pan123_cookie"}
             ),
             new DriveSpec(
                     "xunlei",
@@ -388,14 +388,14 @@ public class BridgeServer {
                     new String[]{"bili", "bilibili"},
                     new String[]{"bili_cookie.txt", "bilibili_cookie.txt"},
                     new String[]{"bili_cookie", "bilibili_cookie", "bili"},
-                    new String[]{"bili_cookie", "bilibili_cookie", "bili", "bilibili"}
+                    new String[]{"bili_cookie", "bilibili_cookie", "bili", "bilibili", "Wex_bili_cookie"}
             ),
             new DriveSpec(
                     "guangya",
                     new String[]{"guangya"},
                     new String[]{"guangya_cookie.txt", "guangya.txt"},
                     new String[]{"guangya_cookie", "guangya"},
-                    new String[]{"guangya_cookie", "guangya"}
+                    new String[]{"guangya_cookie", "guangya", "Wex_guangya_zhenying_cookie"}
             )
     };
 
@@ -1084,7 +1084,31 @@ public class BridgeServer {
                         ids.add(singleId);
                     }
                 }
-                return spider.detailContent(ids);
+                android.widget.Toast.beginCapture();
+                android.app.Dialog.beginCapture();
+                String rawDetail = spider.detailContent(ids);
+                if (isConfigLikeDetail(spider, rawDetail)) {
+                    for (int waitMs = 0; waitMs < 4000; waitMs += 40) {
+                        if (android.app.Dialog.peekLatestCaptured() != null) break;
+                        try { Thread.sleep(40); } catch (InterruptedException ignored) { break; }
+                    }
+                }
+                android.app.Dialog dlg = android.app.Dialog.drainLatestCaptured();
+                String toasts = android.widget.Toast.drainCapturedToasts();
+                if ((dlg != null && dlg.isShowing()) || (toasts != null && !toasts.isEmpty())) {
+                    JsonObject obj = tryParseJsonObject(rawDetail);
+                    if (obj == null) {
+                        obj = new JsonObject();
+                    }
+                    if (dlg != null && dlg.isShowing()) {
+                        obj.add("dialog", dlg.toJsonObject());
+                    }
+                    if (toasts != null && !toasts.isEmpty()) {
+                        obj.addProperty("toast", toasts);
+                    }
+                    return obj.toString();
+                }
+                return rawDetail;
             }
             case "search": {
                 String wd = asString(params.get("wd"));
@@ -1116,9 +1140,9 @@ public class BridgeServer {
                 } finally {
                     // Ensure captures remain active briefly for async Handler.post dialogs/toasts
                 }
-                for (int waitMs = 0; waitMs < 350; waitMs += 25) {
+                for (int waitMs = 0; waitMs < 2500; waitMs += 30) {
                     if (android.app.Dialog.peekLatestCaptured() != null) break;
-                    try { Thread.sleep(25); } catch (InterruptedException ignored) { break; }
+                    try { Thread.sleep(30); } catch (InterruptedException ignored) { break; }
                 }
                 android.app.Dialog dlg = android.app.Dialog.drainLatestCaptured();
                 String toasts = android.widget.Toast.drainCapturedToasts();
@@ -1142,7 +1166,24 @@ public class BridgeServer {
                     JsonObject out = new JsonObject();
                     out.addProperty("ok", true);
                     out.addProperty("closed", true);
-                    out.addProperty("toast", "弹窗已关闭");
+                    out.addProperty("toast", "poll".equals(eventType) ? "" : "弹窗已关闭");
+                    return out.toString();
+                }
+                if ("poll".equals(eventType)) {
+                    android.app.Dialog nextDlg = android.app.Dialog.drainLatestCaptured();
+                    String toasts = android.widget.Toast.drainCapturedToasts();
+                    android.app.Dialog activeDlg = (nextDlg != null && nextDlg.isShowing())
+                            ? nextDlg
+                            : (dlg.isShowing() ? dlg : null);
+                    JsonObject out = new JsonObject();
+                    out.addProperty("ok", true);
+                    out.addProperty("toast", toasts);
+                    if (activeDlg != null) {
+                        out.addProperty("closed", false);
+                        out.add("dialog", activeDlg.toJsonObject());
+                    } else {
+                        out.addProperty("closed", true);
+                    }
                     return out.toString();
                 }
                 Map<String, String> inputsMap = new HashMap<>();
@@ -1662,6 +1703,34 @@ public class BridgeServer {
             }
         }
         return list;
+    }
+
+    private static boolean isConfigLikeDetail(Spider spider, String rawDetail) {
+        if (spider != null) {
+            String name = spider.getClass().getSimpleName().toLowerCase();
+            if (name.contains("config") || name.contains("mydrive") || name.contains("panconfig")) {
+                return true;
+            }
+        }
+        if (rawDetail == null || rawDetail.trim().isEmpty()) {
+            return true;
+        }
+        JsonObject obj = tryParseJsonObject(rawDetail);
+        if (obj == null) {
+            return true;
+        }
+        if (obj.has("list") && obj.get("list").isJsonArray()) {
+            com.google.gson.JsonArray arr = obj.getAsJsonArray("list");
+            if (arr.size() == 0) return true;
+            if (arr.get(0).isJsonObject()) {
+                JsonObject first = arr.get(0).getAsJsonObject();
+                String playUrl = first.has("vod_play_url") && !first.get("vod_play_url").isJsonNull()
+                        ? first.get("vod_play_url").getAsString().trim()
+                        : "";
+                return playUrl.isEmpty();
+            }
+        }
+        return false;
     }
 
     private static String escapeJson(String s) {
