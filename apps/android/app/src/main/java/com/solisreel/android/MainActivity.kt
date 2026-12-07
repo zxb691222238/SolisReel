@@ -374,7 +374,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState); val prefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); if (prefs.getBoolean("booting", false)) { solisSafeBootMode = true }; prefs.edit().putBoolean("booting", true).apply(); window.decorView.postDelayed({ prefs.edit().putBoolean("booting", false).apply() }, 4000L)
+        super.onCreate(savedInstanceState); val prefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); if (prefs.getBoolean("booting", false)) { solisSafeBootMode = true }; prefs.edit().putBoolean("booting", true).commit(); window.decorView.postDelayed({ prefs.edit().putBoolean("booting", false).apply() }, 4000L)
         AndroidSpiderBridge.updateCurrentActivity(this)
         requestAllFilesAccessIfNeeded(force = false)
         val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -395,7 +395,7 @@ val mobilePrefs = remember { getSharedPreferences("solis_mobile_prefs", Context.
 var themeName by remember { mutableStateOf(mobilePrefs.getString("theme_name", "dark") ?: "dark") }
 var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.4f)) }
 var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_columns", 3).coerceIn(2, 5)) }
-            LaunchedEffect(Unit) {
+            var showSafeRecovery by remember { mutableStateOf(solisSafeBootMode) }; LaunchedEffect(showSafeRecovery) { if (showSafeRecovery || initialized) return@LaunchedEffect
                 try {
                     val storePath = File(filesDir, "solis_store.json").absolutePath
                     SolisNative.initCore(storePath)
@@ -433,7 +433,7 @@ var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_col
                     color = MaterialTheme.colorScheme.background
                 ) {
                     when {
-                        initError != null -> {
+                        showSafeRecovery -> { val crashFile = remember { File(filesDir, "last_crash.log") }; val crashPreview = remember { runCatching { if (crashFile.exists()) crashFile.readLines().take(20).joinToString(10.toChar().toString()).ifBlank { "（崩溃日志文件为空）" } else "（未找到 last_crash.log 崩溃日志）" }.getOrElse { "（读取崩溃日志失败：${it.message}）" } }; val scrollState = rememberScrollState(); Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(text = "检测到上次启动闪退，已进入安全模式", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error); Text(text = "已暂停核心初始化与爬虫加载。您可以先清理异常订阅或直接跳过首页加载排查。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Surface(modifier = Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) { Text(text = crashPreview, modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(12.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant) }; Button(onClick = { runCatching { val solisDataStore = File(filesDir, "solis_data/store.json"); if (solisDataStore.exists()) { solisDataStore.copyTo(File(filesDir, "solis_data/store.json.bak"), overwrite = true); solisDataStore.delete() }; val rootStore = File(filesDir, "store.json"); if (rootStore.exists()) { rootStore.copyTo(File(filesDir, "store.json.bak"), overwrite = true); rootStore.delete() }; getSharedPreferences("solis_boot_guard", MODE_PRIVATE).edit().putBoolean("booting", false).commit() }; solisSafeBootMode = false; showSafeRecovery = false }, modifier = Modifier.fillMaxWidth()) { Text("清理刚导入的异常订阅并进入") }; OutlinedButton(onClick = { showSafeRecovery = false }, modifier = Modifier.fillMaxWidth()) { Text("跳过首页加载直接进入") }; OutlinedButton(onClick = { val fullLog = runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("").ifBlank { crashPreview }; val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager; cm?.setPrimaryClip(android.content.ClipData.newPlainText("last_crash_log", fullLog)); Toast.makeText(this@MainActivity, "已复制崩溃日志", Toast.LENGTH_SHORT).show() }, modifier = Modifier.fillMaxWidth()) { Text("复制崩溃日志") } } } initError != null -> {
                             Box(
                                 modifier = Modifier.fillMaxSize().padding(24.dp),
                                 contentAlignment = Alignment.Center
