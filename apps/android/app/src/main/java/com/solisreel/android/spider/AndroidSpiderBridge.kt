@@ -429,9 +429,16 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             DriveSyncSpec(
                 id = "uc",
                 aliases = listOf("uc"),
-                files = listOf("uc_cookie.txt", "uc.txt", "uc_token.txt", "uc_ut.txt", ".uc", ".ucpancookie"),
-                tokenmKeys = listOf("uc_cookie", "uc_token", "uc_ut", "ucCookie", "uc_token_cookie", "uc"),
-                prefKeys = listOf("uc_cookie", "uc_token", "uc_ut", "uc", "Wex_ucpan_cookie", "Wex_uc_cookie"),
+                files = listOf("uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"),
+                tokenmKeys = listOf("uc_cookie", "uc", "ucCookie"),
+                prefKeys = listOf("uc_cookie", "uc", "Wex_ucpan_cookie", "Wex_uc_cookie"),
+            ),
+                DriveSyncSpec(
+                id = "uc_tv",
+                aliases = listOf("uc_tv", "uctv", "uc_token"),
+                files = listOf("uc_token.txt", "uctv_token.txt", "uc_tv.txt", "uc_tv_token.txt"),
+                tokenmKeys = listOf("uc_token", "uc_tv", "uctv_token", "uc_tv_token", "Wex_ucpan_token", "ucToken"),
+                prefKeys = listOf("uc_token", "uc_tv", "uctv_token", "uc_tv_token", "Wex_ucpan_token", "ucToken", "Wex_uc_token"),
             ),
             DriveSyncSpec(
                 id = "baidu",
@@ -459,7 +466,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 aliases = listOf("tianyi", "189"),
                 files = listOf("tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"),
                 tokenmKeys = listOf("tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"),
-                prefKeys = listOf("tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189"),
+                prefKeys = listOf("tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189", "Wex_pan189_cookie"),
             ),
             DriveSyncSpec(
                 id = "yidong",
