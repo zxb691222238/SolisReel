@@ -175,7 +175,8 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                         List(arr.length()) { i -> arr.optString(i) }
                     } ?: emptyList()
                 )
-                else -> throw IllegalArgumentException("Unsupported spider action: $action")
+                "action" -> adapter.action(params.optString("action").ifBlank { params.optString("param") }.ifBlank { params.optString("data") }.ifBlank { params.optString("url") }.ifBlank { params.optString("id") }.ifBlank { req.optString("action_param") })
+                else -> throw IllegalArgumentException("Unsupported spider action: " + action)
             }
 
             val raw = result.trim()
@@ -195,17 +196,34 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 val value = spec.aliases.mapNotNull { alias ->
                     cookies.optString(alias, "").trim().takeIf { it.isNotEmpty() }
                 }.firstOrNull() ?: ""
+                val (diskValue, diskMtime) = pickupNewestCredentialWithTimestamp(context, spec)
+                val lastSyncedAt = syncedDriveCookieTimestamps[spec.id] ?: 0L
+                val lastSyncedVal = syncedDriveCookiesCache[spec.id]
                 if (value.isNotEmpty()) {
-                    writeSpecCredentialToAllTargets(context, spec, value)
-                    syncedDriveCookiesCache[spec.id] = value
-                    anyChanged = true
-                } else {
-                    val cleared = clearSpecCredentialFromAllTargets(context, spec)
-                    if (syncedDriveCookiesCache.remove(spec.id) != null || cleared) {
+                    if (diskValue.isNotEmpty() && diskValue != value && (lastSyncedVal == value || diskMtime > lastSyncedAt)) {
+                        writeSpecCredentialToAllTargets(context, spec, diskValue)
+                        syncedDriveCookiesCache[spec.id] = diskValue
+                        syncedDriveCookieTimestamps[spec.id] = System.currentTimeMillis()
+                        anyChanged = true
+                    } else if (lastSyncedVal != value || diskValue.isEmpty()) {
+                        writeSpecCredentialToAllTargets(context, spec, value)
+                        syncedDriveCookiesCache[spec.id] = value
+                        syncedDriveCookieTimestamps[spec.id] = System.currentTimeMillis()
                         anyChanged = true
                     }
-                    spec.files.forEach { syncedDriveCookiesCache.remove(it) }
-                    explicitlyClearedIds.add(spec.id)
+                } else {
+                    if (diskValue.isNotEmpty() && (lastSyncedVal == null || diskMtime > lastSyncedAt)) {
+                        syncedDriveCookiesCache[spec.id] = diskValue
+                        syncedDriveCookieTimestamps[spec.id] = System.currentTimeMillis()
+                    } else if (lastSyncedVal != null) {
+                        val cleared = clearSpecCredentialFromAllTargets(context, spec)
+                        if (syncedDriveCookiesCache.remove(spec.id) != null || cleared) {
+                            anyChanged = true
+                        }
+                        syncedDriveCookieTimestamps.remove(spec.id)
+                        spec.files.forEach { syncedDriveCookiesCache.remove(it) }
+                        explicitlyClearedIds.add(spec.id)
+                    }
                 }
             }
             if (pickupAndDistributeDriveCredentials(excludeIds = explicitlyClearedIds)) {
@@ -295,6 +313,55 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
         private val initializedJars = ConcurrentHashMap.newKeySet<String>()
         private val jarLoadLock = Any()
         private val syncedDriveCookiesCache = ConcurrentHashMap<String, String>()
+        private val syncedDriveCookieTimestamps = ConcurrentHashMap<String, Long>()
+
+        private fun resolveActiveActivity(): android.app.Activity? {
+            val act = currentActivityRef?.get() ?: return null
+            return if (!act.isFinishing && !act.isDestroyed) act else null
+        }
+
+        private fun resolveSpiderContext(fallback: Context): Context {
+            return resolveActiveActivity() ?: fallback
+        }
+
+        private fun syncInitActivity(classLoader: ClassLoader, context: Context) {
+            val activity = resolveActiveActivity() ?: (context as? android.app.Activity)?.takeIf { !it.isFinishing && !it.isDestroyed }
+            if (activity == null) return
+            runCatching {
+                val initClass = classLoader.loadClass("com.github.catvod.spider.Init")
+                runCatching {
+                    initClass.getMethod("setActivity", android.app.Activity::class.java).invoke(null, activity)
+                }
+                runCatching {
+                    val field = initClass.getDeclaredField("activity")
+                    field.isAccessible = true
+                    val cur = field.get(null) as? android.app.Activity
+                    if (cur == null || cur.isFinishing || cur.isDestroyed) {
+                        field.set(null, activity)
+                    }
+                }
+            }
+        }
+
+        private fun isUiThreadOrLooperException(t: Throwable): Boolean {
+            var cur: Throwable? = t
+            while (cur != null) {
+                val name = cur.javaClass.name
+                val msg = cur.message ?: ""
+                if (name.contains("CalledFromWrongThreadException") ||
+                    msg.contains("CalledFromWrongThreadException", ignoreCase = true) ||
+                    msg.contains("Only the original thread", ignoreCase = true) ||
+                    msg.contains("Looper.prepare()", ignoreCase = true) ||
+                    msg.contains("Can't toast on a thread", ignoreCase = true) ||
+                    msg.contains("Can't create handler inside thread", ignoreCase = true) ||
+                    (msg.contains("WebView", ignoreCase = true) && msg.contains("thread", ignoreCase = true))
+                ) {
+                    return true
+                }
+                cur = cur.cause
+            }
+            return false
+        }
 
         @Volatile
         private var currentActivityRef: java.lang.ref.WeakReference<android.app.Activity>? = null
@@ -362,9 +429,9 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             DriveSyncSpec(
                 id = "uc",
                 aliases = listOf("uc"),
-                files = listOf("uc_cookie.txt", ".uc", "uc.txt", ".ucpancookie"),
-                tokenmKeys = listOf("uc_cookie", "uc"),
-                prefKeys = listOf("uc_cookie", "uc", "uc_token", "Wex_ucpan_cookie", "Wex_uc_cookie"),
+                files = listOf("uc_cookie.txt", "uc.txt", "uc_token.txt", "uc_ut.txt", ".uc", ".ucpancookie"),
+                tokenmKeys = listOf("uc_cookie", "uc_token", "uc_ut", "ucCookie", "uc_token_cookie", "uc"),
+                prefKeys = listOf("uc_cookie", "uc_token", "uc_ut", "uc", "Wex_ucpan_cookie", "Wex_uc_cookie"),
             ),
             DriveSyncSpec(
                 id = "baidu",
@@ -438,8 +505,15 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 filesDir,
                 File(filesDir, "TV"),
                 File(filesDir, "cookie"),
+File(filesDir, "TV/cookie"),
+File(filesDir, "config"),
+File(filesDir, "moyu"),
                 extDir,
                 extDir?.let { File(it, "TV") },
+                extDir?.let { File(it, "cookie") },
+                extDir?.let { File(it, "TV/cookie") },
+                extDir?.let { File(it, "config") },
+                extDir?.let { File(it, "moyu") },
             )
         }
 
@@ -476,10 +550,14 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
         }
 
         private fun writeSpecCredentialToAllTargets(context: Context, spec: DriveSyncSpec, value: String) {
-            for (dir in standardDriveDirs(context)) {
+           val isUcSpec = spec.id == "uc"
+            val isUcFullCookie = value.contains(';') || value.contains('=')
+            val ucTokenTargets = setOf("uc_token.txt", "uc_ut.txt", "uc_token", "uc_ut")
+             for (dir in standardDriveDirs(context)) {
                 runCatching {
                     if (!dir.exists()) dir.mkdirs()
                     for (fileName in spec.files) {
+                        if (isUcSpec && ((isUcFullCookie && fileName in ucTokenTargets) || (!isUcFullCookie && fileName !in ucTokenTargets))) continue
                         File(dir, fileName).writeText(value, StandardCharsets.UTF_8)
                     }
                 }
@@ -493,6 +571,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                         JSONObject()
                     }
                     for (key in spec.tokenmKeys) {
+                        if (isUcSpec && ((isUcFullCookie && key in ucTokenTargets) || (!isUcFullCookie && key !in ucTokenTargets))) continue
                         json.put(key, value)
                     }
                     tf.writeText(json.toString(), StandardCharsets.UTF_8)
@@ -502,6 +581,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 runCatching {
                     val editor = context.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit()
                     for (key in spec.prefKeys) {
+                        if (isUcSpec && ((isUcFullCookie && key in ucTokenTargets) || (!isUcFullCookie && key !in ucTokenTargets))) continue
                         editor.putString(key, value)
                     }
                     editor.apply()
@@ -588,11 +668,60 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 if (picked.isNotEmpty()) return picked
             }
             return null
+        private fun pickupNewestCredentialWithTimestamp(context: Context, spec: DriveSyncSpec): Pair<String, Long> {
+            var bestTime = 0L
+            var bestVal = ""
+            for (dir in standardDriveDirs(context)) {
+                for (fileName in spec.files) {
+                    runCatching {
+                        val f = File(dir, fileName)
+                        if (f.exists() && f.isFile) {
+                            val extracted = extractRawCredential(f.readText(StandardCharsets.UTF_8))
+                            if (extracted.isNotEmpty() && f.lastModified() >= bestTime) {
+                                bestTime = f.lastModified()
+                                bestVal = extracted
+                            }
+                        }
+                    }
+                }
+            }
+            for (tf in tokenmJsonFiles(context)) {
+                runCatching {
+                    if (!tf.exists() || !tf.isFile) return@runCatching
+                    val json = JSONObject(tf.readText(StandardCharsets.UTF_8))
+                    val picked = spec.tokenmKeys.mapNotNull { key ->
+                        extractRawCredential(json.optString(key, "")).takeIf { it.isNotEmpty() }
+                    }.firstOrNull() ?: ""
+                    if (picked.isNotEmpty() && tf.lastModified() >= bestTime) {
+                        bestTime = tf.lastModified()
+                        bestVal = picked
+                    }
+                }
+            }
+            for (prefName in drivePrefNames(context)) {
+                runCatching {
+                    val prefs = context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+                    val picked = spec.prefKeys.mapNotNull { key ->
+                        extractRawCredential(prefs.getString(key, null).orEmpty()).takeIf { it.isNotEmpty() }
+                    }.firstOrNull() ?: ""
+                    if (picked.isNotEmpty()) {
+                        val prefFile = File(context.applicationInfo.dataDir, "shared_prefs/$prefName.xml")
+                        val prefTime = if (prefFile.exists()) prefFile.lastModified() else 0L
+                        if (bestVal.isEmpty() || prefTime >= bestTime) {
+                            bestTime = prefTime
+                            bestVal = picked
+                        }
+                    }
+                }
+            }
+            return bestVal to bestTime
+        }
         }
         private const val LOOPBACK_HOST = "127.0.0.1"
     }
 
-    private class LocalSpiderAdapter(
+    private class LocalSpiderAdapter(,
+        private val context: Context
         private val instance: Any,
         private val clazz: Class<*>
     ) {
@@ -628,6 +757,51 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 arrayOf(String::class.java, String::class.java, List::class.java),
                 arrayOf(flag, id, vipFlags)
             )
+        }
+
+        fun action(actionStr: String): String {
+            clazz.classLoader?.let { syncInitActivity(it, resolveSpiderContext(context)) }
+            fun invokeAction(): String {
+                return invokeString(
+                    "action",
+                    arrayOf(String::class.java),
+                    arrayOf(actionStr)
+                )
+            }
+            return try {
+                invokeAction()
+            } catch (t: Throwable) {
+                if (isUiThreadOrLooperException(t)) {
+                    var mainResult: String? = null
+                    var mainError: Throwable? = null
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        try {
+                            clazz.classLoader?.let { syncInitActivity(it, resolveSpiderContext(context)) }
+                            mainResult = invokeAction()
+                        } catch (e: Throwable) {
+                            mainError = e
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                    try {
+                        latch.await()
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        mainError = ie
+                    }
+                    if (mainError == null) {
+                        mainResult ?: JSONObject().toString()
+                    } else {
+                        val errMsg = mainError?.cause?.message ?: mainError?.message ?: mainError?.javaClass?.simpleName ?: "未知错误"
+                        JSONObject().put("msg", "操作失败: $errMsg").toString()
+                    }
+                } else {
+                    val errMsg = t.cause?.message ?: t.message ?: t.javaClass.simpleName
+                    JSONObject().put("msg", "操作失败: $errMsg").toString()
+                }
+            }
         }
 
         private fun invokeString(name: String, paramTypes: Array<Class<*>>, args: Array<Any>): String {
@@ -680,7 +854,9 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                     )
                 }
             }
-           if (!initializedJars.contains(jarPath)) {
+           val spiderContext = resolveSpiderContext(context)
+                syncInitActivity(classLoader, spiderContext)
+                if (!initializedJars.contains(jarPath)) {
                runCatching {
                    val initClass = classLoader.loadClass("com.github.catvod.spider.Init")
                    initClass.getMethod("init", Context::class.java).invoke(null, context.applicationContext)
@@ -704,15 +880,15 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
 
                 try {
                     clazz.getMethod("init", Context::class.java, String::class.java)
-                        .invoke(instance, context, ext)
+                        .invoke(instance, spiderContext, ext)
                 } catch (_: NoSuchMethodException) {
                     try {
-                        clazz.getMethod("init", Context::class.java).invoke(instance, context)
+                        clazz.getMethod("init", Context::class.java).invoke(instance, spiderContext)
                     } catch (_: NoSuchMethodException) {
                     }
                 }
 
-                return LocalSpiderAdapter(instance, clazz)
+                return LocalSpiderAdapter(instance, clazz, spiderContext)
             }
         }
     }
