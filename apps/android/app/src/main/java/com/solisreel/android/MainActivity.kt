@@ -1414,7 +1414,88 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                             onNavigateToSearch(item.title)
                                             return@clickable
                                         }
-                               val curSrcName = sources.firstOrNull { it.key == item.sourceKey }?.name ?: ""; val isConfigAction = item.id.trim().startsWith("{") || item.id.startsWith("action", ignoreCase = true) || curSrcName.contains("配置") || curSrcName.contains("设置") || curSrcName.contains("中心"); if (isConfigAction) { scope.launch { runCatching { val res = withContext(Dispatchers.IO) { SolisNative.call("cms_detail", JSONObject().apply { put("sourceKey", item.sourceKey); put("id", item.id); put("source_id", item.sourceKey); put("vod_id", item.id) }) }; val parsed = parseVodDetail(res, item); if (parsed.routes.isNotEmpty()) { onOpenDetail?.invoke(parsed) ?: run { detailData = parsed } } else { val json = runCatching { JSONObject(res) }.getOrNull(); val text = listOfNotNull(json?.optString("msg")?.takeIf { it.isNotBlank() }, json?.optString("error")?.takeIf { it.isNotBlank() }, parsed.description.takeIf { it.isNotBlank() }).firstOrNull()?.trim(); if (!text.isNullOrEmpty()) { withContext(Dispatchers.Main) { android.widget.Toast.makeText(context, text.take(160), android.widget.Toast.LENGTH_SHORT).show() } } } } }; return@clickable } detailLoadJob?.cancel(); val detailCacheKey = "detail|${item.sourceKey}|${item.id}"; val cachedDetail = getCachedVodDetail(detailCacheKey); if (cachedDetail != null) { detailLoadingRoutes = false; if (onOpenDetail != null) onOpenDetail(cachedDetail) else { detailData = cachedDetail; selectedRouteIndex = 0 }; return@clickable }; if (onOpenDetail != null) { onDetailLoadingChange?.invoke(true); onOpenDetail(VodDetail(id = item.id, title = item.title, poster = item.poster, description = "", sourceKey = item.sourceKey, routes = emptyList())) } else { detailData = VodDetail(id = item.id, title = item.title, poster = item.poster, description = "", sourceKey = item.sourceKey, routes = emptyList()); selectedRouteIndex = 0; detailLoadingRoutes = true }; detailLoadJob =  scope.launch {
+                                                       val curSrcName = sources.firstOrNull { it.key == item.sourceKey }?.name ?: ""
+                                               val isConfigAction = item.id.trim().startsWith("{") ||
+                    item.id.startsWith("action", ignoreCase = true) ||
+                    curSrcName.contains("配置") ||
+                    curSrcName.contains("设置") ||
+                    curSrcName.contains("中心")
+                if (isConfigAction) {
+                    scope.launch {
+                        runCatching {
+                            val res = withContext(Dispatchers.IO) {
+                                SolisNative.call(
+                                    "cms_detail",
+                                    JSONObject().apply {
+                                        put("sourceKey", item.sourceKey)
+                                        put("id", item.id)
+                                        put("source_id", item.sourceKey)
+                                        put("vod_id", item.id)
+                                    }
+                                )
+                            }
+                            val parsed = parseVodDetail(res, item)
+                            if (parsed.routes.isNotEmpty()) {
+                                onOpenDetail?.invoke(parsed) ?: run { detailData = parsed }
+                            } else {
+                                val json = if (!res.isNullOrBlank()) runCatching { JSONObject(res) }.getOrNull() else null
+                                val text = listOfNotNull(
+                                    json?.optString("msg")?.takeIf { it.isNotBlank() },
+                                    json?.optString("error")?.takeIf { it.isNotBlank() },
+                                    parsed.description.takeIf { it.isNotBlank() }
+                                ).firstOrNull()?.trim()
+                                if (!text.isNullOrEmpty()) {
+                                    withContext(Dispatchers.Main) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            text.take(160),
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return@clickable
+                }
+                detailLoadJob?.cancel()
+                val detailCacheKey = "detail|${item.sourceKey}|${item.id}"
+                val cachedDetail = getCachedVodDetail(detailCacheKey)
+                if (cachedDetail != null) {
+                    detailLoadingRoutes = false
+                    if (onOpenDetail != null) {
+                        onOpenDetail(cachedDetail)
+                    } else {
+                        detailData = cachedDetail
+                        selectedRouteIndex = 0
+                    }
+                    return@clickable
+                }
+                if (onOpenDetail != null) {
+                    onDetailLoadingChange?.invoke(true)
+                    onOpenDetail(
+                        VodDetail(
+                            id = item.id,
+                            title = item.title,
+                            poster = item.poster,
+                            description = "",
+                            sourceKey = item.sourceKey,
+                            routes = emptyList()
+                        )
+                    )
+                } else {
+                    detailData = VodDetail(
+                        id = item.id,
+                        title = item.title,
+                        poster = item.poster,
+                        description = "",
+                        sourceKey = item.sourceKey,
+                        routes = emptyList()
+                    )
+                    selectedRouteIndex = 0
+                    detailLoadingRoutes = true
+                }
+                detailLoadJob = scope.launch { 
                                     if (onOpenDetail == null) loading = true
                                     try {
                                         val detailCacheKey = "detail|${item.sourceKey}|${item.id}"
