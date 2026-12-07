@@ -668,6 +668,7 @@ File(filesDir, "moyu"),
                 if (picked.isNotEmpty()) return picked
             }
             return null
+        }
         private fun pickupNewestCredentialWithTimestamp(context: Context, spec: DriveSyncSpec): Pair<String, Long> {
             var bestTime = 0L
             var bestVal = ""
@@ -715,7 +716,6 @@ File(filesDir, "moyu"),
                 }
             }
             return bestVal to bestTime
-        }
         }
         private const val LOOPBACK_HOST = "127.0.0.1"
     }
