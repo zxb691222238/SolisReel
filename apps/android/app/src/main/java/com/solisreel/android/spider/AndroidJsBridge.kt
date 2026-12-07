@@ -158,6 +158,7 @@ val parts = spec.split(Regex("""\s+as\s+"""))
 val imported = parts[0].trim()
 val local = if (parts.size > 1) parts[1].trim() else imported
 "var $local = (typeof window !== \"undefined\" ? window[\"$imported\"] : undefined);"
+} 
 }
 val importDefaultAndNamedRegex = Regex("""(^|;)\s*import\s+([A-Za-z_$][\w$]*)\s*,\s*\{([^}]*)\}\s*from\s*['"][^'"]+['"]\s*;?""", regexOptions)
 result = importDefaultAndNamedRegex.replace(result) { match ->
