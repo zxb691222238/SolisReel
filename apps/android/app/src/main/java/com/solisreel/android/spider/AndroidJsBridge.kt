@@ -149,39 +149,70 @@ class AndroidJsBridge(private val context: Context) {
     if (script.isBlank()) return script
     var result = script
 
-    val importNamespaceRegex = Regex("""^[ \t]*import[ \t]*\*[ \t]*as[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
-    result = importNamespaceRegex.replace(result) { match ->
-        val name = match.groupValues[1]
-        "var $name = (typeof window !== \"undefined\" ? (window[\"$name\"] || window) : {});"
-    }
+val regexOptions = setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL)
+fun formatNamedImports(rawSpecifiers: String): String {
+val specifiers = rawSpecifiers.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+if (specifiers.isEmpty()) return ""
+return specifiers.joinToString(" ") { spec ->
+val parts = spec.split(Regex("""\s+as\s+"""))
+val imported = parts[0].trim()
+val local = if (parts.size > 1) parts[1].trim() else imported
+"var $local = (typeof window !== \"undefined\" ? window[\"$imported\"] : undefined);"
+}
+val importDefaultAndNamedRegex = Regex("""(^|;)\s*import\s+([A-Za-z_$][\w$]*)\s*,\s*\{([^}]*)\}\s*from\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importDefaultAndNamedRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+val defaultName = match.groupValues[2]
+val defaultDecl = "var $defaultName = (typeof window !== \"undefined\" ? window[\"$defaultName\"] : undefined);"
+val namedDecl = formatNamedImports(match.groupValues[3])
+val combined = listOf(defaultDecl, namedDecl).filter { it.isNotBlank() }.joinToString(" ")
+"$prefix$combined"
+}
 
-    val importNamedRegex = Regex("""^[ \t]*import[ \t]*\{([^}]*)\}[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
-    result = importNamedRegex.replace(result) { match ->
-        val specifiers = match.groupValues[1].split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        if (specifiers.isEmpty()) {
-            "// esm named import removed"
-        } else {
-            specifiers.joinToString(" ") { spec ->
-                val parts = spec.split(Regex("""\s+as\s+"""))
-                val imported = parts[0].trim()
-                val local = if (parts.size > 1) parts[1].trim() else imported
-                "var $local = (typeof window !== \"undefined\" ? window[\"$imported\"] : undefined);"
-            }
-        }
-    }
-        val importDefaultRegex = Regex("""^[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
-    result = importDefaultRegex.replace(result) { match ->
-        val name = match.groupValues[1]
-        "var $name = (typeof window !== \"undefined\" ? window[\"$name\"] : undefined);"
-    }
+val importDefaultAndNamespaceRegex = Regex("""(^|;)\s*import\s+([A-Za-z_$][\w$]*)\s*,\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importDefaultAndNamespaceRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+val defaultName = match.groupValues[2]
+val nsName = match.groupValues[3]
+"${prefix}var $defaultName = (typeof window !== \"undefined\" ? window[\"$defaultName\"] : undefined); var $nsName = (typeof window !== \"undefined\" ? (window[\"$nsName\"] || window) : {});"
+}
 
-    val importSideEffectRegex = Regex("""^[ \t]*import[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
-    result = importSideEffectRegex.replace(result, "// esm side-effect import removed")
+val importNamespaceRegex = Regex("""(^|;)\s*import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importNamespaceRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+val name = match.groupValues[2]
+"${prefix}var $name = (typeof window !== \"undefined\" ? (window[\"$name\"] || window) : {});"
+}
 
-    val importRemainingRegex = Regex("""^[ \t]*import[ \t]+[^;]*?[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?""", RegexOption.MULTILINE)
-    result = importRemainingRegex.replace(result) { match ->
-        match.value.lines().joinToString("\n") { "// $it" }
-    }
+val importNamedRegex = Regex("""(^|;)\s*import\s*\{([^}]*)\}\s*from\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importNamedRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+val namedDecl = formatNamedImports(match.groupValues[2])
+if (namedDecl.isEmpty()) "${prefix}/* esm named import removed */" else "$prefix$namedDecl"
+}
+
+val importDefaultRegex = Regex("""(^|;)\s*import\s+([A-Za-z_$][\w$]*)\s+from\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importDefaultRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+val name = match.groupValues[2]
+"${prefix}var $name = (typeof window !== \"undefined\" ? window[\"$name\"] : undefined);"
+}
+
+val importSideEffectRegex = Regex("""(^|;)\s*import\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importSideEffectRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+"${prefix}/* esm side-effect import removed */"
+}
+
+val importRemainingRegex = Regex("""(^|;)\s*import\b(?!\s*\(|\s*\.)[\s\S]*?\sfrom\s*['"][^'"]+['"]\s*;?""", regexOptions)
+result = importRemainingRegex.replace(result) { match ->
+val prefix = if (match.groupValues[1] == ";") "; " else ""
+val body = match.value.removePrefix(match.groupValues[1]).trim().replace("*/", "* /")
+"${prefix}/* $body */"
+}
+
+
+    
 
     val exportDefaultRegex = Regex("""^[ \t]*export[ \t]+default[ \t]+""", RegexOption.MULTILINE)
     result = exportDefaultRegex.replace(result, "var __solisDefaultExport = ")
