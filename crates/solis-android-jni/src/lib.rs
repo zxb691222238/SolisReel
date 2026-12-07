@@ -44,6 +44,16 @@ fn err_json(msg: impl ToString) -> String {
     json!({ "ok": false, "error": msg.to_string() }).to_string()
 }
 
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
+        format!("native panic: {msg}")
+        } else if let Some(msg) = payload.downcast_ref::<String>() {
+        format!("native panic: {msg}")
+        } else {
+        "native panic: unknown panic".to_string()
+    }
+}
+
 fn to_jstring(env: &mut JNIEnv, text: String) -> jstring {
     match env.new_string(&text) {
         Ok(s) => s.into_raw(),
@@ -101,7 +111,7 @@ pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeInit(
 
     let json_out = match result {
         Ok(s) => s,
-        Err(_) => err_json("panic in nativeInit"),
+        Err(payload) => err_json(panic_message(payload)),
     };
     to_jstring(&mut env, json_out)
 }
@@ -148,7 +158,7 @@ pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeCall(
 
     let json_out = match result {
         Ok(s) => s,
-        Err(_) => err_json("panic in nativeCall"),
+        Err(payload) => err_json(panic_message(payload)),
     };
     to_jstring(&mut env, json_out)
 }
