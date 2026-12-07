@@ -573,9 +573,14 @@ impl SpiderRuntimeManager {
             .await?;
 
         let data = body.get("data").unwrap_or(&body);
-        let url = extract_play_url(data)
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| raw_url.to_string());
+         let url = match extract_play_url(data).filter(|s| !s.is_empty()) {
+             Some(u) => u,
+                 None if raw_url.starts_with("http") => raw_url.to_string(),
+                     None => {
+                         let preview: String = serde_json::to_string(data).unwrap_or_default().chars().take(360).collect();
+                         return Err(anyhow!("spider returned empty play url; raw={preview}"));
+                     }
+                         };
 
         let parse_val = get_i64(data, &["parse"]).unwrap_or(0);
         let jx_val = get_i64(data, &["jx"]).unwrap_or(0);
