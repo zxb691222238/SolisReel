@@ -1220,7 +1220,7 @@ fn parse_catvod_js_bundle(js_text: &str, js_url: &str) -> ParsedBundle {
                                     || raw_api.starts_with("../")
                                     || raw_api.starts_with('/')
                                 {
-                                    resolve_relative_url(raw_api, js_url)
+                                    resolve_relative_url(raw_api, Some(js_url))
                                 } else {
                                     raw_api.to_string()
                                 };
