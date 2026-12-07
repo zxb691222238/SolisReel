@@ -544,7 +544,7 @@ impl SpiderRuntimeManager {
             .await?;
 
         let data = body.get("data").unwrap_or(&body);
-        let url = get_str(data, &["url", "play_url"])
+        let url = extract_play_url(data)
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| raw_url.to_string());
 
@@ -855,10 +855,32 @@ fn parse_headers_field(val: &Value) -> HashMap<String, String> {
             .iter()
             .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
             .collect(),
-        Some(Value::String(s)) => serde_json::from_str::<HashMap<String, String>>(s).unwrap_or_default(),
+        Some(Value::String(s)) => match serde_json::from_str::<serde_json::Value>(s) { Ok(Value::Object(map)) => map.iter().filter_map(|(k, v)| match v { Value::String(v) => Some((k.clone(), v.clone())), Value::Number(_) | Value::Bool(_) => Some((k.clone(), v.to_string())), _ => None }).collect(), _ => HashMap::new() },
         _ => HashMap::new(),
     }
+
+fn extract_play_url(data: &Value) -> Option<String> {
+    ["url", "play_url"].iter().find_map(|k| match data.get(*k) {
+        
+Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+Some(v) if v.is_number() => Some(v.to_string()),
+Some(Value::Array(arr)) => extract_array_play_url(arr),
+_ => None,
+    })
 }
+fn extract_array_play_url(arr: &[Value]) -> Option<String> {
+    arr.iter()
+.find_map(|item| match item {
+Value::String(s) if s.contains("://") => Some(s.clone()),
+Value::Object(_) => get_str(item, &["url", "play_url", "src"]).filter(|s| s.contains("://")),
+_ => None,
+})
+    .or_else(|| arr.get(1).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string))
+.or_else(|| arr.iter().find_map(|item| match item {
+Value::String(s) if !s.is_empty() => Some(s.clone()),
+Value::Object(_) => get_str(item, &["url", "play_url", "src"]).filter(|s| !s.is_empty()),
+_ => None,
+}))
 
 #[cfg(test)]
 mod tests {
