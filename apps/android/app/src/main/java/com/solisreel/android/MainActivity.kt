@@ -1438,7 +1438,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                             if (parsed.routes.isNotEmpty()) {
                                 onOpenDetail?.invoke(parsed) ?: run { detailData = parsed }
                             } else {
-                                val json = if (!res.isNullOrBlank()) runCatching { JSONObject(res) }.getOrNull() else null
+                                val json = when (res) { is JSONObject -> res; is String -> if (res.isNotBlank()) runCatching { JSONObject(res) }.getOrNull() else null; else -> null }
                                 val text = listOfNotNull(
                                     json?.optString("msg")?.takeIf { it.isNotBlank() },
                                     json?.optString("error")?.takeIf { it.isNotBlank() },
