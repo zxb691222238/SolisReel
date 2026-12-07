@@ -386,6 +386,18 @@ impl SpiderRuntimeManager {
         Ok(body)
     }
 
+    pub async fn reply_dialog(&self, source: &SourceSite, payload: Value) -> Result<Value> {
+        let (body, _) = self
+            .invoke(
+                source,
+                "dialog_reply",
+                payload,
+                Some(Duration::from_secs(15)),
+            )
+            .await?;
+        Ok(body)
+    }
+
     pub async fn fetch_category(&self, source: &SourceSite, type_id: &str, page: u32) -> Result<Vec<VodItem>> {
         self.fetch_category_with_filters(source, type_id, page, None).await
     }

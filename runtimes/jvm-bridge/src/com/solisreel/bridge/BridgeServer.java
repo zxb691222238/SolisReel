@@ -285,6 +285,9 @@ public class BridgeServer {
             String full = (msg != null && !msg.isEmpty())
                     ? root.getClass().getName() + ": " + msg
                     : root.getClass().getName();
+            if (full.contains("FishCrypto") || full.contains("FishNative")) {
+                full = full + "（说明：摸鱼儿加密壳依赖安卓宿主原生 .so 库 FishNative，当前桌面端 JVM 无法加载该原生加密库，请换用饭太硬/潇洒/王二小等纯 DEX/JS 源）";
+            }
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(full) + "\"}");
         }
     }
@@ -1106,21 +1109,75 @@ public class BridgeServer {
             case "action": {
                 String act = asString(params.get("action"));
                 android.widget.Toast.beginCapture();
+                android.app.Dialog.beginCapture();
                 String actRes = "";
                 try {
                     actRes = spider.action(act);
                 } finally {
-                    // Always drain captured toasts after spider action completes
+                    // Ensure captures remain active briefly for async Handler.post dialogs/toasts
                 }
+                for (int waitMs = 0; waitMs < 350; waitMs += 25) {
+                    if (android.app.Dialog.peekLatestCaptured() != null) break;
+                    try { Thread.sleep(25); } catch (InterruptedException ignored) { break; }
+                }
+                android.app.Dialog dlg = android.app.Dialog.drainLatestCaptured();
                 String toasts = android.widget.Toast.drainCapturedToasts();
-                if (toasts.isEmpty()) {
-                    try { Thread.sleep(100); } catch (InterruptedException ignored) {}
-                    toasts = android.widget.Toast.drainCapturedToasts();
-                }
                 JsonObject out = new JsonObject();
                 out.addProperty("ok", true);
                 out.addProperty("result", actRes == null ? "" : actRes);
                 out.addProperty("toast", toasts);
+                if (dlg != null && dlg.isShowing()) {
+                    out.add("dialog", dlg.toJsonObject());
+                }
+                return out.toString();
+            }
+            case "dialog_reply": {
+                String dialogId = asString(params.get("dialog_id"));
+                String eventType = asString(params.get("event_type"));
+                int which = params.get("which") instanceof Number ? ((Number) params.get("which")).intValue() : -1;
+                Boolean checked = params.get("checked") instanceof Boolean ? (Boolean) params.get("checked") : null;
+                String viewId = asString(params.get("view_id"));
+                android.app.Dialog dlg = android.app.Dialog.getStoredDialog(dialogId);
+                if (dlg == null) {
+                    JsonObject out = new JsonObject();
+                    out.addProperty("ok", true);
+                    out.addProperty("closed", true);
+                    out.addProperty("toast", "弹窗已关闭");
+                    return out.toString();
+                }
+                Map<String, String> inputsMap = new HashMap<>();
+                if (params.get("inputs") instanceof Map) {
+                    for (Map.Entry<?, ?> en : ((Map<?, ?>) params.get("inputs")).entrySet()) {
+                        if (en.getKey() != null) {
+                            inputsMap.put(String.valueOf(en.getKey()), en.getValue() == null ? "" : String.valueOf(en.getValue()));
+                        }
+                    }
+                }
+                android.widget.Toast.beginCapture();
+                android.app.Dialog.beginCapture();
+                try {
+                    dlg.applyInputs(inputsMap);
+                    dlg.handleReply(eventType, which, checked, viewId);
+                } finally {
+                }
+                for (int waitMs = 0; waitMs < 200; waitMs += 25) {
+                    if (android.app.Dialog.peekLatestCaptured() != null) break;
+                    try { Thread.sleep(25); } catch (InterruptedException ignored) { break; }
+                }
+                android.app.Dialog nextDlg = android.app.Dialog.drainLatestCaptured();
+                String toasts = android.widget.Toast.drainCapturedToasts();
+                JsonObject out = new JsonObject();
+                out.addProperty("ok", true);
+                out.addProperty("toast", toasts);
+                if (nextDlg != null && nextDlg.isShowing()) {
+                    out.addProperty("closed", false);
+                    out.add("dialog", nextDlg.toJsonObject());
+                } else if (dlg.isShowing() && !"cancel".equals(eventType)) {
+                    out.addProperty("closed", false);
+                    out.add("dialog", dlg.toJsonObject());
+                } else {
+                    out.addProperty("closed", true);
+                }
                 return out.toString();
             }
             default:

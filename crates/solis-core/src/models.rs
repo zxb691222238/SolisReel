@@ -208,7 +208,7 @@ pub struct FavoriteRecord {
 pub struct AppSettings {
     /// "dark" (OLED 真黑) 或 "light" (极简浅色)
     pub theme: String,
-    /// "auto-safe" | "d3d11va" | "no"
+    /// "auto-copy" | "auto-safe" | "d3d11va" | "no"
     pub hwdec: String,
     /// 是否开启 240Hz OLED 运动平滑插值 (video-sync=display-resample + interpolation=yes + tscale=oversample)
     pub interpolation_240hz: bool,
@@ -281,7 +281,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: "dark".to_string(),
-            hwdec: "auto-safe".to_string(),
+            hwdec: "auto-copy".to_string(),
             interpolation_240hz: true,
             default_volume: 100.0,
             default_speed: 1.0,

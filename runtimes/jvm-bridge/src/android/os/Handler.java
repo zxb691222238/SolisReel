@@ -15,12 +15,24 @@ public class Handler {
     public Handler(Looper looper) {}
 
     public boolean post(Runnable r) {
-        if (r != null) EXEC.execute(r);
+        if (r != null) EXEC.execute(() -> {
+            try {
+                r.run();
+            } catch (Throwable t) {
+                t.printStackTrace(System.err);
+            }
+        });
         return true;
     }
 
     public boolean postDelayed(Runnable r, long delayMillis) {
-        if (r != null) EXEC.schedule(r, Math.max(0L, delayMillis), TimeUnit.MILLISECONDS);
+        if (r != null) EXEC.schedule(() -> {
+            try {
+                r.run();
+            } catch (Throwable t) {
+                t.printStackTrace(System.err);
+            }
+        }, Math.max(0L, delayMillis), TimeUnit.MILLISECONDS);
         return true;
     }
 

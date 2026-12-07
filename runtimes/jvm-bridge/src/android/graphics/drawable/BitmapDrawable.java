@@ -3,6 +3,9 @@ package android.graphics.drawable;
 import android.graphics.Bitmap;
 
 public class BitmapDrawable extends Drawable {
-    public BitmapDrawable() {}
-    public BitmapDrawable(android.content.res.Resources res, Bitmap bitmap) {}
+    private final Bitmap bitmap;
+    public BitmapDrawable() { this.bitmap = null; }
+    public BitmapDrawable(Bitmap bitmap) { this.bitmap = bitmap; }
+    public BitmapDrawable(android.content.res.Resources res, Bitmap bitmap) { this.bitmap = bitmap; }
+    public Bitmap getBitmap() { return bitmap; }
 }

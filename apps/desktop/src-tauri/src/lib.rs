@@ -1131,6 +1131,35 @@ async fn cms_spider_action(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn cms_spider_dialog_reply(
+    state: State<'_, AppState>,
+    source_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let sources = state.core.store.list_sources().await;
+    let src = sources
+        .into_iter()
+        .find(|s| s.id == source_id)
+        .ok_or_else(|| format!("未找到源 {}", source_id))?;
+    if !src.is_spider() {
+        return Err("当前源不支持蜘蛛弹窗交互".to_string());
+    }
+    if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+        state
+            .runtime_host
+            .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    state
+        .core
+        .spider
+        .reply_dialog(&src, payload)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 fn normalize_search_text(s: &str) -> String {
     s.chars()
         .filter(|c| {
@@ -2667,6 +2696,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             cms_home,
             cms_detail,
             cms_spider_action,
+            cms_spider_dialog_reply,
             cms_search,
             pick_local_source_file,
             quark_check_account,

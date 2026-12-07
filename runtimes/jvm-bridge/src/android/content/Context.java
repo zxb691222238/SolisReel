@@ -56,6 +56,9 @@ public class Context {
         if ("wifi".equals(name)) {
             return new android.net.wifi.WifiManager();
         }
+        if ("connectivity".equals(name)) {
+            return new android.net.ConnectivityManager();
+        }
         if ("clipboard".equals(name)) {
             return new ClipboardManager();
         }
@@ -63,6 +66,10 @@ public class Context {
     }
 
     public int checkSelfPermission(String permission) {
+        return 0;
+    }
+
+    public int checkCallingOrSelfPermission(String permission) {
         return 0;
     }
 

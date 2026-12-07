@@ -33,4 +33,12 @@ public class Activity extends Context {
     public boolean isDestroyed() {
         return false;
     }
+
+    public void requestPermissions(String[] permissions, int requestCode) {}
+
+    public boolean shouldShowRequestPermissionRationale(String permission) {
+        return false;
+    }
+
+    public void finish() {}
 }

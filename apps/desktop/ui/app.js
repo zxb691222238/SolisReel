@@ -258,9 +258,6 @@ function isPlayerStatusOverlayVisible() {
 function syncViewportToNative() {
   if (state.currentView !== 'player') return Promise.resolve();
   if (state.settings?.player_window_mode === 'standalone') return Promise.resolve();
-  if (isPlayerStatusOverlayVisible()) {
-    return invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {});
-  }
   const vp = $('player-video-canvas') || $('player-viewport');
   if (!vp) return Promise.resolve();
   const rect = vp.getBoundingClientRect();
@@ -269,7 +266,8 @@ function syncViewportToNative() {
   const y = Math.round(rect.top * dpr);
   const w = Math.max(1, Math.round(rect.width * dpr));
   const h = Math.max(1, Math.round(rect.height * dpr));
-  return invoke('player_set_viewport', { x, y, w, h, visible: true }).catch(() => {});
+  const visible = !isPlayerStatusOverlayVisible() && rect.width > 2 && rect.height > 2;
+  return invoke('player_set_viewport', { x, y, w, h, visible }).catch(() => {});
 }
 
 async function refreshEngineStatus() {
@@ -1065,16 +1063,24 @@ function renderPosterGrid(container, items, emptyText) {
       const vname = String(item.vod_name || '').trim();
       const act = String(item.action || '').trim();
       if (act) {
+        if (card.dataset.actionBusy === '1') return;
+        card.dataset.actionBusy = '1';
+        card.style.opacity = '0.72';
         try {
           const res = await invoke('cms_spider_action', { sourceId: item.source_id, action: act });
           const msg = String(res?.toast || res?.result || '').trim();
-          if (msg) {
+          if (res?.dialog?.dialog_id) {
+            openSpiderActionDialog(item.source_id, vname || act, res.dialog, msg);
+          } else if (msg) {
             showToast(`${vname || '操作'}：${msg}`, 3600);
           } else {
-            showToast(`已触发「${vname || act}」（若需弹窗扫码/输 Cookie，请前往「设置 → 网盘与工具」登录即可自动同步）`, 4200);
+            showToast(`已触发「${vname || act}」`, 2600);
           }
         } catch (err) {
           showToast(`执行「${vname || act}」失败: ${err}`, 4000);
+        } finally {
+          delete card.dataset.actionBusy;
+          card.style.opacity = '';
         }
         return;
       }
@@ -3447,7 +3453,7 @@ function initMisaPlayerControls() {
   $('btn-center-play')?.addEventListener('click', () => { wake(); if ($('btn-play-pause')) $('btn-play-pause').click(); else invoke('player_toggle_pause').catch(() => {}); });
   $('btn-center-next')?.addEventListener('click', () => { wake(); if (typeof playNextEpisode === 'function') playNextEpisode(); else $('btn-next-ep')?.click(); });
   $('btn-player-reload')?.addEventListener('click', () => { wake(); if (typeof reloadCurrentPlayback === 'function') reloadCurrentPlayback(); });
-  (() => { if (!document.getElementById('sr-player-bar-3col-style')) { const s = document.createElement('style'); s.id = 'sr-player-bar-3col-style'; s.textContent = `.player-icon-bar { display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; gap: 12px !important; } .player-bar-left { display: flex; align-items: center; gap: 8px; justify-content: flex-start; } .player-bar-right { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-left: auto; } .player-center-transport { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 18px; z-index: 25; pointer-events: auto; transition: opacity .2s ease; } body.player-hud-hidden .player-center-transport, body.player-clean-hud .player-center-transport { opacity: 0 !important; pointer-events: none !important; } .player-center-transport .btn-icon, .player-center-transport button { min-width: auto !important; width: auto !important; height: 42px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255, 255, 255, 0.22); color: #f8fafc; backdrop-filter: blur(8px); cursor: pointer; } .player-center-transport #btn-bar-play { height: 48px; padding: 0 24px; font-size: 15px; background: rgba(14, 165, 233, 0.88); border-color: rgba(56, 189, 248, 0.75); } .sr-player-loading-overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(6, 9, 15, 0.58); backdrop-filter: blur(4px); z-index: 28; pointer-events: none; color: #f8fafc; } .sr-player-loading-spinner { width: 44px; height: 44px; border-radius: 999px; border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #38bdf8; animation: sr-spin 0.85s linear infinite; } @keyframes sr-spin { to { transform: rotate(360deg); } } .sr-player-loading-text { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: rgba(248, 250, 252, 0.94); text-shadow: 0 2px 8px rgba(0,0,0,0.65); } .sr-player-error-card { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; text-align: center; gap: 12px; width: min(440px, calc(100% - 32px)); padding: 24px 22px; border-radius: 18px; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(248, 113, 113, 0.42); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); z-index: 35; pointer-events: auto; color: #f8fafc; } .sr-player-error-badge { font-size: 13px; font-weight: 700; color: #fca5a5; letter-spacing: 0.04em; } .sr-player-error-title { font-size: 18px; font-weight: 700; color: #ffffff; } .sr-player-error-reason { font-size: 13px; line-height: 1.55; color: rgba(226, 232, 240, 0.88); word-break: break-word; } .sr-player-error-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 6px; } .sr-player-error-btn { height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.1); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; } .sr-player-error-btn.primary { background: #0ea5e9; border-color: #38bdf8; color: #ffffff; }`; document.head.appendChild(s); } const bar = document.querySelector('.player-icon-bar'); if (bar) { const btnRefresh = $('btn-bar-refresh') || $('btn-player-reload'); const btnVolume = $('btn-bar-volume') || $('btn-bar-vol') || bar.querySelector('[id*="vol"], [title*="音量"], [aria-label*="音量"]'); const btnPrev = $('btn-bar-prev'); const btnPlay = $('btn-bar-play'); const btnNext = $('btn-bar-next'); const leftGroup = document.createElement('div'); leftGroup.className = 'player-bar-left'; const rightGroup = document.createElement('div'); rightGroup.className = 'player-bar-right'; const leftBtns = [btnRefresh, btnVolume].filter(Boolean); if (leftBtns.length === 0) { Array.from(bar.children).filter(el => el !== btnPrev && el !== btnPlay && el !== btnNext).slice(0, 2).forEach(el => leftBtns.push(el)); } leftBtns.forEach(el => leftGroup.appendChild(el)); const excluded = new Set([btnPrev, btnPlay, btnNext, ...leftBtns].filter(Boolean)); Array.from(bar.children).forEach(el => { if (!excluded.has(el)) rightGroup.appendChild(el); }); bar.innerHTML = ''; bar.append(leftGroup, rightGroup); const hudHost = $('player-viewport') || $('view-player') || bar.closest('.player-viewport') || bar.parentElement; if (hudHost) { let centerHost = $('sr-center-transport'); if (!centerHost) { centerHost = document.createElement('div'); centerHost.id = 'sr-center-transport'; centerHost.className = 'player-center-transport'; hudHost.appendChild(centerHost); } [btnPrev, btnPlay, btnNext].filter(Boolean).forEach(el => centerHost.appendChild(el)); } } window.ensurePlayerStatusOverlays = () => { const host = $('player-viewport') || $('view-player'); if (!host) return { loading: null, error: null }; let loading = $('sr-player-loading-overlay'); if (!loading) { loading = document.createElement('div'); loading.id = 'sr-player-loading-overlay'; loading.className = 'sr-player-loading-overlay'; loading.innerHTML = '<div class="sr-player-loading-spinner"></div><div id="sr-player-loading-text" class="sr-player-loading-text">正在解析/加载视频...</div>'; host.appendChild(loading); } let error = $('sr-player-error-card'); if (!error) { error = document.createElement('div'); error.id = 'sr-player-error-card'; error.className = 'sr-player-error-card'; error.innerHTML = '<div class="sr-player-error-badge">播放异常</div><div class="sr-player-error-title">视频加载失败</div><div id="sr-player-error-reason" class="sr-player-error-reason">请检查网络连接或切换线路重试</div><div class="sr-player-error-actions"><button id="sr-btn-retry-play" class="sr-player-error-btn primary" type="button">重试播放</button><button id="sr-btn-error-back" class="sr-player-error-btn" type="button">返回</button></div>'; host.appendChild(error); $('sr-btn-retry-play')?.addEventListener('click', () => { hidePlayerErrorCard(); showPlayerLoadingOverlay('正在重试播放...'); if (state.playerContext?.req && typeof startPlayback === 'function') { startPlayback(state.playerContext.req, state.playerContext.episodeList || []); } else if (typeof reloadCurrentPlayback === 'function') { reloadCurrentPlayback(); } }); $('sr-btn-error-back')?.addEventListener('click', () => { hidePlayerErrorCard(); hidePlayerLoadingOverlay(); if ($('btn-player-back')) $('btn-player-back').click(); else if (typeof exitPlayerVisualMode === 'function') { exitPlayerVisualMode(); switchView('home'); } }); } return { loading, error }; }; window.showPlayerLoadingOverlay = (text = '正在解析/加载视频...') => { const { loading, error } = ensurePlayerStatusOverlays(); if (error) error.style.display = 'none'; const textEl = $('sr-player-loading-text'); if (textEl) textEl.textContent = text; if (loading) loading.style.display = 'flex'; invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {}); }; window.hidePlayerLoadingOverlay = () => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.showPlayerErrorCard = (reason = '播放遇到未知错误，请重试或返回') => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; const { error } = ensurePlayerStatusOverlays(); const reasonEl = $('sr-player-error-reason'); if (reasonEl) reasonEl.textContent = String(reason || '播放遇到未知错误，请重试或返回'); if (error) error.style.display = 'flex'; invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {}); }; window.hidePlayerErrorCard = () => { const error = $('sr-player-error-card'); if (error) error.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.updatePlayerStatusFromTelemetry = (t) => { if (!t) return; const isErr = t.state === 'error' || Boolean(t.error) || Boolean(t.error_message); if (isErr) { showPlayerErrorCard('播放失败：' + (t.error_message || t.error || '播放器内部错误')); return; } const isReady = !t.eof && (t.video_width > 0 || Number(t.time_pos || 0) > 0.2 || t.playing === true); if (isReady && t.state !== 'buffering' && !t.buffering) { hidePlayerLoadingOverlay(); hidePlayerErrorCard(); return; } if (t.state === 'buffering' || t.buffering) { showPlayerLoadingOverlay('正在缓冲...'); return; } const elapsed = Date.now() - (state.playbackStartedAt || 0); const abnormalStop = ((t.state === 'stopped' && elapsed > 1500) || (t.state === 'idle' && elapsed > 4000) || (t.eof && !state.playbackSeenActive && elapsed > 1500)) && state.playerContext && !state.autoNextTriggered && (Number(t.duration || 0) <= 0 || Number(t.time_pos || 0) < Math.max(1, Number(t.duration || 0) - 2)); if (abnormalStop) { showPlayerErrorCard('播放器异常停止，未能继续播放'); } }; ensurePlayerStatusOverlays(); })();
+  (() => { if (!document.getElementById('sr-player-bar-3col-style')) { const s = document.createElement('style'); s.id = 'sr-player-bar-3col-style'; s.textContent = `.player-icon-bar { display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; gap: 12px !important; } .player-bar-left { display: flex; align-items: center; gap: 8px; justify-content: flex-start; } .player-bar-right { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-left: auto; } .player-center-transport { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 18px; z-index: 25; pointer-events: auto; transition: opacity .2s ease; } body.player-hud-hidden .player-center-transport, body.player-clean-hud .player-center-transport { opacity: 0 !important; pointer-events: none !important; } .player-center-transport .btn-icon, .player-center-transport button { min-width: auto !important; width: auto !important; height: 42px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255, 255, 255, 0.22); color: #f8fafc; backdrop-filter: blur(8px); cursor: pointer; } .player-center-transport #btn-bar-play { height: 48px; padding: 0 24px; font-size: 15px; background: rgba(14, 165, 233, 0.88); border-color: rgba(56, 189, 248, 0.75); } .sr-player-loading-overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(6, 9, 15, 0.58); backdrop-filter: blur(4px); z-index: 28; pointer-events: none; color: #f8fafc; } .sr-player-loading-spinner { width: 44px; height: 44px; border-radius: 999px; border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #38bdf8; animation: sr-spin 0.85s linear infinite; } @keyframes sr-spin { to { transform: rotate(360deg); } } .sr-player-loading-text { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: rgba(248, 250, 252, 0.94); text-shadow: 0 2px 8px rgba(0,0,0,0.65); } .sr-player-error-card { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; text-align: center; gap: 12px; width: min(440px, calc(100% - 32px)); padding: 24px 22px; border-radius: 18px; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(248, 113, 113, 0.42); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); z-index: 35; pointer-events: auto; color: #f8fafc; } .sr-player-error-badge { font-size: 13px; font-weight: 700; color: #fca5a5; letter-spacing: 0.04em; } .sr-player-error-title { font-size: 18px; font-weight: 700; color: #ffffff; } .sr-player-error-reason { font-size: 13px; line-height: 1.55; color: rgba(226, 232, 240, 0.88); word-break: break-word; } .sr-player-error-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 6px; } .sr-player-error-btn { height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.1); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; } .sr-player-error-btn.primary { background: #0ea5e9; border-color: #38bdf8; color: #ffffff; }`; document.head.appendChild(s); } const bar = document.querySelector('.player-icon-bar'); if (bar) { const btnRefresh = $('btn-bar-refresh') || $('btn-player-reload'); const btnVolume = $('btn-bar-volume') || $('btn-bar-vol') || bar.querySelector('[id*="vol"], [title*="音量"], [aria-label*="音量"]'); const btnPrev = $('btn-bar-prev'); const btnPlay = $('btn-bar-play'); const btnNext = $('btn-bar-next'); const leftGroup = document.createElement('div'); leftGroup.className = 'player-bar-left'; const rightGroup = document.createElement('div'); rightGroup.className = 'player-bar-right'; const leftBtns = [btnRefresh, btnVolume].filter(Boolean); if (leftBtns.length === 0) { Array.from(bar.children).filter(el => el !== btnPrev && el !== btnPlay && el !== btnNext).slice(0, 2).forEach(el => leftBtns.push(el)); } leftBtns.forEach(el => leftGroup.appendChild(el)); const excluded = new Set([btnPrev, btnPlay, btnNext, ...leftBtns].filter(Boolean)); Array.from(bar.children).forEach(el => { if (!excluded.has(el)) rightGroup.appendChild(el); }); bar.innerHTML = ''; bar.append(leftGroup, rightGroup); const hudHost = $('player-viewport') || $('view-player') || bar.closest('.player-viewport') || bar.parentElement; if (hudHost) { let centerHost = $('sr-center-transport'); if (!centerHost) { centerHost = document.createElement('div'); centerHost.id = 'sr-center-transport'; centerHost.className = 'player-center-transport'; hudHost.appendChild(centerHost); } [btnPrev, btnPlay, btnNext].filter(Boolean).forEach(el => centerHost.appendChild(el)); } } window.ensurePlayerStatusOverlays = () => { const host = $('player-viewport') || $('view-player'); if (!host) return { loading: null, error: null }; let loading = $('sr-player-loading-overlay'); if (!loading) { loading = document.createElement('div'); loading.id = 'sr-player-loading-overlay'; loading.className = 'sr-player-loading-overlay'; loading.innerHTML = '<div class="sr-player-loading-spinner"></div><div id="sr-player-loading-text" class="sr-player-loading-text">正在解析/加载视频...</div>'; host.appendChild(loading); } let error = $('sr-player-error-card'); if (!error) { error = document.createElement('div'); error.id = 'sr-player-error-card'; error.className = 'sr-player-error-card'; error.innerHTML = '<div class="sr-player-error-badge">播放异常</div><div class="sr-player-error-title">视频加载失败</div><div id="sr-player-error-reason" class="sr-player-error-reason">请检查网络连接或切换线路重试</div><div class="sr-player-error-actions"><button id="sr-btn-retry-play" class="sr-player-error-btn primary" type="button">重试播放</button><button id="sr-btn-error-back" class="sr-player-error-btn" type="button">返回</button></div>'; host.appendChild(error); $('sr-btn-retry-play')?.addEventListener('click', () => { hidePlayerErrorCard(); showPlayerLoadingOverlay('正在重试播放...'); if (state.playerContext?.req && typeof startPlayback === 'function') { startPlayback(state.playerContext.req, state.playerContext.episodeList || []); } else if (typeof reloadCurrentPlayback === 'function') { reloadCurrentPlayback(); } }); $('sr-btn-error-back')?.addEventListener('click', () => { hidePlayerErrorCard(); hidePlayerLoadingOverlay(); if ($('btn-player-back')) $('btn-player-back').click(); else if (typeof exitPlayerVisualMode === 'function') { exitPlayerVisualMode(); switchView('home'); } }); } return { loading, error }; }; window.showPlayerLoadingOverlay = (text = '正在解析/加载视频...') => { const { loading, error } = ensurePlayerStatusOverlays(); if (error) error.style.display = 'none'; const textEl = $('sr-player-loading-text'); if (textEl) textEl.textContent = text; if (loading) loading.style.display = 'flex'; syncViewportToNative(); }; window.hidePlayerLoadingOverlay = () => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.showPlayerErrorCard = (reason = '播放遇到未知错误，请重试或返回') => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; const { error } = ensurePlayerStatusOverlays(); const reasonEl = $('sr-player-error-reason'); if (reasonEl) reasonEl.textContent = String(reason || '播放遇到未知错误，请重试或返回'); if (error) error.style.display = 'flex'; syncViewportToNative(); }; window.hidePlayerErrorCard = () => { const error = $('sr-player-error-card'); if (error) error.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.updatePlayerStatusFromTelemetry = (t) => { if (!t) return; const isErr = t.state === 'error' || Boolean(t.error) || Boolean(t.error_message); if (isErr) { showPlayerErrorCard('播放失败：' + (t.error_message || t.error || '播放器内部错误')); return; } const isReady = !t.eof && (t.video_width > 0 || Number(t.time_pos || 0) > 0.2 || t.playing === true); if (isReady && t.state !== 'buffering' && !t.buffering) { hidePlayerLoadingOverlay(); hidePlayerErrorCard(); return; } if (t.state === 'buffering' || t.buffering) { showPlayerLoadingOverlay('正在缓冲...'); return; } const elapsed = Date.now() - (state.playbackStartedAt || 0); const abnormalStop = ((t.state === 'stopped' && elapsed > 1500) || (t.state === 'idle' && elapsed > 4000) || (t.eof && !state.playbackSeenActive && elapsed > 1500)) && state.playerContext && !state.autoNextTriggered && (Number(t.duration || 0) <= 0 || Number(t.time_pos || 0) < Math.max(1, Number(t.duration || 0) - 2)); if (abnormalStop) { showPlayerErrorCard('播放器异常停止，未能继续播放'); } }; ensurePlayerStatusOverlays(); })();
   listenEvent('mpv-canvas-click', () => {
     if (state.currentView !== 'player') return;
     if (isPlayerPopoverOpen()) {
@@ -4068,3 +4074,449 @@ function initSolisDesktopSyncUpgrades() {
   obs.observe(document.body, { childList: true, subtree: true });
 }
 initSolisDesktopSyncUpgrades();
+
+let srSpiderDialogSession = null;
+
+function ensureSpiderDialogModal() {
+  if (!document.getElementById('sr-spider-dialog-style')) {
+    const style = document.createElement('style');
+    style.id = 'sr-spider-dialog-style';
+    style.textContent = `
+      #sr-spider-dialog-modal { z-index: 9500; }
+      #sr-spider-dialog-modal .sr-sd-card {
+        position: relative;
+        z-index: 1;
+        width: min(500px, 92vw);
+        max-height: 86vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      #sr-spider-dialog-modal .sr-sd-body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        overflow-y: auto;
+        padding: 16px 20px;
+      }
+      #sr-spider-dialog-modal .sr-sd-status {
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: rgba(124, 58, 237, 0.12);
+        color: var(--text-primary, #1f1635);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      #sr-spider-dialog-modal .sr-sd-msg {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: var(--text-secondary, #4b5563);
+      }
+      #sr-spider-dialog-modal .sr-sd-blocks {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #sr-spider-dialog-modal .sr-sd-block-text {
+        font-size: 13px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: var(--text-primary, #1f1635);
+      }
+      #sr-spider-dialog-modal .sr-sd-qr-wrap {
+        display: flex;
+        justify-content: center;
+        padding: 12px;
+        border-radius: 14px;
+        background: #ffffff;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+      }
+      #sr-spider-dialog-modal .sr-sd-qr-wrap img {
+        max-width: 240px;
+        max-height: 240px;
+        width: auto;
+        height: auto;
+        image-rendering: pixelated;
+        display: block;
+      }
+      #sr-spider-dialog-modal .sr-sd-click-btn,
+      #sr-spider-dialog-modal .sr-sd-list-btn {
+        width: 100%;
+        text-align: left;
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid rgba(124, 58, 237, 0.22);
+        background: rgba(124, 58, 237, 0.06);
+        color: var(--text-primary, #1f1635);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.15s ease, transform 0.12s ease;
+      }
+      #sr-spider-dialog-modal .sr-sd-click-btn:hover,
+      #sr-spider-dialog-modal .sr-sd-list-btn:hover {
+        background: rgba(124, 58, 237, 0.14);
+      }
+      #sr-spider-dialog-modal .sr-sd-inputs {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #sr-spider-dialog-modal .sr-sd-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(124, 58, 237, 0.28);
+        background: rgba(255, 255, 255, 0.92);
+        color: #1f1635;
+        font-size: 13px;
+        outline: none;
+      }
+      #sr-spider-dialog-modal .sr-sd-input:focus {
+        border-color: #7c3aed;
+        box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+      }
+      #sr-spider-dialog-modal .sr-sd-choices {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #sr-spider-dialog-modal .sr-sd-choice-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(124, 58, 237, 0.18);
+        background: rgba(124, 58, 237, 0.04);
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--text-primary, #1f1635);
+      }
+      #sr-spider-dialog-modal .sr-sd-choice-row input {
+        accent-color: #7c3aed;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        flex: 0 0 auto;
+      }
+      #sr-spider-dialog-modal .sr-sd-footer {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 20px 16px;
+        border-top: 1px solid rgba(124, 58, 237, 0.12);
+      }
+      #sr-spider-dialog-modal .sr-sd-footer .sr-sd-neutral {
+        margin-right: auto;
+      }
+      #sr-spider-dialog-modal .sr-sd-busy {
+        opacity: 0.62;
+        pointer-events: none;
+      }
+      body.dark-mode #sr-spider-dialog-modal .sr-sd-input {
+        background: rgba(24, 24, 34, 0.92);
+        color: #f4f4f6;
+        border-color: rgba(167, 139, 250, 0.35);
+      }
+    `;
+    document.head.appendChild(style);
+  }
+  let overlay = document.getElementById('sr-spider-dialog-modal');
+  if (overlay) return overlay;
+  overlay = document.createElement('div');
+  overlay.id = 'sr-spider-dialog-modal';
+  overlay.className = 'site-modal hidden';
+  overlay.innerHTML = `
+    <div class="site-modal-backdrop" id="sr-sd-backdrop"></div>
+    <div class="site-modal-sheet drive-modal-sheet sr-sd-card" role="dialog" aria-modal="true" aria-labelledby="sr-sd-title">
+      <div class="site-modal-header">
+        <h3 id="sr-sd-title">源配置</h3>
+        <button type="button" class="icon-btn-sm modal-close" id="sr-sd-close" title="关闭" aria-label="关闭">✕</button>
+      </div>
+      <div class="sr-sd-body" id="sr-sd-body"></div>
+      <div class="sr-sd-footer" id="sr-sd-footer"></div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const closeBtn = overlay.querySelector('#sr-sd-close');
+  const backdrop = overlay.querySelector('#sr-sd-backdrop');
+  const handleDismiss = () => {
+    if (srSpiderDialogSession?.cancel) srSpiderDialogSession.cancel();
+    else overlay.classList.add('hidden');
+  };
+  closeBtn.addEventListener('click', handleDismiss);
+  backdrop.addEventListener('click', handleDismiss);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+      e.preventDefault();
+      handleDismiss();
+    }
+  });
+  return overlay;
+}
+
+function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialToast = '') {
+  const overlay = ensureSpiderDialogModal();
+  const titleEl = overlay.querySelector('#sr-sd-title');
+  const bodyEl = overlay.querySelector('#sr-sd-body');
+  const footerEl = overlay.querySelector('#sr-sd-footer');
+
+  let currentDialog = initialDialog;
+  let inFlight = false;
+  let inputEls = {};
+
+  const collectInputs = () => {
+    const map = {};
+    for (const [id, el] of Object.entries(inputEls)) {
+      map[id] = String(el?.value ?? '');
+    }
+    return map;
+  };
+
+  const setBusy = (busy) => {
+    inFlight = busy;
+    bodyEl.classList.toggle('sr-sd-busy', busy);
+    footerEl.classList.toggle('sr-sd-busy', busy);
+  };
+
+  const refreshHomeIfNeeded = async () => {
+    if (state.currentView !== 'home') return;
+    const activeSid = $('home-source-select')?.value || '';
+    if (activeSid !== sourceId) return;
+    state.homeFeedCache.delete(sourceId || '__default__');
+    try {
+      if (state.homeCategoryId) {
+        await loadHomeCategoryPage(sourceId, state.homeCategoryId, 1, false);
+      } else {
+        await loadHomeGrid(true);
+      }
+    } catch (_) {
+      // 忽略刷新异常
+    }
+  };
+
+  const closeModal = () => {
+    srSpiderDialogSession = null;
+    overlay.classList.add('hidden');
+    bodyEl.innerHTML = '';
+    footerEl.innerHTML = '';
+    inputEls = {};
+  };
+
+  const sendReply = async (replyParams) => {
+    if (inFlight || !currentDialog?.dialog_id) return;
+    setBusy(true);
+    try {
+      const payload = {
+        dialog_id: currentDialog.dialog_id,
+        inputs: collectInputs(),
+        ...replyParams,
+      };
+      const res = await invoke('cms_spider_dialog_reply', { sourceId, payload });
+      const msg = String(res?.toast || '').trim();
+      if (msg) showToast(msg, 3400);
+      if (res?.dialog?.dialog_id && !res?.closed) {
+        renderDialog(res.dialog, msg);
+        return;
+      }
+      closeModal();
+      await refreshHomeIfNeeded();
+    } catch (err) {
+      showToast(`提交弹窗操作失败: ${err}`, 3800);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelDialog = async () => {
+    if (inFlight) return;
+    if (!currentDialog?.dialog_id) {
+      closeModal();
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await invoke('cms_spider_dialog_reply', {
+        sourceId,
+        payload: { dialog_id: currentDialog.dialog_id, event_type: 'cancel', inputs: collectInputs() },
+      });
+      const msg = String(res?.toast || '').trim();
+      if (msg) showToast(msg, 3200);
+    } catch (_) {
+      // 关闭弹窗时忽略取消异常
+    } finally {
+      setBusy(false);
+      closeModal();
+    }
+  };
+
+  const renderDialog = (dlg, statusMsg = '') => {
+    currentDialog = dlg;
+    inputEls = {};
+    titleEl.textContent = String(dlg?.title || fallbackTitle || '源配置');
+    bodyEl.innerHTML = '';
+    footerEl.innerHTML = '';
+
+    if (statusMsg) {
+      const st = document.createElement('div');
+      st.className = 'sr-sd-status';
+      st.textContent = statusMsg;
+      bodyEl.appendChild(st);
+    }
+
+    const message = String(dlg?.message || '').trim();
+    if (message) {
+      const msgEl = document.createElement('p');
+      msgEl.className = 'sr-sd-msg';
+      msgEl.textContent = message;
+      bodyEl.appendChild(msgEl);
+    }
+
+    const blocks = Array.isArray(dlg?.blocks) ? dlg.blocks : [];
+    if (blocks.length > 0) {
+      const blocksWrap = document.createElement('div');
+      blocksWrap.className = 'sr-sd-blocks';
+      for (const blk of blocks) {
+        if (blk?.kind === 'image' && blk.data_url) {
+          const qrWrap = document.createElement('div');
+          qrWrap.className = 'sr-sd-qr-wrap';
+          const img = document.createElement('img');
+          img.src = blk.data_url;
+          img.alt = '二维码';
+          qrWrap.appendChild(img);
+          blocksWrap.appendChild(qrWrap);
+        } else if (blk?.kind === 'button' || (blk?.clickable && blk?.id)) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sr-sd-click-btn';
+          btn.textContent = String(blk.text || '点击操作');
+          btn.addEventListener('click', () => sendReply({ event_type: 'view_click', view_id: blk.id }));
+          blocksWrap.appendChild(btn);
+        } else if (blk?.text) {
+          const txt = document.createElement('div');
+          txt.className = 'sr-sd-block-text';
+          txt.textContent = String(blk.text);
+          blocksWrap.appendChild(txt);
+        }
+      }
+      if (blocksWrap.childElementCount > 0) bodyEl.appendChild(blocksWrap);
+    }
+
+    const inputs = Array.isArray(dlg?.inputs) ? dlg.inputs : [];
+    if (inputs.length > 0) {
+      const inputsWrap = document.createElement('div');
+      inputsWrap.className = 'sr-sd-inputs';
+      for (const inp of inputs) {
+        const el = document.createElement('input');
+        const inputTypeVal = Number(inp?.input_type || 0);
+        el.type = (inputTypeVal & 0x80) !== 0 ? 'password' : 'text';
+        el.className = 'sr-sd-input';
+        el.value = String(inp?.value ?? '');
+        el.placeholder = String(inp?.hint || '请输入内容...');
+        if (dlg?.buttons?.positive) {
+          el.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              sendReply({ event_type: 'button', which: -1 });
+            }
+          });
+        }
+        inputEls[String(inp.id)] = el;
+        inputsWrap.appendChild(el);
+      }
+      bodyEl.appendChild(inputsWrap);
+    }
+
+    const items = Array.isArray(dlg?.items) ? dlg.items : [];
+    const choiceMode = String(dlg?.choice_mode || 'none');
+    if (items.length > 0) {
+      const choicesWrap = document.createElement('div');
+      choicesWrap.className = 'sr-sd-choices';
+      if (choiceMode === 'single' || choiceMode === 'multi') {
+        const radioName = `sr-sd-choice-${dlg.dialog_id}`;
+        for (const it of items) {
+          const idx = Number(it.index);
+          const checked = Boolean(it.checked) || (choiceMode === 'single' && idx === Number(dlg?.checked_item ?? -1));
+          const row = document.createElement('label');
+          row.className = 'sr-sd-choice-row';
+          const input = document.createElement('input');
+          input.type = choiceMode === 'single' ? 'radio' : 'checkbox';
+          if (choiceMode === 'single') input.name = radioName;
+          input.checked = checked;
+          input.addEventListener('change', () => {
+            sendReply({ event_type: 'choice', which: idx, checked: Boolean(input.checked) });
+          });
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = String(it.label ?? '');
+          row.appendChild(input);
+          row.appendChild(labelSpan);
+          choicesWrap.appendChild(row);
+        }
+      } else {
+        for (const it of items) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sr-sd-list-btn';
+          btn.textContent = String(it.label ?? '');
+          btn.addEventListener('click', () => sendReply({ event_type: 'item', which: Number(it.index) }));
+          choicesWrap.appendChild(btn);
+        }
+      }
+      bodyEl.appendChild(choicesWrap);
+    }
+
+    const btns = dlg?.buttons || {};
+    let hasFooterBtn = false;
+    if (btns.neutral) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn-ghost btn-sm sr-sd-neutral';
+      b.textContent = String(btns.neutral);
+      b.addEventListener('click', () => sendReply({ event_type: 'button', which: -3 }));
+      footerEl.appendChild(b);
+      hasFooterBtn = true;
+    }
+    if (btns.negative) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn-glass btn-sm';
+      b.textContent = String(btns.negative);
+      b.addEventListener('click', () => sendReply({ event_type: 'button', which: -2 }));
+      footerEl.appendChild(b);
+      hasFooterBtn = true;
+    }
+    if (btns.positive) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn-gold btn-sm';
+      b.textContent = String(btns.positive);
+      b.addEventListener('click', () => sendReply({ event_type: 'button', which: -1 }));
+      footerEl.appendChild(b);
+      hasFooterBtn = true;
+    }
+    if (!hasFooterBtn) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn-glass btn-sm';
+      b.textContent = '关闭';
+      b.addEventListener('click', () => cancelDialog());
+      footerEl.appendChild(b);
+    }
+
+    const firstInput = Object.values(inputEls)[0];
+    if (firstInput) {
+      setTimeout(() => firstInput.focus(), 30);
+    }
+  };
+
+  srSpiderDialogSession = { cancel: cancelDialog };
+  renderDialog(initialDialog, initialToast);
+  overlay.classList.remove('hidden');
+}

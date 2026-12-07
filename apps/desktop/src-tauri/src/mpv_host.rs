@@ -22,7 +22,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, RegisterClassW, SetWindowPos,
     ShowWindow, CS_DBLCLKS, HWND_TOP, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SW_HIDE,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PARENTNOTIFY, WNDCLASSW, WS_CLIPCHILDREN,
+    SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PARENTNOTIFY, WNDCLASSW, WS_CLIPCHILDREN,
     WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -173,8 +173,8 @@ impl RawMpvInstance {
                 }
             };
 
-            // 核心 4K 240Hz OLED 参数（优先 gpu-next + DXGI Flip SwapChain 以兼容 Windows HDR 与 --wid 嵌入式渲染）
-            set_opt("vo", "gpu");
+            // 核心 4K 240Hz OLED 参数（优先 gpu-next + DXGI Flip SwapChain 以兼容 10-bit/HDR/杜比视界与 --wid 嵌入式渲染）
+            set_opt("vo", "gpu-next,gpu,direct3d");
             set_opt("gpu-api", "d3d11");
             set_opt("vid", "auto");
             set_opt("hwdec", "auto-copy");
@@ -211,10 +211,11 @@ impl RawMpvInstance {
                 set_opt("interpolation", "no");
             }
 
-            // 主窗口原生子窗口嵌入（--wid），否则保持 force-window=no 直到真实起播再开窗
+            // 主窗口原生子窗口嵌入（--wid），已绑定隐藏的 WS_POPUP 宿主故允许保持 VO 就绪；否则保持 force-window=no 直到真实起播再开窗
             if settings.player_window_mode != "standalone" {
                 if let Some(hwnd) = embedded_hwnd {
                     set_opt("wid", &hwnd.to_string());
+                    set_opt("force-window", "yes");
                 }
             } else {
                 set_opt("osc", "yes");
@@ -516,6 +517,7 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
         if visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0 {
             let mut pt = POINT { x, y };
             ClientToScreen(owner, &mut pt);
+            ShowWindow(target, SW_SHOWNA);
             SetWindowPos(
                 target,
                 HWND_TOP,
@@ -743,7 +745,14 @@ impl MpvHost {
             inst.set_prop_str("deinterlace", "auto");
             inst.set_prop_str("hwdec", "auto-copy");
         } else {
-            inst.set_prop_str("hwdec", &settings.hwdec);
+            // 嵌入式 --wid 渲染下将 auto-safe 自动升级为 auto-copy，避免 D3D11VA 零拷贝导致 4K/10-bit 有声音无画面
+            let effective_hwdec = match settings.hwdec.as_str() {
+                "no" => "no",
+                "d3d11va" if guard.embedded_hwnd.is_none() => "d3d11va",
+                "d3d11va" | "auto-safe" | "auto-copy" => "auto-copy",
+                _ => "auto-copy",
+            };
+            inst.set_prop_str("hwdec", effective_hwdec);
             if settings.interpolation_240hz {
                 inst.set_prop_str("video-sync", "display-resample");
                 inst.set_prop_str("interpolation", "yes");
@@ -858,13 +867,14 @@ impl MpvHost {
 
     pub fn set_hwdec(&self, hwdec: &str) -> Result<String> {
         let mode = match hwdec {
-            "d3d11va" | "no" | "auto-safe" => hwdec.to_string(),
-            _ => "auto-safe".to_string(),
+            "auto-copy" | "d3d11va" | "no" | "auto-safe" => hwdec.to_string(),
+            _ => "auto-copy".to_string(),
         };
         let mut guard = self.inner.lock().unwrap();
         guard.settings.hwdec = mode.clone();
+        let applied = if mode == "auto-safe" { "auto-copy" } else { mode.as_str() };
         if let Some(inst) = guard.instance.as_ref() {
-            inst.set_prop_str("hwdec", &mode);
+            inst.set_prop_str("hwdec", applied);
         }
         Ok(mode)
     }
@@ -974,7 +984,12 @@ impl MpvHost {
         }
 
         if let Some(inst) = guard.instance.as_ref() {
-            inst.set_prop_str("hwdec", &settings.hwdec);
+            let effective_hwdec = match settings.hwdec.as_str() {
+                "no" => "no",
+                "d3d11va" if guard.embedded_hwnd.is_none() => "d3d11va",
+                _ => "auto-copy",
+            };
+            inst.set_prop_str("hwdec", effective_hwdec);
             if settings.interpolation_240hz {
                 inst.set_prop_str("video-sync", "display-resample");
                 inst.set_prop_str("interpolation", "yes");

@@ -23,4 +23,14 @@ public class ContextWrapper extends Context {
     public PackageManager getPackageManager() {
         return base != null ? base.getPackageManager() : super.getPackageManager();
     }
+
+    @Override
+    public int checkSelfPermission(String permission) {
+        return base != null ? base.checkSelfPermission(permission) : 0;
+    }
+
+    @Override
+    public int checkCallingOrSelfPermission(String permission) {
+        return base != null ? base.checkCallingOrSelfPermission(permission) : 0;
+    }
 }
