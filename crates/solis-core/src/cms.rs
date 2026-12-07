@@ -761,8 +761,21 @@ pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
 }
 
 async fn fetch_text_tvbox(client: &Client, url: &str) -> Result<String> {
-    let resp = client
-        .get(url)
+   let req = if let Ok(mut parsed) = reqwest::Url::parse(url) {
+       let user = parsed.username().to_string();
+if !user.is_empty() {
+let pass = parsed.password().map(|p| p.to_string());
+let _ = parsed.set_username("");
+let _ = parsed.set_password(None);
+client.get(parsed.as_str()).basic_auth(user, pass)
+} else {
+    client.get(url)
+}
+} else {
+    client.get(url)
+};
+let resp = req
+    
         .header("User-Agent", TVBOX_USER_AGENT)
         .timeout(Duration::from_secs(12))
         .send()
@@ -822,6 +835,27 @@ pub async fn import_subscription_bundle(
         });
     let mut bundle = import_subscription_bundle_inner(client, input, custom_name).await?;
     let sub_prefix = (!trimmed.is_empty()).then(|| stable_id("sub", trimmed));
+    let url_no_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed).to_ascii_lowercase();
+    let is_catvod_url = url_no_query.ends_with(".js.md5") || url_no_query.ends_with(".js");
+    let all_js_sources = !bundle.sources.is_empty()
+        && bundle
+            .sources
+            .iter()
+            .all(|s| s.source_type == "spider_js" || s.source_type == "spider_catvod");
+    let type_prefix = if is_catvod_url || all_js_sources {
+        "[猫影视] "
+    } else if !bundle.sub_repo_urls.is_empty() {
+        "[多仓] "
+    } else {
+        "[单仓] "
+    };
+    let resolved_group = resolved_group.map(|g| {
+        if g.starts_with('[') {
+            g
+        } else {
+            format!("{}{}", type_prefix, g)
+        }
+    });
     for src in &mut bundle.sources {
         if let Some(ref group) = resolved_group {
             src.group_name = Some(group.clone());
@@ -987,10 +1021,42 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
         return Err(anyhow!("订阅地址必须以 http:// 或 https:// 开头"));
     }
-
-    let text = fetch_text_tvbox(client, trimmed).await?;
+    let url_no_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    let lower_path = url_no_query.to_ascii_lowercase();
+    let is_js_md5 = lower_path.ends_with(".js.md5");
+    let is_catvod_js_url = is_js_md5 || lower_path.ends_with(".js");
+    let fetch_url = if is_js_md5 {
+        if let Some(q_idx) = trimmed.find(['?', '#']) {
+            if let (Some(base), Some(rest)) = (trimmed.get(..q_idx), trimmed.get(q_idx..)) {
+                if let Some(stripped) = strip_suffix_ignore_ascii_case(base, ".md5") {
+                    format!("{}{}", stripped, rest)
+                } else {
+                    trimmed.to_string()
+                }
+            } else {
+                trimmed.to_string()
+            }
+        } else if let Some(stripped) = strip_suffix_ignore_ascii_case(trimmed, ".md5") {
+            stripped.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    } else {
+        trimmed.to_string()
+    };
+    let text = fetch_text_tvbox(client, &fetch_url).await?;
     let trimmed_text = text.trim();
-
+    if is_catvod_js_url {
+        if let Ok(bundle) = parse_subscription_bundle_with_base(&text, Some(&fetch_url)) {
+            if !bundle.sources.is_empty() {
+                return Ok(bundle);
+            }
+        }
+        let catvod_bundle = parse_catvod_js_bundle(&text, &fetch_url);
+        if !catvod_bundle.sources.is_empty() {
+            return Ok(catvod_bundle);
+        }
+    }
     // 2. 尝试 JSON / JSON5（TVBox 单仓或多仓）
     if let Ok(mut bundle) = parse_subscription_bundle_with_base(&text, Some(trimmed)) {
         if !bundle.sub_repo_urls.is_empty() {
@@ -1094,6 +1160,156 @@ pub async fn import_subscription(
     Ok(import_subscription_bundle(client, input, custom_name)
         .await?
         .sources)
+}
+fn strip_suffix_ignore_ascii_case<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    let idx = s.len().checked_sub(suffix.len())?;
+    let tail = s.get(idx..)?;
+    if tail.eq_ignore_ascii_case(suffix) {
+        s.get(..idx)
+    } else {
+        None
+    }
+}
+
+fn parse_catvod_js_bundle(js_text: &str, js_url: &str) -> ParsedBundle {
+    let mut bundle = ParsedBundle::default();
+
+    if let Some(sites_key_pos) = js_text.find("\"sites\"") {
+        let after_key = js_text.get(sites_key_pos + "\"sites\"".len()..).unwrap_or("");
+        if let Some(arr_offset) = after_key.find('[') {
+            if let Some(arr_slice_start) = after_key.get(arr_offset..) {
+                let mut depth = 0usize;
+                let mut in_string = false;
+                let mut escaped = false;
+                let mut end_idx = None;
+                for (i, ch) in arr_slice_start.char_indices() {
+                    if in_string {
+                        if escaped {
+                            escaped = false;
+                        } else if ch == '\\' {
+                            escaped = true;
+                        } else if ch == '"' {
+                            in_string = false;
+                        }
+                        continue;
+                    }
+                    match ch {
+                        '"' => in_string = true,
+                        '[' => depth += 1,
+                        ']' => {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                end_idx = Some(i + ch.len_utf8());
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(end) = end_idx {
+                    if let Some(json_str) = arr_slice_start.get(..end) {
+                        if let Ok(Value::Array(sites)) = serde_json::from_str::<serde_json::Value>(json_str) {
+                            for site in sites {
+                                let key = site.get("key").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                                let name = site.get("name").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                                let raw_api = site.get("api").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                                if key.is_empty() || name.is_empty() || raw_api.is_empty() {
+                                    continue;
+                                }
+                                let api = if raw_api.starts_with("./")
+                                    || raw_api.starts_with("../")
+                                    || raw_api.starts_with('/')
+                                {
+                                    resolve_relative_url(raw_api, js_url)
+                                } else {
+                                    raw_api.to_string()
+                                };
+                                let ext = ext_to_option(site.get("ext"));
+                                let searchable = site
+                                    .get("searchable")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|v| v != 0)
+                                    .unwrap_or(true);
+                                let quick_search = site
+                                    .get("quickSearch")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|v| v != 0)
+                                    .unwrap_or(true);
+                                bundle.spider_js_count += 1;
+                                bundle.sources.push(SourceSite {
+                                    id: key.to_string(),
+                                    name: name.to_string(),
+                                    api,
+                                    enabled: true,
+                                    avg_latency_ms: 800,
+                                    failure_count: 0,
+                                    last_ok_at: None,
+                                    source_type: "spider_js".to_string(),
+                                    ext,
+                                    jar_url: Some(js_url.to_string()),
+                                    jar_md5: None,
+                                    searchable,
+                                    quick_search,
+                                    base_url: None,
+                                    group_name: None,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if bundle.sources.is_empty()
+        && (js_text.contains("__jsEvalReturn")
+            || js_text.contains("homeVod")
+            || js_text.contains("export default"))
+    {
+        let without_query = js_url.split(['?', '#']).next().unwrap_or(js_url);
+        let file_stem = without_query
+            .rsplit('/')
+            .next()
+            .and_then(|seg| {
+                let s = seg.trim();
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(
+                        s.rsplit_once('.')
+                            .map(|(stem, _)| stem)
+                            .filter(|stem| !stem.is_empty())
+                            .unwrap_or(s),
+                    )
+                }
+            })
+            .unwrap_or("catvod_js");
+        let site_id = if file_stem.is_empty() {
+            "catvod_js".to_string()
+        } else {
+            file_stem.to_string()
+        };
+        bundle.spider_js_count = 1;
+        bundle.sources.push(SourceSite {
+            id: site_id.clone(),
+            name: site_id,
+            api: js_url.to_string(),
+            enabled: true,
+            avg_latency_ms: 800,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type: "spider_js".to_string(),
+            ext: None,
+            jar_url: Some(js_url.to_string()),
+            jar_md5: None,
+            searchable: true,
+            quick_search: true,
+            base_url: None,
+            group_name: None,
+        });
+    }
+
+    bundle
 }
 
 fn value_to_string(v: Option<&Value>) -> String {
