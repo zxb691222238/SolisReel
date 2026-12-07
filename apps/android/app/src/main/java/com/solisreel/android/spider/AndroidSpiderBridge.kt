@@ -200,6 +200,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 val lastSyncedAt = syncedDriveCookieTimestamps[spec.id] ?: 0L
                 val lastSyncedVal = syncedDriveCookiesCache[spec.id]
                 if (value.isNotEmpty()) {
+                    lastAppSentDriveCookies[spec.id] = value
                     if (diskValue.isNotEmpty() && diskValue != value && (lastSyncedVal == value || diskMtime > lastSyncedAt)) {
                         writeSpecCredentialToAllTargets(context, spec, diskValue)
                         syncedDriveCookiesCache[spec.id] = diskValue
@@ -212,17 +213,21 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                         anyChanged = true
                     }
                 } else {
-                    if (diskValue.isNotEmpty() && (lastSyncedVal == null || diskMtime > lastSyncedAt)) {
-                        syncedDriveCookiesCache[spec.id] = diskValue
-                        syncedDriveCookieTimestamps[spec.id] = System.currentTimeMillis()
-                    } else if (lastSyncedVal != null) {
+                    val prevAppVal = lastAppSentDriveCookies[spec.id]
+                    if (!prevAppVal.isNullOrEmpty()) {
                         val cleared = clearSpecCredentialFromAllTargets(context, spec)
                         if (syncedDriveCookiesCache.remove(spec.id) != null || cleared) {
                             anyChanged = true
                         }
+                        lastAppSentDriveCookies.remove(spec.id)
                         syncedDriveCookieTimestamps.remove(spec.id)
                         spec.files.forEach { syncedDriveCookiesCache.remove(it) }
                         explicitlyClearedIds.add(spec.id)
+                    } else if (diskValue.isNotEmpty() && diskValue != syncedDriveCookiesCache[spec.id]) {
+                        writeSpecCredentialToAllTargets(context, spec, diskValue)
+                        syncedDriveCookiesCache[spec.id] = diskValue
+                        syncedDriveCookieTimestamps[spec.id] = System.currentTimeMillis()
+                        anyChanged = true
                     }
                 }
             }
@@ -314,6 +319,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
         private val jarLoadLock = Any()
         private val syncedDriveCookiesCache = ConcurrentHashMap<String, String>()
         private val syncedDriveCookieTimestamps = ConcurrentHashMap<String, Long>()
+        private val lastAppSentDriveCookies = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         private fun resolveActiveActivity(): android.app.Activity? {
             val act = currentActivityRef?.get() ?: return null
@@ -557,14 +563,10 @@ File(filesDir, "moyu"),
         }
 
         private fun writeSpecCredentialToAllTargets(context: Context, spec: DriveSyncSpec, value: String) {
-           val isUcSpec = spec.id == "uc"
-            val isUcFullCookie = value.contains(';') || value.contains('=')
-            val ucTokenTargets = setOf("uc_token.txt", "uc_ut.txt", "uc_token", "uc_ut")
              for (dir in standardDriveDirs(context)) {
                 runCatching {
                     if (!dir.exists()) dir.mkdirs()
                     for (fileName in spec.files) {
-                        if (isUcSpec && ((isUcFullCookie && fileName in ucTokenTargets) || (!isUcFullCookie && fileName !in ucTokenTargets))) continue
                         File(dir, fileName).writeText(value, StandardCharsets.UTF_8)
                     }
                 }
@@ -578,7 +580,6 @@ File(filesDir, "moyu"),
                         JSONObject()
                     }
                     for (key in spec.tokenmKeys) {
-                        if (isUcSpec && ((isUcFullCookie && key in ucTokenTargets) || (!isUcFullCookie && key !in ucTokenTargets))) continue
                         json.put(key, value)
                     }
                     tf.writeText(json.toString(), StandardCharsets.UTF_8)
@@ -588,7 +589,6 @@ File(filesDir, "moyu"),
                 runCatching {
                     val editor = context.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit()
                     for (key in spec.prefKeys) {
-                        if (isUcSpec && ((isUcFullCookie && key in ucTokenTargets) || (!isUcFullCookie && key !in ucTokenTargets))) continue
                         editor.putString(key, value)
                     }
                     editor.apply()
