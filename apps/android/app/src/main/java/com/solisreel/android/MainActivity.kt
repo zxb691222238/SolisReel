@@ -3002,6 +3002,7 @@ fun Media3PlayerOverlay(
     LaunchedEffect(session.directUrl, session.currentIndex, session.isLive, reloadNonce) {
         resolving = true
         val headerMap = session.headers.toMutableMap()
+        var resolvedObj: JSONObject? = null
         var finalUrl = if (session.isLive) {
             session.directUrl
         } else {
@@ -3017,6 +3018,7 @@ fun Media3PlayerOverlay(
                 )
                 when (res) {
                     is JSONObject -> {
+                        resolvedObj = res
                         val hObj = res.optJSONObject("headers")
                         if (hObj != null) {
                             val keys = hObj.keys()
@@ -3033,6 +3035,21 @@ fun Media3PlayerOverlay(
                 }
             }.getOrDefault(session.directUrl)
         } 
+        val obj = resolvedObj ?: JSONObject()
+        val needsSniff = obj.optBoolean("needs_sniff", false) || obj.optInt("parse", 0) == 1 || obj.optInt("jx", 0) == 1
+        val lowerUrl = finalUrl.lowercase()
+        val isDirectStream = lowerUrl.contains(".m3u8") || lowerUrl.contains(".mp4") || lowerUrl.contains(".mkv") || lowerUrl.contains(".flv") || lowerUrl.contains(".mpd") || lowerUrl.contains(".ts") || lowerUrl.contains("127.0.0.1")
+        if ((needsSniff || (!isDirectStream && (lowerUrl.contains(".html") || lowerUrl.contains(".htm")))) && finalUrl.startsWith("http")) {
+            val sniffed = AndroidWebSniffer.sniff(context, finalUrl, headerMap, 10_000L)
+            if (sniffed != null && sniffed.url.isNotBlank()) {
+                finalUrl = sniffed.url
+                headerMap.putAll(sniffed.headers)
+            } else if (needsSniff) {
+                playErrorMsg = "网页嗅探超时，未捕获到有效视频流，请点击重试或切换其他线路"
+                resolving = false
+                return@LaunchedEffect
+            }
+        }
         var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
         if (headerMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             headerMap["User-Agent"] = "okhttp/3.15"
