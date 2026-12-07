@@ -436,22 +436,26 @@ Ok(serde_json::to_value(bundle)?)
 
             if let Some(src) = src {
                 if src.source_type == "tvbox_t4" {
-                    if let Ok(resolved) =
+                    match
                         cms::resolve_t4_play(&core.client, src, route_name, url).await
                     {
+                        Ok(resolved) => {
                         resolved_url = resolved.url;
                         headers = resolved.headers;
+                         } Err(e) => { core.logs.push("error", "android.jni", format!("resolve_play error: source={} flag={route_name} err={e}", source_id.unwrap_or(""))); }   
                     }
                 } else if src.is_spider() {
-                    if let Ok(resolved) = core.spider.resolve_play(src, route_name, url).await {
+                    match core.spider.resolve_play(src, route_name, url).await {
+                        Ok(resolved) => {
                         resolved_url = resolved.url;
                         headers = resolved.headers;
                         needs_sniff = resolved.needs_sniff;
+                         } Err(e) => { core.logs.push("error", "android.jni", format!("resolve_play error: source={} flag={route_name} err={e}", source_id.unwrap_or(""))); }   
                     }
                 }
             }
 
-            if !needs_sniff {
+            if needs_sniff || resolved_url.contains("v.qq.com") || resolved_url.contains("iqiyi.com") || resolved_url.contains("youku.com") || resolved_url.contains("mgtv.com") || resolved_url.contains("bilibili.com") {
                 let parses = core.store.list_parses().await;
                 if !parses.is_empty() {
                     if let Some(resolved) =
@@ -459,6 +463,7 @@ Ok(serde_json::to_value(bundle)?)
                     {
                         resolved_url = resolved.url;
                         headers.extend(resolved.headers);
+                        needs_sniff = false;
                     }
                 }
             }            core.logs.push("info", "android.jni", format!("resolve_play: source={} flag={} needs_sniff={} url={}", source_id.unwrap_or(""), route_name, needs_sniff, resolved_url));
