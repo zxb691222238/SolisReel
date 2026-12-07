@@ -720,8 +720,8 @@ File(filesDir, "moyu"),
         private const val LOOPBACK_HOST = "127.0.0.1"
     }
 
-    private class LocalSpiderAdapter(,
-        private val context: Context
+    private class LocalSpiderAdapter(
+        private val context: Context,
         private val instance: Any,
         private val clazz: Class<*>
     ) {
@@ -888,7 +888,7 @@ File(filesDir, "moyu"),
                     }
                 }
 
-                return LocalSpiderAdapter(instance, clazz, spiderContext)
+                return LocalSpiderAdapter(spiderContext, instance, clazz)
             }
         }
     }
