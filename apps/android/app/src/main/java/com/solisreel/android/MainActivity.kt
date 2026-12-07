@@ -2,6 +2,9 @@
 package com.solisreel.android
 import androidx.compose.foundation.BorderStroke
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1215,48 +1218,72 @@ verticalAlignment = Alignment.CenterVertically
 ) {
 OutlinedButton(
 onClick = { showSourcePicker = true },
-modifier = Modifier.weight(0.32f)
+modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
 ) {
 Text(
-text = "线路 ▼",
+text = "线路 ▼", softWrap = false, textAlign = TextAlign.Center,
 maxLines = 1,
 overflow = TextOverflow.Ellipsis
 )
 }
-OutlinedTextField(
-value = inlineQuery, shape = RoundedCornerShape(50),
-onValueChange = { inlineQuery = it },
-modifier = Modifier.weight(0.68f),
-singleLine = true,
-placeholder = {
+
+Surface(
+modifier = Modifier.weight(1f).height(46.dp),
+shape = RoundedCornerShape(50),
+border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+color = Color.Transparent
+) {
+Row(
+modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Box(
+modifier = Modifier.weight(1f),
+contentAlignment = Alignment.CenterStart
+) {
+if (inlineQuery.isEmpty()) {
 Text(
 text = "搜索当前线路...",
+color = MaterialTheme.colorScheme.onSurfaceVariant,
+style = MaterialTheme.typography.bodyMedium,
 maxLines = 1,
 overflow = TextOverflow.Ellipsis
 )
-},
-trailingIcon = {
-Row(verticalAlignment = Alignment.CenterVertically) {
+}
+BasicTextField(
+value = inlineQuery,
+onValueChange = { inlineQuery = it },
+modifier = Modifier.fillMaxWidth(),
+singleLine = true,
+textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) })
+)
+}
 if (inlineQuery.isNotEmpty()) {
-IconButton(onClick = {
+IconButton(
+onClick = {
 inlineQuery = ""
 if (inlineSearchActive) {
 inlineSearchActive = false
 selectedTypeId = null
 loadHome(selectedSourceKey)
 }
-}) {
-Icon(Icons.Filled.Close, contentDescription = "清空")
-}
-}
-IconButton(onClick = { performInlineSearch(inlineQuery) }) {
-Icon(Icons.Filled.Search, contentDescription = "搜索")
-}
-}
 },
-keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-keyboardActions = KeyboardActions(onSearch = { performInlineSearch(inlineQuery) })
-)
+modifier = Modifier.size(36.dp)
+) {
+Icon(Icons.Filled.Close, contentDescription = "清空", modifier = Modifier.size(18.dp))
+}
+}
+IconButton(
+onClick = { performInlineSearch(inlineQuery) },
+modifier = Modifier.size(36.dp)
+) {
+Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.size(20.dp))
+}
+}
+}
 }
                 if (showSourcePicker) {
                     val groups = remember(sources) {
