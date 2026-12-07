@@ -2658,7 +2658,7 @@ showDriveWebDialog = false
                             WebView(ctx).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
-                                defaultMobileUa = settings.userAgentString
+                                defaultMobileUa = settings.userAgentString.orEmpty().replace("; wv", "").replace(";wv", "").ifBlank { "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36" }
                                 settings.userAgentString = if (isDesktopMode) desktopUa else defaultMobileUa
                                 settings.useWideViewPort = true
                                 settings.loadWithOverviewMode = true
@@ -2669,8 +2669,12 @@ showDriveWebDialog = false
                                 settings.javaScriptCanOpenWindowsAutomatically = true
                                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 CookieManager.getInstance().setAcceptCookie(true)
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                                webViewClient = object : WebViewClient() {
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true) 
+                                setBackgroundColor(android.graphics.Color.WHITE)
+                                webChromeClient = android.webkit.WebChromeClient()
+                                webViewClient = object : WebViewClient() { 
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean = !request?.url?.scheme.isNullOrBlank() && !request?.url?.scheme.equals("http", ignoreCase = true) && !request?.url?.scheme.equals("https", ignoreCase = true)
+                                    @Deprecated("Deprecated in Java") override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = !url.isNullOrBlank() && !url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         if (!url.isNullOrBlank()) {
                                             currentUrl = url
