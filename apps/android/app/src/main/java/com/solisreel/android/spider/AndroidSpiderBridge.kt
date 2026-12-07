@@ -128,7 +128,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
             val siteId = req.optString("site_id", req.optString("siteId", ""))
             val jarPath = req.optString("jar_path", req.optString("jarPath", ""))
             val api = req.optString("api", "")
-            val ext = req.optString("ext", "")
+            val ext = (if (!req.isNull("ext")) req.opt("ext")?.toString()?.takeIf { it != "null" }.orEmpty() else "").ifBlank { if (!req.isNull("extend")) req.opt("extend")?.toString()?.takeIf { it != "null" }.orEmpty() else "" }
             val action = req.optString("action", req.optString("method", ""))
             val params = req.optJSONObject("params") ?: JSONObject()
             val sourceType = req.optString("source_type", "").trim().lowercase()
@@ -141,7 +141,7 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 return pyResult
             }
             if (sourceType == "spider_js" || apiLower.endsWith(".js")) return jsBridge.invoke(bodyText)
-            val cacheKey = "$siteId::$jarPath::$api"
+            val cacheKey = "$siteId::$jarPath::$api::${ext.hashCode()}::${ext.length}"
             val adapter = adapterCache.getOrPut(cacheKey) {
                 LocalSpiderAdapter.load(context, siteId, jarPath, api, ext)
             }
