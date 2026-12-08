@@ -184,7 +184,7 @@ import kotlin.math.roundToInt
 
 private const val CMS_CACHE_TTL_MS = 180_000L
 private val cmsResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
-private val vodDetailCache = ConcurrentHashMap<String, Pair<Long, VodDetail>>(); private val playResolveCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+private val vodDetailCache = ConcurrentHashMap<String, Pair<Long, VodDetail>>(); @Volatile private var hasWarmedUpTopSpiders = false; private val sourceTypeByKey = ConcurrentHashMap<String, String>(); private val playResolveCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
 private fun getCachedVodDetail(key: String): VodDetail? { val e = vodDetailCache[key] ?: return null; if (System.currentTimeMillis() - e.first > CMS_CACHE_TTL_MS) { vodDetailCache.remove(key); return null }; return e.second.takeIf { it.routes.isNotEmpty() } }
 private fun putCachedVodDetail(key: String, detail: VodDetail) { if (detail.routes.isEmpty()) return; if (vodDetailCache.size >= 80) { val now = System.currentTimeMillis(); vodDetailCache.entries.removeIf { now - it.value.first > CMS_CACHE_TTL_MS }; if (vodDetailCache.size >= 80) vodDetailCache.clear() }; vodDetailCache[key] = System.currentTimeMillis() to detail }
 private object HomeSessionCache {
@@ -909,7 +909,7 @@ fun SolisMainApp(
         }
 
         if (activePlayer == null) {
-            activeDetail?.let { detail -> LaunchedEffect(detail.id, detail.sourceKey, detail.routes.size) { if (detail.routes.isNotEmpty()) { val r = detail.routes.firstOrNull(); val ep = r?.episodes?.firstOrNull(); if (r != null && ep != null && ep.url.isNotBlank()) { val k = "${detail.sourceKey}|${r.name}|${ep.url}"; val c = playResolveCache[k]; if (c == null || System.currentTimeMillis() - c.first >= 120_000L) { withContext(Dispatchers.IO) { runCatching { val res = SolisNative.call("resolve_play", JSONObject().apply { put("sourceKey", detail.sourceKey); put("vodId", detail.id); put("flag", r.name); put("url", ep.url) }); if (res is JSONObject) { if (playResolveCache.size >= 30) { playResolveCache.keys.firstOrNull()?.let { playResolveCache.remove(it) } }; playResolveCache[k] = System.currentTimeMillis() to res.toString() } } } } } } };
+            activeDetail?.let { detail -> LaunchedEffect(detail.id, detail.sourceKey, detail.routes.size) { if (detail.routes.isNotEmpty()) { val r = detail.routes.firstOrNull(); val ep = r?.episodes?.firstOrNull(); if (r != null && ep != null && ep.url.isNotBlank()) { val sourceType = sourceTypeByKey[detail.sourceKey].orEmpty(); val cloudKeywords = listOf("夸克", "UC", "优视", "优汐", "百度", "嘟嘟", "阿里", "115", "天翼", "迅雷", "移动", "123", "原画", "无限", "网盘"); if (sourceType.startsWith("spider", ignoreCase = true) || sourceType.contains("jar", ignoreCase = true) || cloudKeywords.any { r.name.contains(it, ignoreCase = true) }) return@LaunchedEffect; val k = "${detail.sourceKey}|${r.name}|${ep.url}"; val c = playResolveCache[k]; if (c == null || System.currentTimeMillis() - c.first >= 120_000L) { withContext(Dispatchers.IO) { runCatching { val res = SolisNative.call("resolve_play", JSONObject().apply { put("sourceKey", detail.sourceKey); put("vodId", detail.id); put("flag", r.name); put("url", ep.url) }); if (res is JSONObject) { if (playResolveCache.size >= 30) { playResolveCache.keys.firstOrNull()?.let { playResolveCache.remove(it) } }; playResolveCache[k] = System.currentTimeMillis() to res.toString() } } } } } } };
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -998,7 +998,7 @@ fun HomeScreen(
     var currentPage by remember { mutableStateOf(1) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(); LaunchedEffect(sources.size) { if (!hasWarmedUpTopSpiders && sources.isNotEmpty()) { hasWarmedUpTopSpiders = true; withContext(Dispatchers.IO) { kotlinx.coroutines.delay(2000L); val skipKeywords = listOf("配置", "设置", "中心", "直播", "推送", "片单", "预告"); val preferredKeywords = listOf("玩偶", "花卷", "观影", "Wogg"); val candidates = sources.filter { s -> (s.type == "spider_jar" || s.type.contains("jar", ignoreCase = true)) && s.key != selectedSourceKey && skipKeywords.none { s.name.contains(it, ignoreCase = true) } }.sortedByDescending { s -> preferredKeywords.any { s.name.contains(it, ignoreCase = true) } }.take(3); for (s in candidates) { runCatching { SolisNative.call("cms_home", JSONObject().apply { put("source_id", s.key); put("sourceKey", s.key) }) } } } } }
     
     LaunchedEffect(Unit) {
         val loaded = loadVodSources()
@@ -3131,7 +3131,7 @@ fun Media3PlayerOverlay(
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener) }
     }
-    LaunchedEffect(session.directUrl, session.currentIndex, session.isLive, reloadNonce) {
+    LaunchedEffect(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { exoPlayer.stop(); exoPlayer.clearMediaItems();
         resolving = true
         val headerMap = session.headers.toMutableMap()
         var resolvedObj: JSONObject? = null
@@ -4208,7 +4208,7 @@ private suspend fun loadVodSources(): List<VodSource> {
                val type = obj.optString("source_type").ifBlank { obj.optString("type") }
                 val baseUrl = obj.optString("base_url")
                 val group = obj.optString("group_name").trim().ifBlank { extractSourceGroup(baseUrl) }
-                add(VodSource(key = key, name = name, type = type, group = group))
+                sourceTypeByKey[key] = type; add(VodSource(key = key, name = name, type = type, group = group))
             }
         }
     }
