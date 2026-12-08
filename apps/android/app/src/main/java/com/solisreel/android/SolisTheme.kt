@@ -2,15 +2,9 @@ package com.solisreel.android
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -467,16 +461,6 @@ fun SolisAmbientBackdrop(
                     .background(theme.scheme.background.copy(alpha = bgAlpha.coerceIn(0.42f, 0.94f)))
             )
         } else {
-            val transition = rememberInfiniteTransition(label = "solis_aurora_backdrop")
-            val phase by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 14000, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "solis_aurora_phase"
-            )
             val glow1 = theme.previewColor.copy(alpha = 0.20f)
             val glow2 = theme.accentEnd.copy(alpha = 0.17f)
             val glow3 = theme.scheme.tertiary.copy(alpha = 0.15f)
@@ -486,10 +470,7 @@ fun SolisAmbientBackdrop(
                 val h = size.height
                 val maxDim = size.maxDimension
 
-                val center1 = Offset(
-                    x = w * (0.18f + 0.12f * phase),
-                    y = h * (0.16f + 0.08f * (1f - phase))
-                )
+              val center1 = Offset(x = w * 0.24f, y = h * 0.20f) 
                 val radius1 = maxDim * 0.56f
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -501,10 +482,7 @@ fun SolisAmbientBackdrop(
                     center = center1
                 )
 
-                val center2 = Offset(
-                    x = w * (0.84f - 0.14f * phase),
-                    y = h * (0.34f + 0.14f * phase)
-                )
+               val center2 = Offset(x = w * 0.77f, y = h * 0.41f)
                 val radius2 = maxDim * 0.50f
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -515,11 +493,8 @@ fun SolisAmbientBackdrop(
                     radius = radius2,
                     center = center2
                 )
-
-                val center3 = Offset(
-                    x = w * (0.42f + 0.16f * (1f - phase)),
-                    y = h * (0.82f - 0.10f * phase)
-                )
+                
+                val center3 = Offset(x = w * 0.50f, y = h * 0.77f)
                 val radius3 = maxDim * 0.48f
                 drawCircle(
                     brush = Brush.radialGradient(
