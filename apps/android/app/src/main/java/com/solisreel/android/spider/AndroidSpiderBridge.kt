@@ -29,6 +29,7 @@ class AndroidSpiderBridge(private val context: Context) {
 
         val socket = ServerSocket(0, 50, InetAddress.getByName(LOOPBACK_HOST))
         serverSocket = socket
+        currentPort = socket.localPort
         executor = Executors.newCachedThreadPool()
         running.set(true)
         activeInstance = this
@@ -101,6 +102,10 @@ class AndroidSpiderBridge(private val context: Context) {
                     method == "GET" && path == "/health" -> {
                         writeJsonResponse(client, 200, JSONObject().put("ok", true).toString())
                     }
+                    path.startsWith("/proxy") -> {
+                        handleLocalProxy(parts[1], client.getOutputStream())
+                        return
+                    }      
                     method == "POST" && path == "/spider/invoke" -> {
                         val bodyBytes = readExactBytes(input, contentLength)
                         val bodyText = String(bodyBytes, StandardCharsets.UTF_8)
@@ -120,7 +125,27 @@ class AndroidSpiderBridge(private val context: Context) {
             }
         }
     }
-
+    private fun handleLocalProxy(path: String, out: java.io.OutputStream) {
+            val params = HashMap<String, String>()
+            val query = path.substringAfter("?", "")
+            if (query.isNotEmpty()) {
+                for (pair in query.split("&")) {
+                    if (pair.isEmpty()) continue
+                    val idx = pair.indexOf('=')
+                    val rawK = if (idx >= 0) pair.substring(0, idx) else pair
+                    val rawV = if (idx >= 0) pair.substring(idx + 1) else ""
+                    val key = runCatching { java.net.URLDecoder.decode(rawK, "UTF-8") }.getOrDefault(rawK)
+                    val value = runCatching { java.net.URLDecoder.decode(rawV, "UTF-8") }.getOrDefault(rawV)
+                    if (key.isNotEmpty()) params[key] = value
+                    } }
+            val doParam = params["do"].orEmpty(); val matched = if (doParam.isNotBlank()) adapterCache.entries.filter { it.key.contains(doParam, ignoreCase = true) }.map { it.value } else emptyList(); val res = (matched + adapterCache.values.filterNot { it in matched }).firstNotNullOfOrNull { it.proxy(params) }
+            if (res == null) { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.UTF_8)); out.flush(); return }
+            val status = (res.getOrNull(0) as? Number)?.toInt() ?: 200; val mime = res.getOrNull(1)?.toString()?.ifBlank { "application/octet-stream" } ?: "application/octet-stream"; val body = res.getOrNull(2); val extraHeaders = res.getOrNull(3) as? Map<*, *>
+        val sb = StringBuilder("HTTP/1.1 $status OK\r\nContent-Type: $mime\r\n"); extraHeaders?.forEach { (k, v) -> if (k != null && v != null) sb.append("$k: $v\r\n") }; sb.append("Connection: close\r\n\r\n"); out.write(sb.toString().toByteArray(StandardCharsets.UTF_8))
+        when (body) { is java.io.InputStream -> body.use { s -> val buf = ByteArray(8192); while (true) { val n = s.read(buf); if (n <= 0) break; out.write(buf, 0, n) } }; is ByteArray -> out.write(body); is String -> out.write(body.toByteArray(StandardCharsets.UTF_8)) }; out.flush()
+    }
+    
+                    
     private fun handleInvoke(bodyText: String): String {
         return try {
             val req = if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
@@ -725,6 +750,7 @@ File(filesDir, "moyu"),
             return bestVal to bestTime
         }
         private const val LOOPBACK_HOST = "127.0.0.1"
+        @Volatile var currentPort: Int = 0
     }
 
     private class LocalSpiderAdapter(
@@ -766,6 +792,14 @@ File(filesDir, "moyu"),
             )
         }
 
+        fun proxy(params: Map<String, String>): Array<*>? {
+    val direct = runCatching { clazz.getMethod("proxy", Map::class.java).invoke(instance, params) as? Array<*> }.getOrNull()
+    if (direct != null) return direct
+      return runCatching {
+              val proxyClazz = clazz.classLoader?.loadClass("com.github.catvod.spider.Proxy") ?: Class.forName("com.github.catvod.spider.Proxy")
+              proxyClazz.getMethod("proxy", Map::class.java).invoke(null, params) as? Array<*>
+          }.getOrNull()
+        }
         fun action(actionStr: String): String {
             clazz.classLoader?.let { syncInitActivity(it, resolveSpiderContext(context)) }
             fun invokeAction(): String {
