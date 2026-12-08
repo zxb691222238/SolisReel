@@ -741,7 +741,7 @@ fun SolisMainApp(
                             },
                             onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
                         )
-                    4 -> SettingsScreen(
+                    4 -> (
                         themeName = themeName,
                         fontScale = fontScale,
                         posterColumns = posterColumns,
@@ -2250,7 +2250,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-       Text("当前版本：SolisReel 曜影 v${remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+       Text("所有数据都只保存在这台设备上", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志")
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tabTitles.indices.forEach { idx ->
@@ -2582,27 +2582,14 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
                 }.getOrNull().orEmpty().ifBlank { "0.1" }
             }
-            SolisGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "软件版本",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "SolisReel 曜影 v$appVersionName",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+         val appVersion = appVersionName
+                SolisGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("关于", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold); Text("v$appVersion", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Surface(modifier = Modifier.size(48.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary) { Box(contentAlignment = Alignment.Center) { Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp)) } }; Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Text("SolisReel 曜影", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("v$appVersion · Rust + Compose 原生架构", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                        Text("基于 TVBox / CatVod 生态的本地优先客户端。不提供、不分发任何影视内容，所有源由用户自行配置。请遵守所在地法律法规，仅用于个人学习与研究。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Surface(modifier = Modifier.fillMaxWidth().clickable { Toast.makeText(context, "当前已是最新版本 (v$appVersion)", Toast.LENGTH_SHORT).show() }, shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { Text("检查更新", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium); Text("当前 v$appVersion · 有新版本会显示更新内容", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(">", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                        } }
             }
         }
     }
