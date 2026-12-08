@@ -741,7 +741,7 @@ fun SolisMainApp(
                             },
                             onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
                         )
-                    4 -> (
+                    4 -> SettingsScreen(
                         themeName = themeName,
                         fontScale = fontScale,
                         posterColumns = posterColumns,
