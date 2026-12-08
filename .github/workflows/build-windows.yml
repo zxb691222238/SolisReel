@@ -42,6 +42,19 @@ jobs:
       - name: Run unit tests (solis-core)
         run: cargo test --workspace
 
+      - name: Stamp build version
+        shell: pwsh
+        run: |
+          $ver = "0.1.${{ github.run_number }}"
+          $tauriPath = "apps/desktop/src-tauri/tauri.conf.json"
+          (Get-Content $tauriPath -Raw) -replace '"version"\s*:\s*"[^"]+"', "`"version`": `"$ver`"" | Set-Content $tauriPath -NoNewline
+          $cargoPath = "apps/desktop/src-tauri/Cargo.toml"
+          $cargoContent = Get-Content $cargoPath -Raw
+          $cargoContent = ([regex]'(?m)^version\s*=\s*"[^"]+"').Replace($cargoContent, "version = `"$ver`"", 1)
+          Set-Content $cargoPath $cargoContent -NoNewline
+        
+          Write-Host "Stamped Windows version: $ver"
+
       - name: Build SolisReel release binary
         run: cargo build --release -p solis-reel
 
