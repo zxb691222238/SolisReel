@@ -22,6 +22,17 @@ _SPIDER_CACHE = {}
 _CACHE_DIR = os.path.join(tempfile.gettempdir(), "solisreel_py_spiders")
 
 
+def _safe_url(url):
+    raw = str(url or "").strip()
+    if not raw or all(ord(ch) < 128 for ch in raw):
+        return raw
+    parts = urllib.parse.urlsplit(raw)
+    path = urllib.parse.quote(parts.path, safe="/%:@&=+$,;~")
+    query = urllib.parse.quote(parts.query, safe="=&%+@/:,;?")
+    frag = urllib.parse.quote(parts.fragment, safe="/%:@&=+$,;?")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, frag))
+
+
 def _ensure_site_packages_on_path():
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     for cand in (
@@ -67,7 +78,7 @@ class BaseSpider:
         body = None
         if data is not None:
             body = data.encode("utf-8") if isinstance(data, str) else data
-        req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
+        req = urllib.request.Request(_safe_url(url), data=body, headers=req_headers, method=method)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read().decode("utf-8", errors="replace")
 
@@ -195,7 +206,7 @@ def _install_requests_fallback_if_missing():
         else:
             eff_timeout = float(timeout) if timeout else 15.0
 
-        req = urllib.request.Request(url, data=body, headers=req_headers, method=method.upper())
+        req = urllib.request.Request(_safe_url(url), data=body, headers=req_headers, method=method.upper())
         handlers = []
         if not verify:
             ctx = ssl._create_unverified_context()
@@ -301,12 +312,23 @@ def _resolve_spider_path(api):
         digest = hashlib.sha256(api.encode("utf-8")).hexdigest()[:24]
         cached_path = os.path.join(_CACHE_DIR, f"{digest}.py")
         if not os.path.exists(cached_path):
-            req = urllib.request.Request(api, headers={"User-Agent": DEFAULT_UA})
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                content = resp.read()
+            req = urllib.request.Request(_safe_url(api), headers={"User-Agent": DEFAULT_UA})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    content = resp.read()
+            except Exception as exc:
+                if "SSL" in str(exc).upper() or isinstance(exc, ssl.SSLError):
+                    ctx = ssl._create_unverified_context()
+                    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx))
+                    with opener.open(req, timeout=20) as resp:
+                        content = resp.read()
+                else:
+                    raise
             with open(cached_path, "wb") as f:
                 f.write(content)
         return cached_path
+    if api.startswith("/data/user/") and not os.path.exists(api):
+        raise FileNotFoundError(f"该 Python 源指向安卓本地路径，Windows 端无法直接访问: {api}")
     return api
 
 

@@ -32,7 +32,21 @@ globalThis.base64Encode = (s) =>
 globalThis.base64Decode = (s) =>
   Buffer.from(String(s ?? ''), 'base64').toString('utf8');
 
+function safeUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return s;
+  if (/[^\x00-\x7f]/.test(s)) {
+    try {
+      return encodeURI(s).replace(/%25([0-9A-Fa-f]{2})/g, '%$1');
+    } catch (_) {
+      return s;
+    }
+  }
+  return s;
+}
+
 globalThis.req = async (url, opt = {}) => {
+  const targetUrl = safeUrl(url);
   const headers = { 'User-Agent': 'okhttp/3.15', ...(opt.headers || {}) };
   const method = String(opt.method || 'GET').toUpperCase();
   const fetchOpt = { method, headers };
@@ -56,7 +70,7 @@ globalThis.req = async (url, opt = {}) => {
   if (opt.timeout) {
     fetchOpt.signal = AbortSignal.timeout(Number(opt.timeout));
   }
-  const resp = await fetch(url, fetchOpt);
+  const resp = await fetch(targetUrl, fetchOpt);
   return {
     code: resp.status,
     headers: Object.fromEntries(resp.headers),
@@ -101,7 +115,10 @@ async function resolveSpiderPath(api) {
     const dir = path.join(os.tmpdir(), 'solisreel-js-cache');
     await fs.mkdir(dir, { recursive: true });
     const target = path.join(dir, `${hash}.mjs`);
-    const resp = await fetch(api);
+    const resp = await fetch(safeUrl(api), {
+      headers: { 'User-Agent': 'okhttp/3.15' },
+      signal: AbortSignal.timeout(20000),
+    });
     if (!resp.ok) throw new Error(`Download spider failed: ${resp.status}`);
     const code = await resp.text();
     await fs.writeFile(target, code, 'utf8');

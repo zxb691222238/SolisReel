@@ -245,6 +245,8 @@ async fn player_play(
     // 针对 TVBox T4 源或官采网页地址执行自动直链解析
     if !req.is_quark {
         let sources = state.core.store.list_sources().await;
+        let parses = state.core.store.list_parses().await;
+        let mut resolved_via_parses = false;
         if let Some(src) = sources.iter().find(|s| s.id == req.source_id) {
             if src.source_type == "tvbox_t4" {
                 if let Ok(resolved) =
@@ -255,8 +257,7 @@ async fn player_play(
                         req.custom_headers.entry(k).or_insert(v);
                     }
                 }
-            }
-            else if src.is_spider() {
+            } else if src.is_spider() {
                 if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
                     let _ = state
                         .runtime_host
@@ -265,17 +266,34 @@ async fn player_play(
                 }
                 match state.core.spider.resolve_play(src, &req.route_name, &req.url).await {
                     Ok(resolved) => {
-                        if resolved.needs_sniff && (resolved.url.starts_with("http://") || resolved.url.starts_with("https://")) {
-                            if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &resolved.url, 12).await {
-                                req.url = sniffed.url;
-                                for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
-                            }
-                        } else if !resolved.url.trim().is_empty() {
+                        if !resolved.url.trim().is_empty() {
                             req.url = resolved.url;
                         }
-                        for (k, v) in resolved.headers { req.custom_headers.entry(k).or_insert(v); }
+                        for (k, v) in resolved.headers {
+                            req.custom_headers.entry(k).or_insert(v);
+                        }
+                        if resolved.needs_sniff && (req.url.starts_with("http://") || req.url.starts_with("https://")) {
+                            if !parses.is_empty() {
+                                if let Some(parsed) =
+                                    cms::resolve_via_parses(&state.core.client, &parses, &req.url).await
+                                {
+                                    req.url = parsed.url;
+                                    for (k, v) in parsed.headers {
+                                        req.custom_headers.entry(k).or_insert(v);
+                                    }
+                                    resolved_via_parses = true;
+                                }
+                            }
+                            if !resolved_via_parses {
+                                if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &req.url, 12).await {
+                                    req.url = sniffed.url;
+                                    for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
+                                }
+                            }
+                        }
                     }
                     Err(err) => {
+                        state.core.logs.push("warn", "player", format!("spider resolve_play failed ({}): {err}", src.name));
                         if !req.url.starts_with("http://") && !req.url.starts_with("https://") {
                             return Err(format!("蜘蛛/网盘解析播放地址失败: {err}"));
                         }
@@ -283,8 +301,7 @@ async fn player_play(
                 }
             }
         }
-        let parses = state.core.store.list_parses().await;
-        if !parses.is_empty() {
+        if !resolved_via_parses && !parses.is_empty() {
             if let Some(resolved) =
                 cms::resolve_via_parses(&state.core.client, &parses, &req.url).await
             {

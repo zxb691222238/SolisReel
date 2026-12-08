@@ -40,7 +40,22 @@ public class BridgeServer {
     private static volatile URLClassLoader lastActiveLoader = null;
     private static File cacheDir = new File(System.getProperty("java.io.tmpdir"), "solisreel-jvm-cache");
 
+    private static void registerBouncyCastleProvider() {
+        try {
+            if (java.security.Security.getProvider("BC") != null) {
+                return;
+            }
+            Class<?> cls = Class.forName("org.bouncycastle.jce.provider.BouncyCastleProvider", true, BridgeServer.class.getClassLoader());
+            Object provider = cls.getDeclaredConstructor().newInstance();
+            if (provider instanceof java.security.Provider) {
+                java.security.Security.addProvider((java.security.Provider) provider);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        registerBouncyCastleProvider();
         int port = DEFAULT_PORT;
         for (int i = 0; i < args.length; i++) {
             if ("--port".equals(args[i]) && i + 1 < args.length) {

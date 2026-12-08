@@ -229,6 +229,11 @@ impl RuntimeHost {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
+                    if line.contains("Failed to connect to /127.0.0.1:")
+                        || line.contains("Cannot run program \"chmod\"")
+                    {
+                        continue;
+                    }
                     logs.push("warn", &scope, line);
                 }
             });
