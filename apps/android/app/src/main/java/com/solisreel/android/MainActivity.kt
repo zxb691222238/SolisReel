@@ -3161,7 +3161,7 @@ fun Media3PlayerOverlay(
                 return@LaunchedEffect
             }
         }
-        var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
+        val bridgePort = AndroidSpiderBridge.currentPort; if (bridgePort > 0) { if (finalUrl.startsWith("proxy://", ignoreCase = true)) { finalUrl = "http://" + "127.0.0.1:$bridgePort/proxy?" + finalUrl.substring("proxy://".length) } else if (finalUrl.contains("127.0.0.1:9978/proxy")) { finalUrl = finalUrl.replace("127.0.0.1:9978", "127.0.0.1:$bridgePort") } }; var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
             val effectiveUa = headerMap.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: defaultUa
         headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }
@@ -3184,9 +3184,9 @@ fun Media3PlayerOverlay(
                 .setDefaultRequestProperties(headerMap)
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
-                val lowerFinalUrl = finalUrl.lowercase()
-            val mediaSource = (if (lowerFinalUrl.contains(".iso")) ProgressiveMediaSource.Factory(dsFactory, extractorsFactory) else DefaultMediaSourceFactory(dsFactory, extractorsFactory))
-                .createMediaSource(MediaItem.fromUri(finalUrl))
+                val lowerFinalUrl = finalUrl.lowercase(); val mediaItemBuilder = MediaItem.Builder().setUri(finalUrl); if (lowerFinalUrl.contains("type=mpd") || lowerFinalUrl.contains(".mpd")) { mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD) } else if (lowerFinalUrl.contains(".m3u8")) { mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }; val mediaItem = mediaItemBuilder.build()
+            val mediaSource = (if (lowerFinalUrl.contains(".iso") || lowerFinalUrl.contains("byteimg.com") || lowerFinalUrl.contains(".image?") || lowerFinalUrl.contains(".jpg~tplv")) ProgressiveMediaSource.Factory(dsFactory, extractorsFactory) else DefaultMediaSourceFactory(dsFactory, extractorsFactory))
+                .createMediaSource(mediaItem)
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
