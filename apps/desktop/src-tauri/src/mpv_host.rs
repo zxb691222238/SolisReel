@@ -16,9 +16,9 @@ use tauri::Emitter;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW,
-    EndPaint, FillRect, GetStockObject, InvalidateRect, RoundRect, SelectObject, SetBkMode,
-    SetTextColor, BLACK_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT, PS_SOLID,
+    BeginPaint, ClientToScreen, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW,
+    EndPaint, FillRect, GetStockObject, InvalidateRect, ScreenToClient, SelectObject, SetBkMode,
+    SetTextColor, BLACK_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT,
     TRANSPARENT,
 };
 #[cfg(windows)]
@@ -27,7 +27,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, LoadCursorW, RegisterClassW,
     SetCursor, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, CS_DBLCLKS, HWND_TOP,
-    IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW,
+    IDC_ARROW, IDC_HAND, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW,
     SW_HIDE, SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_PARENTNOTIFY,
     WM_SETCURSOR, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_POPUP,
@@ -507,6 +507,11 @@ unsafe extern "system" fn mpv_transport_wnd_proc(
             }
             return 1;
         }
+        0x0084 => {
+            let mut pt = POINT { x: (lparam & 0xFFFF) as i16 as i32, y: ((lparam >> 16) & 0xFFFF) as i16 as i32 };
+            ScreenToClient(hwnd, &mut pt);
+            return if hit_test_transport(pt.x, pt.y) < 0 { -1 } else { 1 };
+        }
         WM_MOUSEMOVE => {
             let x = (lparam & 0xFFFF) as i16 as i32;
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
@@ -590,29 +595,13 @@ unsafe extern "system" fn mpv_transport_wnd_proc(
                 ];
 
                 for (i, &(l, t, r, b)) in TRANSPORT_PILLS.iter().enumerate() {
-                    let is_center = i == 1;
-                    let is_hover = hover == i as i32;
-                    let fill_color = if is_center {
-                        if is_hover { 0x00F8BD38 } else { 0x00E9A50E } // BGR for #38bdf8 / #0ea5e9
-                    } else if is_hover {
-                        0x00483024
-                    } else {
-                        0x002C1A12
-                    };
-                    let border_color = if is_center { 0x00F8BD38 } else { 0x00645547 };
-                    let brush = CreateSolidBrush(fill_color);
-                    let pen = CreatePen(PS_SOLID, 1, border_color);
-                    let old_brush = SelectObject(hdc, brush as _);
-                    let old_pen = SelectObject(hdc, pen as _);
-                    let rad = b - t;
-                    RoundRect(hdc, l, t, r, b, rad, rad);
-                    SelectObject(hdc, old_brush);
-                    SelectObject(hdc, old_pen);
-                    DeleteObject(brush as _);
-                    DeleteObject(pen as _);
-
+                        let is_hover = hover == i as i32;
+                    let mut shadow_rect = RECT { left: l + 1, top: t + 1, right: r + 1, bottom: b + 1 };
+                    SetTextColor(hdc, 0x00080808);
                     let mut text_rect = RECT { left: l, top: t, right: r, bottom: b };
                     let mut wide: Vec<u16> = labels[i].encode_utf16().collect();
+                    DrawTextW(hdc, wide.as_mut_ptr(), wide.len() as i32, &mut shadow_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    SetTextColor(hdc, if is_hover { 0x00F8BD38 } else { 0x00F8FAFC });
                     DrawTextW(
                         hdc,
                         wide.as_mut_ptr(),
@@ -669,7 +658,7 @@ unsafe fn ensure_transport_overlay_hwnd(owner: HWND) -> HWND {
         std::ptr::null(),
     );
     if !hwnd.is_null() {
-        SetLayeredWindowAttributes(hwnd, TRANSPORT_KEY_COLOR, 238, LWA_COLORKEY | LWA_ALPHA);
+        SetLayeredWindowAttributes(hwnd, TRANSPORT_KEY_COLOR, 255, LWA_COLORKEY);
         ShowWindow(hwnd, SW_HIDE);
         TRANSPORT_OVERLAY_HWND.store(hwnd as isize, Ordering::Relaxed);
     }
