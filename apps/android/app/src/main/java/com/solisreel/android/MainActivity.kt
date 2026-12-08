@@ -2414,18 +2414,21 @@ onSourcesUpdated()
                                 )
                                 Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (key == "uc") { OutlinedButton(onClick = { driveType = "uc_tv"; driveCookie = driveCookiesMap["uc_tv"].orEmpty(); showDriveWebDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.height(32.dp)) { Text(if (!driveCookiesMap["uc_tv"].isNullOrBlank()) "TV 已授权" else "TV 授权", style = MaterialTheme.typography.labelMedium) } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (key == "uc") { val tvAuthorized = !driveCookiesMap["uc_tv"].isNullOrBlank(); OutlinedButton(onClick = { if (tvAuthorized) { scope.launch { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", "") }) }; val updatedMap = driveCookiesMap - "uc_tv"; driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap); Toast.makeText(context, "已清除 UC TV 授权，可重新授权或使用源内扫码", Toast.LENGTH_SHORT).show() } } else { driveType = "uc_tv"; driveCookie = driveCookiesMap["uc_tv"].orEmpty(); showDriveWebDialog = true } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.height(32.dp)) { Text(if (tvAuthorized) "TV 已授权" else "TV 授权", style = MaterialTheme.typography.labelMedium) } }
                                 if (configured) {
                                     OutlinedButton(
                                         onClick = {
                                             scope.launch {
-                                                withContext(Dispatchers.IO) {
-                                                    SolisNative.call("save_drive_cookie", JSONObject().apply {
-                                                        put("provider", key)
-                                                        put("cookie", "")
-                                                    })
-                                                }
-                                                val updatedMap = driveCookiesMap - key
+                                                val keysToClear = if (key == "uc") listOf("uc", "uc_tv") else listOf(key)
+                                                    withContext(Dispatchers.IO) {
+                                                        keysToClear.forEach { targetKey ->
+                                                            SolisNative.call("save_drive_cookie", JSONObject().apply {
+                                                                put("provider", targetKey)
+                                                                put("cookie", "")
+                                                            })
+                                                        }
+                                                    }
+                                                    val updatedMap = driveCookiesMap - keysToClear
                                                 driveCookiesMap = updatedMap
                                                 runCatching { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush() }
                                                 AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
@@ -2488,13 +2491,16 @@ onSourcesUpdated()
                                             TextButton(
                                                 onClick = {
                                                     scope.launch {
-                                                        withContext(Dispatchers.IO) {
+                                                        val keysToClear = if (key == "uc") listOf("uc", "uc_tv") else listOf(key)
+                                                    withContext(Dispatchers.IO) {
+                                                        keysToClear.forEach { targetKey ->
                                                             SolisNative.call("save_drive_cookie", JSONObject().apply {
-                                                                put("provider", key)
+                                                                put("provider", targetKey)
                                                                 put("cookie", "")
                                                             })
                                                         }
-                                                        val updatedMap = driveCookiesMap - key; driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
+                                                    }
+                                                    val updatedMap = driveCookiesMap - keysToClear; driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
                                                         selectedDriveAction = null
                                                         Toast.makeText(context, "已清除 $label 凭证", Toast.LENGTH_SHORT).show()
                                                     }
