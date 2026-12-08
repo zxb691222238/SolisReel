@@ -3111,8 +3111,8 @@ fun Media3PlayerOverlay(
                 }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                isBuffering = false
-                playErrorMsg = "播放失败（${error.errorCodeName}）：${error.localizedMessage ?: "无法加载视频流"}"
+                isBuffering = false; var cause: Throwable? = error.cause; var httpCode: Int? = null; while (cause != null) { if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { httpCode = cause.responseCode; break }; cause = cause.cause }; val httpSuffix = if (httpCode != null) " [HTTP $httpCode]" else ""
+                playErrorMsg = "播放失败（${error.errorCodeName}$httpSuffix}）：${error.localizedMessage ?: "无法加载视频流"}"
             }
         }
         exoPlayer.addListener(listener)
@@ -3130,7 +3130,7 @@ fun Media3PlayerOverlay(
                 when (res) {
                     is JSONObject -> {
                         resolvedObj = res
-                        val hObj = res.optJSONObject("headers")
+                        val hObj = res.optJSONObject("headers") ?: res.optJSONObject("header")
                         if (hObj != null) {
                             val keys = hObj.keys()
                             while (keys.hasNext()) {
@@ -3162,9 +3162,9 @@ fun Media3PlayerOverlay(
             }
         }
         var proxyDirectUrl: String? = null; var proxyDirectHeaders: Map<String, String> = emptyMap(); if (finalUrl.contains("127.0.0.1:") && finalUrl.contains("url=")) { finalUrl = Regex("""([?&])thread=\d+""").replace(finalUrl, "${'$'}1thread=8"); runCatching { val parsedUri = android.net.Uri.parse(finalUrl); proxyDirectUrl = parsedUri.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }; val headerJsonStr = parsedUri.getQueryParameter("header")?.trim(); if (!headerJsonStr.isNullOrBlank()) { val hObj = JSONObject(headerJsonStr); val parsedHeaders = mutableMapOf<String, String>(); val keys = hObj.keys(); while (keys.hasNext()) { val k = keys.next(); val v = hObj.optString(k); if (v.isNotBlank()) parsedHeaders[k] = v }; proxyDirectHeaders = parsedHeaders } } }
-        if (headerMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-            headerMap["User-Agent"] = "okhttp/3.15"
-        }
+        val defaultUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            val effectiveUa = headerMap.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: defaultUa
+        headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }
         resolvedUrl = finalUrl
         resolvedHeaders = headerMap.toMap()
         resolving = false
@@ -3180,18 +3180,18 @@ fun Media3PlayerOverlay(
         }
         if (playErrorMsg == null) {
             val dsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000)
-                .setAllowCrossProtocolRedirects(true)
+                .setAllowCrossProtocolRedirects(true).setUserAgent(effectiveUa)
                 .setDefaultRequestProperties(headerMap)
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
-                val lowerPath = finalUrl.substringBefore('?').substringBefore('#').lowercase()
-            val mediaSource = (if (lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".mpd")) DefaultMediaSourceFactory(dsFactory, extractorsFactory) else ProgressiveMediaSource.Factory(dsFactory, extractorsFactory))
+                val lowerFinalUrl = finalUrl.lowercase()
+            val mediaSource = (if (lowerFinalUrl.contains(".iso")) ProgressiveMediaSource.Factory(dsFactory, extractorsFactory) else DefaultMediaSourceFactory(dsFactory, extractorsFactory))
                 .createMediaSource(MediaItem.fromUri(finalUrl))
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             exoPlayer.play()
-            exoPlayer.setPlaybackSpeed(speed); val fallbackUrl = proxyDirectUrl; if (!fallbackUrl.isNullOrBlank()) { launch { kotlinx.coroutines.delay(8000L); if ((exoPlayer.currentPosition <= 0L && !exoPlayer.isPlaying) || playErrorMsg != null) { playErrorMsg = null; isBuffering = true; proxyDirectHeaders.forEach { (k, v) -> headerMap[k] = v }; resolvedUrl = fallbackUrl; resolvedHeaders = headerMap.toMap(); val directDsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headerMap); val directExtractors = androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true); val directLower = fallbackUrl.substringBefore('?').substringBefore('#').lowercase(); val directMediaSource = (if (directLower.endsWith(".m3u8") || directLower.endsWith(".mpd")) DefaultMediaSourceFactory(directDsFactory, directExtractors) else ProgressiveMediaSource.Factory(directDsFactory, directExtractors)).createMediaSource(MediaItem.fromUri(fallbackUrl)); exoPlayer.setMediaSource(directMediaSource); exoPlayer.prepare(); exoPlayer.playWhenReady = true; exoPlayer.play(); exoPlayer.setPlaybackSpeed(speed); Toast.makeText(context, "本地代理较慢，已自动切换直连加速", Toast.LENGTH_SHORT).show() } } }
+            exoPlayer.setPlaybackSpeed(speed); val fallbackUrl = proxyDirectUrl; if (!fallbackUrl.isNullOrBlank()) { launch { kotlinx.coroutines.delay(8000L); if ((exoPlayer.currentPosition <= 0L && !exoPlayer.isPlaying) || playErrorMsg != null) { playErrorMsg = null; isBuffering = true; proxyDirectHeaders.forEach { (k, v) -> headerMap[k] = v }; resolvedUrl = fallbackUrl; resolvedHeaders = headerMap.toMap(); val directUa = headerMap.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: effectiveUa; headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }; val directDsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(true).setUserAgent(directUa).setDefaultRequestProperties(headerMap); val directExtractors = androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true); val directLower = fallbackUrl.lowercase(); val directMediaSource = (if (directLower.contains(".iso")) ProgressiveMediaSource.Factory(directDsFactory, directExtractors) else DefaultMediaSourceFactory(directDsFactory, directExtractors)).createMediaSource(MediaItem.fromUri(fallbackUrl)); exoPlayer.setMediaSource(directMediaSource); exoPlayer.prepare(); exoPlayer.playWhenReady = true; exoPlayer.play(); exoPlayer.setPlaybackSpeed(speed); Toast.makeText(context, "本地代理较慢，已自动切换直连加速", Toast.LENGTH_SHORT).show() } } }
         }
     }
 
