@@ -1310,10 +1310,14 @@ select optgroup {
 
 /* 设置页 */
 #view-settings .settings-tabs,
-#view-settings .settings-pane {
+#view-settings .settings-pane,
+#view-settings #solisAboutCard {
   max-width: 980px;
   margin-left: auto;
   margin-right: auto;
+}
+#view-settings #solisAboutCard {
+  margin-top: 18px;
 }
 .settings-grid {
   display: grid;

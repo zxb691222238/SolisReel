@@ -8,28 +8,45 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_double, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Emitter;
 
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 #[cfg(windows)]
-use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetStockObject, BLACK_BRUSH};
+use windows_sys::Win32::Graphics::Gdi::{
+    BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW,
+    EndPaint, FillRect, GetStockObject, InvalidateRect, RoundRect, SelectObject, SetBkMode,
+    SetTextColor, BLACK_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT, PS_SOLID,
+    TRANSPARENT,
+};
 #[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, RegisterClassW, SetWindowPos,
-    ShowWindow, CS_DBLCLKS, HWND_TOP, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PARENTNOTIFY, WNDCLASSW, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, LoadCursorW, RegisterClassW,
+    SetCursor, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, CS_DBLCLKS, HWND_TOP,
+    IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_PARENTNOTIFY,
+    WM_SETCURSOR, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 #[cfg(windows)]
 static EMBEDDED_OWNER_HWND: AtomicIsize = AtomicIsize::new(0);
 #[cfg(windows)]
-static LAST_VIEWPORT_RECT: OnceLock<Mutex<(i32, i32, i32, i32, bool)>> = OnceLock::new();
+static TRANSPORT_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
+static TRANSPORT_PAUSED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static TRANSPORT_HOVER_IDX: AtomicI32 = AtomicI32::new(-1);
+#[cfg(windows)]
+static LAST_MOUSEMOVE_XY: AtomicI32 = AtomicI32::new(-1);
+#[cfg(windows)]
+static LAST_MOUSEMOVE_MS: AtomicU64 = AtomicU64::new(0);
+#[cfg(windows)]
+static LAST_VIEWPORT_RECT: OnceLock<Mutex<(i32, i32, i32, i32, bool, bool)>> = OnceLock::new();
 
 static MPV_EVENT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -199,6 +216,8 @@ impl RawMpvInstance {
             set_opt("idle", "yes");
             set_opt("input-default-bindings", "no");
             set_opt("input-vo-keyboard", "no");
+            set_opt("input-cursor", "no");
+            set_opt("cursor-autohide", "no");
             set_opt("osc", "no");
             set_opt("osd-level", "0");
 
@@ -414,6 +433,249 @@ impl Drop for RawMpvInstance {
     }
 }
 
+#[cfg(windows)]
+fn emit_throttled_mousemove(lparam: LPARAM) {
+    let xy = (lparam & 0xFFFF_FFFF) as i32;
+    if LAST_MOUSEMOVE_XY.swap(xy, Ordering::Relaxed) == xy {
+        return;
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let prev = LAST_MOUSEMOVE_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(prev) < 150 {
+        return;
+    }
+    LAST_MOUSEMOVE_MS.store(now_ms, Ordering::Relaxed);
+    if let Some(app) = MPV_EVENT_APP.get() {
+        let _ = app.emit("mpv-canvas-mousemove", ());
+    }
+}
+
+#[cfg(windows)]
+const TRANSPORT_W: i32 = 316;
+#[cfg(windows)]
+const TRANSPORT_H: i32 = 56;
+#[cfg(windows)]
+const TRANSPORT_KEY_COLOR: u32 = 0x00030201; // RGB(1, 2, 3)
+
+#[cfg(windows)]
+const TRANSPORT_PILLS: [(i32, i32, i32, i32); 3] = [
+    (4, 7, 94, 49),    // 上一集
+    (106, 4, 210, 52), // 暂停 / 播放
+    (222, 7, 312, 49), // 下一集
+];
+
+#[cfg(windows)]
+fn hit_test_transport(x: i32, y: i32) -> i32 {
+    for (idx, &(l, t, r, b)) in TRANSPORT_PILLS.iter().enumerate() {
+        if x >= l && x <= r && y >= t && y <= b {
+            return idx as i32;
+        }
+    }
+    -1
+}
+
+#[cfg(windows)]
+pub fn set_transport_paused_state(paused: bool) {
+    let prev = TRANSPORT_PAUSED.swap(paused, Ordering::Relaxed);
+    if prev != paused {
+        let overlay = TRANSPORT_OVERLAY_HWND.load(Ordering::Relaxed);
+        if overlay != 0 {
+            unsafe {
+                InvalidateRect(overlay as HWND, std::ptr::null(), 0);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn mpv_transport_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        0x0021 => return 3, // WM_MOUSEACTIVATE -> MA_NOACTIVATE
+        WM_SETCURSOR => {
+            let hover = TRANSPORT_HOVER_IDX.load(Ordering::Relaxed);
+            let cur = LoadCursorW(std::ptr::null_mut(), if hover >= 0 { IDC_HAND } else { IDC_ARROW });
+            if !cur.is_null() {
+                SetCursor(cur);
+            }
+            return 1;
+        }
+        WM_MOUSEMOVE => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let idx = hit_test_transport(x, y);
+            if TRANSPORT_HOVER_IDX.swap(idx, Ordering::Relaxed) != idx {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            emit_throttled_mousemove(lparam);
+            return 0;
+        }
+        0x02A3 => {
+            // WM_MOUSELEAVE
+            if TRANSPORT_HOVER_IDX.swap(-1, Ordering::Relaxed) != -1 {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            return 0;
+        }
+        WM_LBUTTONDOWN => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let idx = hit_test_transport(x, y);
+            if let Some(app) = MPV_EVENT_APP.get() {
+                match idx {
+                    0 => { let _ = app.emit("mpv-transport-click", "prev"); }
+                    1 => { let _ = app.emit("mpv-transport-click", "toggle"); }
+                    2 => { let _ = app.emit("mpv-transport-click", "next"); }
+                    _ => { let _ = app.emit("mpv-canvas-click", ()); }
+                }
+            }
+            return 0;
+        }
+        0x020A => {
+            let delta = ((wparam >> 16) & 0xFFFF) as i16;
+            if delta != 0 {
+                if let Some(app) = MPV_EVENT_APP.get() {
+                    let _ = app.emit("mpv-canvas-wheel", if delta > 0 { 1i32 } else { -1i32 });
+                }
+            }
+            return 0;
+        }
+        0x0100 => {
+            if let Some(app) = MPV_EVENT_APP.get() {
+                let _ = app.emit("mpv-canvas-keydown", wparam as u32);
+            }
+            return 0;
+        }
+        0x0101 => {
+            if let Some(app) = MPV_EVENT_APP.get() {
+                let _ = app.emit("mpv-canvas-keyup", wparam as u32);
+            }
+            return 0;
+        }
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if !hdc.is_null() {
+                let full_rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: TRANSPORT_W,
+                    bottom: TRANSPORT_H,
+                };
+                let key_brush = CreateSolidBrush(TRANSPORT_KEY_COLOR);
+                FillRect(hdc, &full_rect, key_brush);
+                DeleteObject(key_brush as _);
+
+                let face: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
+                let font = CreateFontW(
+                    -18, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr(),
+                );
+                let old_font = SelectObject(hdc, font as _);
+                SetBkMode(hdc, TRANSPARENT as i32);
+                SetTextColor(hdc, 0x00F8FAFC);
+
+                let hover = TRANSPORT_HOVER_IDX.load(Ordering::Relaxed);
+                let paused = TRANSPORT_PAUSED.load(Ordering::Relaxed);
+                let labels = [
+                    "上一集",
+                    if paused { "播放" } else { "暂停" },
+                    "下一集",
+                ];
+
+                for (i, &(l, t, r, b)) in TRANSPORT_PILLS.iter().enumerate() {
+                    let is_center = i == 1;
+                    let is_hover = hover == i as i32;
+                    let fill_color = if is_center {
+                        if is_hover { 0x00F8BD38 } else { 0x00E9A50E } // BGR for #38bdf8 / #0ea5e9
+                    } else if is_hover {
+                        0x00483024
+                    } else {
+                        0x002C1A12
+                    };
+                    let border_color = if is_center { 0x00F8BD38 } else { 0x00645547 };
+                    let brush = CreateSolidBrush(fill_color);
+                    let pen = CreatePen(PS_SOLID, 1, border_color);
+                    let old_brush = SelectObject(hdc, brush as _);
+                    let old_pen = SelectObject(hdc, pen as _);
+                    let rad = b - t;
+                    RoundRect(hdc, l, t, r, b, rad, rad);
+                    SelectObject(hdc, old_brush);
+                    SelectObject(hdc, old_pen);
+                    DeleteObject(brush as _);
+                    DeleteObject(pen as _);
+
+                    let mut text_rect = RECT { left: l, top: t, right: r, bottom: b };
+                    let mut wide: Vec<u16> = labels[i].encode_utf16().collect();
+                    DrawTextW(
+                        hdc,
+                        wide.as_mut_ptr(),
+                        wide.len() as i32,
+                        &mut text_rect,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                }
+
+                SelectObject(hdc, old_font);
+                DeleteObject(font as _);
+                EndPaint(hwnd, &ps);
+            }
+            return 0;
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(windows)]
+unsafe fn ensure_transport_overlay_hwnd(owner: HWND) -> HWND {
+    let existing = TRANSPORT_OVERLAY_HWND.load(Ordering::Relaxed);
+    if existing != 0 {
+        return existing as HWND;
+    }
+    let hinstance = GetModuleHandleW(std::ptr::null());
+    let class_name: Vec<u16> = "SolisReelMpvTransportClass\0".encode_utf16().collect();
+    let wc = WNDCLASSW {
+        style: CS_DBLCLKS,
+        lpfnWndProc: Some(mpv_transport_wnd_proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinstance,
+        hIcon: std::ptr::null_mut(),
+        hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
+        hbrBackground: std::ptr::null_mut(),
+        lpszMenuName: std::ptr::null(),
+        lpszClassName: class_name.as_ptr(),
+    };
+    RegisterClassW(&wc);
+    let hwnd = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        class_name.as_ptr(),
+        std::ptr::null(),
+        WS_POPUP | WS_CLIPSIBLINGS,
+        0,
+        0,
+        TRANSPORT_W,
+        TRANSPORT_H,
+        owner,
+        std::ptr::null_mut(),
+        hinstance,
+        std::ptr::null(),
+    );
+    if !hwnd.is_null() {
+        SetLayeredWindowAttributes(hwnd, TRANSPORT_KEY_COLOR, 238, LWA_COLORKEY | LWA_ALPHA);
+        ShowWindow(hwnd, SW_HIDE);
+        TRANSPORT_OVERLAY_HWND.store(hwnd as isize, Ordering::Relaxed);
+    }
+    hwnd
+}
+
 /// Win32 原生嵌入式子窗口（捕获单击唤醒/隐藏播控栏及双击全屏）
 #[cfg(windows)]
 unsafe extern "system" fn mpv_child_wnd_proc(
@@ -423,6 +685,16 @@ unsafe extern "system" fn mpv_child_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_SETCURSOR => {
+            let cur = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+            if !cur.is_null() {
+                SetCursor(cur);
+            }
+            return 1;
+        }
+        WM_MOUSEMOVE => {
+            emit_throttled_mousemove(lparam);
+        }
         WM_LBUTTONDOWN => {
             if let Some(app) = MPV_EVENT_APP.get() {
                 let _ = app.emit("mpv-canvas-click", ());
@@ -488,7 +760,7 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
             cbWndExtra: 0,
             hInstance: hinstance,
             hIcon: std::ptr::null_mut(),
-            hCursor: std::ptr::null_mut(),
+            hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
             hbrBackground: GetStockObject(BLACK_BRUSH as i32),
             lpszMenuName: std::ptr::null(),
             lpszClassName: class_name.as_ptr(),
@@ -521,13 +793,21 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
 }
 
 #[cfg(windows)]
-pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visible: bool) {
+pub fn update_child_hwnd_rect(
+    hwnd: isize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    visible: bool,
+    hud_visible: bool,
+) {
     if hwnd == 0 {
         return;
     }
-    let rect_lock = LAST_VIEWPORT_RECT.get_or_init(|| Mutex::new((0, 0, 0, 0, false)));
+    let rect_lock = LAST_VIEWPORT_RECT.get_or_init(|| Mutex::new((0, 0, 0, 0, false, false)));
     if let Ok(mut guard) = rect_lock.lock() {
-        *guard = (x, y, w, h, visible);
+        *guard = (x, y, w, h, visible, hud_visible);
     }
     unsafe {
         let target = hwnd as HWND;
@@ -545,8 +825,32 @@ pub fn update_child_hwnd_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32, visib
                 h,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS,
             );
+            let overlay = ensure_transport_overlay_hwnd(owner);
+            if !overlay.is_null() {
+                if hud_visible && w >= TRANSPORT_W + 24 && h >= TRANSPORT_H + 40 {
+                    let cx = pt.x + (w - TRANSPORT_W) / 2;
+                    let cy = pt.y + (h - TRANSPORT_H) / 2;
+                    ShowWindow(overlay, SW_SHOWNA);
+                    SetWindowPos(
+                        overlay,
+                        HWND_TOP,
+                        cx,
+                        cy,
+                        TRANSPORT_W,
+                        TRANSPORT_H,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                    InvalidateRect(overlay, std::ptr::null(), 0);
+                } else {
+                    ShowWindow(overlay, SW_HIDE);
+                }
+            }
         } else {
             ShowWindow(target, SW_HIDE);
+            let overlay = TRANSPORT_OVERLAY_HWND.load(Ordering::Relaxed);
+            if overlay != 0 {
+                ShowWindow(overlay as HWND, SW_HIDE);
+            }
         }
     }
 }
@@ -559,8 +863,8 @@ pub fn sync_embedded_position(hwnd: isize) {
     let rect = LAST_VIEWPORT_RECT
         .get()
         .and_then(|m| m.lock().ok().map(|g| *g));
-    if let Some((x, y, w, h, visible)) = rect {
-        update_child_hwnd_rect(hwnd, x, y, w, h, visible);
+    if let Some((x, y, w, h, visible, hud_visible)) = rect {
+        update_child_hwnd_rect(hwnd, x, y, w, h, visible, hud_visible);
     }
 }
 
@@ -683,18 +987,18 @@ impl MpvHost {
         }
     }
 
-    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32, visible: bool) {
+    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32, visible: bool, hud_visible: bool) {
         let guard = self.inner.lock().unwrap();
         if guard.settings.player_window_mode == "standalone" {
             #[cfg(windows)]
             if let Some(hwnd) = guard.embedded_hwnd {
-                update_child_hwnd_rect(hwnd, 0, 0, 1, 1, false);
+                update_child_hwnd_rect(hwnd, 0, 0, 1, 1, false, false);
             }
             return;
         }
         #[cfg(windows)]
         if let Some(hwnd) = guard.embedded_hwnd {
-            update_child_hwnd_rect(hwnd, x, y, w, h, visible);
+            update_child_hwnd_rect(hwnd, x, y, w, h, visible, hud_visible);
         }
     }
 
@@ -818,6 +1122,8 @@ impl MpvHost {
         let paused = inst.get_prop_flag("pause").unwrap_or(false);
         let next = !paused;
         inst.set_prop_flag("pause", next);
+        #[cfg(windows)]
+        set_transport_paused_state(next);
         if guard.settings.prevent_sleep {
             set_windows_prevent_sleep(!next);
         }
@@ -831,6 +1137,8 @@ impl MpvHost {
             .as_ref()
             .ok_or_else(|| anyhow!("libmpv 未加载"))?;
         inst.set_prop_flag("pause", paused);
+        #[cfg(windows)]
+        set_transport_paused_state(paused);
         if guard.settings.prevent_sleep {
             set_windows_prevent_sleep(!paused);
         }

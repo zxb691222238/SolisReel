@@ -49,6 +49,8 @@ pub struct PlayRequest {
     pub custom_headers: HashMap<String, String>,
     #[serde(default)]
     pub use_relay: bool,
+    #[serde(default)]
+    pub incognito: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,12 +145,14 @@ async fn player_set_viewport(
     w: i32,
     h: i32,
     visible: bool,
+    hud_visible: Option<bool>,
 ) -> Result<(), String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let win_handle = window.clone();
+    let show_hud = hud_visible.unwrap_or(true);
     let _ = window.run_on_main_thread(move || {
         let state = win_handle.state::<AppState>();
-        state.mpv.set_viewport(x, y, w, h, visible);
+        state.mpv.set_viewport(x, y, w, h, visible, show_hud);
         let _ = tx.send(());
     });
     let _ = rx.await;
@@ -324,8 +328,33 @@ async fn player_play(
     } else {
         settings.skip_outro_secs
     };
+    let mut resumed_pos = 0.0_f64;
+    let mut prev_duration = 0.0_f64;
+    if req.source_id != "live" && req.start_pos_secs <= 1.0 {
+        let history_list = state.core.store.list_history().await;
+        if let Some(saved) = history_list.iter().find(|h| {
+            let same_item = (!req.key.is_empty() && h.key == req.key)
+                || (req.quark_fid.is_some() && h.quark_fid == req.quark_fid)
+                || (!req.url.is_empty() && h.play_url == req.url);
+            if !same_item {
+                return false;
+            }
+            h.episode_index == req.episode_index
+                || (!req.episode_name.is_empty() && h.episode_name == req.episode_name)
+                || (!req.url.is_empty() && h.play_url == req.url)
+        }) {
+            let not_finished = saved.duration_secs <= 1.0
+                || saved.position_secs < (saved.duration_secs - 10.0).max(5.0);
+            if saved.position_secs > 3.0 && not_finished {
+                resumed_pos = saved.position_secs;
+                prev_duration = saved.duration_secs;
+            }
+        }
+    }
     let start_pos = if req.start_pos_secs > 1.0 {
         req.start_pos_secs
+    } else if resumed_pos > 1.0 {
+        resumed_pos.max(effective_intro)
     } else {
         effective_intro
     };
@@ -364,29 +393,33 @@ async fn player_play(
         .load_media(&playback_url, start_pos, &pass_headers)
         .map_err(|e| e.to_string())?;
 
-    let history = HistoryRecord {
-        key: req.key,
-        vod_id: req.vod_id,
-        source_id: req.source_id,
-        source_name: req.source_name,
-        vod_name: req.vod_name,
-        vod_pic: req.vod_pic,
-        route_name: req.route_name,
-        episode_index: req.episode_index,
-        episode_name: req.episode_name,
-        play_url: req.url,
-        position_secs: start_pos,
-        duration_secs: 0.0,
-        skip_intro_secs: effective_intro,
-        skip_outro_secs: effective_outro,
-        updated_at: Utc::now().timestamp(),
-        is_quark: req.is_quark,
-        quark_fid: req.quark_fid,
-        custom_headers: req.custom_headers,
-    };
+    if !req.incognito && req.source_id != "live" {
+        let history = HistoryRecord {
+            key: req.key,
+            vod_id: req.vod_id,
+            source_id: req.source_id,
+            source_name: req.source_name,
+            vod_name: req.vod_name,
+            vod_pic: req.vod_pic,
+            route_name: req.route_name,
+            episode_index: req.episode_index,
+            episode_name: req.episode_name,
+            play_url: req.url,
+            position_secs: start_pos,
+            duration_secs: prev_duration,
+            skip_intro_secs: effective_intro,
+            skip_outro_secs: effective_outro,
+            updated_at: Utc::now().timestamp(),
+            is_quark: req.is_quark,
+            quark_fid: req.quark_fid,
+            custom_headers: req.custom_headers,
+        };
 
-    *state.active_session.write().await = Some(history.clone());
-    let _ = state.core.store.upsert_history(history).await;
+        *state.active_session.write().await = Some(history.clone());
+        let _ = state.core.store.upsert_history(history).await;
+    } else {
+        *state.active_session.write().await = None;
+    }
 
     Ok(PlayResponse {
         relay_url: playback_url,
@@ -402,7 +435,7 @@ async fn player_stop(window: tauri::WebviewWindow, state: State<'_, AppState>) -
     let win_handle = window.clone();
     let _ = window.run_on_main_thread(move || {
         let st = win_handle.state::<AppState>();
-        st.mpv.set_viewport(0, 0, 1, 1, false);
+        st.mpv.set_viewport(0, 0, 1, 1, false, false);
     });
     state.core.relay.clear_session().await;
     Ok(())
@@ -1411,6 +1444,7 @@ async fn quark_play_file(app: tauri::AppHandle,
         quark_fid: Some(fid),
         custom_headers: link.headers,
         use_relay: true,
+        incognito: false,
     };
 
     player_play(app, state, req).await
@@ -2637,6 +2671,10 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
+                let state = window.state::<AppState>();
+                tauri::async_runtime::block_on(flush_active_history(&state));
+            }
             tauri::WindowEvent::Destroyed => {
                 let state = window.state::<AppState>();
                 state.mpv.stop();
