@@ -442,6 +442,24 @@ unsafe extern "system" fn mpv_child_wnd_proc(
             }
             return 0;
         }
+        0x0021 => {
+            // WM_MOUSEACTIVATE: 返回 MA_NOACTIVATE，避免点击视频区抢走 WebView2 键盘焦点
+            return 3;
+        }
+        0x0100 => {
+            // WM_KEYDOWN: 若原生视频子窗口意外持有焦点，透传按键虚拟码给前端快捷键
+            if let Some(app) = MPV_EVENT_APP.get() {
+                let _ = app.emit("mpv-canvas-keydown", wparam as u32);
+            }
+            return 0;
+        }
+        0x0101 => {
+            // WM_KEYUP: 透传松开虚拟码（如右方向键长按 2.0x 倍速释放）
+            if let Some(app) = MPV_EVENT_APP.get() {
+                let _ = app.emit("mpv-canvas-keyup", wparam as u32);
+            }
+            return 0;
+        }
         0x020A => {
             // WM_MOUSEWHEEL: 高 16 位为滚轮增量（正值向上加音量，负值向下减音量）
             let delta = ((wparam >> 16) & 0xFFFF) as i16;
