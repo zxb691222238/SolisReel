@@ -78,6 +78,7 @@ fun VodDetailFullScreen(
 ) {
 var scrapedMeta by remember(detail.title) { mutableStateOf<ScrapedMeta?>(null) }
 LaunchedEffect(detail.title) {
+    kotlinx.coroutines.delay(450L)
 scrapedMeta = withContext(Dispatchers.IO) { MetadataScraper.fetchMetadata(detail.title) }
 }
     val context = LocalContext.current
