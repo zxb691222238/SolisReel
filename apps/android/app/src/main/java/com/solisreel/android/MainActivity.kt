@@ -2965,7 +2965,7 @@ fun Media3PlayerOverlay(
     var videoHeight by remember { mutableIntStateOf(0) }
     var resolvedUrl by remember { mutableStateOf<String?>(null) }
     var resolvedHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var resolving by remember { mutableStateOf(true) }
+    var resolving by remember(session.currentIndex, session.directUrl, reloadNonce) { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var playErrorMsg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(session.vodId, session.currentIndex, reloadNonce) {
@@ -3032,7 +3032,7 @@ fun Media3PlayerOverlay(
             isPlaying = exoPlayer.isPlaying
             if (!isSeeking) {
                 currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                if (!session.isLive && exoPlayer.playbackState == Player.STATE_READY && durationMs > 0L) {
+                if (!session.isLive && !resolving && exoPlayer.currentMediaItem != null && exoPlayer.playbackState == Player.STATE_READY && durationMs > 0L) {
                     if (!introAppliedForEp && skipIntroSec > 0 && durationMs > skipIntroSec * 1000L + 5000L) {
                         if (currentPosMs < skipIntroSec * 1000L) {
                         exoPlayer.seekTo(skipIntroSec * 1000L)
@@ -3167,7 +3167,6 @@ fun Media3PlayerOverlay(
         headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }
         resolvedUrl = finalUrl
         resolvedHeaders = headerMap.toMap()
-        resolving = false
         val trimmedUrl = finalUrl.trim()
         val hasValidScheme = trimmedUrl.startsWith("http://", ignoreCase = true) ||
             trimmedUrl.startsWith("https://", ignoreCase = true) ||
@@ -3192,7 +3191,8 @@ fun Media3PlayerOverlay(
             exoPlayer.playWhenReady = true
             exoPlayer.play()
             exoPlayer.setPlaybackSpeed(speed); val fallbackUrl = proxyDirectUrl; if (!fallbackUrl.isNullOrBlank()) { launch { kotlinx.coroutines.delay(8000L); if ((exoPlayer.currentPosition <= 0L && !exoPlayer.isPlaying) || playErrorMsg != null) { playErrorMsg = null; isBuffering = true; proxyDirectHeaders.forEach { (k, v) -> headerMap[k] = v }; resolvedUrl = fallbackUrl; resolvedHeaders = headerMap.toMap(); val directUa = headerMap.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: effectiveUa; headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }; val directDsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setAllowCrossProtocolRedirects(true).setUserAgent(directUa).setDefaultRequestProperties(headerMap); val directExtractors = androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true); val directLower = fallbackUrl.lowercase(); val directMediaSource = (if (directLower.contains(".iso")) ProgressiveMediaSource.Factory(directDsFactory, directExtractors) else DefaultMediaSourceFactory(directDsFactory, directExtractors)).createMediaSource(MediaItem.fromUri(fallbackUrl)); exoPlayer.setMediaSource(directMediaSource); exoPlayer.prepare(); exoPlayer.playWhenReady = true; exoPlayer.play(); exoPlayer.setPlaybackSpeed(speed); Toast.makeText(context, "本地代理较慢，已自动切换直连加速", Toast.LENGTH_SHORT).show() } } }
-        }
+        } 
+        resolving = false
     }
 
     LaunchedEffect(loudnessPercent, exoPlayer.audioSessionId) {
