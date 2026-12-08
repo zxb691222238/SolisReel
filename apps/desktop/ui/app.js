@@ -3711,7 +3711,7 @@ applyAllVisualSettings(s);
 }).catch(() => {});
 
 invoke('get_app_version').then((ver) => {
-  const badge = $('app-version-badge');
+  const vStr = ver ? (String(ver).startsWith('v') ? String(ver) : `v${ver}`) : ''; if (vStr) { document.querySelectorAll('.solis-version-text').forEach((el) => { el.textContent = vStr; }); const aboutVer = $('solisAboutCard')?.querySelector('.solis-version-text'); if (aboutVer) aboutVer.textContent = vStr; } const badge = $('app-version-badge');
   if (badge && ver) badge.textContent = `SolisReel 曜影 ${ver}`;
 }).catch(() => {});
 
