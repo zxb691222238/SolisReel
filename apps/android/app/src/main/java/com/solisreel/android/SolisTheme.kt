@@ -87,7 +87,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFFEEF2FA),
             onSurfaceVariant = Color(0xFF475569),
             outline = Color(0xFFE3E9F4),
-            outlineVariant = Color(0xFFE3E9F4)
+            outlineVariant = Color(0xFFE3E9F4),
+            surfaceContainer = Color(0xFFFFFFFF),
+            surfaceContainerHighest = Color(0xFFEEF2FA)
         )
     ),
     SolisThemeSpec(
@@ -112,7 +114,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFFE8F5F1),
             onSurfaceVariant = Color(0xFF475569),
             outline = Color(0xFFDDF0EA),
-            outlineVariant = Color(0xFFDDF0EA)
+            outlineVariant = Color(0xFFDDF0EA),
+            surfaceContainer = Color(0xFFFFFFFF),
+            surfaceContainerHighest = Color(0xFFE8F5F1)
         )
     ),
     SolisThemeSpec(
@@ -137,7 +141,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFFF3ECE1),
             onSurfaceVariant = Color(0xFF57534E),
             outline = Color(0xFFEFE6D8),
-            outlineVariant = Color(0xFFEFE6D8)
+            outlineVariant = Color(0xFFEFE6D8),
+            surfaceContainer = Color(0xFFFFFFFF),
+            surfaceContainerHighest = Color(0xFFF3ECE1)
         )
     ),
     SolisThemeSpec(
@@ -162,7 +168,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFFF0ECF9),
             onSurfaceVariant = Color(0xFF475569),
             outline = Color(0xFFE9E3F5),
-            outlineVariant = Color(0xFFE9E3F5)
+            outlineVariant = Color(0xFFE9E3F5),
+            surfaceContainer = Color(0xFFFFFFFF),
+            surfaceContainerHighest = Color(0xFFF0ECF9)
         )
     ),
     SolisThemeSpec(
@@ -187,7 +195,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFFF1F2F4),
             onSurfaceVariant = Color(0xFF52525B),
             outline = Color(0xFFE4E4E7),
-            outlineVariant = Color(0xFFE4E4E7)
+            outlineVariant = Color(0xFFE4E4E7),
+            surfaceContainer = Color(0xFFFFFFFF),
+            surfaceContainerHighest = Color(0xFFF1F2F4)
         )
     ),
     SolisThemeSpec(
@@ -212,7 +222,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFF1E2532),
             onSurfaceVariant = Color(0xFF94A3B8),
             outline = Color(0xFF262F3F),
-            outlineVariant = Color(0xFF262F3F)
+            outlineVariant = Color(0xFF262F3F),
+            surfaceContainer = Color(0xFF161B24),
+            surfaceContainerHighest = Color(0xFF1E2532)
         )
     ),
     SolisThemeSpec(
@@ -237,7 +249,9 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceVariant = Color(0xFF1A2842),
             onSurfaceVariant = Color(0xFF94A3B8),
             outline = Color(0xFF22324F),
-            outlineVariant = Color(0xFF22324F)
+            outlineVariant = Color(0xFF22324F),
+            surfaceContainer = Color(0xFF131E33),
+            surfaceContainerHighest = Color(0xFF1A2842)
         )
     )
 )
@@ -383,12 +397,12 @@ fun SolisGlassCard(
     Surface(
         modifier = modifier,
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
         border = BorderStroke(
-            width = 0.8.dp,
-            color = MaterialTheme.colorScheme.outline
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
         ),
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(content = content)
