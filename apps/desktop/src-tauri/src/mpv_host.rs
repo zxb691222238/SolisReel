@@ -25,7 +25,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, LoadCursorW, RegisterClassW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, IsIconic, LoadCursorW, RegisterClassW,
     SetCursor, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, CS_DBLCLKS, HWND_TOP,
     IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS,
     SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE,
@@ -457,11 +457,17 @@ impl Drop for RawMpvInstance {
 }
 
 #[cfg(windows)]
-fn emit_throttled_mousemove(lparam: LPARAM) {
-    let xy = (lparam & 0xFFFF_FFFF) as i32;
-    if LAST_MOUSEMOVE_XY.swap(xy, Ordering::Relaxed) == xy {
-        return;
-    }
+fn emit_throttled_mousemove(_lparam: LPARAM) {
+  let mut pt = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut pt) } == 0 { return; }
+    let packed = (pt.x & 0xFFFF) | ((pt.y & 0xFFFF) << 16);
+    let prev_xy = LAST_MOUSEMOVE_XY.load(Ordering::Relaxed);
+    if prev_xy == 0 { LAST_MOUSEMOVE_XY.store(packed, Ordering::Relaxed); return; }
+    let prev_x = (prev_xy & 0xFFFF) as i16 as i32;
+    let prev_y = ((prev_xy >> 16) & 0xFFFF) as i16 as i32;
+    if (pt.x - prev_x).abs() < 4 && (pt.y - prev_y).abs() < 4 { return; }
+    LAST_MOUSEMOVE_XY.store(packed, Ordering::Relaxed);
+
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
