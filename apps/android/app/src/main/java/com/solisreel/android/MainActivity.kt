@@ -1,6 +1,10 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.solisreel.android
 import androidx.compose.foundation.BorderStroke
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -2285,6 +2289,7 @@ fun SettingsScreen(
     val bgPicker = rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri -> if (uri != null) { val saved = SolisBgPrefs.copyUriToCustomBg(context, uri); if (saved != null) { onCustomBgPathChange(saved); Toast.makeText(context, "已设置自定义背景图", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "背景图读取失败", Toast.LENGTH_SHORT).show() } } }
     var subscriptionName by remember { mutableStateOf("") }
     var showDriveWebDialog by remember { mutableStateOf(false) }
+    var showUcTvQrDialog by remember { mutableStateOf(false) }
     var managerRefreshKey by remember { mutableIntStateOf(0) }
     var pendingLocalFile by remember { mutableStateOf<Pair<String, String>?>(null) }
     var existingGroups by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -2547,12 +2552,12 @@ onSourcesUpdated()
                                 )
                                 Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (key == "uc") { val tvAuthorized = !driveCookiesMap["uc_tv"].isNullOrBlank(); OutlinedButton(onClick = { if (tvAuthorized) { scope.launch { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", "") }) }; val updatedMap = driveCookiesMap - "uc_tv"; driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap); Toast.makeText(context, "已清除 UC TV 授权，可重新授权或使用源内扫码", Toast.LENGTH_SHORT).show() } } else { driveType = "uc_tv"; driveCookie = driveCookiesMap["uc_tv"].orEmpty(); showDriveWebDialog = true } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.height(32.dp)) { Text(if (tvAuthorized) "TV 已授权" else "TV 授权", style = MaterialTheme.typography.labelMedium) } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (key == "uc") { val ucTvRaw = driveCookiesMap["uc_tv"].orEmpty(); val tvAuthorized = ucTvRaw.isNotBlank() && ucTvRaw.contains("refresh_token") && !driveCookiesMap["uc_tv_device_id"].isNullOrBlank(); OutlinedButton(onClick = { if (tvAuthorized) { scope.launch { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", "") }); SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv_device_id"); put("cookie", "") }) }; val updatedMap = driveCookiesMap - "uc_tv" - "uc_tv_device_id"; driveCookiesMap = updatedMap; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap); Toast.makeText(context, "已清除 UC TV 授权，可重新授权或使用源内扫码", Toast.LENGTH_SHORT).show() } } else { showUcTvQrDialog = true } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.height(32.dp)) { Text(if (tvAuthorized) "TV 已授权" else "TV 授权", style = MaterialTheme.typography.labelMedium) } }
                                 if (configured) {
                                     OutlinedButton(
                                         onClick = {
                                             scope.launch {
-                                                val keysToClear = if (key == "uc") listOf("uc", "uc_tv") else listOf(key)
+                                                val keysToClear = if (key == "uc") listOf("uc", "uc_tv", "uc_tv_device_id") else listOf(key)
                                                     withContext(Dispatchers.IO) {
                                                         keysToClear.forEach { targetKey ->
                                                             SolisNative.call("save_drive_cookie", JSONObject().apply {
@@ -2624,7 +2629,7 @@ onSourcesUpdated()
                                             TextButton(
                                                 onClick = {
                                                     scope.launch {
-                                                        val keysToClear = if (key == "uc") listOf("uc", "uc_tv") else listOf(key)
+                                                        val keysToClear = if (key == "uc") listOf("uc", "uc_tv", "uc_tv_device_id") else listOf(key)
                                                     withContext(Dispatchers.IO) {
                                                         keysToClear.forEach { targetKey ->
                                                             SolisNative.call("save_drive_cookie", JSONObject().apply {
@@ -2728,7 +2733,88 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                 }
             }
     }
-
+    if (showUcTvQrDialog) {
+        var qrRefreshKey by remember { mutableIntStateOf(0) }
+        var qrSession by remember { mutableStateOf<UcTvQrSession?>(null) }
+        var qrStatusText by remember { mutableStateOf("正在生成二维码...") }
+        var qrErrorText by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(qrRefreshKey) {
+            qrSession = null
+            qrErrorText = null
+            qrStatusText = "正在生成二维码..."
+            val createResult = withContext(Dispatchers.IO) { UcTvOAuth.create() }
+            val session = createResult.getOrNull()
+            if (session == null) {
+                qrErrorText = createResult.exceptionOrNull()?.message ?: "生成二维码失败"
+                return@LaunchedEffect
+            }
+            qrSession = session
+            qrStatusText = "请使用 UC 手机客户端扫码并确认授权"
+            while (true) {
+                kotlinx.coroutines.delay(2000L)
+                when (val pollResult = withContext(Dispatchers.IO) { UcTvOAuth.poll(session) }) {
+                    is UcTvPollResult.Pending -> Unit
+                    is UcTvPollResult.Expired -> { qrErrorText = "二维码已过期，请点击刷新二维码"; break }
+                    is UcTvPollResult.Error -> { qrErrorText = pollResult.message; break }
+                    is UcTvPollResult.Authorized -> {
+                        qrStatusText = "正在完成授权..."
+                        val exchangeResult = withContext(Dispatchers.IO) { UcTvOAuth.exchange(session, pollResult.code) }
+                        val fullJson = exchangeResult.getOrNull()
+                        if (fullJson.isNullOrBlank()) {
+                            qrErrorText = exchangeResult.exceptionOrNull()?.message ?: "授权兑换失败"
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", fullJson) })
+                                SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv_device_id"); put("cookie", session.deviceId) })
+                            }
+                            val updatedMap = driveCookiesMap + ("uc_tv" to fullJson) + ("uc_tv_device_id" to session.deviceId)
+                            driveCookiesMap = updatedMap
+                            AndroidSpiderBridge.writeDriveCookiesToDisk(context, updatedMap)
+                            Toast.makeText(context, "UC TV 授权成功", Toast.LENGTH_SHORT).show()
+                            showUcTvQrDialog = false
+                        }
+                        break
+                    }
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showUcTvQrDialog = false },
+            title = { Text("UC TV 扫码授权") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val session = qrSession
+                    if (qrErrorText != null) {
+                        Text(text = qrErrorText.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    } else if (session == null) {
+                        CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                        Text(text = qrStatusText, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val qrData = session.qrData.trim()
+                        if (qrData.startsWith("http", ignoreCase = true)) {
+                            AsyncImage(model = qrData, contentDescription = "UC TV 二维码", modifier = Modifier.size(220.dp))
+                        } else {
+                            val qrBitmap = remember(qrData) {
+                                runCatching {
+                                    val base64Part = qrData.substringAfter("base64,", qrData)
+                                    val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                }.getOrNull()
+                            }
+                            if (qrBitmap != null) {
+                                Image(bitmap = qrBitmap.asImageBitmap(), contentDescription = "UC TV 二维码", modifier = Modifier.size(220.dp))
+                            } else {
+                                Text(text = "二维码解析失败", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        Text(text = qrStatusText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { qrRefreshKey++ }) { Text("刷新二维码") } },
+            dismissButton = { TextButton(onClick = { showUcTvQrDialog = false }) { Text("关闭") } }
+        )
+    }
     if (showDriveWebDialog) {
         val defaultUrl = when (driveType.trim().lowercase()) {
             "uc" -> "https://drive.uc.cn"
