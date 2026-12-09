@@ -350,6 +350,13 @@ public class BridgeServer {
                     new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token", "Wex_ucpan_token", "ucToken"},
                     new String[]{"uc_token", "uc_tv", "uctv_token", "uc_tv_token", "Wex_ucpan_token", "ucToken", "Wex_uc_token"}
             ),
+        new DriveSpec(
+                "uc_tv_device_id",
+                new String[]{"uc_tv_device_id", "uctv_device_id", "uc_device_id", "wex_ucpan_device_id"},
+                new String[]{"uc_tv_device_id.txt", "uctv_device_id.txt"},
+                new String[]{"Wex_ucpan_device_id", "uc_tv_device_id", "uctv_device_id"},
+                new String[]{"Wex_ucpan_device_id", "uc_tv_device_id", "uctv_device_id"}
+        ),
             new DriveSpec(
                     "baidu",
                     new String[]{"baidu"},
