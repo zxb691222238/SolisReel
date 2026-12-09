@@ -595,8 +595,13 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    pageEpisodes.forEachIndexed { offset, episode ->
-                                        val absoluteIndex = startIdx + offset
+                                    pageEpisodes.chunked(2).forEachIndexed { rowIndex, rowEpisodes ->
+                                       Row(
+                                           modifier = Modifier.fillMaxWidth(),
+                                           horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                           ) {
+                                           rowEpisodes.forEachIndexed { colIndex, episode ->
+                                       val absoluteIndex = startIdx + rowIndex * 2 + colIndex 
                                         val isSelected = absoluteIndex == safeEpisodeIndex
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
@@ -611,7 +616,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                                 null
                                             },
                                             modifier = Modifier
-                                                .fillMaxWidth()
+                                                .weight(1f)
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .clickable {
                                                     selectedEpisodeIndex = absoluteIndex
@@ -649,6 +654,11 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                                 }
                                             }
                                         }
+                                    }
+                                           if (rowEpisodes.size == 1) {
+                                               Spacer(modifier = Modifier.weight(1f))
+                                           }
+                                       }
                                     }
                                 }
                             } else {
