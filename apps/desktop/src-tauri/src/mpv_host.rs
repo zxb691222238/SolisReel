@@ -67,6 +67,12 @@ struct MpvEvent {
     data: *mut c_void,
 }
 
+#[repr(C)]
+struct MpvEventEndFile {
+    reason: c_int,
+    error: c_int,
+}
+
 const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_FORMAT_INT64: c_int = 4;
 const MPV_FORMAT_DOUBLE: c_int = 5;
@@ -220,6 +226,10 @@ impl RawMpvInstance {
             set_opt("cursor-autohide", "no");
             set_opt("osc", "no");
             set_opt("osd-level", "0");
+set_opt("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5");
+set_opt("network-timeout", "20");
+set_opt("cache-pause-initial", "yes");
+set_opt("cache-pause-wait", "2");
 
             if settings.interpolation_240hz {
                 set_opt("video-sync", "display-resample");
@@ -276,8 +286,21 @@ impl RawMpvInstance {
                             break;
                         }
                         if eid == MPV_EVENT_END_FILE {
-                            eof_ev.store(true, Ordering::Relaxed);
-                            play_ev.store(false, Ordering::Relaxed);
+                       let data = (*ev).data;
+                        if !data.is_null() {
+                            let reason = (*(data as *const MpvEventEndFile)).reason;
+                            match reason {
+                                0 => {
+                                    eof_ev.store(true, Ordering::Relaxed);
+                                    play_ev.store(false, Ordering::Relaxed);
+                                }
+                                4 => {
+                                    play_ev.store(false, Ordering::Relaxed);
+                                }
+                                2 | 5 => {}
+                                _ => {}
+                            }
+                        }
                         }
                     }
                 })
