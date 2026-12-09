@@ -101,7 +101,7 @@ function isConfigLikeSource(sourceId, item = null) {
 async function fetchVodDetailCached(sourceId, vodId) {
   const key = `${sourceId}:${vodId}`;
   const hit = state.detailCache.get(key);
-  if (hit && (Date.now() - hit.ts) < 5 * 60 * 1000) {
+  if (hit && (Date.now() - hit.ts) < 10 * 60 * 1000) {
     return hit.detail;
   }
   if (state.detailInflight.has(key)) {
@@ -110,7 +110,7 @@ async function fetchVodDetailCached(sourceId, vodId) {
   const p = invoke('cms_detail', { sourceId, vodId })
     .then((detail) => {
       if (detail && !detail.dialog?.dialog_id && Array.isArray(detail.routes) && detail.routes.length > 0) {
-        if (state.detailCache.size >= 80) {
+        if (state.detailCache.size >= 150) {
           const oldest = state.detailCache.keys().next().value;
           if (oldest !== undefined) state.detailCache.delete(oldest);
         }
@@ -1115,12 +1115,12 @@ function renderPosterGrid(container, items, emptyText = '暂无内容', append =
     if (!append) container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     return;
   }
-  visibleItems.forEach((item) => {
+  const fragment = document.createDocumentFragment(); visibleItems.forEach((item) => {
     const card = document.createElement('div');
     card.className = 'poster-card';
     const picUrl = proxyPosterUrl(item.vod_pic || '');
     card.innerHTML = `
-      <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="" onerror="this.classList.add('broken')" />
+      <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="" onerror="this.classList.add('broken')" />
       ${item.vod_remarks ? `<span class="poster-badge">${escapeHtml(item.vod_remarks)}</span>` : ''}
       <div class="poster-body">
         <div class="poster-name">${escapeHtml(item.vod_name)}</div>
@@ -1175,8 +1175,8 @@ function renderPosterGrid(container, items, emptyText = '暂无内容', append =
       }
       openVodDetail(item.source_id, item.vod_id, item);
     });
-    container.appendChild(card);
-  });
+    fragment.appendChild(card);
+  }); container.appendChild(fragment);
 }
 
 function triggerAutoLoadMore() {
@@ -1331,7 +1331,7 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
     state.homeLoadingMore = false;
     if (!forceRefresh) {
       const cached = state.homeCategoryCache.get(cacheKey);
-      if (cached && (Date.now() - cached.ts) < 3 * 60 * 1000) {
+      if (cached && (Date.now() - cached.ts) < 8 * 60 * 1000) {
         state.homeCurrentItems = cached.list;
         state.homeHasMore = cached.list.length > 0;
         syncHomeLoadMore();
@@ -1499,7 +1499,7 @@ async function loadHomeGrid(forceRefresh = false) {
   };
 
   const cached = !forceRefresh ? state.homeFeedCache.get(cacheKey) : null;
-  if (cached && (Date.now() - cached.ts) < 5 * 60 * 1000) {
+  if (cached && (Date.now() - cached.ts) < 8 * 60 * 1000) {
     await applyHomeFeed(cached.feed);
     return;
   }
@@ -1852,6 +1852,7 @@ function renderDetailRoutes() {
   const revBtn = $('btn-detail-ep-reverse');
   tabsEl.innerHTML = '';
   epEl.innerHTML = '';
+if (!epEl.dataset.delegated) { epEl.dataset.delegated = '1'; epEl.addEventListener('click', (e) => { const btn = e.target.closest('button.ep-btn'); if (!btn || !epEl.contains(btn) || btn.dataset.routeIdx === undefined || btn.dataset.epIdx === undefined) return; const routeIdx = Number(btn.dataset.routeIdx); const epIdx = Number(btn.dataset.epIdx); if (Number.isInteger(routeIdx) && Number.isInteger(epIdx)) playDetailEpisode(routeIdx, epIdx, 0); }); }
 
   if (!detail?.routes?.length) {
     toolsEl?.classList.add('hidden');
@@ -1879,10 +1880,11 @@ function renderDetailRoutes() {
     btn.textContent = `${route.name} (${route.episodes.length})`;
     btn.addEventListener('click', () => {
       state.detailRouteIdx = idx;
-      renderDetailRoutes();
+      Array.from(tabsEl.children).forEach((tab, tabIdx) => tab.classList.toggle('active', tabIdx === idx)); renderEpisodeArea();
     });
     tabsEl.appendChild(btn);
   });
+const renderEpisodeArea = () => { epEl.innerHTML = ''; epEl._renderToken = (epEl._renderToken || 0) + 1; const token = epEl._renderToken;
 
   const activeRoute = detail.routes[state.detailRouteIdx];
   const indexed = activeRoute.episodes.map((ep, epIdx) => ({ ep, epIdx }));
@@ -1917,7 +1919,7 @@ function renderDetailRoutes() {
     }
   }
 
-  visible.forEach(({ ep, epIdx }) => {
+  const createEpBtn = ({ ep, epIdx }) => {
     const btn = document.createElement('button');
     const isLastWatched = Boolean(
       savedHist &&
@@ -1926,9 +1928,13 @@ function renderDetailRoutes() {
     );
     btn.className = `ep-btn${isLastWatched ? ' active' : ''}`;
     btn.textContent = ep.name;
-    btn.addEventListener('click', () => playDetailEpisode(state.detailRouteIdx, epIdx, 0));
-    epEl.appendChild(btn);
-  });
+    btn.dataset.routeIdx = String(state.detailRouteIdx); btn.dataset.epIdx = String(epIdx);
+    return btn;
+  };
+const INITIAL_BATCH = 120; const CHUNK_SIZE = 120; const frag = document.createDocumentFragment();
+visible.slice(0, INITIAL_BATCH).forEach((item) => frag.appendChild(createEpBtn(item))); epEl.appendChild(frag);
+if (visible.length > INITIAL_BATCH) { let offset = INITIAL_BATCH; const appendNextBatch = () => { if (epEl._renderToken !== token) return; const batchFrag = document.createDocumentFragment(); const end = Math.min(offset + CHUNK_SIZE, visible.length); for (let i = offset; i < end; i++) batchFrag.appendChild(createEpBtn(visible[i])); epEl.appendChild(batchFrag); offset = end; if (offset < visible.length) requestAnimationFrame(appendNextBatch); }; requestAnimationFrame(appendNextBatch); }
+}; renderEpisodeArea();
 }
 
 async function playDetailEpisode(routeIdx, epIdx, startPos = 0) {
@@ -1970,18 +1976,18 @@ async function startPlayback(req, episodeList = []) {
     $('player-episode-text').textContent = `${req.route_name} · ${req.episode_name}`;
     $('drawer-skip-intro').value = req.skip_intro_secs || 0;
     $('drawer-skip-outro').value = req.skip_outro_secs || 0;
-    renderDrawerEpisodes(episodeList, req.episode_index);
+    requestAnimationFrame(() => renderDrawerEpisodes(episodeList, req.episode_index));
 
-    await enterPlayerVisualMode(); hidePlayerErrorCard(); showPlayerLoadingOverlay('正在解析/加载视频...');
+    const enterVisualPromise = enterPlayerVisualMode(); hidePlayerErrorCard(); showPlayerLoadingOverlay('正在解析/加载视频...');
     const playReq = { ...req, incognito: Boolean(state.incognitoPlay) };
-    const playRes = await invoke('player_play', { req: playReq }); if (playRes && (playRes.error || playRes.ok === false)) { showPlayerErrorCard('起播失败：' + (playRes.error || '未能解析有效播放地址')); return; } if (!String(req?.url || '').trim() && !(playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url))) { showPlayerErrorCard('未能解析到有效播放地址，请检查片源或切换线路'); return; }
+    const [, playRes] = await Promise.all([enterVisualPromise, invoke('player_play', { req: playReq })]); if (playRes && (playRes.error || playRes.ok === false)) { showPlayerErrorCard('起播失败：' + (playRes.error || '未能解析有效播放地址')); return; } if (!String(req?.url || '').trim() && !(playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url))) { showPlayerErrorCard('未能解析到有效播放地址，请检查片源或切换线路'); return; }
     if (playRes && Number(playRes.start_pos_secs || 0) > 3 && req.source_id !== 'live') {
       showToast(`已自动续播至 ${fmtTime(playRes.start_pos_secs)}`, 2600);
     }
     if (playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url)) {
       state.playerContext.relayUrl = playRes.effective_url || playRes.stream_url || playRes.relay_url;
     }
-    await refreshLibrary();
+    void refreshLibrary().then(() => renderHeroBanner()).catch(() => {});
     renderHeroBanner();
   } catch (err) {
     showPlayerErrorCard('起播失败：' + (err?.message || String(err || '未知错误'))); showToast(`播放失败: ${err}`);
@@ -2000,6 +2006,7 @@ function renderDrawerEpisodes(episodes, activeIdx) {
     box.innerHTML = '<div style="grid-column:1/-1;color:#98A0B5;font-size:12px;">单集直链模式</div>';
     return;
   }
+const frag = document.createDocumentFragment();
   episodes.forEach((ep, idx) => {
     const btn = document.createElement('button');
     btn.className = `ep-btn ${idx === activeIdx ? 'active' : ''}`;
@@ -2025,8 +2032,9 @@ function renderDrawerEpisodes(episodes, activeIdx) {
         await startPlayback(nextReq, episodes);
       }
     });
-    box.appendChild(btn);
+    frag.appendChild(btn);
   });
+box.appendChild(frag);
 }
 
 async function playPrevEpisode() { if (!state.playerContext) return; const { req, episodeList } = state.playerContext; if (!episodeList || episodeList.length === 0) return; const curIdx = episodeList.findIndex((e) => (req.is_quark && e.fid ? e.fid === req.fid : e.url === req.url)); const prevIdx = (curIdx >= 0 ? curIdx : (req.episode_index || 0)) - 1; if (prevIdx < 0) { showToast('已经是第一集了'); return; } const ep = episodeList[prevIdx]; if (req.is_quark && ep.fid) { await playQuarkItem({ fid: ep.fid, file_name: ep.name }, episodeList, prevIdx); } else { const isLive = req.source_id === 'live'; const custom_headers = isLive ? (ep.ua ? { 'User-Agent': ep.ua } : {}) : (req.custom_headers || {}); await startPlayback({ ...req, vod_name: isLive ? ep.name : req.vod_name, episode_index: prevIdx, episode_name: ep.name, url: ep.url, start_pos_secs: 0, custom_headers, use_relay: isLive ? false : !ep.url.includes('.m3u8') }, episodeList); } }async function reloadCurrentPlayback() { if (!state.playerContext?.req) { showToast('当前没有正在播放的视频'); return; } const { req, episodeList } = state.playerContext; showToast('正在重载当前播放流...'); try { if (req.is_quark && req.fid) { await playQuarkItem({ fid: req.fid, file_name: req.episode_name || req.vod_name }, episodeList || [], req.episode_index || 0); } else { await startPlayback(req, episodeList || []); } } catch (err) { showToast(`重载失败: ${err}`); } }
