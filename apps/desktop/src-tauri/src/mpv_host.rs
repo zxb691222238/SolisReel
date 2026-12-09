@@ -1020,6 +1020,16 @@ impl MpvHost {
         start_pos_secs: f64,
         headers: &HashMap<String, String>,
     ) -> Result<()> {
+        self.load_media_with_audio(url, None, start_pos_secs, headers)
+    }
+
+    pub fn load_media_with_audio(
+        &self,
+        url: &str,
+        audio_url: Option<&str>,
+        start_pos_secs: f64,
+        headers: &HashMap<String, String>,
+    ) -> Result<()> {
         let mut guard = self.inner.lock().unwrap();
         if guard.instance.is_none() {
             guard.try_load_and_init()?;
@@ -1037,7 +1047,8 @@ impl MpvHost {
         let ua_val = headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("User-Agent"))
-            .map(|(_, v)| v.as_str());
+            .map(|(_, v)| v.trim())
+            .filter(|v| !v.is_empty());
         if let Some(ua) = ua_val {
             inst.set_prop_str("user-agent", ua);
         } else {
@@ -1046,7 +1057,8 @@ impl MpvHost {
         let ref_val_opt = headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("Referer"))
-            .map(|(_, v)| v.as_str());
+            .map(|(_, v)| v.trim())
+            .filter(|v| !v.is_empty());
         if let Some(ref_val) = ref_val_opt {
             inst.set_prop_str("referrer", ref_val);
         } else {
@@ -1054,10 +1066,12 @@ impl MpvHost {
         }
         let extra_headers: Vec<String> = headers
             .iter()
-            .filter(|(k, _)| {
-                !k.eq_ignore_ascii_case("User-Agent") && !k.eq_ignore_ascii_case("Referer")
+            .filter(|(k, v)| {
+                !k.eq_ignore_ascii_case("User-Agent")
+                    && !k.eq_ignore_ascii_case("Referer")
+                    && !v.trim().is_empty()
             })
-            .map(|(k, v)| format!("{}: {}", k, v))
+            .map(|(k, v)| format!("{}: {}", k.trim(), v.trim()))
             .collect();
         if !extra_headers.is_empty() {
             inst.set_prop_str("http-header-fields", &extra_headers.join(","));
@@ -1108,6 +1122,10 @@ impl MpvHost {
         inst.set_prop_double("volume", settings.default_volume.clamp(0.0, 200.0));
         inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));
         Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
+        let _ = inst.run_command(&["change-list", "audio-files", "clr", ""]);
+        if let Some(audio) = audio_url.map(str::trim).filter(|s| !s.is_empty()) {
+            let _ = inst.run_command(&["change-list", "audio-files", "append", audio]);
+        }
         inst.run_command(&["loadfile", url, "replace"])?;
         if settings.prevent_sleep {
             set_windows_prevent_sleep(true);

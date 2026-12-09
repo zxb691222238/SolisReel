@@ -19,6 +19,61 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 use tokio::sync::RwLock;
 
+fn unescape_xml_entities(raw: &str) -> String {
+    raw.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
+fn extract_tag_inner(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let start = block.find(&open)? + open.len();
+    let close = format!("</{tag}>");
+    let end = block[start..].find(&close)? + start;
+    Some(block[start..end].trim().to_string())
+}
+
+fn extract_dash_mpd_tracks(xml: &str) -> Option<(String, Option<String>)> {
+    let mut best_video: Option<(u8, String)> = None;
+    let mut best_audio: Option<String> = None;
+
+    for raw_block in xml.split("<AdaptationSet").skip(1) {
+        let lower = raw_block.to_ascii_lowercase();
+        let is_video = lower.contains("contenttype=\"video\"") || lower.contains("mimetype=\"video/");
+        let is_audio = lower.contains("contenttype=\"audio\"") || lower_block_is_audio(&lower);
+        let Some(base_raw) = extract_tag_inner(raw_block, "BaseURL") else {
+            continue;
+        };
+        let url = unescape_xml_entities(&base_raw).trim().to_string();
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            continue;
+        }
+        if is_video {
+            let prio = if lower.contains("codecs=\"avc1") {
+                3
+            } else if lower.contains("codecs=\"hvc1") || lower.contains("codecs=\"hev1") {
+                2
+            } else {
+                1
+            };
+            if best_video.as_ref().map(|(p, _)| prio > *p).unwrap_or(true) {
+                best_video = Some((prio, url));
+            }
+        } else if is_audio && best_audio.is_none() {
+            best_audio = Some(url);
+        }
+    }
+
+    best_video.map(|(_, v)| (v, best_audio))
+}
+
+fn lower_block_is_audio(lower: &str) -> bool {
+    lower.contains("contenttype=\"audio\"") || lower.contains("mimetype=\"audio/")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayRequest {
     pub key: String,
@@ -322,6 +377,38 @@ let prefix_local = format!("http://{}:9978/proxy", "localhost");
 if lower_resolved.starts_with("proxy://") || lower_resolved.starts_with(&prefix_127) || lower_resolved.starts_with(&prefix_local) { if let Some(bridge) = state.core.spider.get_bridge("jvm").or_else(|| state.core.spider.get_bridge("js")).or_else(|| state.core.spider.get_bridge("python")) { let bridge_base = bridge.trim_end_matches('/'); if !bridge_base.is_empty() { if lower_resolved.starts_with("proxy://") { let rest = req.url[8..].trim_start_matches('?').trim_start_matches('/'); req.url = if rest.is_empty() { format!("{}/proxy", bridge_base) } else { format!("{}/proxy?{}", bridge_base, rest) }; } else if lower_resolved.starts_with(&prefix_127) { req.url = format!("{}/proxy{}", bridge_base, &req.url[prefix_127.len()..]); } else if lower_resolved.starts_with(&prefix_local) { req.url = format!("{}/proxy{}", bridge_base, &req.url[prefix_local.len()..]); } } } }
 let lower_final = req.url.to_ascii_lowercase();
 if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custom_headers.keys().any(|k| k.eq_ignore_ascii_case("referer")) { req.custom_headers.insert("Referer".to_string(), format!("https://{}/", "mp.weixin.qq.com")); }
+
+    let mut extra_audio_url: Option<String> = None;
+    if lower_final.contains("type=mpd") || lower_final.contains(".mpd") {
+        if let Ok(local_client) = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(12))
+            .build()
+        {
+            if let Ok(resp) = local_client.get(&req.url).send().await {
+                if let Ok(xml) = resp.text().await {
+                    if let Some((video_url, audio_url)) = extract_dash_mpd_tracks(&xml) {
+                        state.core.logs.push(
+                            "info",
+                            "player",
+                            format!(
+                                "resolved DASH MPD into direct video{} track",
+                                if audio_url.is_some() { "+audio" } else { "" }
+                            ),
+                        );
+                        req.url = video_url;
+                        extra_audio_url = audio_url;
+                        if req.url.to_ascii_lowercase().contains("bilivideo.com")
+                            && !req.custom_headers.keys().any(|k| k.eq_ignore_ascii_case("referer"))
+                        {
+                            req.custom_headers
+                                .insert("Referer".to_string(), "https://www.bilibili.com".to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
     
     let settings = state.core.store.get_settings().await;
     let effective_intro = if req.skip_intro_secs > 0.0 {
@@ -368,7 +455,7 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
     // 直播流与 HLS(.m3u8) 不走 Range 分段中继，直接由 libmpv 原生跟随 302 与拉取分片；
     // 夸克直链及普通点播视频走本机 Axum 8MB+32MB 预读中继
     let lower_url = req.url.to_ascii_lowercase();
-let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains("/live.") || lower_url.contains("live.php");
+let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains(".mpd") || lower_url.contains("type=mpd") || lower_url.contains("/live.") || lower_url.contains("live.php");
 let is_loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| lower_url.starts_with(&format!("http://{h}")) || lower_url.starts_with(&format!("https://{h}")));
 let is_cloud_drive = req.is_quark || ["quark", "ucweb", "drive-pc", "alipan", "aliyundrive", "115cdn", "115", "189", "xunlei", "baidupcs", "123pan"].iter().any(|kw| lower_url.contains(kw));
 let should_relay = !is_live_or_hls && !is_loopback && is_cloud_drive && (req.use_relay || req.is_quark);
@@ -392,7 +479,7 @@ let should_relay = !is_live_or_hls && !is_loopback && is_cloud_drive && (req.use
 
     state
         .mpv
-        .load_media(&playback_url, start_pos, &pass_headers)
+        .load_media_with_audio(&playback_url, extra_audio_url.as_deref(), start_pos, &pass_headers)
         .map_err(|e| e.to_string())?;
 
     if !req.incognito && req.source_id != "live" {
@@ -3014,4 +3101,41 @@ async fn fetch_douban_meta(
         "summary": summary,
         "cast": cast,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_dash_mpd_tracks;
+
+    #[test]
+    fn test_extract_dash_mpd_tracks_bilibili() {
+        let mpd = r#"<MPD type="static">
+<Period duration="PT60S">
+<AdaptationSet>
+<ContentComponent contentType="video"/>
+<Representation id="32_13" codecs="av01.0.08M.08" mimeType="video/mp4">
+<BaseURL>https://upos-sz-mirrorhw.bilivideo.com/av1.m4s?a=1&amp;b=2</BaseURL>
+</Representation>
+</AdaptationSet>
+<AdaptationSet>
+<ContentComponent contentType="video"/>
+<Representation id="32_7" codecs="avc1.64001F" mimeType="video/mp4">
+<BaseURL>https://upos-sz-mirrorcos.bilivideo.com/avc.m4s?e=1&amp;platform=pc</BaseURL>
+</Representation>
+</AdaptationSet>
+<AdaptationSet>
+<ContentComponent contentType="audio"/>
+<Representation id="30216_0" codecs="mp4a.40.2" mimeType="audio/mp4">
+<BaseURL>https://upos-sz-mirrorcos.bilivideo.com/aud.m4s?mid=0&amp;os=cos</BaseURL>
+</Representation>
+</AdaptationSet>
+</Period>
+</MPD>"#;
+        let (video, audio) = extract_dash_mpd_tracks(mpd).expect("mpd tracks");
+        assert_eq!(video, "https://upos-sz-mirrorcos.bilivideo.com/avc.m4s?e=1&platform=pc");
+        assert_eq!(
+            audio.as_deref(),
+            Some("https://upos-sz-mirrorcos.bilivideo.com/aud.m4s?mid=0&os=cos")
+        );
+    }
 }
