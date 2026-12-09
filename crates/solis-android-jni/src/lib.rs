@@ -104,6 +104,12 @@ pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeInit(
         };
         match rt.block_on(SolisCore::init(&path)) {
             Ok(instance) => {
+                let mut cookies = rt.block_on(instance.store.get_settings()).drive_cookies;
+                let quark_legacy = rt.block_on(instance.store.get_settings()).quark_cookie;
+                if !quark_legacy.trim().is_empty() && cookies.get("quark").map(|v| v.trim().is_empty()).unwrap_or(true) {
+                    cookies.insert("quark".to_string(), quark_legacy);
+                }
+                instance.spider.set_drive_cookies(cookies);
                 let _ = CORE.set(Arc::new(instance));
                 json!({ "ok": true }).to_string()
             }
@@ -698,6 +704,11 @@ Ok(serde_json::to_value(bundle)?)
                     .unwrap_or_else(|| payload.clone()),
             )?;
             let saved = core.store.save_settings(settings).await?;
+            let mut cookies = saved.drive_cookies.clone();
+            if !saved.quark_cookie.trim().is_empty() && cookies.get("quark").map(|v| v.trim().is_empty()).unwrap_or(true) {
+                cookies.insert("quark".to_string(), saved.quark_cookie.clone());
+            }
+            core.spider.set_drive_cookies(cookies);
             Ok(serde_json::to_value(saved)?)
         }
 

@@ -411,6 +411,136 @@ function sendJson(res, status, data) {
 
 const catpawServers = new Map();
 
+function normalizeDriveCookies(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const pick = (...keys) => {
+    for (const k of keys) {
+      for (const [rk, rv] of Object.entries(src)) {
+        if (rk.toLowerCase() === k.toLowerCase() && typeof rv === 'string' && rv.trim()) {
+          return rv.trim();
+        }
+      }
+    }
+    return '';
+  };
+  return {
+    quark: pick('quark', 'quark_cookie'),
+    uc: pick('uc', 'uc_cookie'),
+    uc_token: pick('uc_token', 'uctoken'),
+    aliyun: pick('aliyun', 'ali', 'ali_token', 'alitoken'),
+    pan115: pick('pan115', '115', 'y115', '115_cookie'),
+    baidu: pick('baidu', 'baidu_cookie'),
+    pan123: pick('pan123', '123', '123pan'),
+    pan189: pick('pan189', '189', 'tianyi', 'cloud189'),
+  };
+}
+
+function buildCatpawStartConfig(norm) {
+  return {
+    sites: { list: [] },
+    danmu: { autoPush: false, urls: [] },
+    quark: { cookie: norm.quark },
+    uc: { cookie: norm.uc, token: norm.uc_token },
+    ali: { token: norm.aliyun },
+    y115: { cookie: norm.pan115 },
+    pan115: { cookie: norm.pan115 },
+    baidu: { cookie: norm.baidu, baidu_cookie: norm.baidu },
+    pan123: { pan_auth: norm.pan123, auth: norm.pan123 },
+    pan189: { cookie: norm.pan189 },
+    tianyi: { cookie: norm.pan189 },
+  };
+}
+
+async function syncCatpawDbCookies(bundleDir, norm) {
+  const dbPath = path.join(bundleDir, 'default.db.json');
+  let db = {};
+  try {
+    const raw = await fs.readFile(dbPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') db = parsed;
+  } catch {}
+  const ensureObj = (parent, key) => {
+    if (!parent[key] || typeof parent[key] !== 'object') parent[key] = {};
+    return parent[key];
+  };
+  const pan = ensureObj(db, 'pan');
+  if (norm.quark) {
+    ensureObj(db, 'quark').cookie = norm.quark;
+    ensureObj(pan, 'quark').cookie = norm.quark;
+  }
+  if (norm.uc) {
+    ensureObj(db, 'uc').cookie = norm.uc;
+    ensureObj(pan, 'uc').cookie = norm.uc;
+  }
+  if (norm.uc_token) {
+    ensureObj(db, 'uc').token = norm.uc_token;
+    ensureObj(pan, 'uc').token = norm.uc_token;
+  }
+  if (norm.aliyun) {
+    ensureObj(db, 'ali').token = norm.aliyun;
+    ensureObj(pan, 'ali').token = norm.aliyun;
+  }
+  if (norm.pan115) {
+    ensureObj(db, 'y115').cookie = norm.pan115;
+    ensureObj(db, 'pan115').cookie = norm.pan115;
+    ensureObj(pan, 'pan115').cookie = norm.pan115;
+    ensureObj(pan, 'y115').cookie = norm.pan115;
+  }
+  if (norm.baidu) {
+    const b = ensureObj(db, 'baidu');
+    b.cookie = norm.baidu;
+    b.baidu_cookie = norm.baidu;
+    ensureObj(pan, 'baidu').cookie = norm.baidu;
+  }
+  if (norm.pan123) {
+    const p123 = ensureObj(db, 'pan123');
+    p123.pan_auth = norm.pan123;
+    p123.auth = norm.pan123;
+    ensureObj(pan, 'pan123').auth = norm.pan123;
+  }
+  if (norm.pan189) {
+    ensureObj(db, 'pan189').cookie = norm.pan189;
+    ensureObj(pan, 'pan189').cookie = norm.pan189;
+  }
+  try {
+    await fs.writeFile(dbPath, JSON.stringify(db, null, 2), 'utf8');
+  } catch {}
+}
+
+async function pushCatpawHttpCredentials(port, norm) {
+  const entries = [
+    ['quark', 'cookie', norm.quark],
+    ['uc', 'cookie', norm.uc],
+    ['uc', 'token', norm.uc_token],
+    ['baidu', 'cookie', norm.baidu],
+    ['pan115', 'cookie', norm.pan115],
+    ['y115', 'cookie', norm.pan115],
+    ['ali', 'token', norm.aliyun],
+    ['pan123', 'auth', norm.pan123],
+    ['pan189', 'cookie', norm.pan189],
+  ].filter(([, , v]) => Boolean(v));
+  if (entries.length === 0) return;
+  await Promise.all(
+    entries.map(async ([provider, field, value]) => {
+      try {
+        await fetch(`http://127.0.0.1:${port}/website/api/credential/${provider}/${field}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value }),
+          signal: AbortSignal.timeout(3000),
+        });
+      } catch {}
+    })
+  );
+}
+
+function isLikelyWebPlayerWrapper(urlStr) {
+  if (typeof urlStr !== 'string' || !/^https?:\/\//i.test(urlStr)) return false;
+  if (/\.(m3u8|mp4|mkv|flv|ts|mpd|webm|avi|mov)(\?|$)/i.test(urlStr)) return false;
+  if (/(quark\.cn|uc\.cn|115\.com|aliyundrive|alipan|baidupcs|123pan|cloud\.189|ctfile)/i.test(urlStr)) return false;
+  return /[?&]url=/i.test(urlStr) || /\/player(\b|\/|\?)/i.test(urlStr) || /parse\.php/i.test(urlStr);
+}
+
 function stripMd5Suffix(rawUrl) {
   const s = String(rawUrl || '').trim();
   const qIdx = s.search(/[?#]/);
@@ -495,17 +625,29 @@ async function ensureCatpawBundleFile(bundleUrl) {
   return { bundleDir, jsPath };
 }
 
-async function ensureCatpawServer(bundleUrl) {
+async function ensureCatpawServer(bundleUrl, driveCookies = null) {
   const key = String(bundleUrl || '').trim();
   if (!key) throw new Error('Missing CatPawOpen bundle URL');
+  const normCookies = normalizeDriveCookies(driveCookies);
+  const hasAnyCookie = Object.values(normCookies).some(Boolean);
+  const cookieSig = JSON.stringify(normCookies);
+
   const existing = catpawServers.get(key);
   if (existing && existing.proc && !existing.proc.killed && existing.proc.exitCode === null) {
-    await existing.readyPromise;
-    return existing;
+    if (!hasAnyCookie || existing.cookieSig === cookieSig) {
+      await existing.readyPromise;
+      return existing;
+    }
+    try { existing.proc.kill(); } catch {}
+    catpawServers.delete(key);
   }
 
   const { bundleDir, jsPath } = await ensureCatpawBundleFile(key);
+  if (hasAnyCookie) {
+    await syncCatpawDbCookies(bundleDir, normCookies);
+  }
   const freePort = await allocateFreePort();
+  const startCfg = buildCatpawStartConfig(normCookies);
   const runnerPath = path.join(bundleDir, 'solis_catpaw_runner.cjs');
   const runnerCode = [
     "const http = require('node:http');",
@@ -514,7 +656,7 @@ async function ensureCatpawServer(bundleUrl) {
     'globalThis.messageToDart = async () => null;',
     "process.on('uncaughtException', (e) => { if (e && e.code === 'ERR_HTTP_HEADERS_SENT') return; console.error(e); });",
     `const mod = require(${JSON.stringify(jsPath)});`,
-    'Promise.resolve(mod.start({ sites: { list: [] }, danmu: { autoPush: false, urls: [] } })).catch((e) => { console.error(e); process.exit(1); });',
+    `Promise.resolve(mod.start(${JSON.stringify(startCfg)})).catch((e) => { console.error(e); process.exit(1); });`,
   ].join('\n');
   await fs.writeFile(runnerPath, runnerCode, 'utf8');
 
@@ -560,10 +702,13 @@ async function ensureCatpawServer(bundleUrl) {
     throw new Error(`CatPawOpen 本地服务启动超时: ${stderrTail}`);
   })();
 
-  const entry = { port: freePort, proc, initialized: new Set(), readyPromise };
+  const entry = { port: freePort, proc, initialized: new Set(), readyPromise, cookieSig };
   catpawServers.set(key, entry);
   try {
     await readyPromise;
+    if (hasAnyCookie) {
+      await pushCatpawHttpCredentials(freePort, normCookies);
+    }
     return entry;
   } catch (err) {
     try { proc.kill(); } catch {}
@@ -609,10 +754,21 @@ async function invokeCatpawSpider(srv, apiPath, action, ext, params) {
     if (result && typeof result === 'object' && (!Array.isArray(result.list) || result.list.length === 0)) {
       try {
         const vodRes = await postJson('homeVod', {});
-        if (vodRes && typeof vodRes === 'object' && Array.isArray(vodRes.list)) {
+        if (vodRes && typeof vodRes === 'object' && Array.isArray(vodRes.list) && vodRes.list.length > 0) {
           result = { ...result, list: vodRes.list };
         }
       } catch {}
+      if ((!Array.isArray(result.list) || result.list.length === 0) && Array.isArray(result.class) && result.class.length > 0) {
+        const firstTid = result.class[0]?.type_id;
+        if (firstTid !== undefined && firstTid !== null && String(firstTid).trim() !== '') {
+          try {
+            const catRes = await postJson('category', { id: String(firstTid), page: '1', filter: true, filters: {} });
+            if (catRes && typeof catRes === 'object' && Array.isArray(catRes.list) && catRes.list.length > 0) {
+              result = { ...result, list: catRes.list };
+            }
+          } catch {}
+        }
+      }
     }
     return result;
   }
@@ -630,11 +786,15 @@ async function invokeCatpawSpider(srv, apiPath, action, ext, params) {
     return postJson('detail', { id: firstId });
   }
   if (action === 'play' || action === 'playerContent') {
-    return postJson('play', {
+    const out = await postJson('play', {
       flag: String(p.flag || p.route_name || ''),
       id: String(p.id || p.url || ''),
       flags: Array.isArray(p.vipFlags) ? p.vipFlags : [],
     });
+    if (out && typeof out === 'object' && Number(out.parse || 0) === 0 && isLikelyWebPlayerWrapper(out.url)) {
+      out.parse = 1;
+    }
+    return out;
   }
   if (action === 'search' || action === 'searchContent') {
     return postJson('search', {
@@ -667,10 +827,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && url === '/spider/invoke') {
     try {
-      const { action, site_id, source_type, api, ext, base_url, jar_url, params } = await readJson(req);
+      const { action, site_id, source_type, api, ext, base_url, jar_url, params, drive_cookies } = await readJson(req);
       if (source_type === 'spider_catpaw' || (typeof api === 'string' && api.startsWith('/spider/'))) {
         const bundleUrl = base_url || jar_url || params?.bundle_url || '';
-        const srv = await ensureCatpawServer(bundleUrl);
+        const srv = await ensureCatpawServer(bundleUrl, drive_cookies);
         const out = await invokeCatpawSpider(srv, api, action, ext, params);
         return sendJson(res, 200, out);
       }
