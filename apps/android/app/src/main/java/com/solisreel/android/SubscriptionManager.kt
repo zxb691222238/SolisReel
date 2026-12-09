@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.request.ImageRequest
 import com.solisreel.android.core.SolisNative
+import com.solisreel.android.spider.AndroidSpiderBridge
 import java.net.URI
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -61,10 +62,21 @@ private const val DEFAULT_MOBILE_CHROME_UA =
 fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
     val trimmed = rawUrl.trim()
     val parts = trimmed.split("@")
-    val cleanUrl = parts.firstOrNull()?.trim().orEmpty()
+    var cleanUrl = parts.firstOrNull()?.trim().orEmpty()
+    val bridgePort = AndroidSpiderBridge.currentPort
+    if (bridgePort > 0) {
+        if (cleanUrl.startsWith("proxy://", ignoreCase = true)) {
+            cleanUrl = "http://" + "127.0.0.1:$bridgePort/proxy?" + cleanUrl.substring("proxy://".length)
+        } else if (cleanUrl.contains("127.0.0.1:9978/proxy", ignoreCase = true)) {
+            cleanUrl = cleanUrl.replace("127.0.0.1:9978/proxy", "127.0.0.1:$bridgePort/proxy", ignoreCase = true)
+        } else if (cleanUrl.contains("localhost:9978/proxy", ignoreCase = true)) {
+            cleanUrl = cleanUrl.replace("localhost:9978/proxy", "127.0.0.1:$bridgePort/proxy", ignoreCase = true)
+        }
+    }
 
     var referer: String? = null
     var userAgent: String? = null
+    val extraHeaders = linkedMapOf<String, String>()
     for (i in 1 until parts.size) {
         val segment = parts[i].trim()
         val eqIndex = segment.indexOf('=')
@@ -75,6 +87,11 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
                 when (key) {
                     "referer" -> referer = value
                     "user-agent", "useragent", "ua" -> userAgent = value
+                    "cookie" -> extraHeaders["Cookie"] = value
+                    else -> {
+                        val rawKey = segment.substring(0, eqIndex).trim()
+                        if (rawKey.isNotEmpty()) extraHeaders[rawKey] = value
+                    }
                 }
             }
         }
@@ -97,6 +114,12 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
     runCatching { builder.addHeader("User-Agent", safeUa) }
     val safeReferer = referer?.let(::sanitizeHeaderValue)
     if (!safeReferer.isNullOrBlank()) { runCatching { builder.addHeader("Referer", safeReferer) } }
+    extraHeaders.forEach { (k, v) ->
+        val safeVal = sanitizeHeaderValue(v)
+        if (k.isNotBlank() && safeVal.isNotEmpty()) {
+            runCatching { builder.addHeader(k, safeVal) }
+        }
+    }
 
     return builder.build()
 }
