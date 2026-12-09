@@ -3082,7 +3082,9 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
         .expect("运行 SolisReel Tauri 应用失败");
 }
 #[tauri::command]
-fn get_app_version() -> String { format!("v{}", env!("CARGO_PKG_VERSION")) }
+fn get_app_version() -> String {
+    format!("v{}", env!("SOLIS_APP_VERSION"))
+}
 
 static HEIC_CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> =
     std::sync::OnceLock::new();

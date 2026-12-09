@@ -56,6 +56,8 @@ jobs:
           Write-Host "Stamped Windows version: $ver"
 
       - name: Build SolisReel release binary
+        env:
+          SOLIS_BUILD_NUMBER: ${{ github.run_number }}
         run: cargo build --release -p solis-reel
 
       - name: Build spider-jvm-bridge.jar & stage runtimes
