@@ -27,7 +27,7 @@ class AndroidSpiderBridge(private val context: Context) {
             return buildBaseUrl(serverSocket!!.localPort)
         }
 
-        val socket = ServerSocket(0, 50, InetAddress.getByName(LOOPBACK_HOST))
+        val socket = try { ServerSocket(9978, 50, InetAddress.getByName(LOOPBACK_HOST)) } catch (_: Exception) { ServerSocket(0, 50, InetAddress.getByName(LOOPBACK_HOST)) }
         serverSocket = socket
         currentPort = socket.localPort
         executor = Executors.newCachedThreadPool()
@@ -908,7 +908,13 @@ File(filesDir, "moyu"),
                        }
                    }
                }
-           }
+           } // sync Proxy port
+                runCatching {
+                    val proxyClass = classLoader.loadClass("com.github.catvod.spider.Proxy")
+                    val port = AndroidSpiderBridge.currentPort
+                    runCatching { (runCatching { proxyClass.getMethod("set", Int::class.java) }.getOrNull() ?: proxyClass.getDeclaredMethod("set", Int::class.java)).apply { isAccessible = true }.invoke(null, port) }
+                    runCatching { (runCatching { proxyClass.getField("port") }.getOrNull() ?: proxyClass.getDeclaredField("port")).apply { isAccessible = true }.set(null, port) }
+                }
                 val className = if (api.startsWith("csp_")) {
                     "com.github.catvod.spider.${api.removePrefix("csp_")}"
                 } else {
