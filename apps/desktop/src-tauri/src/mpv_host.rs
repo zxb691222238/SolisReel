@@ -1041,7 +1041,7 @@ impl MpvHost {
         if let Some(ua) = ua_val {
             inst.set_prop_str("user-agent", ua);
         } else {
-            inst.set_prop_str("user-agent", "libmpv");
+            inst.set_prop_str("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         }
         let ref_val_opt = headers
             .iter()
