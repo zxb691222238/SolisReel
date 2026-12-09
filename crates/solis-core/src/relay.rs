@@ -20,12 +20,12 @@ use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 /// 首段 8MB：极速起播，避免单连接限速卡死首帧
-pub const FIRST_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
+pub const FIRST_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
 /// 后续分段 32MB：单连接限速分段拉取与后台预读块大小
-pub const SUBSEQUENT_CHUNK_SIZE: u64 = 32 * 1024 * 1024;
+pub const SUBSEQUENT_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
 /// 最多 2 片（2 × 32MB = 64MB）LRU 内存预读缓存
-pub const MAX_PREFETCH_CHUNKS: usize = 2;
-
+pub const MAX_PREFETCH_CHUNKS: usize = 12;
+pub const PARALLEL_PREFETCH_COUNT: usize = 4;
 /// Range 分段夹取算法：start == 0 时限制首段最大 8MB；start > 0 时限制最大 32MB
 pub fn clamp_range(start: u64, req_end: Option<u64>, total_size: Option<u64>) -> (u64, u64) {
     let chunk_limit = if start == 0 {
@@ -513,7 +513,7 @@ async fn handle_stream(
         let next_offset = actual_end + 1;
         if let Some(total) = known_total {
             if next_offset < total {
-                spawn_prefetch(state.clone(), token.clone(), target.clone(), next_offset, total);
+                spawn_prefetch_window(state.clone(), token.clone(), target.clone(), next_offset, total);
             }
         }
 
@@ -613,7 +613,7 @@ async fn handle_stream(
     if up_status == StatusCode::PARTIAL_CONTENT {
         if let Some(total) = total_size {
             if next_offset < total {
-                spawn_prefetch(state.clone(), token.clone(), target.clone(), next_offset, total);
+                spawn_prefetch_window(state.clone(), token.clone(), target.clone(), next_offset, total);
             }
         }
     }
@@ -758,7 +758,7 @@ fn build_continuous_stream_response(
                 let advance = payload.len() as u64;
                 cur_offset += advance;
                 if cur_offset < total_size {
-                    spawn_prefetch(state.clone(), token.clone(), target.clone(), cur_offset, total_size);
+                    spawn_prefetch_window(state.clone(), token.clone(), target.clone(), cur_offset, total_size);
                 }
                 meter.record_bytes(payload.len()).await;
                 if tx.send(Ok(payload)).await.is_err() {
@@ -797,7 +797,7 @@ fn build_continuous_stream_response(
 
             let next_prefetch = seg_end + 1;
             if next_prefetch < total_size {
-                spawn_prefetch(state.clone(), token.clone(), target.clone(), next_prefetch, total_size);
+                spawn_prefetch_window(state.clone(), token.clone(), target.clone(), next_prefetch, total_size);
             }
 
             let mut received: u64 = 0;
@@ -880,6 +880,8 @@ fn build_partial_response(
     }
     resp
 }
+fn spawn_prefetch_window(state: RelayState, token: String, target: StreamTarget, start_offset: u64, total_size: u64) {
+    for i in 0..PARALLEL_PREFETCH_COUNT { let off = start_offset + (i as u64) * SUBSEQUENT_CHUNK_SIZE; if off < total_size { spawn_prefetch(state.clone(), token.clone(), target.clone(), off, total_size); } } }
 
 fn spawn_prefetch(
     state: RelayState,
@@ -908,26 +910,7 @@ fn spawn_prefetch(
 
         let (start, end) = clamp_range(offset, None, Some(total_size));
         let range_str = format!("bytes={}-{}", start, end);
-        let req = apply_custom_headers(
-            state
-                .client
-                .get(&target.url)
-                .header(header::RANGE, &range_str),
-            &target.headers,
-        );
-
-        let result = async {
-            let resp = req.send().await?;
-            if resp.status() != StatusCode::PARTIAL_CONTENT && !resp.status().is_success() {
-                return Ok::<(), anyhow::Error>(());
-            }
-            let ct = resp
-                .headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or(&target.content_type)
-                .to_string();
-            let bytes = resp.bytes().await?;
+    let mut fetched = None; for attempt in 0..2 { let req = apply_custom_headers(state.client.get(&target.url).header(header::RANGE, &range_str), &target.headers); let attempt_res: anyhow::Result<_> = async { let resp = req.send().await?; if resp.status() != StatusCode::PARTIAL_CONTENT && !resp.status().is_success() { anyhow::bail!("status {}", resp.status()); } let ct = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or(&target.content_type).to_string(); let bytes = resp.bytes().await?; Ok((ct, bytes)) }.await; match attempt_res { Ok(pair) => { fetched = Some(pair); break; } Err(_) if attempt == 0 => { tokio::time::sleep(Duration::from_millis(300)).await; } Err(_) => {} } } let result = async { let Some((ct, bytes)) = fetched else { return Ok::<(), anyhow::Error>(()); };
             state.meter.record_bytes(bytes.len()).await;
 
             // 若在下载期间已经切集（token 失效），则直接丢弃
@@ -1007,15 +990,7 @@ mod tests {
 
         // 访问第一片使其变成最新（LRU 保留第一片，淘汰第二片）
         assert!(cache.get_covering("t1", 50).is_some());
-        cache.insert(CachedChunk {
-            token: "t1".into(),
-            start: 200,
-            end: 299,
-            total_size: Some(1000),
-            content_type: "video/mp4".into(),
-            data: Bytes::from(vec![3u8; 100]),
-        });
-        assert_eq!(cache.len(), 2);
+        for i in 2..=MAX_PREFETCH_CHUNKS as u64 { cache.insert(CachedChunk { token: "t1".into(), start: i * 100, end: i * 100 + 99, total_size: Some(2000), content_type: "video/mp4".into(), data: Bytes::from(vec![(i + 1) as u8; 100]), }); } assert_eq!(cache.len(), MAX_PREFETCH_CHUNKS);
         assert!(cache.has_offset("t1", 50));
         assert!(!cache.has_offset("t1", 150));
 
