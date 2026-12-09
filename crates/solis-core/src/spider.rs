@@ -472,8 +472,8 @@ impl SpiderRuntimeManager {
             None => return Err(anyhow!("missing detail object in spider response")),
         };
 
-        let play_from = get_str(obj, &["vod_play_from", "play_from"]).unwrap_or_default();
-        let play_url = get_str(obj, &["vod_play_url", "play_url"]).unwrap_or_default();
+        let play_from = get_str(obj, &["vod_play_from", "play_from, "playFrom"]).unwrap_or_default();
+        let play_url = get_str(obj, &["vod_play_url", "play_url", "playUrl]).unwrap_or_default();
         let mut routes = parse_play_routes(&play_from, &play_url);
 
         if routes.is_empty() && !play_url.trim().is_empty() {
@@ -489,7 +489,12 @@ impl SpiderRuntimeManager {
             }
         }
 
-        Ok(VodDetail {
+     if routes.is_empty() && dialog.is_none() && toast.is_none() {
+             let raw_body = body.to_string();
+             let body_preview: String = raw_body.chars().take(300).collect();
+             tracing::warn!(source = %source.name, vod_id = %vod_id, play_from = %play_from, play_url = %play_url, body_preview = %body_preview, "fetch_detail returned empty routes");
+     }
+Ok(VodDetail {
             vod_id: get_str(obj, &["vod_id", "id"]).unwrap_or_else(|| vod_id.to_string()),
             vod_name: get_str(obj, &["vod_name", "name", "title"]).unwrap_or_default(),
             vod_pic: get_str(obj, &["vod_pic", "pic", "poster"]).unwrap_or_default(),
