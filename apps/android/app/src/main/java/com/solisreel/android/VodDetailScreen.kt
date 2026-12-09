@@ -85,41 +85,21 @@ scrapedMeta = withContext(Dispatchers.IO) { MetadataScraper.fetchMetadata(detail
     var isFavorite by remember(detail.sourceKey, detail.id) {
         mutableStateOf(PlayerPrefs.isFavorite(context, detail.sourceKey, detail.id))
     }
-    val historyItem = remember(detail.sourceKey, detail.id) {
-        PlayerPrefs.listWatchHistory(context).firstOrNull {
-            it.sourceKey == detail.sourceKey && it.vodId == detail.id
-        }
-    }
-
+       val savedHistory = remember(detail.sourceKey, detail.id, detail.title) { PlayerPrefs.getWatchHistoryItem(context, detail.sourceKey, detail.id, detail.title) }
     val routes = detail.routes
-    val initialRouteIndex = remember(routes, historyItem) {
-        if (routes.isEmpty()) {
-            0
-        } else if (historyItem != null) {
-            routes.indexOfFirst { it.name == historyItem.routeName }.takeIf { it >= 0 } ?: 0
-        } else {
-            0
-        }
-    }
-    var selectedRouteIndex by rememberSaveable(detail.id, detail.sourceKey) {
-        mutableIntStateOf(initialRouteIndex)
-    }
+    val initialRouteIndex = remember(routes, savedHistory) { if (routes.isEmpty() || savedHistory == null) 0 else routes.indexOfFirst { it.name == savedHistory.routeName }.takeIf { it >= 0 } ?: 0 }
+    val rememberedRoute = remember(routes, savedHistory) { if (savedHistory == null) null else routes.firstOrNull { it.name == savedHistory.routeName } }
+    val rememberedEpIndex = remember(rememberedRoute, savedHistory) { if (rememberedRoute == null || savedHistory == null) -1 else rememberedRoute.episodes.indexOfFirst { (savedHistory.episodeUrl.isNotBlank() && it.url == savedHistory.episodeUrl) || (savedHistory.episodeName.isNotBlank() && it.name == savedHistory.episodeName) } }
+    val playButtonText = remember(savedHistory, rememberedRoute, rememberedEpIndex) { val ep = rememberedRoute?.episodes?.getOrNull(rememberedEpIndex); if (savedHistory != null && ep != null) { val timeSuffix = if (savedHistory.positionMs > 3000L) " (${formatPlaybackTime(savedHistory.positionMs)})" else ""; "▶  继续播放 ${ep.name}$timeSuffix" } else "▶  播放" }
+   var selectedRouteIndex by rememberSaveable(detail.id, detail.sourceKey) { mutableIntStateOf(initialRouteIndex) }
+    var hasAppliedHistoryRoute by rememberSaveable(detail.id, detail.sourceKey) { mutableStateOf(false) }
+    LaunchedEffect(routes, savedHistory) { if (!hasAppliedHistoryRoute && routes.isNotEmpty()) { hasAppliedHistoryRoute = true; if (savedHistory != null) { val matchedRouteIdx = routes.indexOfFirst { it.name == savedHistory.routeName }; if (matchedRouteIdx >= 0) selectedRouteIndex = matchedRouteIdx } } }
     val safeRouteIndex = selectedRouteIndex.coerceIn(0, (routes.size - 1).coerceAtLeast(0))
     val currentRoute = routes.getOrNull(safeRouteIndex)
     val episodes = currentRoute?.episodes.orEmpty()
-
-    val historyEpisodeIndex = remember(currentRoute, historyItem) {
-        if (currentRoute == null || historyItem == null) {
-            -1
-        } else {
-            currentRoute.episodes.indexOfFirst {
-                it.url == historyItem.episodeUrl || it.name == historyItem.episodeName
-            }
-        }
-    }
-    var selectedEpisodeIndex by rememberSaveable(detail.id, detail.sourceKey, safeRouteIndex) {
-        mutableIntStateOf(if (historyEpisodeIndex >= 0) historyEpisodeIndex else 0)
-    }
+    val savedEpIndex = remember(currentRoute, savedHistory) { if (currentRoute == null || savedHistory == null) 0 else currentRoute.episodes.indexOfFirst { (savedHistory.episodeUrl.isNotBlank() && it.url == savedHistory.episodeUrl) || (savedHistory.episodeName.isNotBlank() && it.name == savedHistory.episodeName) }.takeIf { it >= 0 } ?: 0 }
+    var selectedEpisodeIndex by rememberSaveable(detail.id, detail.sourceKey, safeRouteIndex) { mutableIntStateOf(savedEpIndex) }
+    LaunchedEffect(currentRoute, savedEpIndex) { if (currentRoute != null && currentRoute.episodes.isNotEmpty()) selectedEpisodeIndex = savedEpIndex }
     val safeEpisodeIndex = if (episodes.isEmpty()) {
         -1
     } else {
@@ -454,12 +434,9 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                         Text("正在加载线路...")
                     }
                 } else {
-                SolisGradientCtaButton(text = if (historyItem != null) "▶ 继续播放" else "▶ 播放", modifier = Modifier.fillMaxWidth(),
+                SolisGradientCtaButton(text = playButtonText, modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        if (currentRoute != null && episodes.isNotEmpty()) {
-                            val playIdx = if (safeEpisodeIndex >= 0) safeEpisodeIndex else 0
-                            onPlayEpisode(currentRoute.name, episodes, playIdx)
-                        }
+                        if (rememberedRoute != null && rememberedEpIndex >= 0) { onPlayEpisode(rememberedRoute.name, rememberedRoute.episodes, rememberedEpIndex) } else if (currentRoute != null && episodes.isNotEmpty()) { val playIdx = if (safeEpisodeIndex >= 0) safeEpisodeIndex else 0; onPlayEpisode(currentRoute.name, episodes, playIdx) }
                     },
                 )
                 }
@@ -689,3 +666,13 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
             }
         }
     }
+
+private fun formatPlaybackTime(positionMs: Long): String {
+    val totalSeconds = (positionMs / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    val mm = minutes.toString().padStart(2, '0')
+    val ss = seconds.toString().padStart(2, '0')
+    return if (hours > 0L) "$hours:$mm:$ss" else "$mm:$ss"
+}
