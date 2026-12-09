@@ -292,9 +292,8 @@ fun MobileCacheManagementCard() {
     val context = LocalContext.current
     var cacheSize by remember { mutableStateOf(PlayerPrefs.computeCacheSizeMb(context)) }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp)
+    SolisGlassCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
