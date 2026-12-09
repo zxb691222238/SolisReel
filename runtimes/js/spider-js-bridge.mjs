@@ -410,6 +410,14 @@ function sendJson(res, status, data) {
 }
 
 const catpawServers = new Map();
+const catpawStartLocks = new Map();
+
+function withCatpawKeyLock(key, fn) {
+  const prev = catpawStartLocks.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  catpawStartLocks.set(key, next.catch(() => {}));
+  return next;
+}
 
 function normalizeDriveCookies(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -519,19 +527,22 @@ async function pushCatpawHttpCredentials(port, norm) {
     ['pan123', 'auth', norm.pan123],
     ['pan189', 'cookie', norm.pan189],
   ].filter(([, , v]) => Boolean(v));
-  if (entries.length === 0) return;
+  if (entries.length === 0) return false;
+  let anyOk = false;
   await Promise.all(
     entries.map(async ([provider, field, value]) => {
       try {
-        await fetch(`http://127.0.0.1:${port}/website/api/credential/${provider}/${field}`, {
+        const r = await fetch(`http://127.0.0.1:${port}/website/api/credential/${provider}/${field}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ value }),
           signal: AbortSignal.timeout(3000),
         });
+        if (r.ok) anyOk = true;
       } catch {}
     })
   );
+  return anyOk;
 }
 
 function isLikelyWebPlayerWrapper(urlStr) {
@@ -626,95 +637,101 @@ async function ensureCatpawBundleFile(bundleUrl) {
 }
 
 async function ensureCatpawServer(bundleUrl, driveCookies = null) {
-  const key = String(bundleUrl || '').trim();
-  if (!key) throw new Error('Missing CatPawOpen bundle URL');
+  const rawKey = String(bundleUrl || '').trim();
+  if (!rawKey) throw new Error('Missing CatPawOpen bundle URL');
+  const key = stripMd5Suffix(rawKey);
   const normCookies = normalizeDriveCookies(driveCookies);
   const hasAnyCookie = Object.values(normCookies).some(Boolean);
   const cookieSig = JSON.stringify(normCookies);
 
-  const existing = catpawServers.get(key);
-  if (existing && existing.proc && !existing.proc.killed && existing.proc.exitCode === null) {
-    if (!hasAnyCookie || existing.cookieSig === cookieSig) {
+  return withCatpawKeyLock(key, async () => {
+    const existing = catpawServers.get(key);
+    if (existing && existing.proc && !existing.proc.killed && existing.proc.exitCode === null) {
       await existing.readyPromise;
-      return existing;
-    }
-    try { existing.proc.kill(); } catch {}
-    catpawServers.delete(key);
-  }
-
-  const { bundleDir, jsPath } = await ensureCatpawBundleFile(key);
-  if (hasAnyCookie) {
-    await syncCatpawDbCookies(bundleDir, normCookies);
-  }
-  const freePort = await allocateFreePort();
-  const startCfg = buildCatpawStartConfig(normCookies);
-  const runnerPath = path.join(bundleDir, 'solis_catpaw_runner.cjs');
-  const runnerCode = [
-    "const http = require('node:http');",
-    'globalThis.catServerFactory = (handler) => http.createServer(handler);',
-    'globalThis.catDartServerPort = () => 0;',
-    'globalThis.messageToDart = async () => null;',
-    "process.on('uncaughtException', (e) => { if (e && e.code === 'ERR_HTTP_HEADERS_SENT') return; console.error(e); });",
-    `const mod = require(${JSON.stringify(jsPath)});`,
-    `Promise.resolve(mod.start(${JSON.stringify(startCfg)})).catch((e) => { console.error(e); process.exit(1); });`,
-  ].join('\n');
-  await fs.writeFile(runnerPath, runnerCode, 'utf8');
-
-  const childEnv = {
-    ...process.env,
-    DEV_HTTP_PORT: String(freePort),
-    NODE_PATH: bundleDir,
-    HTTP_PROXY: '',
-    HTTPS_PROXY: '',
-    ALL_PROXY: '',
-    NO_PROXY: '127.0.0.1,localhost',
-  };
-  const proc = spawn(process.execPath, [runnerPath], {
-    cwd: bundleDir,
-    env: childEnv,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  let stderrTail = '';
-  proc.stderr?.on('data', (chunk) => {
-    stderrTail = (stderrTail + chunk.toString('utf8')).slice(-1500);
-  });
-  proc.on('exit', () => {
-    if (catpawServers.get(key)?.proc === proc) {
+      if (!hasAnyCookie || existing.cookieSig === cookieSig) {
+        return existing;
+      }
+      const liveSynced = await pushCatpawHttpCredentials(existing.port, normCookies);
+      if (liveSynced) {
+        existing.cookieSig = cookieSig;
+        return existing;
+      }
+      try { existing.proc.kill(); } catch {}
       catpawServers.delete(key);
     }
-  });
 
-  const readyPromise = (async () => {
-    const deadline = Date.now() + 25000;
-    while (Date.now() < deadline) {
-      if (proc.exitCode !== null) {
-        throw new Error(`CatPawOpen 服务启动退出 (code=${proc.exitCode}): ${stderrTail}`);
-      }
-      try {
-        const r = await fetch(`http://127.0.0.1:${freePort}/config`, {
-          signal: AbortSignal.timeout(1500),
-        });
-        if (r.ok) return true;
-      } catch {}
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    throw new Error(`CatPawOpen 本地服务启动超时: ${stderrTail}`);
-  })();
-
-  const entry = { port: freePort, proc, initialized: new Set(), readyPromise, cookieSig };
-  catpawServers.set(key, entry);
-  try {
-    await readyPromise;
+    const { bundleDir, jsPath } = await ensureCatpawBundleFile(rawKey);
     if (hasAnyCookie) {
-      await pushCatpawHttpCredentials(freePort, normCookies);
+      await syncCatpawDbCookies(bundleDir, normCookies);
     }
-    return entry;
-  } catch (err) {
-    try { proc.kill(); } catch {}
-    catpawServers.delete(key);
-    throw err;
-  }
+    const freePort = await allocateFreePort();
+    const startCfg = buildCatpawStartConfig(normCookies);
+    const runnerPath = path.join(bundleDir, 'solis_catpaw_runner.cjs');
+    const runnerCode = [
+      "const http = require('node:http');",
+      'globalThis.catServerFactory = (handler) => http.createServer(handler);',
+      'globalThis.catDartServerPort = () => 0;',
+      'globalThis.messageToDart = async () => null;',
+      "process.on('uncaughtException', (e) => { if (e && e.code === 'ERR_HTTP_HEADERS_SENT') return; console.error(e); });",
+      `const mod = require(${JSON.stringify(jsPath)});`,
+      `Promise.resolve(mod.start(${JSON.stringify(startCfg)})).catch((e) => { console.error(e); process.exit(1); });`,
+    ].join('\n');
+    await fs.writeFile(runnerPath, runnerCode, 'utf8');
+
+    const childEnv = {
+      ...process.env,
+      DEV_HTTP_PORT: String(freePort),
+      NODE_PATH: bundleDir,
+      NO_PROXY: '127.0.0.1,localhost,::1',
+      no_proxy: '127.0.0.1,localhost,::1',
+    };
+    const proc = spawn(process.execPath, [runnerPath], {
+      cwd: bundleDir,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let stderrTail = '';
+    proc.stderr?.on('data', (chunk) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-1500);
+    });
+    proc.on('exit', () => {
+      if (catpawServers.get(key)?.proc === proc) {
+        catpawServers.delete(key);
+      }
+    });
+
+    const readyPromise = (async () => {
+      const deadline = Date.now() + 25000;
+      while (Date.now() < deadline) {
+        if (proc.exitCode !== null) {
+          throw new Error(`CatPawOpen 服务启动退出 (code=${proc.exitCode}): ${stderrTail}`);
+        }
+        try {
+          const r = await fetch(`http://127.0.0.1:${freePort}/config`, {
+            signal: AbortSignal.timeout(1500),
+          });
+          if (r.ok) return true;
+        } catch {}
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      throw new Error(`CatPawOpen 本地服务启动超时: ${stderrTail}`);
+    })();
+
+    const entry = { port: freePort, proc, initialized: new Set(), readyPromise, cookieSig };
+    catpawServers.set(key, entry);
+    try {
+      await readyPromise;
+      if (hasAnyCookie) {
+        await pushCatpawHttpCredentials(freePort, normCookies);
+      }
+      return entry;
+    } catch (err) {
+      try { proc.kill(); } catch {}
+      catpawServers.delete(key);
+      throw err;
+    }
+  });
 }
 
 process.on('exit', () => {
@@ -737,12 +754,12 @@ async function invokeCatpawSpider(srv, apiPath, action, ext, params) {
     srv.initialized.add(apiPath);
   }
   const p = params || {};
-  const postJson = async (sub, body) => {
+  const postJson = async (sub, body, timeoutMs = 25000) => {
     const r = await fetch(`${base}/${sub}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const txt = await r.text();
     if (!r.ok) throw new Error(`CatPawOpen ${sub} HTTP ${r.status}: ${txt.slice(0, 240)}`);
@@ -753,18 +770,29 @@ async function invokeCatpawSpider(srv, apiPath, action, ext, params) {
     let result = await postJson('home', { filter: true });
     if (result && typeof result === 'object' && (!Array.isArray(result.list) || result.list.length === 0)) {
       try {
-        const vodRes = await postJson('homeVod', {});
+        const vodRes = await postJson('homeVod', {}, 8000);
         if (vodRes && typeof vodRes === 'object' && Array.isArray(vodRes.list) && vodRes.list.length > 0) {
           result = { ...result, list: vodRes.list };
         }
       } catch {}
       if ((!Array.isArray(result.list) || result.list.length === 0) && Array.isArray(result.class) && result.class.length > 0) {
-        const firstTid = result.class[0]?.type_id;
-        if (firstTid !== undefined && firstTid !== null && String(firstTid).trim() !== '') {
+        for (const cls of result.class.slice(0, 2)) {
+          const tid = cls?.type_id;
+          if (tid === undefined || tid === null || String(tid).trim() === '') continue;
+          const initFilters = {};
+          const fDefs = result.filters?.[String(tid)];
+          if (Array.isArray(fDefs)) {
+            for (const f of fDefs) {
+              if (f?.key && f.init !== undefined && f.init !== '') {
+                initFilters[f.key] = String(f.init);
+              }
+            }
+          }
           try {
-            const catRes = await postJson('category', { id: String(firstTid), page: '1', filter: true, filters: {} });
+            const catRes = await postJson('category', { id: String(tid), page: '1', filter: true, filters: initFilters }, 8000);
             if (catRes && typeof catRes === 'object' && Array.isArray(catRes.list) && catRes.list.length > 0) {
               result = { ...result, list: catRes.list };
+              break;
             }
           } catch {}
         }
@@ -783,7 +811,18 @@ async function invokeCatpawSpider(srv, apiPath, action, ext, params) {
   if (action === 'detail' || action === 'detailContent') {
     const rawIds = p.ids ?? p.vod_id ?? p.id ?? '';
     const firstId = Array.isArray(rawIds) ? String(rawIds[0] || '') : String(rawIds);
-    return postJson('detail', { id: firstId });
+    let det = await postJson('detail', { id: firstId });
+    const d0 = det && typeof det === 'object' && Array.isArray(det.list) ? det.list[0] : null;
+    if (!d0 || !d0.vod_play_url) {
+      try {
+        const detArr = await postJson('detail', { id: [firstId] }, 12000);
+        const a0 = detArr && typeof detArr === 'object' && Array.isArray(detArr.list) ? detArr.list[0] : null;
+        if (a0 && (a0.vod_play_url || !d0)) {
+          det = detArr;
+        }
+      } catch {}
+    }
+    return det;
   }
   if (action === 'play' || action === 'playerContent') {
     const out = await postJson('play', {

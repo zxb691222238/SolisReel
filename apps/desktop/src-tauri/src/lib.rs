@@ -1319,7 +1319,11 @@ async fn cms_home_feed(
             .spider
             .fetch_home_feed(&src, page.unwrap_or(1))
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                let msg = e.to_string();
+                state.core.logs.push("warn", "spider", format!("home_feed failed ({}): {msg}", src.name));
+                msg
+            })
     } else {
         cms::fetch_home_feed(&state.core.client, &src, page.unwrap_or(1))
             .await
@@ -1357,7 +1361,11 @@ async fn cms_home_bundle(
             .spider
             .fetch_home_bundle(&src, page.unwrap_or(1))
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                let msg = e.to_string();
+                state.core.logs.push("warn", "spider", format!("home_bundle failed ({}): {msg}", src.name));
+                msg
+            })
     } else {
         cms::fetch_home_bundle(&state.core.client, &src, page.unwrap_or(1))
             .await
@@ -1391,7 +1399,11 @@ async fn cms_category(
             .spider
             .fetch_category_with_filters(&src, &type_id, page.unwrap_or(1), extend.as_ref())
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                let msg = e.to_string();
+                state.core.logs.push("warn", "spider", format!("category failed ({} tid={}): {msg}", src.name, type_id));
+                msg
+            })
     } else {
         cms::fetch_category(&state.core.client, &src, &type_id, page.unwrap_or(1))
             .await
@@ -1432,7 +1444,11 @@ async fn cms_detail(
             .spider
             .fetch_detail(&src, &vod_id)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                let msg = e.to_string();
+                state.core.logs.push("warn", "spider", format!("detail failed ({} vod={}): {msg}", src.name, vod_id));
+                msg
+            })
     } else {
         cms::fetch_detail(&state.core.client, &src, &vod_id)
             .await

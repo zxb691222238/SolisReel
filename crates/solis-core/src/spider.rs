@@ -578,21 +578,37 @@ Ok(VodDetail {
             )
             .await?;
 
-        let data = body.get("data").unwrap_or(&body);
-         let url = match extract_play_url(data).filter(|s| !s.is_empty()) {
-             Some(u) => u,
-                 None if raw_url.starts_with("http") => raw_url.to_string(),
-                     None => {
-                         let preview: String = serde_json::to_string(data).unwrap_or_default().chars().take(360).collect();
-                         return Err(anyhow!("spider returned empty play url; raw={preview}"));
-                     }
-                         };
+        let data_obj = body.get("data");
+        let url = match extract_play_url(&body)
+            .or_else(|| data_obj.and_then(extract_play_url))
+            .filter(|s| !s.is_empty())
+        {
+            Some(u) => u,
+            None if raw_url.starts_with("http") => raw_url.to_string(),
+            None => {
+                let preview: String = serde_json::to_string(&body)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(360)
+                    .collect();
+                return Err(anyhow!("spider returned empty play url; raw={preview}"));
+            }
+        };
 
-        let parse_val = get_i64(data, &["parse"]).unwrap_or(0);
-        let jx_val = get_i64(data, &["jx"]).unwrap_or(0);
+        let parse_val = get_i64(&body, &["parse"])
+            .or_else(|| data_obj.and_then(|d| get_i64(d, &["parse"])))
+            .unwrap_or(0);
+        let jx_val = get_i64(&body, &["jx"])
+            .or_else(|| data_obj.and_then(|d| get_i64(d, &["jx"])))
+            .unwrap_or(0);
         let needs_sniff = parse_val == 1 || jx_val == 1;
         let parse_flag = if parse_val != 0 { parse_val } else { jx_val };
-        let headers = parse_headers_field(data);
+        let mut headers = parse_headers_field(&body);
+        if let Some(d) = data_obj {
+            for (k, v) in parse_headers_field(d) {
+                headers.entry(k).or_insert(v);
+            }
+        }
 
         Ok(SpiderPlayResult {
             url,
@@ -871,6 +887,9 @@ fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<
 }
 
 fn extract_detail_object(body: &Value) -> Option<&Value> {
+    if let Some(first) = body.get("list").and_then(Value::as_array).and_then(|a| a.first()) {
+        return Some(first);
+    }
     if let Some(data) = body.get("data") {
         if let Some(first) = data.get("list").and_then(Value::as_array).and_then(|a| a.first()) {
             return Some(first);
@@ -878,12 +897,14 @@ fn extract_detail_object(body: &Value) -> Option<&Value> {
         if let Some(first) = data.as_array().and_then(|a| a.first()) {
             return Some(first);
         }
-        if data.is_object() {
+        if data.is_object()
+            && (data.get("vod_play_url").is_some()
+                || data.get("play_url").is_some()
+                || data.get("vod_id").is_some()
+                || data.get("vod_name").is_some())
+        {
             return Some(data);
         }
-    }
-    if let Some(first) = body.get("list").and_then(Value::as_array).and_then(|a| a.first()) {
-        return Some(first);
     }
     body.is_object().then_some(body)
 }
@@ -911,7 +932,7 @@ fn json_map_to_headers(map: &serde_json::Map<String, Value>) -> HashMap<String, 
 }
 
 fn extract_play_url(data: &Value) -> Option<String> {
-    ["url", "play_url"].iter().find_map(|k| match data.get(*k) {
+    ["url", "play_url", "urls"].iter().find_map(|k| match data.get(*k) {
         Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
         Some(v) if v.is_number() => Some(v.to_string()),
         Some(Value::Array(arr)) => extract_array_play_url(arr),
@@ -1256,5 +1277,29 @@ mod tests {
         assert_eq!(routes[0].episodes[1].url, "uc://def");
         assert_eq!(routes[1].name, "直连");
         assert_eq!(routes[1].episodes[0].url, "raw_token_1");
+    }
+
+    #[test]
+    fn test_catpaw_top_level_list_and_play_url_with_sibling_data() {
+        let detail_body = json!({
+            "list": [{
+                "vod_id": "v1",
+                "vod_name": "Sample",
+                "vod_play_from": "Line1",
+                "vod_play_url": "EP1$https://example.com/1.m3u8"
+            }],
+            "data": { "extra_meta": true }
+        });
+        let obj = extract_detail_object(&detail_body).expect("should extract list[0]");
+        assert_eq!(obj.get("vod_id").and_then(Value::as_str), Some("v1"));
+
+        let play_body = json!({
+            "parse": 0,
+            "url": ["1080P", "https://example.com/video.m4s"],
+            "data": { "dash": {} },
+            "header": { "Referer": "https://www.bilibili.com" }
+        });
+        let u = extract_play_url(&play_body).expect("should extract top-level array url");
+        assert_eq!(u, "https://example.com/video.m4s");
     }
 }

@@ -296,14 +296,17 @@ async function pushCatpawHttpCredentials(port, norm) {
     ['pan123', 'auth', norm.pan123],
     ['pan189', 'cookie', norm.pan189],
   ].filter(([, , v]) => Boolean(v));
-  if (entries.length === 0) return;
+  if (entries.length === 0) return false;
+  let anyOk = false;
   await Promise.all(
     entries.map(async ([provider, field, value]) => {
       try {
-        await localHttpJson(`http://127.0.0.1:${port}/website/api/credential/${provider}/${field}`, 'PUT', { value }, 3000);
+        const r = await localHttpJson(`http://127.0.0.1:${port}/website/api/credential/${provider}/${field}`, 'PUT', { value }, 3000);
+        if (r.status >= 200 && r.status < 300) anyOk = true;
       } catch (_) {}
     })
   );
+  return anyOk;
 }
 
 function isLikelyWebPlayerWrapper(urlStr) {
@@ -326,11 +329,18 @@ async function ensureCatpawServer(rawUrl, driveCookies = null) {
     const hasAnyCookie = Object.values(normCookies).some(Boolean);
     const cookieSig = JSON.stringify(normCookies);
 
-    if (activeBundle && activeBundle.jsUrl === jsUrl && activeBundle.port && (!hasAnyCookie || activeBundle.cookieSig === cookieSig)) {
+    if (activeBundle && activeBundle.jsUrl === jsUrl && activeBundle.port) {
       try {
         const probe = await localHttpJson(`http://127.0.0.1:${activeBundle.port}/config`, 'GET', null, 3000);
         if (probe.status >= 200 && probe.status < 300) {
-          return activeBundle;
+          if (!hasAnyCookie || activeBundle.cookieSig === cookieSig) {
+            return activeBundle;
+          }
+          const liveSynced = await pushCatpawHttpCredentials(activeBundle.port, normCookies);
+          if (liveSynced) {
+            activeBundle.cookieSig = cookieSig;
+            return activeBundle;
+          }
         }
       } catch (_) {}
     }
@@ -474,7 +484,7 @@ async function invokeCatpawSpider(payload) {
   }
   if ((action === 'home' || action === 'homeContent') && parsed && typeof parsed === 'object' && (!Array.isArray(parsed.list) || parsed.list.length === 0)) {
     try {
-      const hvRes = await localHttpJson(`${baseEndpoint}/homeVod`, 'POST', {}, 15000);
+      const hvRes = await localHttpJson(`${baseEndpoint}/homeVod`, 'POST', {}, 8000);
       if (hvRes.status >= 200 && hvRes.status < 300) {
         const hv = JSON.parse(hvRes.text);
         if (hv && typeof hv === 'object' && Array.isArray(hv.list) && hv.list.length > 0) {
@@ -483,18 +493,44 @@ async function invokeCatpawSpider(payload) {
       }
     } catch (_) {}
     if ((!Array.isArray(parsed.list) || parsed.list.length === 0) && Array.isArray(parsed.class) && parsed.class.length > 0) {
-      const firstTid = parsed.class[0] && parsed.class[0].type_id;
-      if (firstTid !== undefined && firstTid !== null && String(firstTid).trim() !== '') {
+      for (const cls of parsed.class.slice(0, 2)) {
+        const tid = cls && cls.type_id;
+        if (tid === undefined || tid === null || String(tid).trim() === '') continue;
+        const initFilters = {};
+        const fDefs = parsed.filters && parsed.filters[String(tid)];
+        if (Array.isArray(fDefs)) {
+          for (const f of fDefs) {
+            if (f && f.key && f.init !== undefined && f.init !== '') {
+              initFilters[f.key] = String(f.init);
+            }
+          }
+        }
         try {
-          const catRes = await localHttpJson(`${baseEndpoint}/category`, 'POST', { id: String(firstTid), page: '1', filter: true, filters: {} }, 20000);
+          const catRes = await localHttpJson(`${baseEndpoint}/category`, 'POST', { id: String(tid), page: '1', filter: true, filters: initFilters }, 8000);
           if (catRes.status >= 200 && catRes.status < 300) {
             const cat = JSON.parse(catRes.text);
             if (cat && typeof cat === 'object' && Array.isArray(cat.list) && cat.list.length > 0) {
               parsed.list = cat.list;
+              break;
             }
           }
         } catch (_) {}
       }
+    }
+  }
+  if ((action === 'detail' || action === 'detailContent') && parsed && typeof parsed === 'object') {
+    const d0 = Array.isArray(parsed.list) ? parsed.list[0] : null;
+    if ((!d0 || !d0.vod_play_url) && body && typeof body.id === 'string' && body.id) {
+      try {
+        const retryRes = await localHttpJson(`${baseEndpoint}/detail`, 'POST', { id: [body.id] }, 12000);
+        if (retryRes.status >= 200 && retryRes.status < 300) {
+          const retryJson = JSON.parse(retryRes.text);
+          const r0 = retryJson && Array.isArray(retryJson.list) ? retryJson.list[0] : null;
+          if (r0 && (r0.vod_play_url || !d0)) {
+            parsed = retryJson;
+          }
+        }
+      } catch (_) {}
     }
   }
   if ((action === 'play' || action === 'playerContent') && parsed && typeof parsed === 'object' && Number(parsed.parse || 0) === 0 && isLikelyWebPlayerWrapper(parsed.url)) {

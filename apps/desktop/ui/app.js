@@ -425,6 +425,8 @@ function getSourceTypeMeta(sourceType) {
     case 'spider_js':
     case 'spider_catvod':
       return { label: 'JS', cls: 'js' };
+    case 'spider_catpaw':
+      return { label: 'CAT', cls: 'js' };
     case 'tvbox_t4':
       return { label: 'T4', cls: 't4' };
     default:
@@ -449,6 +451,7 @@ function getSourceGroupName(source) {
   const st = (source?.source_type || '').trim();
   if (st === 'spider_py') return 'Python 本地源';
   if (st === 'spider_js' || st === 'spider_catvod') return 'JS 本地源';
+  if (st === 'spider_catpaw') return '猫爪源';
   if (st === 'spider_jar') return 'JAR 本地源';
   return '独立订阅';
 }
