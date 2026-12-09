@@ -29,7 +29,8 @@ object PlayerPrefs {
     private const val KEY_LAST_SOURCE_KEY = "last_source_key"
     private const val KEY_WATCH_HISTORY = "watch_history_json"
     private const val MAX_WATCH_HISTORY = 100
-    
+    private const val KEY_EPISODE_PROGRESS = "episode_progress_json"
+    private const val MAX_EPISODE_PROGRESS = 300
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -324,5 +325,70 @@ object PlayerPrefs {
         return p.getString(KEY_HOME_SNAPSHOT_JSON, null)?.takeIf { it.isNotBlank() }
     }
     
-    
+    fun getWatchHistoryItem(
+        ctx: Context,
+        sourceKey: String,
+        vodId: String,
+        title: String = ""
+    ): LocalHistoryItem? {
+        val current = listWatchHistory(ctx)
+        val exact = current.firstOrNull { it.sourceKey == sourceKey && it.vodId == vodId }
+        if (exact != null) return exact
+        val normalizedTitle = title.trim()
+        if (normalizedTitle.isEmpty()) return null
+        return current
+            .filter { it.title.trim() == normalizedTitle }
+            .maxByOrNull { it.watchedAt }
+    }
+
+    fun buildEpisodeProgressKey(
+        sourceKey: String,
+        vodId: String,
+        title: String,
+        episodeName: String,
+        episodeIndex: Int
+    ): String {
+        val seriesPart = title.trim().lowercase(Locale.ROOT).ifEmpty {
+            "${sourceKey.trim()}:${vodId.trim()}"
+        }
+        val epPart = episodeName.trim().lowercase(Locale.ROOT).ifEmpty {
+            "ep_$episodeIndex"
+        }
+        return "$seriesPart|$epPart|$episodeIndex"
+    }
+
+    fun saveEpisodeProgress(ctx: Context, key: String, positionMs: Long, durationMs: Long) {
+        if (key.isBlank()) return
+        val raw = prefs(ctx).getString(KEY_EPISODE_PROGRESS, null)
+        val json = runCatching {
+            if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw)
+        }.getOrElse { JSONObject() }
+        val finished = durationMs > 0L && positionMs > durationMs - 8000L
+        if (finished || positionMs <= 0L) {
+            json.remove(key)
+        } else {
+            if (json.has(key)) {
+                json.remove(key)
+            }
+            json.put(key, positionMs)
+            while (json.length() > MAX_EPISODE_PROGRESS) {
+                val keys = json.keys()
+                if (keys.hasNext()) {
+                    json.remove(keys.next())
+                } else {
+                    break
+                }
+            }
+        }
+        prefs(ctx).edit().putString(KEY_EPISODE_PROGRESS, json.toString()).apply()
+    }
+
+    fun getEpisodeProgress(ctx: Context, key: String): Long {
+        if (key.isBlank()) return 0L
+        val raw = prefs(ctx).getString(KEY_EPISODE_PROGRESS, null) ?: return 0L
+        return runCatching {
+            val json = JSONObject(raw)
+            if (!json.has(key)) 0L else json.optLong(key, 0L).coerceAtLeast(0L)
+        }.getOrDefault(0L)
+    }    
 }
