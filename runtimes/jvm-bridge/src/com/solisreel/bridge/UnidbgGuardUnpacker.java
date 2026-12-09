@@ -37,6 +37,7 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -50,6 +51,7 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
     private static final String VIRTUAL_FILES_DIR = "/data/user/0/com.github.tvbox.osc/files";
     private static final String VIRTUAL_PKG = "com.github.tvbox.osc";
     private static final Map<String, NativeSession> NATIVE_SESSIONS = new HashMap<>();
+    private static final Map<String, NativeSession> AUX_NATIVE_SESSIONS = new HashMap<>();
 
     private static final class NativeSession {
         final AndroidEmulator emulator;
@@ -63,21 +65,125 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
         }
     }
 
-    private static synchronized NativeSession getOrCreateNativeSession(File guardedJar) throws Exception {
-        if (guardedJar == null || !guardedJar.isFile()) {
-            throw new IOException("Guarded jar not found for native session");
+    private static boolean isContextDescriptorAt(String signature, int argIndex) {
+        if (signature == null) return false;
+        int open = signature.indexOf('(');
+        int close = signature.indexOf(')');
+        if (open < 0 || close <= open) return false;
+        String params = signature.substring(open + 1, close);
+        int idx = 0;
+        int pos = 0;
+        while (pos < params.length()) {
+            int start = pos;
+            while (pos < params.length() && params.charAt(pos) == '[') pos++;
+            if (pos >= params.length()) break;
+            char c = params.charAt(pos);
+            if (c == 'L') {
+                int semi = params.indexOf(';', pos);
+                if (semi < 0) break;
+                pos = semi + 1;
+            } else {
+                pos++;
+            }
+            if (idx == argIndex) {
+                String desc = params.substring(start, pos);
+                return "Landroid/content/Context;".equals(desc)
+                        || "Landroid/app/Application;".equals(desc)
+                        || "Landroid/content/ContextWrapper;".equals(desc);
+            }
+            idx++;
         }
-        String key = guardedJar.getAbsolutePath();
-        NativeSession existing = NATIVE_SESSIONS.get(key);
-        if (existing != null) {
-            return existing;
+        return false;
+    }
+
+    private static Object[] wrapJniArgs(VM vm, String signature, Object... args) {
+        if (args == null) return new Object[0];
+        Object[] wrapped = new Object[args.length];
+        for (int i = 0; i < args.length; i++) {
+            Object a = args[i];
+            if (a instanceof String) {
+                wrapped[i] = new StringObject(vm, (String) a);
+            } else if (a instanceof int[]) {
+                wrapped[i] = new IntArray(vm, (int[]) a);
+            } else if (a instanceof byte[]) {
+                wrapped[i] = new ByteArray(vm, (byte[]) a);
+            } else if (a instanceof android.content.Context || (a == null && isContextDescriptorAt(signature, i))) {
+                DvmClass ctxCls = vm.resolveClass("android/content/Context");
+                DvmClass ctxWrapperCls = vm.resolveClass("android/content/ContextWrapper", ctxCls);
+                DvmClass appCls = vm.resolveClass("android/app/Application", ctxWrapperCls);
+                wrapped[i] = appCls.newObject(a);
+            } else {
+                wrapped[i] = a;
+            }
         }
-        File sandbox = new File(System.getProperty("java.io.tmpdir"), "solis_unidbg_nat_" + Math.abs(key.hashCode()));
-        UnidbgGuardUnpacker unpacker = new UnidbgGuardUnpacker(guardedJar, sandbox);
-        GuardSoCandidate soEntry = unpacker.findGuardSoEntry();
-        if (soEntry == null) {
-            throw new IOException("No native guard .so found in " + guardedJar.getName());
+        return wrapped;
+    }
+
+    private static GuardSoCandidate findSoInDir(File dir, String soPrefix) {
+        if (dir == null || !dir.isDirectory()) return null;
+        String prefixLower = soPrefix.toLowerCase();
+        GuardSoCandidate best32 = null;
+        java.util.ArrayDeque<File> stack = new java.util.ArrayDeque<>();
+        stack.push(dir);
+        while (!stack.isEmpty()) {
+            File cur = stack.pop();
+            File[] children = cur.listFiles();
+            if (children == null) continue;
+            for (File f : children) {
+                if (f.isDirectory()) {
+                    stack.push(f);
+                    continue;
+                }
+                String name = f.getName();
+                String lower = name.toLowerCase();
+                if (!lower.endsWith(".so") || !lower.contains(prefixLower)) continue;
+                try {
+                    byte[] data = Files.readAllBytes(f.toPath());
+                    if (data.length < 16) continue;
+                    boolean elf64 = (data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F' && data[4] == 2);
+                    boolean elf32 = (data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F' && data[4] == 1);
+                    boolean is64 = elf64 || (!elf32 && (lower.contains("v8") || lower.contains("arm64")));
+                    if (is64) {
+                        return new GuardSoCandidate(name, data, true);
+                    }
+                    if (best32 == null) {
+                        best32 = new GuardSoCandidate(name, data, false);
+                    }
+                } catch (IOException ignored) {
+                }
+            }
         }
+        return best32;
+    }
+
+    private GuardSoCandidate findAuxSoEntry(File assetsDir, String soPrefix) {
+        GuardSoCandidate fromAssets = findSoInDir(assetsDir, soPrefix);
+        if (fromAssets != null) {
+            return fromAssets;
+        }
+        String prefixLower = soPrefix.toLowerCase();
+        GuardSoCandidate best32 = null;
+        for (Map.Entry<String, byte[]> entry : jarEntries.entrySet()) {
+            String name = entry.getKey();
+            byte[] data = entry.getValue();
+            if (name == null || data == null || data.length < 16) continue;
+            String lower = name.toLowerCase();
+            if (!lower.endsWith(".so") || !lower.contains(prefixLower)) continue;
+            boolean elf64 = (data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F' && data[4] == 2);
+            boolean elf32 = (data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F' && data[4] == 1);
+            boolean is64 = elf64 || (!elf32 && (lower.contains("v8") || lower.contains("arm64")));
+            String baseName = name.contains("/") ? name.substring(name.lastIndexOf('/') + 1) : name;
+            if (is64) {
+                return new GuardSoCandidate(baseName, data, true);
+            }
+            if (best32 == null) {
+                best32 = new GuardSoCandidate(baseName, data, false);
+            }
+        }
+        return best32;
+    }
+
+    private static NativeSession buildNativeSession(UnidbgGuardUnpacker unpacker, GuardSoCandidate soEntry) {
         String soPath = soEntry.name;
         byte[] soBytes = soEntry.bytes;
         boolean is64 = soEntry.is64Bit;
@@ -95,13 +201,79 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
         unpacker.vm = vm;
         vm.setJni(unpacker);
         vm.setVerbose(Boolean.getBoolean("solis.unidbg.verbose"));
+        vm.setAssetResolver(path -> {
+            byte[] direct = unpacker.findEntry(path);
+            if (direct != null) return direct;
+            return unpacker.findEntry("assets/" + path);
+        });
         String fileName = soPath.contains("/") ? soPath.substring(soPath.lastIndexOf('/') + 1) : soPath;
         String baseName = fileName.replaceFirst("^lib", "").replaceFirst("\\.so$", "");
         String soName = baseName.replaceAll("(_v[78]|-v[78])$", "");
         if (soName.isEmpty()) soName = "guard";
         DalvikModule dm = vm.loadLibrary(soName, soBytes, false);
         dm.callJNI_OnLoad(emulator);
-        NativeSession session = new NativeSession(emulator, vm, unpacker);
+        return new NativeSession(emulator, vm, unpacker);
+    }
+
+    private static synchronized NativeSession getOrCreateAuxNativeSession(File guardedJar, File assetsDir, String soPrefix) throws Exception {
+        if (guardedJar == null || !guardedJar.isFile()) {
+            throw new IOException("Guarded jar not found for aux native session");
+        }
+        String assetsPath = assetsDir != null ? assetsDir.getAbsolutePath() : "";
+        String key = guardedJar.getAbsolutePath() + "|" + assetsPath + "|" + soPrefix;
+        NativeSession existing = AUX_NATIVE_SESSIONS.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        File sandbox = new File(System.getProperty("java.io.tmpdir"), "solis_unidbg_aux_" + Math.abs(key.hashCode()));
+        UnidbgGuardUnpacker unpacker = new UnidbgGuardUnpacker(guardedJar, sandbox);
+        GuardSoCandidate soEntry = unpacker.findAuxSoEntry(assetsDir, soPrefix);
+        if (soEntry == null) {
+            throw new IOException("No native .so matching '" + soPrefix + "' found in " + guardedJar.getName() + " or unpacked assets");
+        }
+        NativeSession session = buildNativeSession(unpacker, soEntry);
+        AUX_NATIVE_SESSIONS.put(key, session);
+        return session;
+    }
+
+    public static synchronized String callAuxStaticStringJni(File guardedJar, File assetsDir, String soPrefix, String className, String signature, Object... args) throws Exception {
+        NativeSession s = getOrCreateAuxNativeSession(guardedJar, assetsDir, soPrefix);
+        DvmClass cls = s.vm.resolveClass(className);
+        Object[] wrapped = wrapJniArgs(s.vm, signature, args);
+        DvmObject<?> res = cls.callStaticJniMethodObject(s.emulator, signature, wrapped);
+        return res == null || res.getValue() == null ? "" : String.valueOf(res.getValue());
+    }
+
+    public static synchronized boolean callAuxStaticBooleanJni(File guardedJar, File assetsDir, String soPrefix, String className, String signature, Object... args) throws Exception {
+        NativeSession s = getOrCreateAuxNativeSession(guardedJar, assetsDir, soPrefix);
+        DvmClass cls = s.vm.resolveClass(className);
+        Object[] wrapped = wrapJniArgs(s.vm, signature, args);
+        return cls.callStaticJniMethodBoolean(s.emulator, signature, wrapped);
+    }
+
+    public static synchronized void callAuxStaticVoidJni(File guardedJar, File assetsDir, String soPrefix, String className, String signature, Object... args) throws Exception {
+        NativeSession s = getOrCreateAuxNativeSession(guardedJar, assetsDir, soPrefix);
+        DvmClass cls = s.vm.resolveClass(className);
+        Object[] wrapped = wrapJniArgs(s.vm, signature, args);
+        cls.callStaticJniMethod(s.emulator, signature, wrapped);
+    }
+
+    private static synchronized NativeSession getOrCreateNativeSession(File guardedJar) throws Exception {
+        if (guardedJar == null || !guardedJar.isFile()) {
+            throw new IOException("Guarded jar not found for native session");
+        }
+        String key = guardedJar.getAbsolutePath();
+        NativeSession existing = NATIVE_SESSIONS.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        File sandbox = new File(System.getProperty("java.io.tmpdir"), "solis_unidbg_nat_" + Math.abs(key.hashCode()));
+        UnidbgGuardUnpacker unpacker = new UnidbgGuardUnpacker(guardedJar, sandbox);
+        GuardSoCandidate soEntry = unpacker.findGuardSoEntry();
+        if (soEntry == null) {
+            throw new IOException("No native guard .so found in " + guardedJar.getName());
+        }
+        NativeSession session = buildNativeSession(unpacker, soEntry);
         NATIVE_SESSIONS.put(key, session);
         return session;
     }
@@ -142,6 +314,7 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
     private final File sandboxCache;
     private final File sandboxFiles;
     private final Map<String, byte[]> jarEntries = new HashMap<>();
+    private final Map<String, byte[]> unpackedSoEntries = new LinkedHashMap<>();
 
     private byte[] capturedDexBytes;
     private File capturedDexFile;
@@ -193,8 +366,16 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
         return false;
     }
 
+    public static File getAssetsDirForDex(File outDexFile) {
+        if (outDexFile == null) {
+            return null;
+        }
+        return new File(outDexFile.getParentFile(), outDexFile.getName() + ".assets");
+    }
+
     public static File unpackToDex(File guardedJar, File outDexFile) throws Exception {
-        if (outDexFile.exists() && outDexFile.length() > 1024) {
+        File assetsDir = getAssetsDirForDex(outDexFile);
+        if (outDexFile.exists() && outDexFile.length() > 1024 && assetsDir != null && assetsDir.isDirectory()) {
             return outDexFile;
         }
         File sandbox = new File(outDexFile.getParentFile(), "unidbg_" + System.nanoTime());
@@ -217,6 +398,18 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
             if (!tmp.renameTo(outDexFile)) {
                 Files.copy(tmp.toPath(), outDexFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 tmp.delete();
+            }
+            if (assetsDir != null) {
+                assetsDir.mkdirs();
+                for (Map.Entry<String, byte[]> entry : unpacker.unpackedSoEntries.entrySet()) {
+                    String rel = entry.getKey().replace('\\', '/').replaceFirst("^/+", "");
+                    if (rel.isEmpty() || rel.contains("..")) continue;
+                    File dest = new File(assetsDir, rel);
+                    if (dest.getParentFile() != null) {
+                        dest.getParentFile().mkdirs();
+                    }
+                    Files.write(dest.toPath(), entry.getValue());
+                }
             }
             return outDexFile;
         } finally {
@@ -315,7 +508,7 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
                 return capturedDexBytes;
             }
             if (capturedDexFile != null && capturedDexFile.isFile()) {
-                byte[] fileData = readDexOrZipBytes(capturedDexFile);
+                byte[] fileData = captureDexAndAssetsFromFile(capturedDexFile);
                 if (fileData != null) {
                     return fileData;
                 }
@@ -361,14 +554,14 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
                 byte[] sub = scanDirForDex(f);
                 if (sub != null) return sub;
             } else if (f.isFile() && f.length() > 1024) {
-                byte[] data = readDexOrZipBytes(f);
+                byte[] data = captureDexAndAssetsFromFile(f);
                 if (data != null) return data;
             }
         }
         return null;
     }
 
-    private static byte[] readDexOrZipBytes(File f) {
+    private byte[] captureDexAndAssetsFromFile(File f) {
         try {
             byte[] raw = Files.readAllBytes(f.toPath());
             if (isDexMagic(raw)) {
@@ -376,13 +569,28 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
             }
             if (raw.length > 4 && raw[0] == 'P' && raw[1] == 'K') {
                 try (ZipFile z = new ZipFile(f)) {
-                    ZipEntry e = z.getEntry("classes.dex");
-                    if (e != null) {
-                        try (InputStream is = z.getInputStream(e)) {
-                            byte[] inner = is.readAllBytes();
-                            if (isDexMagic(inner)) return inner;
+                    byte[] dexBytes = null;
+                    Enumeration<? extends ZipEntry> en = z.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry e = en.nextElement();
+                        if (e.isDirectory()) continue;
+                        String name = e.getName();
+                        String lower = name.toLowerCase();
+                        if ("classes.dex".equals(name)) {
+                            try (InputStream is = z.getInputStream(e)) {
+                                byte[] inner = is.readAllBytes();
+                                if (isDexMagic(inner)) dexBytes = inner;
+                            }
+                        } else if (lower.endsWith(".so")) {
+                            try (InputStream is = z.getInputStream(e)) {
+                                byte[] soData = is.readAllBytes();
+                                if (soData.length >= 16) {
+                                    unpackedSoEntries.put(name, soData);
+                                }
+                            }
                         }
                     }
+                    return dexBytes;
                 }
             }
         } catch (IOException ignored) {
@@ -435,6 +643,12 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
         if ("com/github/catvod/spider/Init->generateRandomString(I)Ljava/lang/String;".equals(signature)) {
             return new StringObject(vm, "solis12345");
         }
+        if ("com/orhanobut/hawk/Hawk->get(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;".equals(signature)) {
+            return varArg.getObjectArg(1);
+        }
+        if ("com/orhanobut/hawk/Hawk->get(Ljava/lang/String;)Ljava/lang/Object;".equals(signature)) {
+            return null;
+        }
         return super.callStaticObjectMethod(vm, dvmClass, signature, varArg);
     }
 
@@ -448,6 +662,12 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
         }
         if ("com/github/catvod/spider/Init->generateRandomString(I)Ljava/lang/String;".equals(signature)) {
             return new StringObject(vm, "solis12345");
+        }
+        if ("com/orhanobut/hawk/Hawk->get(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;".equals(signature)) {
+            return vaList.getObjectArg(1);
+        }
+        if ("com/orhanobut/hawk/Hawk->get(Ljava/lang/String;)Ljava/lang/Object;".equals(signature)) {
+            return null;
         }
         return super.callStaticObjectMethodV(vm, dvmClass, signature, vaList);
     }
@@ -486,6 +706,9 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
             case "java/io/File->getAbsolutePath()Ljava/lang/String;":
             case "java/io/File->getPath()Ljava/lang/String;":
                 return new StringObject(vm, String.valueOf(dvmObject.getValue()));
+            case "java/lang/String->toString()Ljava/lang/String;":
+            case "java/lang/Object->toString()Ljava/lang/String;":
+                return new StringObject(vm, dvmObject == null || dvmObject.getValue() == null ? "" : String.valueOf(dvmObject.getValue()));
             case "java/lang/ClassLoader->getResourceAsStream(Ljava/lang/String;)Ljava/io/InputStream;":
             case "android/content/res/AssetManager->open(Ljava/lang/String;)Ljava/io/InputStream;": {
                 String resName = String.valueOf(varArg.getObjectArg(0).getValue());
@@ -763,13 +986,13 @@ public class UnidbgGuardUnpacker extends AbstractJni implements IOResolver<Andro
             File mapped = mapVirtualPath(dexPath);
             if (mapped != null) {
                 this.capturedDexFile = mapped;
-                byte[] b = readDexOrZipBytes(mapped);
+                byte[] b = captureDexAndAssetsFromFile(mapped);
                 if (b != null) this.capturedDexBytes = b;
             } else {
                 File f = new File(dexPath);
                 if (f.isFile()) {
                     this.capturedDexFile = f;
-                    byte[] b = readDexOrZipBytes(f);
+                    byte[] b = captureDexAndAssetsFromFile(f);
                     if (b != null) this.capturedDexBytes = b;
                 }
             }

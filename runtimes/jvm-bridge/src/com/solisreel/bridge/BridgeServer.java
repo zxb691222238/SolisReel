@@ -37,6 +37,7 @@ public class BridgeServer {
     private static final int TVBOX_PROXY_PORT = 9978;
     private static final Map<String, Spider> SPIDER_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, URLClassLoader> LOADER_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, File> JAR_ASSETS_DIR_MAP = new ConcurrentHashMap<>();
     private static volatile URLClassLoader lastActiveLoader = null;
     private static File cacheDir = new File(System.getProperty("java.io.tmpdir"), "solisreel-jvm-cache");
 
@@ -717,6 +718,7 @@ public class BridgeServer {
                 initSpiderGlobals(loader, appCtx, rawJarFile);
             } else {
                 com.github.catvod.spider.DexNative.bindJar(rawJarFile);
+                com.wexfnw.libso.LoadNiMa.bind(rawJarFile, JAR_ASSETS_DIR_MAP.get(rawJarFile.getAbsolutePath()));
             }
             String simpleName = api.startsWith("csp_") ? api.substring(4) : api;
             Class<?> clazz = resolveSpiderClass(loader, simpleName);
@@ -730,6 +732,7 @@ public class BridgeServer {
 
     private static void initSpiderGlobals(URLClassLoader loader, Context ctx, File sourceJar) {
         com.github.catvod.spider.DexNative.bindJar(sourceJar);
+        com.wexfnw.libso.LoadNiMa.bind(sourceJar, JAR_ASSETS_DIR_MAP.get(sourceJar.getAbsolutePath()));
         for (String initClsName : new String[]{"com.github.catvod.spider.InitOrigin", "com.github.catvod.spider.Init"}) {
             try {
                 Class<?> initCls = Class.forName(initClsName, true, loader);
@@ -799,9 +802,14 @@ public class BridgeServer {
         boolean guarded = hasGuardEntries(jarFile);
         boolean preferDex2Jar = hasFtyGuardEntries(jarFile);
         String hash = sha256Hex(jarFile.getAbsolutePath() + ":" + jarFile.length() + ":" + jarFile.lastModified());
-        String suffix = preferDex2Jar ? "_fty_d2j_v5.jar" : (guarded ? "_unpacked_v4.jar" : "_v4.jar");
+        String suffix = preferDex2Jar ? "_fty_d2j_v5.jar" : (guarded ? "_unpacked_v5.jar" : "_v4.jar");
         File cachedJar = new File(cacheDir, hash + suffix);
-        if (cachedJar.exists() && cachedJar.length() > 0) {
+        File unpackedDex = new File(cacheDir, hash + "_unpacked_v5.dex");
+        File assetsDir = new File(cacheDir, hash + "_unpacked_v5.dex.assets");
+        if (guarded) {
+            JAR_ASSETS_DIR_MAP.put(jarFile.getAbsolutePath(), assetsDir);
+        }
+        if (cachedJar.exists() && cachedJar.length() > 0 && (!guarded || assetsDir.isDirectory())) {
             return cachedJar;
         }
 
@@ -810,8 +818,7 @@ public class BridgeServer {
             if (!isUnidbgAvailable()) {
                 throw new IOException("未安装加固壳支持组件（Unidbg 0.9.9 · Dynarmic），请前往「设置 -> 蜘蛛组件」一键安装「加固壳支持」。");
             }
-            File unpackedDex = new File(cacheDir, hash + "_unpacked.dex");
-            if (!unpackedDex.exists() || unpackedDex.length() == 0) {
+            if (!unpackedDex.exists() || unpackedDex.length() == 0 || !assetsDir.isDirectory()) {
                 Class<?> unpackerCls = Class.forName("com.solisreel.bridge.UnidbgGuardUnpacker", true, BridgeServer.class.getClassLoader());
                 Method unpackMethod = unpackerCls.getMethod("unpackToDex", File.class, File.class);
                 dexSourceFile = (File) unpackMethod.invoke(null, jarFile, unpackedDex);

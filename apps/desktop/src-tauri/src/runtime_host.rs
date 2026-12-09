@@ -143,15 +143,19 @@ impl RuntimeHost {
                 if unidbg_dir.is_dir() {
                     cp_entries.push(unidbg_dir.join("*").to_string_lossy().to_string());
                 }
-                        if cp_entries.len() > 1 {
+                if cp_entries.len() > 1 {
                     let cp_sep = if cfg!(windows) { ";" } else { ":" };
                     let classpath = cp_entries.join(cp_sep);
-                    cmd.arg("-Xverify:none")
+                    cmd.arg("-Dfile.encoding=UTF-8")
+                        .arg("-Dsun.jnu.encoding=UTF-8")
+                        .arg("-Xverify:none")
                         .arg("-cp")
                         .arg(classpath)
                         .arg("com.solisreel.bridge.BridgeServer");
                 } else {
-                    cmd.arg("-Xverify:none")
+                    cmd.arg("-Dfile.encoding=UTF-8")
+                        .arg("-Dsun.jnu.encoding=UTF-8")
+                        .arg("-Xverify:none")
                         .arg("-jar")
                         .arg(&jar_path);
                 }
