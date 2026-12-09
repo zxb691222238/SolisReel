@@ -148,6 +148,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -587,16 +598,127 @@ fun SolisMainApp(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                TopAppBar(
-                    title = { Text("SolisReel 曜影") },
-                    actions = {
-                        if (selectedTab == 0) {
-                            TextButton(onClick = { showQuickSubDialog = true }) {
-                                Text("+ 添加订阅")
+                val infiniteTransition = rememberInfiniteTransition(label = "auroraTopBar")
+                val shimmerPhase by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 9000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "auroraPhase"
+                )
+                val colorScheme = MaterialTheme.colorScheme
+                val isDark = colorScheme.surface.luminance() < 0.5f
+                val primaryAlpha = if (isDark) 0.28f else 0.18f
+                val tertiaryAlpha = if (isDark) 0.24f else 0.14f
+                val secondaryAlpha = if (isDark) 0.22f else 0.15f
+                Box(
+                    modifier = Modifier.drawBehind {
+                        val shiftX = size.width * 0.45f * shimmerPhase
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    colorScheme.primary.copy(alpha = primaryAlpha),
+                                    colorScheme.tertiary.copy(alpha = tertiaryAlpha),
+                                    colorScheme.secondary.copy(alpha = secondaryAlpha),
+                                    colorScheme.primary.copy(alpha = primaryAlpha * 0.85f)
+                                ),
+                                start = Offset(-shiftX, 0f),
+                                end = Offset(size.width + (size.width * 0.45f - shiftX), size.height)
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    colorScheme.surface.copy(alpha = if (isDark) 0.12f else 0.22f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.35f),
+                                    colorScheme.tertiary.copy(alpha = if (isDark) 0.55f else 0.35f),
+                                    Color.Transparent
+                                ),
+                                startX = shiftX * 0.5f,
+                                endX = size.width + shiftX * 0.5f
+                            ),
+                            start = Offset(0f, size.height - 0.5.dp.toPx()),
+                            end = Offset(size.width, size.height - 0.5.dp.toPx()),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                ) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent
+                        ),
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    colorScheme.primary,
+                                                    colorScheme.tertiary
+                                                )
+                                            )
+                                        )
+                                        .border(
+                                            width = 0.75.dp,
+                                            color = Color.White.copy(alpha = 0.35f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "SolisReel 曜影",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        },
+                        actions = {
+                            if (selectedTab == 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f))
+                                        .border(
+                                            width = 1.dp,
+                                            color = colorScheme.primary.copy(alpha = if (isDark) 0.45f else 0.32f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable { showQuickSubDialog = true }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "+ 添加订阅",
+                                        color = colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             },
             bottomBar = {
                 Box(
