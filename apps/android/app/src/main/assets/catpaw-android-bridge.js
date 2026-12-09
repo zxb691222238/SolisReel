@@ -25,6 +25,10 @@ function parseArgs(argv) {
 
 const { port: BRIDGE_PORT, dataDir: DATA_DIR } = parseArgs(process.argv);
 fs.mkdirSync(DATA_DIR, { recursive: true });
+process.on('uncaughtException', (e) => {
+  if (e && e.code === 'ERR_HTTP_HEADERS_SENT') return;
+  console.error('[catpaw-android-bridge] uncaughtException:', e);
+});
 
 function stripMd5Suffix(rawUrl) {
   const s = String(rawUrl || '').trim();
@@ -229,7 +233,7 @@ async function ensureCatpawServer(rawUrl) {
     }
     let startError = null;
     try {
-      const maybePromise = mod.start({});
+      const maybePromise = mod.start({ sites: { list: [] }, danmu: { autoPush: false, urls: [] } });
       if (maybePromise && typeof maybePromise.catch === 'function') {
         maybePromise.catch((e) => {
           startError = e;

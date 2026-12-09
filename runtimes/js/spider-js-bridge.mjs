@@ -512,8 +512,9 @@ async function ensureCatpawServer(bundleUrl) {
     'globalThis.catServerFactory = (handler) => http.createServer(handler);',
     'globalThis.catDartServerPort = () => 0;',
     'globalThis.messageToDart = async () => null;',
+    "process.on('uncaughtException', (e) => { if (e && e.code === 'ERR_HTTP_HEADERS_SENT') return; console.error(e); });",
     `const mod = require(${JSON.stringify(jsPath)});`,
-    'Promise.resolve(mod.start({})).catch((e) => { console.error(e); process.exit(1); });',
+    'Promise.resolve(mod.start({ sites: { list: [] }, danmu: { autoPush: false, urls: [] } })).catch((e) => { console.error(e); process.exit(1); });',
   ].join('\n');
   await fs.writeFile(runnerPath, runnerCode, 'utf8');
 
