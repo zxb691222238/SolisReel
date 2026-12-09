@@ -2767,7 +2767,7 @@ showDriveWebDialog = false
                                 isDesktopMode = !isDesktopMode
                                 webViewRef?.let { wv ->
                                     wv.settings.userAgentString = if (isDesktopMode) desktopUa else defaultMobileUa
-                                    wv.reload()
+                                    wv.setInitialScale(if (isDesktopMode) 35 else 0); wv.reload()
                                 }
                             }
                         ) {
@@ -2787,7 +2787,7 @@ showDriveWebDialog = false
                                 settings.builtInZoomControls = true
                                 settings.displayZoomControls = false
                                 settings.databaseEnabled = true
-                                settings.javaScriptCanOpenWindowsAutomatically = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true; settings.setSupportMultipleWindows(false); setInitialScale(if (isDesktopMode) 35 else 0)
                                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 CookieManager.getInstance().setAcceptCookie(true)
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true) 
@@ -2796,7 +2796,7 @@ showDriveWebDialog = false
                                 webViewClient = object : WebViewClient() { 
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean = !request?.url?.scheme.isNullOrBlank() && !request?.url?.scheme.equals("http", ignoreCase = true) && !request?.url?.scheme.equals("https", ignoreCase = true)
                                     @Deprecated("Deprecated in Java") override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = !url.isNullOrBlank() && !url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)
-                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                    private fun injectDesktopViewport(view: WebView?) { if (isDesktopMode) { view?.evaluateJavascript("(function(){try{Object.defineProperty(navigator,'maxTouchPoints',{get:function(){return 0;},configurable:true});}catch(e){}var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null) } }; override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { super.onPageStarted(view, url, favicon); injectDesktopViewport(view) }; override fun onPageFinished(view: WebView?, url: String?) { injectDesktopViewport(view);
                                         if (!url.isNullOrBlank()) {
                                             currentUrl = url
                                             urlInput = url
@@ -2807,7 +2807,7 @@ showDriveWebDialog = false
                                 webViewRef = this
                             }
                         },
-                        modifier = Modifier
+                        update = { wv -> wv.settings.setSupportMultipleWindows(false); wv.setInitialScale(if (isDesktopMode) 35 else 0) }, modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                     )
@@ -3167,7 +3167,7 @@ fun Media3PlayerOverlay(
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
             val effectiveUa = headerMap.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: defaultUa
         headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }
-        resolvedUrl = finalUrl
+        if (finalUrl.contains("mpvideo", ignoreCase = true) && finalUrl.contains("qpic", ignoreCase = true) && headerMap.keys.none { it.equals("Referer", ignoreCase = true) }) { headerMap["Referer"] = "https://mp.weixin.qq.com/" }; resolvedUrl = finalUrl
         resolvedHeaders = headerMap.toMap()
         val trimmedUrl = finalUrl.trim()
         val hasValidScheme = trimmedUrl.startsWith("http://", ignoreCase = true) ||
@@ -3186,7 +3186,7 @@ fun Media3PlayerOverlay(
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
                 val lowerFinalUrl = finalUrl.lowercase(); val mediaItemBuilder = MediaItem.Builder().setUri(finalUrl); if (lowerFinalUrl.contains("type=mpd") || lowerFinalUrl.contains(".mpd")) { mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD) } else if (lowerFinalUrl.contains(".m3u8")) { mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }; val mediaItem = mediaItemBuilder.build()
-            val mediaSource = (if (lowerFinalUrl.contains(".iso") || lowerFinalUrl.contains("byteimg.com") || lowerFinalUrl.contains(".image?") || lowerFinalUrl.contains(".jpg~tplv")) ProgressiveMediaSource.Factory(dsFactory, extractorsFactory) else DefaultMediaSourceFactory(dsFactory, extractorsFactory))
+            val mediaSource = (if (lowerFinalUrl.contains(".iso") || lowerFinalUrl.contains("byteimg.com") || lowerFinalUrl.contains(".image?") || lowerFinalUrl.contains(".jpg~tplv") || lowerFinalUrl.contains("mime_type=video_mp4") || lowerFinalUrl.contains("mime_type=video/mp4") || lowerFinalUrl.contains("video/tos/")) ProgressiveMediaSource.Factory(dsFactory, extractorsFactory) else DefaultMediaSourceFactory(dsFactory, extractorsFactory))
                 .createMediaSource(mediaItem)
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
