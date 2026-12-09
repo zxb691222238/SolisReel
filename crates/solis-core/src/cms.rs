@@ -755,6 +755,133 @@ pub fn parse_subscription_bundle_with_base(
     Ok(bundle)
 }
 
+pub fn is_catpaw_bundle_text(text: &str) -> bool {
+    text.contains("globalThis.websiteBundle")
+        || text.contains("registerCatpawLogRoutes")
+        || (text.contains("catServerFactory") && text.contains("video:{sites:[]}"))
+}
+
+pub fn parse_catpaw_config_json(
+    config: &Value,
+    bundle_url: &str,
+    custom_name: Option<&str>,
+) -> ParsedBundle {
+    let mut bundle = ParsedBundle::default();
+    let sites = config
+        .get("video")
+        .and_then(|v| v.get("sites"))
+        .or_else(|| config.get("sites"))
+        .and_then(Value::as_array);
+    let Some(arr) = sites else {
+        return bundle;
+    };
+
+    let base_group = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            reqwest::Url::parse(bundle_url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_else(|| "猫爪源".to_string())
+        });
+    let group_name = if base_group.starts_with("猫爪·") || base_group.starts_with("JS·") {
+        base_group
+    } else {
+        format!("猫爪·{base_group}")
+    };
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(bundle_url, &mut hasher);
+    let prefix = format!("catpaw_{:x}", std::hash::Hasher::finish(&hasher));
+
+    for site in arr {
+        let key = site
+            .get("key")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let name = site
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let api = site
+            .get("api")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if key.is_empty() || name.is_empty() || api.is_empty() {
+            continue;
+        }
+        if key.eq_ignore_ascii_case("nodejs_baseset") || key.eq_ignore_ascii_case("baseset") {
+            continue;
+        }
+        let ext = ext_to_option(site.get("ext"));
+        let searchable = site
+            .get("searchable")
+            .and_then(Value::as_i64)
+            .map(|v| v != 0)
+            .unwrap_or(true);
+        let quick_search = site
+            .get("quickSearch")
+            .and_then(Value::as_i64)
+            .map(|v| v != 0)
+            .unwrap_or(searchable);
+        bundle.sources.push(SourceSite {
+            id: format!("{prefix}_{key}"),
+            name: name.to_string(),
+            api: api.to_string(),
+            enabled: true,
+            avg_latency_ms: 600,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type: "spider_catpaw".to_string(),
+            ext,
+            jar_url: None,
+            jar_md5: None,
+            searchable,
+            quick_search,
+            base_url: Some(bundle_url.to_string()),
+            group_name: Some(group_name.clone()),
+        });
+    }
+    bundle.spider_js_count = bundle.sources.len();
+    bundle
+}
+
+pub async fn import_catpaw_subscription(
+    catpaw_bridge_base: &str,
+    bundle_url: &str,
+    custom_name: Option<&str>,
+) -> Result<ParsedBundle> {
+    let local_client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(90))
+        .build()?;
+    let endpoint = format!("{}/catpaw/import", catpaw_bridge_base.trim_end_matches('/'));
+    let resp = local_client
+        .post(&endpoint)
+        .json(&serde_json::json!({ "url": bundle_url }))
+        .send()
+        .await
+        .map_err(|e| anyhow!("CatPawOpen 本地托管服务请求失败: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(anyhow!("CatPawOpen 导入失败 ({status}): {text}"));
+    }
+    let val: Value = serde_json::from_str(&text)
+        .map_err(|e| anyhow!("CatPawOpen 返回配置解析失败: {e}"))?;
+    let config = val.get("config").unwrap_or(&val);
+    let bundle = parse_catpaw_config_json(config, bundle_url, custom_name);
+    if bundle.sources.is_empty() {
+        return Err(anyhow!("CatPawOpen 配置中未发现可用视频站点"));
+    }
+    Ok(bundle)
+}
+
 /// 兼容旧调用：仅返回可点播站点列表
 pub fn parse_subscription_json(raw: &str) -> Result<Vec<SourceSite>> {
     Ok(parse_subscription_bundle(raw)?.sources)
@@ -774,10 +901,15 @@ client.get(parsed.as_str()).basic_auth(user, pass)
 } else {
     client.get(url)
 };
-let resp = req
-    
+    let url_no_query = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    let timeout_secs = if url_no_query.ends_with(".js") || url_no_query.ends_with(".js.md5") {
+        60
+    } else {
+        20
+    };
+    let resp = req
         .header("User-Agent", TVBOX_USER_AGENT)
-        .timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(timeout_secs))
         .send()
         .await
         .map_err(|e| anyhow!("请求在线订阅失败: {}", e))?;
@@ -2388,5 +2520,31 @@ mod tests {
         assert_eq!(ordered[0].id, "fast");
         assert_eq!(ordered[1].id, "slow");
         assert_eq!(ordered[2].id, "fail");
+    }
+
+    #[test]
+    fn test_parse_catpaw_config_json() {
+        let cfg = serde_json::json!({
+            "video": {
+                "sites": [
+                    {"key": "nodejs_baseset", "name": "「设」配置", "type": 3, "api": "/spider/baseset/3"},
+                    {"key": "nodejs_douban", "name": "「荐」豆瓣", "type": 3, "api": "/spider/douban/3"},
+                    {"key": "nodejs_duoduo", "name": "「盘」多多", "type": 3, "api": "/spider/duoduo/3"}
+                ]
+            }
+        });
+        let bundle = parse_catpaw_config_json(
+            &cfg,
+            "https://user:pass@catpaw.douer.me/index.js.md5",
+            Some("豆儿"),
+        );
+        assert_eq!(bundle.sources.len(), 2);
+        assert_eq!(bundle.sources[0].source_type, "spider_catpaw");
+        assert_eq!(bundle.sources[0].api, "/spider/douban/3");
+        assert_eq!(bundle.sources[0].group_name.as_deref(), Some("猫爪·豆儿"));
+        assert_eq!(
+            bundle.sources[0].base_url.as_deref(),
+            Some("https://user:pass@catpaw.douer.me/index.js.md5")
+        );
     }
 }

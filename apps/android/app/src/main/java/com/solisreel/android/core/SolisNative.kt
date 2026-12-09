@@ -13,6 +13,8 @@ object SolisNative {
 
     external fun nativeCall(method: String, payloadJson: String): String
 
+    external fun nativeStartNodeBridge(scriptPath: String, port: Int, dataDir: String): Boolean
+
     suspend fun initCore(storePath: String) = withContext(Dispatchers.IO) {
         val raw = nativeInit(storePath)
         val json = JSONObject(raw)

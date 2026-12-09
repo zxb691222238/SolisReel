@@ -981,9 +981,49 @@ async fn import_subscription(
     } else {
         trimmed_input.to_string()
     };
-    let bundle = cms::import_subscription_bundle(&state.core.client, &normalized_input, custom_name.as_deref())
-        .await
-        .map_err(|e| e.to_string())?;
+    let clean_path = normalized_input
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(&normalized_input)
+        .to_ascii_lowercase();
+    let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+    let is_js_url = clean_path.ends_with(".js");
+
+    let bundle = if is_catpaw_md5 {
+        let bridge_url = state
+            .runtime_host
+            .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client)
+            .await
+            .map_err(|e| format!("猫爪源需要 JS 运行环境：{e}"))?;
+        match cms::import_catpaw_subscription(&bridge_url, &normalized_input, custom_name.as_deref()).await {
+            Ok(b) => b,
+            Err(catpaw_err) => {
+                match cms::import_subscription_bundle(&state.core.client, &normalized_input, custom_name.as_deref()).await {
+                    Ok(b) => b,
+                    Err(_) => return Err(catpaw_err.to_string()),
+                }
+            }
+        }
+    } else {
+        match cms::import_subscription_bundle(&state.core.client, &normalized_input, custom_name.as_deref()).await {
+            Ok(b) => b,
+            Err(orig_err) if is_js_url => {
+                if let Ok(bridge_url) = state
+                    .runtime_host
+                    .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client)
+                    .await
+                {
+                    match cms::import_catpaw_subscription(&bridge_url, &normalized_input, custom_name.as_deref()).await {
+                        Ok(b) => b,
+                        Err(_) => return Err(orig_err.to_string()),
+                    }
+                } else {
+                    return Err(orig_err.to_string());
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
 
     let sources_added = bundle.sources.len();
     let lives_added = bundle.lives.len();

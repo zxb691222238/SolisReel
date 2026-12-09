@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{anyhow, Result};
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::sys::{jboolean, jint, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use serde_json::{json, Value};
 use solis_core::models::{
@@ -15,6 +16,7 @@ use tokio::runtime::Runtime;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CORE: OnceLock<Arc<SolisCore>> = OnceLock::new();
+static NODE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn runtime() -> Result<&'static Runtime> {
     if let Some(rt) = RUNTIME.get() {
@@ -163,6 +165,98 @@ pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeCall(
     to_jstring(&mut env, json_out)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_solisreel_android_core_SolisNative_nativeStartNodeBridge(
+    mut env: JNIEnv,
+    _class: JClass,
+    script_path: JString,
+    port: jint,
+    data_dir: JString,
+) -> jboolean {
+    let script = match read_jstring(&mut env, &script_path) {
+        Ok(s) => s,
+        Err(_) => return JNI_FALSE,
+    };
+    let dir = match read_jstring(&mut env, &data_dir) {
+        Ok(s) => s,
+        Err(_) => return JNI_FALSE,
+    };
+    start_node_bridge_impl(script, port, dir)
+}
+
+#[cfg(target_os = "android")]
+fn start_node_bridge_impl(script_path: String, port: jint, data_dir: String) -> jboolean {
+    use std::ffi::CString;
+    if NODE_BRIDGE_STARTED.swap(true, Ordering::SeqCst) {
+        return JNI_TRUE;
+    }
+
+    let lib_name = CString::new("libnode.so").unwrap();
+    let sym_name = CString::new("_ZN4node5StartEiPPc").unwrap();
+    let start_fn_addr = unsafe {
+        let handle = libc::dlopen(lib_name.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL);
+        if handle.is_null() {
+            NODE_BRIDGE_STARTED.store(false, Ordering::SeqCst);
+            return JNI_FALSE;
+        }
+        let sym = libc::dlsym(handle, sym_name.as_ptr());
+        if sym.is_null() {
+            NODE_BRIDGE_STARTED.store(false, Ordering::SeqCst);
+            return JNI_FALSE;
+        }
+        sym as usize
+    };
+
+    let args = vec![
+        "node".to_string(),
+        script_path,
+        "--port".to_string(),
+        port.to_string(),
+        "--data-dir".to_string(),
+        data_dir,
+    ];
+
+    let spawn_res = std::thread::Builder::new()
+        .name("solis-node-catpaw".to_string())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || {
+            type NodeStartFn = unsafe extern "C" fn(libc::c_int, *mut *mut libc::c_char) -> libc::c_int;
+            // libuv's uv_setup_args requires argv strings to live in a single contiguous buffer
+            let mut contiguous: Vec<u8> = Vec::new();
+            let mut offsets: Vec<usize> = Vec::with_capacity(args.len());
+            for arg in &args {
+                offsets.push(contiguous.len());
+                contiguous.extend_from_slice(arg.as_bytes());
+                contiguous.push(0);
+            }
+            let base_ptr = contiguous.as_mut_ptr() as *mut libc::c_char;
+            let mut argv: Vec<*mut libc::c_char> = offsets
+                .into_iter()
+                .map(|off| unsafe { base_ptr.add(off) })
+                .collect();
+            argv.push(std::ptr::null_mut());
+            let argc = (argv.len() - 1) as libc::c_int;
+            unsafe {
+                let func: NodeStartFn = std::mem::transmute(start_fn_addr);
+                let _ = func(argc, argv.as_mut_ptr());
+            }
+            NODE_BRIDGE_STARTED.store(false, Ordering::SeqCst);
+        });
+
+    match spawn_res {
+        Ok(_) => JNI_TRUE,
+        Err(_) => {
+            NODE_BRIDGE_STARTED.store(false, Ordering::SeqCst);
+            JNI_FALSE
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn start_node_bridge_impl(_script_path: String, _port: jint, _data_dir: String) -> jboolean {
+    JNI_FALSE
+}
+
 async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result<Value> {
     match method {
         "import_subscription" => {
@@ -170,7 +264,54 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let custom_name = opt_str(&payload, "custom_name").or_else(|| opt_str(&payload, "name")).map(str::to_string);
             let trimmed = input.trim();
             let normalized_input = if let Some(rest) = trimmed.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).and_then(|_| trimmed.get(8..)) { format!("https://{rest}") } else if let Some(rest) = trimmed.get(..7).filter(|p| p.eq_ignore_ascii_case("http://")).and_then(|_| trimmed.get(7..)) { format!("http://{rest}") } else { trimmed.to_string() };
-            let bundle = match cms::import_subscription_bundle(&core.client, &normalized_input, custom_name.as_deref()).await { Ok(b) => b, Err(e) => { core.logs.push("error", "android.jni", format!("import_subscription failed: input={} err={:#}", normalized_input, e)); return Err(e); } };
+            let clean_path = normalized_input
+                .split(['?', '#'])
+                .next()
+                .unwrap_or(&normalized_input)
+                .to_ascii_lowercase();
+            let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+            let is_js_url = clean_path.ends_with(".js");
+
+            let bundle = if is_catpaw_md5 {
+                if let Some(catpaw_url) = core.spider.get_bridge("catpaw") {
+                    match cms::import_catpaw_subscription(&catpaw_url, &normalized_input, custom_name.as_deref()).await {
+                        Ok(b) => b,
+                        Err(catpaw_err) => {
+                            match cms::import_subscription_bundle(&core.client, &normalized_input, custom_name.as_deref()).await {
+                                Ok(b) => b,
+                                Err(_) => {
+                                    core.logs.push("error", "android.jni", format!("import_catpaw_subscription failed: input={} err={:#}", normalized_input, catpaw_err));
+                                    return Err(catpaw_err);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    return Err(anyhow!("猫爪源运行环境（Node.js）尚未就绪，请稍候 3 秒后重试"));
+                }
+            } else {
+                match cms::import_subscription_bundle(&core.client, &normalized_input, custom_name.as_deref()).await {
+                    Ok(b) => b,
+                    Err(e) if is_js_url => {
+                        if let Some(catpaw_url) = core.spider.get_bridge("catpaw") {
+                            match cms::import_catpaw_subscription(&catpaw_url, &normalized_input, custom_name.as_deref()).await {
+                                Ok(b) => b,
+                                Err(_) => {
+                                    core.logs.push("error", "android.jni", format!("import_subscription failed: input={} err={:#}", normalized_input, e));
+                                    return Err(e);
+                                }
+                            }
+                        } else {
+                            core.logs.push("error", "android.jni", format!("import_subscription failed: input={} err={:#}", normalized_input, e));
+                            return Err(e);
+                        }
+                    }
+                    Err(e) => {
+                        core.logs.push("error", "android.jni", format!("import_subscription failed: input={} err={:#}", normalized_input, e));
+                        return Err(e);
+                    }
+                }
+            };
             let spider_jar_count = bundle.spider_jar_count;
             let spider_js_count = bundle.spider_js_count;
             let spider_py_count = bundle.spider_py_count;

@@ -1,0 +1,400 @@
+'use strict';
+
+const http = require('node:http');
+const https = require('node:https');
+const net = require('node:net');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+function parseArgs(argv) {
+  let port = 19803;
+  let dataDir = path.join(process.cwd(), 'catpaw-data');
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === '--port' && argv[i + 1]) {
+      const p = Number(argv[i + 1]);
+      if (Number.isFinite(p) && p > 0) port = p;
+      i++;
+    } else if (argv[i] === '--data-dir' && argv[i + 1]) {
+      dataDir = argv[i + 1];
+      i++;
+    }
+  }
+  return { port, dataDir };
+}
+
+const { port: BRIDGE_PORT, dataDir: DATA_DIR } = parseArgs(process.argv);
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+function stripMd5Suffix(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  const qIdx = s.indexOf('?');
+  const hIdx = s.indexOf('#');
+  const cut = Math.min(qIdx === -1 ? s.length : qIdx, hIdx === -1 ? s.length : hIdx);
+  const head = s.slice(0, cut);
+  const tail = s.slice(cut);
+  if (head.toLowerCase().endsWith('.js.md5')) {
+    return head.slice(0, -4) + tail;
+  }
+  return s;
+}
+
+function fetchWithBasicAuth(rawUrl, timeoutMs = 45000, redirects = 5) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch (e) {
+      return reject(new Error(`Invalid URL: ${rawUrl}`));
+    }
+    const headers = {
+      'User-Agent': 'okhttp/4.12.0',
+      'Accept': '*/*',
+    };
+    if (parsed.username || parsed.password) {
+      const creds = `${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`;
+      headers['Authorization'] = `Basic ${Buffer.from(creds).toString('base64')}`;
+    }
+    const lib = parsed.protocol === 'https:' ? https : http;
+    const req = lib.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || undefined,
+        path: parsed.pathname + parsed.search,
+        method: 'GET',
+        headers,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        if (
+          res.statusCode &&
+          res.statusCode >= 300 &&
+          res.statusCode < 400 &&
+          res.headers.location &&
+          redirects > 0
+        ) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          return fetchWithBasicAuth(nextUrl, timeoutMs, redirects - 1).then(resolve, reject);
+        }
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+            return reject(new Error(`HTTP ${res.statusCode || 0} fetching ${parsed.origin}${parsed.pathname}`));
+          }
+          resolve(buf);
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error(`Timeout fetching ${parsed.hostname}`)));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function localHttpJson(targetUrl, method = 'GET', bodyObj = null, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(targetUrl);
+    const payload = bodyObj != null ? JSON.stringify(bodyObj) : null;
+    const headers = { 'Accept': 'application/json' };
+    if (payload != null) {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
+    const req = http.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port,
+        path: parsed.pathname + parsed.search,
+        method,
+        headers,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: res.statusCode || 0, text });
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error(`Local CatPaw request timeout: ${targetUrl}`)));
+    req.on('error', reject);
+    if (payload != null) req.write(payload);
+    req.end();
+  });
+}
+
+function allocateFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const p = addr && typeof addr === 'object' ? addr.port : 0;
+      srv.close(() => resolve(p));
+    });
+  });
+}
+
+async function ensureCatpawBundleFile(rawUrl) {
+  const jsUrl = stripMd5Suffix(rawUrl);
+  const hash = crypto.createHash('sha1').update(jsUrl).digest('hex').slice(0, 16);
+  const bundleDir = path.join(DATA_DIR, 'bundles', hash);
+  const jsPath = path.join(bundleDir, 'index.js');
+  const md5Path = path.join(bundleDir, 'index.js.md5');
+  fs.mkdirSync(bundleDir, { recursive: true });
+
+  let remoteMd5 = '';
+  if (String(rawUrl || '').toLowerCase().split('?')[0].endsWith('.js.md5')) {
+    try {
+      const md5Buf = await fetchWithBasicAuth(rawUrl, 15000);
+      remoteMd5 = md5Buf.toString('utf8').trim();
+    } catch (_) {
+      // fallback to downloading index.js directly
+    }
+  }
+
+  let localMd5 = '';
+  try {
+    if (fs.existsSync(md5Path)) localMd5 = fs.readFileSync(md5Path, 'utf8').trim();
+  } catch (_) {}
+
+  const hasValidJs = fs.existsSync(jsPath) && fs.statSync(jsPath).size > 1024;
+  if (!hasValidJs || (remoteMd5 && remoteMd5 !== localMd5)) {
+    const jsBuf = await fetchWithBasicAuth(jsUrl, 60000);
+    if (!jsBuf || jsBuf.length < 512) {
+      throw new Error(`CatPaw bundle too small (${jsBuf ? jsBuf.length : 0} bytes)`);
+    }
+    fs.writeFileSync(jsPath, jsBuf);
+    if (remoteMd5) {
+      fs.writeFileSync(md5Path, remoteMd5, 'utf8');
+    }
+  }
+
+  return { jsUrl, jsPath, bundleDir };
+}
+
+let activeBundle = null; // { jsUrl, jsPath, port, mod, initedSites: Set<string> }
+let loadLock = Promise.resolve();
+
+function withLoadLock(fn) {
+  const next = loadLock.then(fn, fn);
+  loadLock = next.catch(() => {});
+  return next;
+}
+
+async function ensureCatpawServer(rawUrl) {
+  return withLoadLock(async () => {
+    const { jsUrl, jsPath, bundleDir } = await ensureCatpawBundleFile(rawUrl);
+    if (activeBundle && activeBundle.jsUrl === jsUrl && activeBundle.port) {
+      try {
+        const probe = await localHttpJson(`http://127.0.0.1:${activeBundle.port}/config`, 'GET', null, 3000);
+        if (probe.status >= 200 && probe.status < 300) {
+          return activeBundle;
+        }
+      } catch (_) {}
+    }
+
+    if (activeBundle && activeBundle.mod && typeof activeBundle.mod.stop === 'function') {
+      try {
+        await activeBundle.mod.stop();
+      } catch (_) {}
+    }
+    if (activeBundle && activeBundle.jsPath) {
+      try {
+        delete require.cache[require.resolve(activeBundle.jsPath)];
+      } catch (_) {}
+    }
+    activeBundle = null;
+
+    const port = await allocateFreePort();
+    const stateDir = path.join(bundleDir, 'data');
+    fs.mkdirSync(stateDir, { recursive: true });
+
+    process.env.DEV_HTTP_PORT = String(port);
+    process.env.NODE_PATH = stateDir;
+    globalThis.catServerFactory = (handler) => http.createServer(handler);
+    globalThis.catDartServerPort = () => 0;
+    globalThis.messageToDart = async () => null;
+
+    const mod = require(jsPath);
+    if (!mod || typeof mod.start !== 'function') {
+      throw new Error('Invalid CatPawOpen bundle: missing start() export');
+    }
+    let startError = null;
+    try {
+      const maybePromise = mod.start({});
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch((e) => {
+          startError = e;
+        });
+      }
+    } catch (e) {
+      startError = e;
+    }
+
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      if (startError) {
+        throw startError;
+      }
+      try {
+        const probe = await localHttpJson(`http://127.0.0.1:${port}/config`, 'GET', null, 2000);
+        if (probe.status >= 200 && probe.status < 300) {
+          ready = true;
+          break;
+        }
+      } catch (_) {}
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!ready) {
+      throw new Error(`CatPawOpen server did not respond on 127.0.0.1:${port}/config`);
+    }
+
+    activeBundle = { jsUrl, jsPath, port, mod, initedSites: new Set() };
+    return activeBundle;
+  });
+}
+
+async function invokeCatpawSpider(payload) {
+  const p = payload.params && typeof payload.params === 'object' ? payload.params : {};
+  const bundleUrl = payload.base_url || payload.jar_url || p.bundle_url || payload.bundle_url || '';
+  if (!bundleUrl) {
+    throw new Error('Missing CatPaw bundle base_url');
+  }
+  const entry = await ensureCatpawServer(bundleUrl);
+  let apiPath = String(payload.api || '').trim();
+  if (!apiPath.startsWith('/')) apiPath = '/' + apiPath;
+  apiPath = apiPath.replace(/\/+$/, '');
+  const baseEndpoint = `http://127.0.0.1:${entry.port}${apiPath}`;
+
+  if (!entry.initedSites.has(apiPath)) {
+    try {
+      await localHttpJson(`${baseEndpoint}/init`, 'POST', { ext: payload.ext || '' }, 15000);
+    } catch (_) {}
+    entry.initedSites.add(apiPath);
+  }
+
+  const action = String(payload.action || '').trim();
+  let endpoint = action;
+  let body = {};
+  if (action === 'init') {
+    endpoint = 'init';
+    body = { ext: payload.ext || '' };
+  } else if (action === 'home' || action === 'homeContent') {
+    endpoint = 'home';
+    body = { filter: true };
+  } else if (action === 'category' || action === 'categoryContent') {
+    endpoint = 'category';
+    body = {
+      id: String(p.tid || p.t || payload.tid || ''),
+      page: String(p.pg || payload.page || '1'),
+      filter: true,
+      filters: p.extend && typeof p.extend === 'object' ? p.extend : {},
+    };
+  } else if (action === 'detail' || action === 'detailContent') {
+    endpoint = 'detail';
+    const rawId = p.ids ?? p.vod_id ?? p.id ?? payload.ids ?? payload.vod_id ?? '';
+    const firstId = Array.isArray(rawId) ? String(rawId[0] || '') : String(rawId);
+    body = { id: firstId };
+  } else if (action === 'search' || action === 'searchContent') {
+    endpoint = 'search';
+    body = {
+      wd: String(p.wd || p.key || payload.keyword || ''),
+      quick: Boolean(p.quick ?? payload.quick),
+      page: String(p.pg || payload.page || '1'),
+    };
+  } else if (action === 'play' || action === 'playerContent') {
+    endpoint = 'play';
+    body = {
+      flag: String(p.flag || p.route_name || payload.flag || ''),
+      id: String(p.id || p.url || payload.play_id || payload.id || ''),
+      flags: Array.isArray(p.vipFlags) ? p.vipFlags : (Array.isArray(payload.flags) ? payload.flags : []),
+    };
+  } else {
+    endpoint = action;
+    body = p;
+  }
+
+  const res = await localHttpJson(`${baseEndpoint}/${endpoint}`, 'POST', body, 35000);
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`CatPaw ${apiPath}/${endpoint} HTTP ${res.status}: ${res.text.slice(0, 200)}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(res.text);
+  } catch (_) {
+    parsed = res.text;
+  }
+  return parsed;
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      if (!text) return resolve({});
+      try {
+        resolve(JSON.parse(text));
+      } catch (e) {
+        reject(new Error(`Invalid JSON body: ${e.message}`));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, obj) {
+  const text = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(text),
+  });
+  res.end(text);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${BRIDGE_PORT}`);
+    if (req.method === 'GET' && reqUrl.pathname === '/health') {
+      return sendJson(res, 200, { ok: true, runtime: 'catpaw-android' });
+    }
+    if (req.method === 'POST' && reqUrl.pathname === '/catpaw/import') {
+      const body = await readJsonBody(req);
+      const url = String(body.url || '').trim();
+      if (!url) return sendJson(res, 400, { ok: false, error: 'missing url' });
+      const entry = await ensureCatpawServer(url);
+      const cfgResp = await localHttpJson(`http://127.0.0.1:${entry.port}/config`, 'GET', null, 15000);
+      if (cfgResp.status < 200 || cfgResp.status >= 300) {
+        return sendJson(res, 502, { ok: false, error: `CatPaw /config HTTP ${cfgResp.status}` });
+      }
+      const config = JSON.parse(cfgResp.text);
+      return sendJson(res, 200, {
+        ok: true,
+        config,
+        bundle_url: entry.jsUrl,
+        port: entry.port,
+      });
+    }
+    if (req.method === 'POST' && reqUrl.pathname === '/spider/invoke') {
+      const payload = await readJsonBody(req);
+      const data = await invokeCatpawSpider(payload);
+      return sendJson(res, 200, data);
+    }
+    return sendJson(res, 404, { error: 'not found' });
+  } catch (err) {
+    return sendJson(res, 500, { error: err && err.message ? err.message : String(err) });
+  }
+});
+
+server.listen(BRIDGE_PORT, '127.0.0.1', () => {
+  console.log(`[catpaw-android-bridge] listening on http://127.0.0.1:${BRIDGE_PORT}`);
+});

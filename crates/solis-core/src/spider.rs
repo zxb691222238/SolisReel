@@ -95,6 +95,7 @@ impl SpiderRuntimeManager {
         match source_type.trim() {
             "spider_jar" => Some("jvm"),
             "spider_js" | "spider_catvod" => Some("js"),
+            "spider_catpaw" => Some("catpaw"),
             "spider_py" => Some("python"),
             _ => None,
         }
@@ -1010,6 +1011,7 @@ mod tests {
         assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_jar"), Some("jvm"));
         assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_js"), Some("js"));
         assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_catvod"), Some("js"));
+        assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_catpaw"), Some("catpaw"));
         assert_eq!(SpiderRuntimeManager::kind_for_source_type("spider_py"), Some("python"));
         assert_eq!(SpiderRuntimeManager::kind_for_source_type("cms_json"), None);
     }

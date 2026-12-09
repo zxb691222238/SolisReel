@@ -39,23 +39,38 @@ impl RuntimeHost {
         spider: &SpiderRuntimeManager,
         client: &Client,
     ) -> Result<String> {
+        let effective_kind = if kind == "catpaw" { "js" } else { kind };
         if let Some(url) = spider.get_bridge(kind) {
             return Ok(url);
+        }
+        if effective_kind != kind {
+            if let Some(url) = spider.get_bridge(effective_kind) {
+                spider.register_bridge(kind, url.clone());
+                return Ok(url);
+            }
         }
         let _guard = self.start_lock.lock().await;
         if let Some(url) = spider.get_bridge(kind) {
             return Ok(url);
         }
+        if effective_kind != kind {
+            if let Some(url) = spider.get_bridge(effective_kind) {
+                spider.register_bridge(kind, url.clone());
+                return Ok(url);
+            }
+        }
         let _ = self.ensure_bridge_scripts(&spider.runtimes_dir());
         let installed = spider
             .inspect_components()
             .into_iter()
-            .find(|c| c.kind == kind)
+            .find(|c| c.kind == effective_kind)
             .is_some_and(|c| c.installed);
         if !installed {
-            return Err(anyhow!("未安装 {kind} 运行组件，请前往「设置 -> 蜘蛛组件」一键安装"));
+            return Err(anyhow!(
+                "未安装 {effective_kind} 运行组件，请前往「设置 -> 蜘蛛组件」一键安装"
+            ));
         }
-        self.start_runtime(kind, spider, client).await
+        self.start_runtime(effective_kind, spider, client).await
     }
 
     pub fn ensure_bridge_scripts(&self, runtimes_dir: &Path) -> Result<()> {
@@ -104,6 +119,7 @@ impl RuntimeHost {
         spider: &SpiderRuntimeManager,
         client: &Client,
     ) -> Result<String> {
+        let kind = if kind == "catpaw" { "js" } else { kind };
         let runtimes_dir = spider.runtimes_dir();
         self.ensure_bridge_scripts(&runtimes_dir)?;
 
@@ -267,6 +283,9 @@ impl RuntimeHost {
         }
 
         spider.register_bridge(kind, base_url.clone());
+        if kind == "js" {
+            spider.register_bridge("catpaw", base_url.clone());
+        }
         self.children.lock().await.insert(kind.to_string(), child);
         self.logs
             .push("info", "runtime_host", format!("started {kind} bridge at {base_url}"));
@@ -275,11 +294,15 @@ impl RuntimeHost {
     }
 
     pub async fn stop_runtime(&self, kind: &str, spider: &SpiderRuntimeManager) -> Result<()> {
+        let kind = if kind == "catpaw" { "js" } else { kind };
         if let Some(mut child) = self.children.lock().await.remove(kind) {
             let _ = child.kill().await;
             let _ = child.wait().await;
         }
         spider.unregister_bridge(kind);
+        if kind == "js" {
+            spider.unregister_bridge("catpaw");
+        }
         self.logs
             .push("info", "runtime_host", format!("stopped {kind} bridge"));
         Ok(())
