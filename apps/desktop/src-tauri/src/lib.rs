@@ -74,6 +74,148 @@ fn lower_block_is_audio(lower: &str) -> bool {
     lower.contains("contenttype=\"audio\"") || lower.contains("mimetype=\"audio/")
 }
 
+fn base64_decode_bytes(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    let mut out = Vec::with_capacity((clean.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in clean {
+        if b == b'=' {
+            break;
+        }
+        let v = val(b)?;
+        buf = (buf << 6) | (v as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn base64_encode_bytes(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((data.len() + 2) / 3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        out.push(TABLE[(b0 >> 2) & 0x3F] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0F)] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((b1 & 0x0F) << 2) | ((b2 >> 6) & 0x03)] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[b2 & 0x3F] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn percent_decode_component(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn decode_bytedance_spade_a(spade_a: &str) -> Option<String> {
+    let raw = base64_decode_bytes(spade_a)?;
+    if raw.len() < 6 {
+        return None;
+    }
+    let pad = ((raw[0] ^ raw[1] ^ raw[2]) as i32) - 48;
+    if pad < 0 || (1 + pad as usize) >= raw.len() {
+        return None;
+    }
+    let inner = &raw[1..raw.len() - (pad as usize)];
+    let mut buf = Vec::with_capacity(2 + inner.len());
+    buf.push(0xFA);
+    buf.push(0x55);
+    buf.extend_from_slice(inner);
+    let mut out = Vec::with_capacity(inner.len());
+    for i in 0..inner.len() {
+        let mut v = (buf[i] ^ buf[i + 2]) as i32 - (i.count_ones() as i32) - 0x15;
+        while v < 0 {
+            v += 0xFF;
+        }
+        out.push(v as u8);
+    }
+    let dec = String::from_utf8(out).ok()?;
+    let candidate = if dec.len() == 34 && dec.starts_with('1') && dec.ends_with('1') {
+        &dec[1..33]
+    } else if dec.len() > 32 && pad == 2 {
+        &dec[1..33]
+    } else if dec.len() >= 32 {
+        &dec[..32]
+    } else {
+        return None;
+    };
+    if candidate.len() == 32 && candidate.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(candidate.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn parse_hongguo_proxy_url(url: &str) -> Option<(String, String)> {
+    let lower = url.to_ascii_lowercase();
+    if !lower.contains("/hongguo?") {
+        return None;
+    }
+    let query = url.split_once('?')?.1.split('#').next()?;
+    let mut src_url: Option<String> = None;
+    let mut spade_a: Option<String> = None;
+    for pair in query.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        if k == "src" {
+            src_url = Some(percent_decode_component(v));
+        } else if k == "spade_a" {
+            spade_a = Some(percent_decode_component(v));
+        }
+    }
+    let src = src_url?;
+    if !src.starts_with("http://") && !src.starts_with("https://") {
+        return None;
+    }
+    let key_hex = decode_bytedance_spade_a(&spade_a?)?;
+    Some((src, key_hex))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayRequest {
     pub key: String,
@@ -454,6 +596,17 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
 
     // 直播流与 HLS(.m3u8) 不走 Range 分段中继，直接由 libmpv 原生跟随 302 与拉取分片；
     // 夸克直链及普通点播视频走本机 Axum 8MB+32MB 预读中继
+    let mut decryption_key: Option<String> = None;
+    if let Some((real_src, key_hex)) = parse_hongguo_proxy_url(&req.url) {
+        state.core.logs.push(
+            "info",
+            "player",
+            "resolved HongGuo CENC stream key via spade_a",
+        );
+        req.url = real_src;
+        decryption_key = Some(key_hex);
+    }
+
     let lower_url = req.url.to_ascii_lowercase();
 let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains(".mpd") || lower_url.contains("type=mpd") || lower_url.contains("/live.") || lower_url.contains("live.php");
 let is_loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| lower_url.starts_with(&format!("http://{h}")) || lower_url.starts_with(&format!("https://{h}")));
@@ -479,7 +632,13 @@ let should_relay = !is_live_or_hls && !is_loopback && is_cloud_drive && (req.use
 
     state
         .mpv
-        .load_media_with_audio(&playback_url, extra_audio_url.as_deref(), start_pos, &pass_headers)
+        .load_media_with_options(
+            &playback_url,
+            extra_audio_url.as_deref(),
+            decryption_key.as_deref(),
+            start_pos,
+            &pass_headers,
+        )
         .map_err(|e| e.to_string())?;
 
     if !req.incognito && req.source_id != "live" {
@@ -2861,13 +3020,152 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
-            get_app_version, fetch_douban_meta,
+            get_app_version, fetch_douban_meta, decode_heic_to_data_url,
         ])
         .run(tauri::generate_context!())
         .expect("运行 SolisReel Tauri 应用失败");
 }
 #[tauri::command]
 fn get_app_version() -> String { format!("v{}", env!("CARGO_PKG_VERSION")) }
+
+static HEIC_CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn transcode_heic_bytes_to_jpeg(heic_bytes: &[u8]) -> Result<Vec<u8>, String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, IWICImagingFactory,
+        WICBitmapEncoderNoCache, WICDecodeMetadataCacheOnDemand,
+    };
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        STREAM_SEEK_SET,
+    };
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| format!("WIC factory error: {e}"))?;
+        let in_stream = factory
+            .CreateStream()
+            .map_err(|e| format!("WIC CreateStream error: {e}"))?;
+        in_stream
+            .InitializeFromMemory(heic_bytes)
+            .map_err(|e| format!("WIC InitializeFromMemory error: {e}"))?;
+        let decoder = factory
+            .CreateDecoderFromStream(&in_stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+            .map_err(|e| format!("WIC CreateDecoderFromStream error: {e}"))?;
+        let frame = decoder
+            .GetFrame(0)
+            .map_err(|e| format!("WIC GetFrame error: {e}"))?;
+
+        let out_stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)
+            .map_err(|e| format!("CreateStreamOnHGlobal error: {e}"))?;
+        let encoder = factory
+            .CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())
+            .map_err(|e| format!("WIC CreateEncoder error: {e}"))?;
+        encoder
+            .Initialize(&out_stream, WICBitmapEncoderNoCache)
+            .map_err(|e| format!("WIC encoder Initialize error: {e}"))?;
+        let mut enc_frame = None;
+        encoder
+            .CreateNewFrame(&mut enc_frame, std::ptr::null_mut())
+            .map_err(|e| format!("WIC CreateNewFrame error: {e}"))?;
+        let enc_frame = enc_frame.ok_or_else(|| "WIC CreateNewFrame returned null".to_string())?;
+        enc_frame
+            .Initialize(None)
+            .map_err(|e| format!("WIC frame Initialize error: {e}"))?;
+        enc_frame
+            .WriteSource(&frame, std::ptr::null())
+            .map_err(|e| format!("WIC WriteSource error: {e}"))?;
+        enc_frame
+            .Commit()
+            .map_err(|e| format!("WIC frame Commit error: {e}"))?;
+        encoder
+            .Commit()
+            .map_err(|e| format!("WIC encoder Commit error: {e}"))?;
+
+        let mut end_pos: u64 = 0;
+        let _ = out_stream.Seek(0, STREAM_SEEK_SET, Some(&mut end_pos));
+        let mut jpeg = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let mut read = 0u32;
+            let hr = out_stream.Read(buf.as_mut_ptr() as *mut _, buf.len() as u32, Some(&mut read));
+            if hr.is_err() || read == 0 {
+                break;
+            }
+            jpeg.extend_from_slice(&buf[..read as usize]);
+        }
+        if jpeg.is_empty() {
+            return Err("WIC JPEG output empty".to_string());
+        }
+        Ok(jpeg)
+    }
+}
+
+#[cfg(not(windows))]
+fn transcode_heic_bytes_to_jpeg(_heic_bytes: &[u8]) -> Result<Vec<u8>, String> {
+    Err("HEIC WIC transcoder is Windows-only".to_string())
+}
+
+#[tauri::command]
+async fn decode_heic_to_data_url(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    let trimmed = url.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("empty image url".to_string());
+    }
+    let cache = HEIC_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&trimmed) {
+            return Ok(hit.clone());
+        }
+    }
+
+    let resp = state
+        .core
+        .client
+        .get(&trimmed)
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let raw = bytes.to_vec();
+    if raw.len() >= 12 && &raw[0..3] == b"\xFF\xD8\xFF" {
+        let data_url = format!("data:image/jpeg;base64,{}", base64_encode_bytes(&raw));
+        return Ok(data_url);
+    }
+    if raw.len() >= 8 && &raw[0..8] == b"\x89PNG\r\n\x1a\n" {
+        let data_url = format!("data:image/png;base64,{}", base64_encode_bytes(&raw));
+        return Ok(data_url);
+    }
+    if raw.len() >= 12 && &raw[0..4] == b"RIFF" && &raw[8..12] == b"WEBP" {
+        let data_url = format!("data:image/webp;base64,{}", base64_encode_bytes(&raw));
+        return Ok(data_url);
+    }
+
+    let jpeg = tokio::task::spawn_blocking(move || transcode_heic_bytes_to_jpeg(&raw))
+        .await
+        .map_err(|e| e.to_string())??;
+    let data_url = format!("data:image/jpeg;base64,{}", base64_encode_bytes(&jpeg));
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 200 {
+            guard.clear();
+        }
+        guard.insert(trimmed, data_url.clone());
+    }
+    Ok(data_url)
+}
 fn clean_douban_title(raw: &str) -> String {
     let mut s = raw.trim().to_string();
     for (open, close) in [('(', ')'), ('（', '）'), ('[', ']'), ('【', '】')] {
@@ -3105,7 +3403,31 @@ async fn fetch_douban_meta(
 
 #[cfg(test)]
 mod tests {
-    use super::extract_dash_mpd_tracks;
+    use super::{decode_bytedance_spade_a, extract_dash_mpd_tracks, parse_hongguo_proxy_url};
+
+    #[test]
+    fn test_decode_bytedance_spade_a() {
+        assert_eq!(
+            decode_bytedance_spade_a("rLwi+1i2I+ZuqBPiXpkU40SoDOJCrAjidao+53OcOeF3qj+kpA==").as_deref(),
+            Some("a1c7d958f35d2b75136726d1354c1d45")
+        );
+        assert_eq!(
+            decode_bytedance_spade_a("krwc9mexH/1WhhvNVrEsyH2DNcpktx/LY4Mqy2SaKMtngC+eng==").as_deref(),
+            Some("34d1a51e645eba85129fcdc110593855")
+        );
+        assert_eq!(
+            decode_bytedance_spade_a("k7wd82W6H/ZOuzfGeL039nuxAPlLhRrMZ4Ec+1W0B854gDCBgQ==").as_deref(),
+            Some("29a3c597bf7d7331d13e91d6cb079ae8")
+        );
+    }
+
+    #[test]
+    fn test_parse_hongguo_proxy_url() {
+        let u = "http://127.0.0.1:42784/hongguo?action=proxy&src=https%3A%2F%2Fv5-reading-video.qznovelvod.com%2Ftest.mp4%3Fa%3D1%26b%3D2&kid=123&spade_a=rLwi%2B1i2I%2BZuqBPiXpkU40SoDOJCrAjidao%2B53OcOeF3qj%2BkpA%3D%3D&thread=4";
+        let (src, key) = parse_hongguo_proxy_url(u).expect("parsed hongguo url");
+        assert_eq!(src, "https://v5-reading-video.qznovelvod.com/test.mp4?a=1&b=2");
+        assert_eq!(key, "a1c7d958f35d2b75136726d1354c1d45");
+    }
 
     #[test]
     fn test_extract_dash_mpd_tracks_bilibili() {

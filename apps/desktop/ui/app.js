@@ -4995,3 +4995,81 @@ function openSpiderActionDialog(sourceId, fallbackTitle, initialDialog, initialT
   overlay.classList.remove('hidden');
   schedulePoll();
 }
+
+(() => {
+  const heicCache = new Map();
+  const heicInflight = new Map();
+  const heicQueue = [];
+  let heicActive = 0;
+  const HEIC_CONCURRENCY = 4;
+
+  function extractHeicOriginalUrl(rawSrc) {
+    const s = String(rawSrc || '').trim();
+    if (!s || s.startsWith('data:') || s.startsWith('blob:')) return '';
+    let candidate = s;
+    const imgMatch = s.match(/\/img\?[^#]*?\burl=([^&#]+)/i);
+    if (imgMatch) {
+      try {
+        candidate = decodeURIComponent(imgMatch[1]);
+      } catch {
+        candidate = imgMatch[1];
+      }
+    }
+    return /(\.heic(\?|$|#)|fqnovelpic\.com)/i.test(candidate) ? candidate : '';
+  }
+
+  function pumpHeicQueue() {
+    while (heicActive < HEIC_CONCURRENCY && heicQueue.length > 0) {
+      const task = heicQueue.shift();
+      heicActive++;
+      task().finally(() => {
+        heicActive--;
+        pumpHeicQueue();
+      });
+    }
+  }
+
+  function resolveHeicDataUrl(url) {
+    if (heicCache.has(url)) {
+      return Promise.resolve(heicCache.get(url));
+    }
+    if (heicInflight.has(url)) {
+      return heicInflight.get(url);
+    }
+    const p = new Promise((resolve, reject) => {
+      heicQueue.push(async () => {
+        try {
+          const dataUrl = await invoke('decode_heic_to_data_url', { url });
+          if (heicCache.size > 240) {
+            heicCache.clear();
+          }
+          heicCache.set(url, dataUrl);
+          resolve(dataUrl);
+        } catch (err) {
+          reject(err);
+        } finally {
+          heicInflight.delete(url);
+        }
+      });
+      pumpHeicQueue();
+    });
+    heicInflight.set(url, p);
+    return p;
+  }
+
+  document.addEventListener('error', (ev) => {
+    const img = ev?.target;
+    if (!img || img.tagName !== 'IMG') return;
+    if (img.dataset.heicTried === '1') return;
+    const origUrl = extractHeicOriginalUrl(img.currentSrc || img.getAttribute('src') || '');
+    if (!origUrl) return;
+    img.dataset.heicTried = '1';
+    resolveHeicDataUrl(origUrl)
+      .then((dataUrl) => {
+        if (!dataUrl || !img.isConnected) return;
+        img.src = dataUrl;
+        img.classList.remove('broken');
+      })
+      .catch(() => {});
+  }, true);
+})();

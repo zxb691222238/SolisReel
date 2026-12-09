@@ -17,9 +17,9 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM}
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW,
-    EndPaint, FillRect, GetStockObject, InvalidateRect, ScreenToClient, SelectObject, SetBkMode,
-    SetTextColor, BLACK_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT,
-    TRANSPARENT,
+    Ellipse, EndPaint, FillRect, GetStockObject, InvalidateRect, Polygon, RoundRect,
+    ScreenToClient, SelectObject, SetBkMode, SetTextColor, BLACK_BRUSH, DT_CENTER,
+    DT_SINGLELINE, DT_VCENTER, NULL_PEN, PAINTSTRUCT, TRANSPARENT,
 };
 #[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -27,10 +27,10 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, LoadCursorW, RegisterClassW,
     SetCursor, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, CS_DBLCLKS, HWND_TOP,
-    IDC_ARROW, IDC_HAND, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_PARENTNOTIFY,
-    WM_SETCURSOR, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WM_PAINT, WM_PARENTNOTIFY, WM_SETCURSOR, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 #[cfg(windows)]
@@ -477,23 +477,25 @@ fn emit_throttled_mousemove(lparam: LPARAM) {
 }
 
 #[cfg(windows)]
-const TRANSPORT_W: i32 = 316;
+const TRANSPORT_W: i32 = 260;
 #[cfg(windows)]
-const TRANSPORT_H: i32 = 56;
+const TRANSPORT_H: i32 = 88;
 #[cfg(windows)]
 const TRANSPORT_KEY_COLOR: u32 = 0x00030201; // RGB(1, 2, 3)
 
 #[cfg(windows)]
-const TRANSPORT_PILLS: [(i32, i32, i32, i32); 3] = [
-    (4, 7, 94, 49),    // 上一集
-    (106, 4, 210, 52), // 暂停 / 播放
-    (222, 7, 312, 49), // 下一集
+const TRANSPORT_CIRCLES: [(i32, i32, i32); 3] = [
+    (38, 44, 28),  // 上一集
+    (130, 44, 38), // 暂停 / 播放
+    (222, 44, 28), // 下一集
 ];
 
 #[cfg(windows)]
 fn hit_test_transport(x: i32, y: i32) -> i32 {
-    for (idx, &(l, t, r, b)) in TRANSPORT_PILLS.iter().enumerate() {
-        if x >= l && x <= r && y >= t && y <= b {
+    for (idx, &(cx, cy, r)) in TRANSPORT_CIRCLES.iter().enumerate() {
+        let dx = x - cx;
+        let dy = y - cy;
+        if dx * dx + dy * dy <= r * r {
             return idx as i32;
         }
     }
@@ -601,41 +603,65 @@ unsafe extern "system" fn mpv_transport_wnd_proc(
                 FillRect(hdc, &full_rect, key_brush);
                 DeleteObject(key_brush as _);
 
-                let face: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
-                let font = CreateFontW(
-                    -18, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr(),
-                );
-                let old_font = SelectObject(hdc, font as _);
-                SetBkMode(hdc, TRANSPARENT as i32);
-                SetTextColor(hdc, 0x00F8FAFC);
-
+                let null_pen = GetStockObject(NULL_PEN as i32);
+                let old_pen = SelectObject(hdc, null_pen);
+                let white_brush = CreateSolidBrush(0x00FFFFFF);
                 let hover = TRANSPORT_HOVER_IDX.load(Ordering::Relaxed);
                 let paused = TRANSPORT_PAUSED.load(Ordering::Relaxed);
-                let labels = [
-                    "上一集",
-                    if paused { "播放" } else { "暂停" },
-                    "下一集",
-                ];
 
-                for (i, &(l, t, r, b)) in TRANSPORT_PILLS.iter().enumerate() {
-                        let is_hover = hover == i as i32;
-                    let mut shadow_rect = RECT { left: l + 1, top: t + 1, right: r + 1, bottom: b + 1 };
-                    SetTextColor(hdc, 0x00080808);
-                    let mut text_rect = RECT { left: l, top: t, right: r, bottom: b };
-                    let mut wide: Vec<u16> = labels[i].encode_utf16().collect();
-                    DrawTextW(hdc, wide.as_mut_ptr(), wide.len() as i32, &mut shadow_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    SetTextColor(hdc, if is_hover { 0x00F8BD38 } else { 0x00F8FAFC });
-                    DrawTextW(
-                        hdc,
-                        wide.as_mut_ptr(),
-                        wide.len() as i32,
-                        &mut text_rect,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                    );
+                for (i, &(cx, cy, r)) in TRANSPORT_CIRCLES.iter().enumerate() {
+                    let is_hover = hover == i as i32;
+                    let circle_color = match (i, is_hover) {
+                        (1, true) => 0x0042342C,
+                        (1, false) => 0x00201814,
+                        (_, true) => 0x00463830,
+                        (_, false) => 0x00241C18,
+                    };
+                    let circle_brush = CreateSolidBrush(circle_color);
+                    let old_brush = SelectObject(hdc, circle_brush as _);
+                    Ellipse(hdc, cx - r, cy - r, cx + r, cy + r);
+
+                    SelectObject(hdc, white_brush as _);
+                    match i {
+                        0 => {
+                            RoundRect(hdc, cx - 10, cy - 9, cx - 6, cy + 9, 2, 2);
+                            let pts = [
+                                POINT { x: cx - 5, y: cy },
+                                POINT { x: cx + 9, y: cy - 9 },
+                                POINT { x: cx + 9, y: cy + 9 },
+                            ];
+                            Polygon(hdc, pts.as_ptr(), pts.len() as i32);
+                        }
+                        1 => {
+                            if paused {
+                                let pts = [
+                                    POINT { x: cx - 8, y: cy - 13 },
+                                    POINT { x: cx - 8, y: cy + 13 },
+                                    POINT { x: cx + 14, y: cy },
+                                ];
+                                Polygon(hdc, pts.as_ptr(), pts.len() as i32);
+                            } else {
+                                RoundRect(hdc, cx - 11, cy - 13, cx - 4, cy + 13, 4, 4);
+                                RoundRect(hdc, cx + 4, cy - 13, cx + 11, cy + 13, 4, 4);
+                            }
+                        }
+                        _ => {
+                            let pts = [
+                                POINT { x: cx - 9, y: cy - 9 },
+                                POINT { x: cx - 9, y: cy + 9 },
+                                POINT { x: cx + 5, y: cy },
+                            ];
+                            Polygon(hdc, pts.as_ptr(), pts.len() as i32);
+                            RoundRect(hdc, cx + 6, cy - 9, cx + 10, cy + 9, 2, 2);
+                        }
+                    }
+
+                    SelectObject(hdc, old_brush);
+                    DeleteObject(circle_brush as _);
                 }
 
-                SelectObject(hdc, old_font);
-                DeleteObject(font as _);
+                SelectObject(hdc, old_pen);
+                DeleteObject(white_brush as _);
                 EndPaint(hwnd, &ps);
             }
             return 0;
@@ -681,7 +707,7 @@ unsafe fn ensure_transport_overlay_hwnd(owner: HWND) -> HWND {
         std::ptr::null(),
     );
     if !hwnd.is_null() {
-        SetLayeredWindowAttributes(hwnd, TRANSPORT_KEY_COLOR, 255, LWA_COLORKEY);
+        SetLayeredWindowAttributes(hwnd, TRANSPORT_KEY_COLOR, 190, LWA_COLORKEY | LWA_ALPHA);
         ShowWindow(hwnd, SW_HIDE);
         TRANSPORT_OVERLAY_HWND.store(hwnd as isize, Ordering::Relaxed);
     }
@@ -1020,13 +1046,24 @@ impl MpvHost {
         start_pos_secs: f64,
         headers: &HashMap<String, String>,
     ) -> Result<()> {
-        self.load_media_with_audio(url, None, start_pos_secs, headers)
+        self.load_media_with_options(url, None, None, start_pos_secs, headers)
     }
 
     pub fn load_media_with_audio(
         &self,
         url: &str,
         audio_url: Option<&str>,
+        start_pos_secs: f64,
+        headers: &HashMap<String, String>,
+    ) -> Result<()> {
+        self.load_media_with_options(url, audio_url, None, start_pos_secs, headers)
+    }
+
+    pub fn load_media_with_options(
+        &self,
+        url: &str,
+        audio_url: Option<&str>,
+        decryption_key: Option<&str>,
         start_pos_secs: f64,
         headers: &HashMap<String, String>,
     ) -> Result<()> {
@@ -1122,6 +1159,11 @@ impl MpvHost {
         inst.set_prop_double("volume", settings.default_volume.clamp(0.0, 200.0));
         inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));
         Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
+        if let Some(key) = decryption_key.map(str::trim).filter(|s| !s.is_empty()) {
+            inst.set_prop_str("demuxer-lavf-o", &format!("decryption_key={key}"));
+        } else {
+            inst.set_prop_str("demuxer-lavf-o", "");
+        }
         let _ = inst.run_command(&["change-list", "audio-files", "clr", ""]);
         if let Some(audio) = audio_url.map(str::trim).filter(|s| !s.is_empty()) {
             let _ = inst.run_command(&["change-list", "audio-files", "append", audio]);
