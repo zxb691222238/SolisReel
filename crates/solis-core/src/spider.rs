@@ -472,8 +472,8 @@ impl SpiderRuntimeManager {
             None => return Err(anyhow!("missing detail object in spider response")),
         };
 
-        let play_from = get_str(obj, &["vod_play_from", "play_from, "playFrom"]).unwrap_or_default();
-        let play_url = get_str(obj, &["vod_play_url", "play_url", "playUrl]).unwrap_or_default();
+       let play_from = get_str(obj, &["vod_play_from", "play_from", "playFrom"]).unwrap_or_default();
+        let play_url = get_str(obj, &["vod_play_url", "play_url", "playUrl"]).unwrap_or_default();
         let mut routes = parse_play_routes(&play_from, &play_url);
 
         if routes.is_empty() && !play_url.trim().is_empty() {
