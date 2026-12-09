@@ -2251,7 +2251,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
        Text("所有数据都只保存在这台设备上", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志")
+        val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志"), "关于")
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tabTitles.indices.forEach { idx ->
                 FilterChip(
@@ -2577,7 +2577,9 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
         }
            
             MobileCacheManagementCard()
-            val appVersionName = remember(context) {
+        }
+                4 -> {
+                val appVersionName = remember(context) {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
                 }.getOrNull().orEmpty().ifBlank { "0.1" }
@@ -2591,7 +2593,6 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                         Surface(modifier = Modifier.fillMaxWidth().clickable { Toast.makeText(context, "当前已是最新版本 (v$appVersion)", Toast.LENGTH_SHORT).show() }, shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { Text("检查更新", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium); Text("当前 v$appVersion · 有新版本会显示更新内容", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(">", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                         } }
             }
-        }
     }
 
     if (showDriveWebDialog) {
