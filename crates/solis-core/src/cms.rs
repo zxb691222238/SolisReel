@@ -1087,8 +1087,11 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
             return Ok(bundle);
         }
     }
-
-
+    // 2.5 若常规解析失败或站点为空，尝试 CatVod Open JS 包解析
+    if !is_catvod_js_url && (text.contains("sites") || text.contains("export default") || text.contains("__jsEvalReturn") || text.contains("homeVod")) {
+let catvod_bundle = parse_catvod_js_bundle(&text, &fetch_url);
+        if !catvod_bundle.sources.is_empty() { return Ok(catvod_bundle); }
+    }
     // 1. 如果是 M3U / TXT 直播文件，直接导入为直播源
     if trimmed_text.starts_with("#EXTM3U") || trimmed_text.contains(",#genre#") {
         let name = custom_name
@@ -1170,45 +1173,176 @@ fn strip_suffix_ignore_ascii_case<'a>(s: &'a str, suffix: &str) -> Option<&'a st
         None
     }
 }
+fn js_array_literal_to_json(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() + 32);
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut expect_key = false;
+    while i < len {
+        let b = bytes[i];
+        if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' { i += 1; }
+            continue;
+        }
+        if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') { i += 1; }
+            i = (i + 2).min(len);
+            continue;
+        }
+        if b == b'"' {
+            expect_key = false;
+            out.push('"');
+            i += 1;
+            while i < len {
+                let ch = input[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+                if ch == '\\' && i < len {
+                    let next = input[i..].chars().next().unwrap();
+                    out.push(next);
+                    i += next.len_utf8();
+                } else if ch == '"' { break; }
+            }
+            continue;
+        }
+        if b == b'\'' {
+            expect_key = false;
+            out.push('"');
+            i += 1;
+            while i < len {
+                let ch = input[i..].chars().next().unwrap();
+                i += ch.len_utf8();
+                if ch == '\\' && i < len {
+                    let next = input[i..].chars().next().unwrap();
+                    i += next.len_utf8();
+                    if next == '\'' {
+                        out.push('\'');
+                    } else {
+                        out.push('\\');
+                        out.push(next);
+                    }
+                } else if ch == '"' {
+                    out.push_str("\\\"");
+                } else if ch == '\'' {
+                    out.push('"');
+                    break;
+                } else {
+                    out.push(ch);
+                }
+            }
+            continue;
+        }
+        if expect_key && (b.is_ascii_alphabetic() || b == b'_' || b == b'$') {
+            let start = i;
+            i += 1;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$') {
+                i += 1;
+            }
+            let ident = &input[start..i];
+            let mut lookahead = i;
+            while lookahead < len && bytes[lookahead].is_ascii_whitespace() {
+                lookahead += 1;
+            }
+            if lookahead < len && bytes[lookahead] == b':' {
+                out.push('"');
+                out.push_str(ident);
+                out.push('"');
+            } else {
+                out.push_str(ident);
+            }
+            expect_key = false;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+        if ch == '{' || ch == ',' {
+            expect_key = true;
+            out.push(ch);
+        } else if ch == '}' || ch == ']' {
+            expect_key = false;
+            while out.ends_with(|c: char| c.is_ascii_whitespace()) { out.pop(); }
+            if out.ends_with(',') { out.pop(); }
+            out.push(ch);
+        } else if ch.is_ascii_whitespace() {
+            out.push(ch);
+        } else {
+            expect_key = false;
+            out.push(ch);
+        }
+    }
+    out
+}
+
+    
 
 fn parse_catvod_js_bundle(js_text: &str, js_url: &str) -> ParsedBundle {
     let mut bundle = ParsedBundle::default();
 
-    if let Some(sites_key_pos) = js_text.find("\"sites\"") {
-        let after_key = js_text.get(sites_key_pos + "\"sites\"".len()..).unwrap_or("");
+    let sites_after_pos = js_text.find("\"sites\"").map(|p| p + "\"sites\"".len()).or_else(|| {
+        let bytes = js_text.as_bytes();
+        let mut from = 0;
+        while let Some(rel) = js_text[from..].find("sites") {
+            let idx = from + rel;
+            let prev_ok = idx == 0 || (!bytes[idx - 1].is_ascii_alphanumeric() && bytes[idx - 1] != b'_');
+            let after = idx + 5;
+            if prev_ok && js_text.get(after..).unwrap_or("").trim_start().starts_with(':') {
+                return Some(after);
+            }
+            from = after;
+        }
+        None
+    });
+    if let Some(sites_after_pos) = sites_after_pos {
+        let after_key = js_text.get(sites_after_pos..).unwrap_or(""); 
         if let Some(arr_offset) = after_key.find('[') {
             if let Some(arr_slice_start) = after_key.get(arr_offset..) {
                 let mut depth = 0usize;
-                let mut in_string = false;
-                let mut escaped = false;
-                let mut end_idx = None;
-                for (i, ch) in arr_slice_start.char_indices() {
-                    if in_string {
-                        if escaped {
-                            escaped = false;
-                        } else if ch == '\\' {
-                            escaped = true;
-                        } else if ch == '"' {
-                            in_string = false;
-                        }
-                        continue;
-                    }
-                    match ch {
-                        '"' => in_string = true,
-                        '[' => depth += 1,
-                        ']' => {
-                            depth = depth.saturating_sub(1);
-                            if depth == 0 {
-                                end_idx = Some(i + ch.len_utf8());
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
+            let mut string_quote: Option<char> = None;
+            let mut escaped = false;
+            let mut in_line_comment = false;
+            let mut in_block_comment = false;
+            let mut end_idx = None;
+            let mut chars = arr_slice_start.char_indices().peekable();
+            while let Some((i, ch)) = chars.next() {
+                if in_line_comment {
+                    if ch == '\n' { in_line_comment = false; }
+                    continue;
                 }
-                if let Some(end) = end_idx {
-                    if let Some(json_str) = arr_slice_start.get(..end) {
-                        if let Ok(Value::Array(sites)) = serde_json::from_str::<serde_json::Value>(json_str) {
+                if in_block_comment {
+                    if ch == '*' && matches!(chars.peek(), Some(&(_, '/'))) {
+                        chars.next();
+                        in_block_comment = false;
+                    }
+                    continue;
+                }
+                if let Some(q) = string_quote {
+                    if escaped { escaped = false; }
+                    else if ch == '\\' { escaped = true; }
+                    else if ch == q { string_quote = None; }
+                    continue;
+                }
+                if ch == '/' {
+                    if let Some(&(_, '/')) = chars.peek() { chars.next(); in_line_comment = true; continue; }
+                    if let Some(&(_, '*')) = chars.peek() { chars.next(); in_block_comment = true; continue; }
+                }
+                match ch {
+                    '"' | '\'' => string_quote = Some(ch),
+                    '[' => depth += 1,
+                    ']' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 { end_idx = Some(i + ch.len_utf8()); break; }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(end) = end_idx {
+                if let Some(raw_arr) = arr_slice_start.get(..end) {
+                    let parsed_sites = serde_json::from_str::<serde_json::Value>(raw_arr)
+                        .or_else(|_| serde_json::from_str::<serde_json::Value>(&js_array_literal_to_json(raw_arr)));
+                    if let Ok(Value::Array(sites)) = parsed_sites { 
                             for site in sites {
                                 let key = site.get("key").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
                                 let name = site.get("name").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
