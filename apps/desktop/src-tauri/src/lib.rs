@@ -316,7 +316,13 @@ async fn player_play(
             }
         }
     }
-
+    let lower_resolved = req.url.to_ascii_lowercase();
+let prefix_127 = format!("http://{}:9978/proxy", "127.0.0.1");
+let prefix_local = format!("http://{}:9978/proxy", "localhost");
+if lower_resolved.starts_with("proxy://") || lower_resolved.starts_with(&prefix_127) || lower_resolved.starts_with(&prefix_local) { if let Some(bridge) = state.core.spider.get_bridge("jvm").or_else(|| state.core.spider.get_bridge("js")).or_else(|| state.core.spider.get_bridge("python")) { let bridge_base = bridge.trim_end_matches('/'); if !bridge_base.is_empty() { if lower_resolved.starts_with("proxy://") { let rest = req.url[8..].trim_start_matches('?').trim_start_matches('/'); req.url = if rest.is_empty() { format!("{}/proxy", bridge_base) } else { format!("{}/proxy?{}", bridge_base, rest) }; } else if lower_resolved.starts_with(&prefix_127) { req.url = format!("{}/proxy{}", bridge_base, &req.url[prefix_127.len()..]); } else if lower_resolved.starts_with(&prefix_local) { req.url = format!("{}/proxy{}", bridge_base, &req.url[prefix_local.len()..]); } } } }
+let lower_final = req.url.to_ascii_lowercase();
+if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custom_headers.keys().any(|k| k.eq_ignore_ascii_case("referer")) { req.custom_headers.insert("Referer".to_string(), format!("https://{}/", "mp.weixin.qq.com")); }
+    
     let settings = state.core.store.get_settings().await;
     let effective_intro = if req.skip_intro_secs > 0.0 {
         req.skip_intro_secs
@@ -361,15 +367,11 @@ async fn player_play(
 
     // 直播流与 HLS(.m3u8) 不走 Range 分段中继，直接由 libmpv 原生跟随 302 与拉取分片；
     // 夸克直链及普通点播视频走本机 Axum 8MB+32MB 预读中继
-    let is_live_or_hls = req.source_id == "live"
-        || req.url.contains(".m3u8")
-        || req.url.contains("/live.")
-        || req.url.contains("live.php");
-    let should_relay = !is_live_or_hls
-        && (req.use_relay
-            || req.is_quark
-            || !req.custom_headers.is_empty()
-            || req.url.starts_with("http"));
+    let lower_url = req.url.to_ascii_lowercase();
+let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains("/live.") || lower_url.contains("live.php");
+let is_loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| lower_url.starts_with(&format!("http://{h}")) || lower_url.starts_with(&format!("https://{h}")));
+let is_cloud_drive = req.is_quark || ["quark", "ucweb", "drive-pc", "alipan", "aliyundrive", "115cdn", "115", "189", "xunlei", "baidupcs", "123pan"].iter().any(|kw| lower_url.contains(kw));
+let should_relay = !is_live_or_hls && !is_loopback && is_cloud_drive && (req.use_relay || req.is_quark);
 
     let playback_url = if should_relay {
         state
