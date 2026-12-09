@@ -2603,7 +2603,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
             "pan115" -> "https://115.com"
             "aliyun" -> "https://www.alipan.com/sign/in"
             "bilibili" -> "https://passport.bilibili.com/login"
-            "xunlei" -> "https://pan.xunlei.com/login"
+            "xunlei" -> "https://i.xunlei.com/login.html"
             "guangya", "pan123" -> "https://www.123pan.com/login"
             "uc_tv" -> "https://drive.uc.cn/tv"
             else -> "https://pan.quark.cn"
@@ -2611,7 +2611,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
         var urlInput by remember(driveType) { mutableStateOf(defaultUrl) }
         var currentUrl by remember(driveType) { mutableStateOf(defaultUrl) }
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
-                    var isDesktopMode by remember { mutableStateOf(true) }
+                    var isDesktopMode by remember(driveType) { mutableStateOf(driveType.trim().lowercase() != "xunlei") }
                     val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                     var defaultMobileUa by remember { mutableStateOf<String?>(null) }
 val initialSession = remember(showDriveWebDialog, driveType) {
@@ -2632,7 +2632,7 @@ val initialPairs = initialSession.split(";").map { it.trim() }.filter { it.isNot
 while (showDriveWebDialog) {
 kotlinx.coroutines.delay(1500L)
 val driveWebUrl = webViewRef?.url ?: currentUrl
-val rawCookie = CookieManager.getInstance().getCookie(driveWebUrl).orEmpty().trim(); val currentCookie = if (driveType.trim().lowercase() == "bilibili") listOf(rawCookie, CookieManager.getInstance().getCookie("https://www.bilibili.com").orEmpty().trim()).filter { it.isNotEmpty() }.joinToString("; ") else rawCookie
+val cm = CookieManager.getInstance(); val rawCookie = cm.getCookie(driveWebUrl).orEmpty().trim(); val currentCookie = if (driveType.trim().lowercase() == "bilibili") listOf(rawCookie, cm.getCookie("https://www.bilibili.com").orEmpty().trim()).filter { it.isNotEmpty() }.joinToString("; ") else if (driveType.trim().lowercase() == "xunlei") listOf(rawCookie, cm.getCookie("https://i.xunlei.com").orEmpty().trim(), cm.getCookie("https://pan.xunlei.com").orEmpty().trim()).flatMap { it.split(";") }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("; ") else rawCookie
 val currentPairs = currentCookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 val hasNewPairs = currentPairs.any { it !in initialPairs }
 if (isLoggedInForProvider(driveType, currentCookie)) { val provider = driveType.trim()
@@ -2735,7 +2735,7 @@ showDriveWebDialog = false
                         Button(
                             onClick = {
                                 val targetUrl = webViewRef?.url ?: currentUrl
-                                val cookie = CookieManager.getInstance().getCookie(targetUrl).orEmpty()
+                                val cm = CookieManager.getInstance(); val rawCookie = cm.getCookie(targetUrl).orEmpty().trim(); val cookie = if (driveType.trim().lowercase() == "xunlei") listOf(rawCookie, cm.getCookie("https://i.xunlei.com").orEmpty().trim(), cm.getCookie("https://pan.xunlei.com").orEmpty().trim()).flatMap { it.split(";") }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("; ") else rawCookie
                                 if (cookie.isBlank()) {
                                     Toast.makeText(context, "未获取到 Cookie，请先完成登录", Toast.LENGTH_SHORT).show()
                                 } else {
