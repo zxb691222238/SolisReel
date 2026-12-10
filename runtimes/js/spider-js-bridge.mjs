@@ -456,14 +456,16 @@ function normalizeDriveCookies(raw) {
     uc_refresh: uctv.refreshToken,
     uc_ut: uctv.ut,
     uc_device_id: pick('uc_tv_device_id') || uctv.deviceId,
-    aliyun: pick('aliyun', 'ali', 'ali_token', 'alitoken'),
+    aliyun: pick('aliyun', 'ali', 'ali_token', 'alitoken', 'aliyundrive', 'ali_refresh_token'),
     pan115: pick('pan115', '115', 'y115', '115_cookie'),
     baidu: pick('baidu', 'baidu_cookie'),
     pan123: pick('pan123', '123', '123pan'),
     pan189: pick('pan189', '189', 'tianyi', 'cloud189'),
     guangya: pick('guangya', 'guangya_cookie'),
-    xunlei: pick('xunlei', 'xunlei_cookie'),
-    bilibili: pick('bilibili', 'bili', 'bili_cookie'),
+    xunlei: pick('xunlei', 'xunlei_cookie', 'thunder', 'xunlei_token'),
+    bilibili: pick('bilibili', 'bili', 'bili_cookie', 'bili_token', 'bilibili_token'),
+    pan139: pick('pan139', '139', 'yidong', 'yd', 'cloud139', 'yd_cookie'),
+    pikpak: pick('pikpak', 'pikpak_cookie', 'pikpak_token'),
   };
 }
 
@@ -479,7 +481,7 @@ function buildCatpawStartConfig(norm) {
       refresh_token: norm.uc_refresh,
       device_id: norm.uc_device_id,
     },
-    ali: { token: norm.aliyun },
+    ali: { token: norm.aliyun , refresh_token: norm.aliyun},
     y115: { cookie: norm.pan115 },
     pan115: { cookie: norm.pan115 },
     baidu: { cookie: norm.baidu, baidu_cookie: norm.baidu },
@@ -488,7 +490,10 @@ function buildCatpawStartConfig(norm) {
     tianyi: { cookie: norm.pan189 },
     guangya: { cookie: norm.guangya },
     xunlei: { cookie: norm.xunlei },
-    bilibili: { cookie: norm.bilibili },
+    bilibili: { cookie: norm.bilibili , token: norm.bilibili},
+    pan139: { cookie: norm.pan139 },
+    yidong: { cookie: norm.pan139 },
+    pikpak: { cookie: norm.pikpak, token: norm.pikpak },
   };
 }
 
@@ -535,6 +540,8 @@ async function syncCatpawDbCookies(bundleDir, norm) {
     if (norm.aliyun) {
       ensureObj(db, 'ali').token = norm.aliyun;
       ensureObj(pan, 'ali').token = norm.aliyun;
+      ensureObj(db, 'ali').refresh_token = norm.aliyun;
+      ensureObj(pan, 'ali').refresh_token = norm.aliyun;
     }
     if (norm.pan115) {
       ensureObj(db, 'y115').cookie = norm.pan115;
@@ -567,6 +574,9 @@ async function syncCatpawDbCookies(bundleDir, norm) {
       ensureObj(db, 'xunlei').cookie = norm.xunlei;
       ensureObj(pan, 'xunlei').cookie = norm.xunlei;
     }
+    if (norm.bilibili) { const biliObj = ensureObj(db, 'bilibili'); biliObj.cookie = norm.bilibili; biliObj.token = norm.bilibili; const biliShort = ensureObj(db, 'bili'); biliShort.cookie = norm.bilibili; biliShort.token = norm.bilibili; const panBili = ensureObj(pan, 'bilibili'); panBili.cookie = norm.bilibili; panBili.token = norm.bilibili; }
+        if (norm.pan139) { ensureObj(db, 'pan139').cookie = norm.pan139; ensureObj(db, 'yidong').cookie = norm.pan139; ensureObj(pan, 'pan139').cookie = norm.pan139; }
+       if (norm.pikpak) { const pikpakObj = ensureObj(db, 'pikpak'); pikpakObj.cookie = norm.pikpak; pikpakObj.token = norm.pikpak; const panPikpak = ensureObj(pan, 'pikpak'); panPikpak.cookie = norm.pikpak; panPikpak.token = norm.pikpak; }
     try {
       await fs.writeFile(dbPath, JSON.stringify(db, null, 2), 'utf8');
     } catch {}
