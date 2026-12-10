@@ -91,8 +91,10 @@ jobs:
 
       - name: Download latest libmpv-2.dll from shinchiro/mpv-winbuild-cmake
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{ "User-Agent" = "SolisReel-CI" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{ "Authorization" = "Bearer $env:GH_TOKEN"; "User-Agent" = "SolisReel-CI" }
           $asset = $rel.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-\d+-git-.*\.7z$" -and $_.name -notmatch "-v3-" } | Select-Object -First 1
           if (-not $asset) { throw "Could not find mpv-dev-x86_64-*.7z asset" }
           Write-Host "Downloading $($asset.name)..."
