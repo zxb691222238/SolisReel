@@ -526,7 +526,7 @@ Ok(VodDetail {
             .invoke(
                 source,
                 "search",
-                json!({ "keyword": keyword, "wd": keyword }),
+                json!({ "keyword": keyword, "wd": keyword, "key": keyword }),
                 Some(timeout),
             )
             .await
@@ -860,11 +860,12 @@ fn extract_vod_categories(body: &Value) -> Vec<VodCategory> {
 }
 
 fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodItem> {
-    let top_list = body.get("list").and_then(Value::as_array);
-    let data_list = body
-        .get("data")
-        .and_then(|d| d.get("list").or_else(|| d.is_array().then_some(d)))
-        .and_then(Value::as_array);
+let parsed_body: Option<Value> = body.as_str().and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let body: &Value = parsed_body.as_ref().unwrap_or(body);
+    let top_list = body.get("list").and_then(Value::as_array).or_else(|| body.get("items").and_then(Value::as_array));
+    let parsed_data: Option<Value> = body.get("data").and_then(Value::as_str).and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let data_val: Option<&Value> = parsed_data.as_ref().or_else(|| body.get("data"));
+    let data_list = data_val.and_then(|d| d.get("list").and_then(Value::as_array).or_else(|| d.get("items").and_then(Value::as_array)).or_else(|| d.as_array()));
     let body_arr = body.as_array();
     let list = match (top_list, data_list, body_arr) {
         (Some(t), _, _) if !t.is_empty() => Some(t),
