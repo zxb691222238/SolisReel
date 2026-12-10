@@ -27,8 +27,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindow, IsIconic, LoadCursorW,
     RegisterClassW, SendMessageTimeoutW, SetCursor, SetLayeredWindowAttributes, SetWindowPos,
-    ShowWindow, CS_DBLCLKS, GW_CHILD, HWND_TOP, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY,
-    SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
+    ShowWindow, ShowWindowAsync, CS_DBLCLKS, GW_CHILD, HWND_TOP, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY,
+    SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
     WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_PARENTNOTIFY, WM_SETCURSOR,
     WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_POPUP,
@@ -933,7 +933,7 @@ pub fn update_child_hwnd_rect(
         if showing_canvas {
             let mut pt = POINT { x, y };
             ClientToScreen(owner, &mut pt);
-            ShowWindow(target, SW_SHOWNA);
+            ShowWindowAsync(target, SW_SHOWNA);
             SetWindowPos(
                 target,
                 HWND_TOP,
@@ -941,14 +941,14 @@ pub fn update_child_hwnd_rect(
                 pt.y,
                 w,
                 h,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS | SWP_ASYNCWINDOWPOS,
             );
             let overlay = ensure_transport_overlay_hwnd(owner);
             if !overlay.is_null() {
                 if hud_visible && w >= TRANSPORT_W + 24 && h >= TRANSPORT_H + 40 {
                     let cx = pt.x + (w - TRANSPORT_W) / 2;
                     let cy = pt.y + (h - TRANSPORT_H) / 2;
-                    ShowWindow(overlay, SW_SHOWNA);
+                    ShowWindowAsync(overlay, SW_SHOWNA);
                     SetWindowPos(
                         overlay,
                         HWND_TOP,
@@ -956,19 +956,19 @@ pub fn update_child_hwnd_rect(
                         cy,
                         TRANSPORT_W,
                         TRANSPORT_H,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
                     );
                     InvalidateRect(overlay, std::ptr::null(), 0);
                 } else {
-                    ShowWindow(overlay, SW_HIDE);
+                    ShowWindowAsync(overlay, SW_HIDE);
                 }
             }
             apply_canvas_cursor_state(target, pt.x, pt.y, w, h, true, hide_cursor, prev_hidden);
         } else {
-            ShowWindow(target, SW_HIDE);
+            ShowWindowAsync(target, SW_HIDE);
             let overlay = TRANSPORT_OVERLAY_HWND.load(Ordering::Relaxed);
             if overlay != 0 {
-                ShowWindow(overlay as HWND, SW_HIDE);
+                ShowWindowAsync(overlay as HWND, SW_HIDE);
             }
             apply_canvas_cursor_state(target, 0, 0, 0, 0, false, false, prev_hidden);
         }
