@@ -450,6 +450,10 @@ class MainActivity : AppCompatActivity() {
                 val trace = android.util.Log.getStackTraceString(throwable)
                 File(filesDir, "last_crash.log").writeText("Time: $timeStr\nThread: ${thread.name}\n$trace")
             } catch (_: Throwable) {
+            } // guard
+            val traceStr = android.util.Log.getStackTraceString(throwable)
+            if (thread != android.os.Looper.getMainLooper().thread && (traceStr.contains("com.github.catvod") || throwable is UnsatisfiedLinkError || throwable is LinkageError || thread.name.startsWith("pool-"))) {
+                return@setDefaultUncaughtExceptionHandler
             }
             defaultCrashHandler?.uncaughtException(thread, throwable)
         }
