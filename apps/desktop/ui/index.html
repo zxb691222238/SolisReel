@@ -111,6 +111,17 @@
         </div>
       </div>
 
+      <!-- 全局多级返回栏（仅在非首页、非播放页、非独立返回页时展示） -->
+      <div id="global-nav-back-bar" class="global-nav-back-bar hidden">
+        <button id="btn-global-nav-back" type="button" class="btn-glass btn-sm global-back-btn" title="返回上一级 [Esc]">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 12H5"/>
+            <path d="m12 19-7-7 7-7"/>
+          </svg>
+          <span id="global-nav-back-label">返回上一级</span>
+        </button>
+      </div>
+
       <!-- 视图 A：首页（紧凑搜索栏 + 站点切换 + 完整海报墙） -->
       <section id="view-home" class="view active"><form id="home-search-bar" class="home-search-bar" autocomplete="off"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg><input id="home-search-input" type="text" placeholder="搜索影视片名、演员，或粘贴直链播放..." autocomplete="off" /><button type="submit" class="btn-gold">搜索</button></form>
 

@@ -892,6 +892,21 @@ select optgroup {
 .btn-back {
   align-self: flex-start;
 }
+.global-nav-back-bar {
+  display: flex;
+  align-items: center;
+  padding: 2px 28px 6px;
+  flex-shrink: 0;
+  z-index: 15;
+}
+.global-nav-back-bar.hidden {
+  display: none;
+}
+.global-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .detail-hero {
   display: flex;
   gap: 26px;

@@ -32,7 +32,9 @@ const DEMO_TEST_STREAM = {
 
 const state = {
   currentView: 'home',
+  currentNavKey: 'home',
   previousView: 'home',
+  navHistory: [],
   settings: null,
   engine: null,
   sources: [],
@@ -189,15 +191,190 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', resolved);
 }
 
-function switchView(viewName) {
+const SETTINGS_TAB_LABELS = {
+  appearance: '外观与主题',
+  layout: '首页与排版',
+  playback: '播放与播控',
+  sources: '订阅与源',
+  runtimes: '蜘蛛组件',
+  tools: '网盘与工具',
+  about: '关于',
+};
+
+const VIEW_LABELS = {
+  home: '首页',
+  search: '搜索',
+  quark: '夸克网盘',
+  live: '直播',
+  library: '片库',
+  history: '历史',
+  detail: '详情',
+  settings: '设置',
+};
+
+function getCurrentSettingsTab() {
+  return document.querySelector('.settings-tab.active')?.dataset?.settingsTab || 'appearance';
+}
+
+function getCurrentLibraryTab() {
+  return document.querySelector('#view-library .tab-pill.active')?.dataset?.tab || 'favorites';
+}
+
+function getCurrentNavSnapshot() {
+  const view = state.currentView || 'home';
+  const snap = {
+    view,
+    navKey: view === 'library' ? (state.currentNavKey || 'library') : view,
+  };
+  if (view === 'settings') {
+    snap.settingsTab = getCurrentSettingsTab();
+  } else if (view === 'library') {
+    snap.libraryTab = getCurrentLibraryTab();
+    snap.navKey = snap.libraryTab === 'history' ? 'history' : 'library';
+  } else if (view === 'detail' && state.detail) {
+    snap.detail = {
+      source_id: state.detail.source_id,
+      vod_id: state.detail.vod_id,
+      vod_name: state.detail.vod_name,
+      vod_pic: state.detail.vod_pic,
+      vod_remarks: state.detail.vod_remarks,
+      source_name: state.detail.source_name,
+    };
+  }
+  return snap;
+}
+
+function sameNavSnapshot(a, b) {
+  if (!a || !b) return false;
+  if (a.view !== b.view || a.navKey !== b.navKey) return false;
+  if (a.view === 'settings' && a.settingsTab !== b.settingsTab) return false;
+  if (a.view === 'library' && a.libraryTab !== b.libraryTab) return false;
+  if (a.view === 'detail') {
+    return a.detail?.source_id === b.detail?.source_id && a.detail?.vod_id === b.detail?.vod_id;
+  }
+  return true;
+}
+
+function pushNavHistory(snap) {
+  if (!snap || snap.view === 'player') return;
+  const top = state.navHistory[state.navHistory.length - 1];
+  if (sameNavSnapshot(top, snap)) return;
+  state.navHistory.push(snap);
+  if (state.navHistory.length > 30) {
+    state.navHistory.shift();
+  }
+}
+
+function describeNavSnapshot(snap) {
+  if (!snap) return '首页';
+  if (snap.view === 'settings') {
+    const sub = SETTINGS_TAB_LABELS[snap.settingsTab] || '';
+    return sub ? `设置 · ${sub}` : '设置';
+  }
+  if (snap.view === 'library') {
+    return snap.libraryTab === 'history' ? '历史' : '片库';
+  }
+  return VIEW_LABELS[snap.view] || '上一级';
+}
+
+function updateGlobalBackBar() {
+  const bar = $('global-nav-back-bar');
+  if (!bar) return;
+  const view = state.currentView || 'home';
+  const show = view !== 'home' && view !== 'player' && view !== 'detail';
+  bar.classList.toggle('hidden', !show);
+  if (show) {
+    const prev = state.navHistory[state.navHistory.length - 1];
+    const targetName = describeNavSnapshot(prev);
+    const btn = $('btn-global-nav-back');
+    const lbl = $('global-nav-back-label');
+    if (lbl) lbl.textContent = prev ? `返回 · ${targetName}` : '返回首页';
+    if (btn) btn.title = `返回上一级 (${targetName}) [Esc]`;
+  }
+}
+
+function activateSettingsTab(tabName, recordHistory = false) {
+  const target = String(tabName || 'appearance');
+  const prevTab = getCurrentSettingsTab();
+  if (recordHistory && state.currentView === 'settings' && prevTab !== target) {
+    pushNavHistory({ view: 'settings', navKey: 'settings', settingsTab: prevTab });
+  }
+  const tabs = document.querySelectorAll('.settings-tab');
+  const panes = document.querySelectorAll('[data-settings-pane]');
+  tabs.forEach((t) => t.classList.toggle('active', (t.dataset.settingsTab || t.dataset.tab) === target));
+  panes.forEach((p) => p.classList.toggle('active', p.dataset.settingsPane === target));
+  updateGlobalBackBar();
+}
+
+function navigateBackStep() {
+  if (state.currentView === 'player') return false;
+  if (state.currentView === 'quark' && Array.isArray(state.quarkPath) && state.quarkPath.length > 1) {
+    const parentCrumb = state.quarkPath[state.quarkPath.length - 2];
+    if (parentCrumb && typeof loadQuarkDir === 'function') {
+      loadQuarkDir(parentCrumb.fid, parentCrumb.name, true);
+      updateGlobalBackBar();
+      return true;
+    }
+  }
+  const currentSnap = getCurrentNavSnapshot();
+  while (state.navHistory.length > 0) {
+    const target = state.navHistory.pop();
+    if (sameNavSnapshot(target, currentSnap)) continue;
+    if (target.view === 'detail' && target.detail && typeof openVodDetail === 'function') {
+      switchView('detail', { fromBack: true });
+      openVodDetail(target.detail.source_id, target.detail.vod_id, target.detail, { fromBack: true });
+      updateGlobalBackBar();
+      return true;
+    }
+    if (target.view === 'settings') {
+      switchView('settings', { fromBack: true });
+      activateSettingsTab(target.settingsTab || 'appearance', false);
+      return true;
+    }
+    if (target.view === 'library') {
+      switchView(target.libraryTab === 'history' ? 'history' : 'library', { fromBack: true });
+      return true;
+    }
+    switchView(target.view || 'home', { fromBack: true });
+    if (state.currentView === 'home') {
+      state.navHistory = [];
+    }
+    updateGlobalBackBar();
+    return true;
+  }
+  if (state.currentView !== 'home') {
+    switchView('home', { fromBack: true });
+    state.navHistory = [];
+    updateGlobalBackBar();
+    return true;
+  }
+  return false;
+}
+
+function switchView(viewName, opts = {}) {
+  const fromBack = Boolean(opts && opts.fromBack);
+  const resetHistory = Boolean(opts && opts.resetHistory);
   if (viewName !== 'player' && state.currentView === 'player') {
     exitPlayerVisualMode();
   }
   const actualView = viewName === 'history' ? 'library' : viewName;
+  const prevSnap = getCurrentNavSnapshot();
+  if (!fromBack) {
+    if (resetHistory || actualView === 'home') {
+      state.navHistory = [];
+    } else if (
+      actualView !== 'player'
+      && prevSnap.view !== 'player'
+      && (prevSnap.view !== actualView || (actualView === 'library' && prevSnap.navKey !== viewName) || actualView === 'detail')
+    ) {
+      pushNavHistory(prevSnap);
+    }
+  }
   if (actualView !== 'player') {
     state.previousView = actualView;
   }
   state.currentView = actualView;
+  state.currentNavKey = viewName;
 
   const fxPool = [
     'view-fx-fade-up',
@@ -240,6 +417,7 @@ function switchView(viewName) {
   } else if (actualView === 'live' && state.liveChannels.length === 0) {
     loadLiveChannels();
   }
+  updateGlobalBackBar();
 }
 
 async function enterPlayerVisualMode() {
@@ -1687,7 +1865,8 @@ function parsePersonTokens(raw) {
     .slice(0, 10);
 }
 
-async function openVodDetail(sourceId, vodId, fallbackItem = null) {
+async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
+  const fromBack = Boolean(opts && opts.fromBack);
   const myDetailSeq = ++state.detailLoadSeq;
   const configLike = isConfigLikeSource(sourceId, fallbackItem);
   const srcObj = state.sources.find((s) => s.id === sourceId);
@@ -1724,7 +1903,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null) {
     const favKey = `${sourceId}:${vodId}`;
     const isFav = state.favorites.some((f) => f.key === favKey);
     $('btn-detail-fav').textContent = isFav ? '★ 已收藏' : '☆ 收藏';
-    switchView('detail');
+    switchView('detail', { fromBack });
   }
 
   try {
@@ -1732,10 +1911,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null) {
     if (myDetailSeq !== state.detailLoadSeq) return;
     if (detail?.dialog?.dialog_id) {
       if (state.currentView === 'detail') {
-        const backView = state.previousView && state.previousView !== 'detail' && state.previousView !== 'player'
-          ? state.previousView
-          : 'home';
-        switchView(backView);
+        navigateBackStep();
       }
       openSpiderActionDialog(
         sourceId,
@@ -1833,7 +2009,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null) {
 
     renderDetailRoutes();
     if (state.currentView !== 'detail') {
-      switchView('detail');
+      switchView('detail', { fromBack });
     }
 
     if (curVodTitle) {
@@ -2179,6 +2355,7 @@ async function loadQuarkDir(fid, name, pushCrumb = false) {
     }
     renderQuarkBreadcrumb();
     renderQuarkList();
+    updateGlobalBackBar();
   } catch (err) {
     $('quark-file-list').innerHTML = `<div class="empty-state">${escapeHtml(String(err))}</div>`;
   }
@@ -2447,7 +2624,13 @@ function escapeHtml(str) {
 
 function bindEvents() {
   document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => switchView(btn.dataset.view));
+    btn.addEventListener('click', () => {
+      const targetView = btn.dataset.view;
+      switchView(targetView, { resetHistory: targetView === 'home' });
+    });
+  });
+  $('btn-global-nav-back')?.addEventListener('click', () => {
+    navigateBackStep();
   });
 
   $('btn-theme-toggle').addEventListener('click', async () => {
@@ -2466,7 +2649,7 @@ function bindEvents() {
 
   $('btn-topbar-add-sub')?.addEventListener('click', () => {
     switchView('settings');
-    document.querySelector('[data-settings-tab="sources"]')?.click();
+    activateSettingsTab('sources', false);
     setTimeout(() => $('sub-url-input')?.focus(), 60);
   });
 
@@ -2679,11 +2862,21 @@ function bindEvents() {
   // 历史收藏标签
   document.querySelectorAll('#view-library .tab-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const prevTab = getCurrentLibraryTab();
+      const nextTab = btn.dataset.tab === 'history' ? 'history' : 'favorites';
+      if (state.currentView === 'library' && prevTab !== nextTab) {
+        pushNavHistory({ view: 'library', navKey: prevTab === 'history' ? 'history' : 'library', libraryTab: prevTab });
+      }
       document.querySelectorAll('#view-library .tab-pill').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      const isHist = btn.dataset.tab === 'history';
+      const isHist = nextTab === 'history';
+      state.currentNavKey = isHist ? 'history' : 'library';
       $('library-history-list').classList.toggle('hidden', !isHist);
       $('library-favorites-grid').classList.toggle('hidden', isHist);
+      document.querySelectorAll('.nav-item').forEach((nav) => {
+        nav.classList.toggle('active', nav.dataset.view === state.currentNavKey);
+      });
+      updateGlobalBackBar();
     });
   });
 
@@ -2694,7 +2887,7 @@ function bindEvents() {
   });
 
   // 详情页
-  $('btn-detail-back').addEventListener('click', () => switchView(state.previousView === 'detail' ? 'home' : state.previousView));
+  $('btn-detail-back').addEventListener('click', () => navigateBackStep());
   $('btn-detail-play').addEventListener('click', () => {
     const d = state.detail;
     if (!d?.routes?.length) return;
@@ -2742,7 +2935,7 @@ function bindEvents() {
     await refreshLibrary();
     renderHeroBanner();
     const targetView = state.previousView === 'player' ? 'home' : state.previousView;
-    switchView(targetView);
+    switchView(targetView, { fromBack: true });
     if (targetView === 'detail' && state.detail) {
       renderDetailRoutes();
     }
@@ -3099,22 +3292,34 @@ function bindEvents() {
     const isTextInputEl = (el) => {
       if (!el || el.nodeType !== 1) return false;
       if (el.isContentEditable) return true;
-      if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+      if (el.tagName === 'TEXTAREA') return true;
       if (el.tagName === 'INPUT') {
         const t = String(el.type || 'text').toLowerCase();
         return !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes(t);
       }
       return false;
     };
+    const isSelectEl = (el) => Boolean(el && el.nodeType === 1 && el.tagName === 'SELECT');
     const inEditable = isTextInputEl(target) || isTextInputEl(active);
+    const inSelect = !inEditable && (isSelectEl(target) || isSelectEl(active));
     const isSpace = e.code === 'Space' || e.key === ' ';
     const isEnter = e.code === 'Enter' || e.key === 'Enter';
     const isEscape = e.code === 'Escape' || e.key === 'Escape';
-    if (inEditable) {
+    if (inEditable || inSelect) {
       if (isSpace || isEnter) return;
       if (isEscape) {
         if (typeof target?.blur === 'function') target.blur();
-        else if (typeof active?.blur === 'function') active.blur();
+        if (typeof active?.blur === 'function') active.blur();
+        if (inEditable && state.currentView !== 'player') {
+          const hasModal = Boolean(
+            ($('drive-qr-modal') && !$('drive-qr-modal').classList.contains('hidden'))
+            || document.querySelector('.modal:not(.hidden), .modal-overlay:not(.hidden), [id$="-modal"]:not(.hidden)')
+          );
+          if (!hasModal) {
+            e.preventDefault();
+            return;
+          }
+        }
       } else {
         return;
       }
@@ -3139,12 +3344,7 @@ function bindEvents() {
           else openModal.classList.add('hidden');
           return;
         }
-        if (state.currentView === 'detail' && $('btn-detail-back')) {
-          $('btn-detail-back').click();
-        } else if (state.currentView !== 'home') {
-          const targetView = state.previousView && state.previousView !== 'player' && state.previousView !== state.currentView ? state.previousView : 'home';
-          switchView(targetView);
-        }
+        navigateBackStep();
       }
       return;
     }
@@ -3688,12 +3888,10 @@ if (el) el.style.display = isBtnVisible(key) ? '' : 'none';
 function initStep6AppearanceAndSettings() {
 // 1. 6-tab switching
 const tabs = document.querySelectorAll('.settings-tab');
-const panes = document.querySelectorAll('[data-settings-pane]');
 tabs.forEach((tab) => {
 tab.addEventListener('click', () => {
 const target = tab.dataset.settingsTab || tab.dataset.tab;
-tabs.forEach((t) => t.classList.toggle('active', t === tab));
-panes.forEach((p) => p.classList.toggle('active', p.dataset.settingsPane === target));
+activateSettingsTab(target, true);
 });
 });
 
