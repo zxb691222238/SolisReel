@@ -2174,7 +2174,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
     const doubanNonce = (state._doubanNonce = (state._doubanNonce || 0) + 1);
     const curVodTitle = detail.vod_name || '';
 
-    renderDetailRoutes();
+    ();
     if (state.currentView !== 'detail') {
       switchView('detail', { fromBack });
     }
@@ -2282,7 +2282,8 @@ function renderDetailRoutes() {
   epEl.innerHTML = '';
 if (!epEl.dataset.delegated) { epEl.dataset.delegated = '1'; epEl.addEventListener('click', (e) => { const btn = e.target.closest('button.ep-btn'); if (!btn || !epEl.contains(btn) || btn.dataset.routeIdx === undefined || btn.dataset.epIdx === undefined) return; const routeIdx = Number(btn.dataset.routeIdx); const epIdx = Number(btn.dataset.epIdx); if (Number.isInteger(routeIdx) && Number.isInteger(epIdx)) playDetailEpisode(routeIdx, epIdx, 0); }); }
 
-  if (!detail?.routes?.length) {
+  if   if (!epEl.dataset.marqueeBound) { epEl.dataset.marqueeBound = '1'; epEl.addEventListener('mouseover', (e) => { const btn = e.target.closest('.ep-btn'); if (!btn || !epEl.contains(btn) || (e.relatedTarget && btn.contains(e.relatedTarget))) return; const label = btn.querySelector('.episode-label'); if (!label) return; const style = getComputedStyle(btn); const visibleWidth = btn.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0); const overflow = label.scrollWidth - visibleWidth; if (overflow > 2) { const dist = Math.ceil(overflow); const dur = Math.min(10, Math.max(2.4, dist / 42)); btn.style.setProperty('--marquee-dist', `-${dist}px`); btn.style.setProperty('--marquee-dur', `${dur.toFixed(2)}s`); btn.classList.add('is-marquee'); } else { btn.classList.remove('is-marquee'); } }); epEl.addEventListener('mouseout', (e) => { const btn = e.target.closest('.ep-btn'); if (!btn || !epEl.contains(btn) || (e.relatedTarget && btn.contains(e.relatedTarget))) return; btn.classList.remove('is-marquee'); }); }
+  (!detail?.routes?.length) {
     toolsEl?.classList.add('hidden');
     const title = (detail?.vod_name || '').trim();
     epEl.innerHTML = '<div class="empty-state">暂无可播放线路</div>';
@@ -2355,7 +2356,7 @@ const renderEpisodeArea = () => { epEl.innerHTML = ''; epEl._renderToken = (epEl
       (savedHist.episode_index === epIdx || (savedHist.episode_name && savedHist.episode_name === ep.name))
     );
     btn.className = `ep-btn${isLastWatched ? ' active' : ''}`;
-    btn.textContent = ep.name;
+    btn.title = ep.name || ''; const label = document.createElement('span'); label.className = 'episode-label'; label.textContent = ep.name || ''; btn.appendChild(label);
     btn.dataset.routeIdx = String(state.detailRouteIdx); btn.dataset.epIdx = String(epIdx);
     return btn;
   };
