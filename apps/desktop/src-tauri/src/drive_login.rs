@@ -36,7 +36,11 @@ pub struct QrPollResult {
     /// 登录成功后需写入的存储键（quark / uc / uc_tv）
     pub save_key: Option<String>,
     pub value: Option<String>,
-}
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_save_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_value: Option<String>,
+}    
 
 #[derive(Clone)]
 enum QrKind {
@@ -300,7 +304,7 @@ fn pending(msg: &str) -> QrPollResult {
         status: "pending".into(),
         message: msg.into(),
         save_key: None,
-        value: None,
+        value: None, extra_save_key: None, extra_value: None,
     }
 }
 
@@ -310,7 +314,7 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
             status: "expired".into(),
             message: "二维码已失效，请刷新".into(),
             save_key: None,
-            value: None,
+            value: None, extra_save_key: None, extra_value: None,
         });
     };
     if sess.created.elapsed() >= SESSION_TTL {
@@ -319,7 +323,7 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
             status: "expired".into(),
             message: "二维码已过期，请刷新".into(),
             save_key: None,
-            value: None,
+            value: None, extra_save_key: None, extra_value: None,
         });
     }
     let client = plain_client()?;
@@ -351,7 +355,7 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
                         status: "expired".into(),
                         message: "二维码已过期，请刷新".into(),
                         save_key: None,
-                        value: None,
+                        value: None, extra_save_key: None, extra_value: None,
                     }
                 } else {
                     pending("等待扫码确认...")
@@ -385,14 +389,14 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
                         status: "error".into(),
                         message: "扫码成功但未获取到登录 Cookie（__pus），请重试或使用网页登录".into(),
                         save_key: None,
-                        value: None,
+                        value: None, extra_save_key: None, extra_value: None,
                     }
                 } else {
                     QrPollResult {
                         status: "done".into(),
                         message: "登录成功，Cookie 已保存".into(),
                         save_key: Some((*save_key).to_string()),
-                        value: Some(jar_to_string(&jar)),
+                        value: Some(jar_to_string(&jar)), extra_save_key: None, extra_value: None,
                     }
                 }
             }
@@ -428,7 +432,7 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
                                 status: "expired".into(),
                                 message: "二维码已过期，请刷新".into(),
                                 save_key: None,
-                                value: None,
+                                value: None, extra_save_key: None, extra_value: None,
                             }
                         } else {
                             pending(&format!("等待手机确认授权...{info}"))
@@ -440,13 +444,13 @@ pub async fn poll(session_id: &str) -> Result<QrPollResult> {
                         status: "done".into(),
                         message: "UC TV 授权成功".into(),
                         save_key: Some("uc_tv".into()),
-                        value: Some(token_val),
+                        value: Some(token_val), extra_save_key: Some("uc_tv_device_id".into()), extra_value: Some(sess.device_id.clone()),
                     },
                     Err(e) => QrPollResult {
                         status: "error".into(),
                         message: format!("已确认授权，但兑换 Token 失败: {e}"),
                         save_key: None,
-                        value: None,
+                        value: None, extra_save_key: None, extra_value: None,
                     },
                 },
             }
@@ -483,7 +487,8 @@ async fn exchange_uctv_token(client: &reqwest::Client, device_id: &str, code: &s
         .json(&body)
         .send()
         .await?;
-    let val: Value = resp.json().await.unwrap_or(Value::Null);
+    let text = resp.text().await.unwrap_or_default();
+    let val: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if let Some(rt) = val
         .pointer("/data/refresh_token")
         .or_else(|| val.get("refresh_token"))
@@ -491,7 +496,7 @@ async fn exchange_uctv_token(client: &reqwest::Client, device_id: &str, code: &s
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        return Ok(rt.to_string());
+        return Ok(text);
     }
     let err_msg = val
         .pointer("/data/error_info")
