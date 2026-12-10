@@ -555,16 +555,21 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
             fn normalize_search_text(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect() }
             fn relevance_score(vod_name: &str, keyword: &str) -> u32 { let kw = normalize_search_text(keyword); if kw.is_empty() { return 100; } let name = normalize_search_text(vod_name); if name.is_empty() { return 0; } if name == kw { return 100; } if name.contains(&kw) { return 70; } let kw_chars: Vec<char> = kw.chars().collect(); if kw_chars.len() >= 2 { let matched = kw_chars.iter().filter(|c| name.contains(**c)).count(); if matched * 10 >= kw_chars.len() * 6 { return 35; } } 0 }
             // MisaTV-style relevance filtering
+            let raw_count = res.items.len();
             let mut scored: Vec<(u32, _)> = res
                 .items
                 .into_iter()
-                .filter_map(|item| {
+                .map(|item| {
                     let score = relevance_score(&item.vod_name, keyword);
-                    if score > 0 { Some((score, item)) } else { None }
+                    (score, item)
                 })
+        
                 .collect();
+            let has_positive = scored.iter().any(|(s, _)| *s > 0);
+            if source_id.is_none() || has_positive { scored.retain(|(s, _)| *s > 0); }
             scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.latency_ms.cmp(&b.1.latency_ms)));
             res.items = scored.into_iter().map(|(_, it)| it).collect();
+            if let Some(sid) = source_id { let first_src = res.sources.first(); let first_ok = first_src.map(|s| s.ok); let first_err = first_src.map(|s| &s.error); core.logs.push("info", "android.search", format!("cms_search single_source: source={} keyword={} raw_count={} final_count={} ok={:?} error={:?}", sid, keyword, raw_count, res.items.len(), first_ok, first_err)); }
             for sh in &mut res.sources {
                 if sh.ok {
                     sh.count = res.items.iter().filter(|it| it.source_id == sh.source_id).count();
