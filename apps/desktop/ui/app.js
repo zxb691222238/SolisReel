@@ -3640,7 +3640,28 @@ function initStep3SettingsTools() {
       hint: '粘贴阿里云盘 Refresh Token（32位十六进制或 JWT 字符串）或 Cookie。',
       icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
     },
-  ];
+    {
+      id: 'tianyi',
+      name: '天翼云盘',
+     loginUrl: 'https://cloud.189.cn/',
+    hint: '粘贴天翼云盘 Cookie 或 Token。',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
+  },
+  {
+    id: 'yidong',
+    name: '移动云盘',
+    loginUrl: 'https://yun.139.com/',
+    hint: '粘贴移动云盘 Cookie 或 Token。',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
+  },
+  {
+    id: 'pikpak',
+    name: 'PikPak',
+    loginUrl: 'https://mypikpak.com/',
+    hint: '粘贴 PikPak Cookie 或 Token。',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4.2 4.2 0 0 0 7 18z"/></svg>',
+  },
+];
   let driveCookiesCache = {};
   let activeDriveModal = null;
   let activeQrState = null;
