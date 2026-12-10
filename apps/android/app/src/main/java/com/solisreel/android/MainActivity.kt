@@ -258,7 +258,17 @@ data class VodItem(
     val poster: String,
     val remarks: String,
     val sourceKey: String,
-    val sourceName: String
+    val sourceName: String,
+    val vodTag: String = ""
+)
+
+private data class HomeFolderSnapshot(
+    val sourceKey: String,
+    val typeId: String?,
+    val title: String,
+    val items: List<VodItem>,
+    val currentPage: Int,
+    val hasMore: Boolean
 )
 
 data class VodEpisode(
@@ -1155,6 +1165,7 @@ fun HomeScreen(
     var homeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var categoryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selectedTypeId by remember { mutableStateOf(if (hasHomeSessionCache) HomeSessionCache.selectedTypeId else null) }
+    var folderStack by remember(selectedSourceKey) { mutableStateOf<List<HomeFolderSnapshot>>(emptyList()) }
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
     var detailLoadingRoutes by remember { mutableStateOf(false) }
     var detailLoadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -1176,7 +1187,7 @@ fun loadHome(sid: String, forceRefresh: Boolean = false) {
         if (sid.isBlank()) return
         homeJob?.cancel()
         if (forceRefresh) invalidateCmsCacheForSource(sid)
-        selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
+        folderStack = emptyList(); selectedTypeId = null; homeError = null; currentPage = 1; hasMore = true
         val sname = sources.firstOrNull { it.key == sid }?.name ?: sid; var hasSnapshot = false; if (!forceRefresh && vodItems.isEmpty()) { val snap = PlayerPrefs.loadHomeSnapshot(context, sid); if (!snap.isNullOrBlank()) { val sc = parseVodClasses(snap); val si = parseVodItems(snap, sid, sname); if (sc.isNotEmpty() || si.isNotEmpty()) { vodClasses = sc; vodItems = si; if (si.isNotEmpty()) homeRecommendedItems = si; loading = false; hasSnapshot = true } } }
         val homeCacheKey = "home|$sid"
         val cachedHome = if (!forceRefresh) getCachedCmsJson(homeCacheKey) else null
@@ -1558,7 +1569,7 @@ SolisPillChip(
 text = "推荐",
 selected = selectedTypeId == null,
 onClick = {
-categoryJob?.cancel(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
+categoryJob?.cancel(); folderStack = emptyList(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 if (homeRecommendedItems.isNotEmpty()) { vodItems = homeRecommendedItems; loading = false; homeError = null } else { loadHome(selectedSourceKey) }
 },
 )
@@ -1568,7 +1579,7 @@ SolisPillChip(
 text = c.typeName,
 selected = selectedTypeId == c.typeId,
 onClick = {
-categoryJob?.cancel(); selectedTypeId = c.typeId; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
+categoryJob?.cancel(); folderStack = emptyList(); selectedTypeId = c.typeId; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
 val sid = selectedSourceKey
 val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
 val catCacheKey = "cat|$sid|${c.typeId}|1"
@@ -1596,6 +1607,45 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        BackHandler(enabled = !isPlayerActive && detailData == null && folderStack.isNotEmpty()) {
+            val prev = folderStack.lastOrNull() ?: return@BackHandler
+            categoryJob?.cancel()
+            folderStack = folderStack.dropLast(1)
+            selectedTypeId = prev.typeId
+            vodItems = prev.items
+            currentPage = prev.currentPage
+            hasMore = prev.hasMore
+            loading = false
+            homeError = null
+        }
+
+        if (folderStack.isNotEmpty()) {
+            val trail = folderStack.joinToString(" / ") { it.title }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        val prev = folderStack.lastOrNull() ?: return@clickable
+                        categoryJob?.cancel()
+                        folderStack = folderStack.dropLast(1)
+                        selectedTypeId = prev.typeId
+                        vodItems = prev.items
+                        currentPage = prev.currentPage
+                        hasMore = prev.hasMore
+                        loading = false
+                        homeError = null
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("← 返回上级", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(trail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            }
+        }
+
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -1617,6 +1667,50 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
+                                        if (item.vodTag.equals("folder", ignoreCase = true)) {
+                                            val sid = item.sourceKey.ifBlank { selectedSourceKey }
+                                            val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
+                                            val snapshot = HomeFolderSnapshot(
+                                                sourceKey = sid,
+                                                typeId = selectedTypeId,
+                                                title = item.title,
+                                                items = vodItems,
+                                                currentPage = currentPage,
+                                                hasMore = hasMore
+                                            )
+                                            folderStack = folderStack + snapshot
+                                            selectedTypeId = item.id
+                                            currentPage = 1
+                                            hasMore = true
+                                            categoryJob?.cancel()
+                                            scope.launch { gridState.scrollToItem(0) }
+                                            categoryJob = scope.launch {
+                                                loading = true
+                                                homeError = null
+                                                runCatching {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        SolisNative.call("cms_category", JSONObject().apply {
+                                                            put("source_id", sid)
+                                                            put("sourceKey", sid)
+                                                            put("type_id", item.id)
+                                                            put("typeId", item.id)
+                                                            put("page", 1)
+                                                        })
+                                                    }
+                                                    val parsed = parseVodItems(res, sid, sname)
+                                                    if (selectedTypeId == item.id && selectedSourceKey == sid) {
+                                                        vodItems = parsed
+                                                        hasMore = parsed.isNotEmpty()
+                                                    }
+                                                }.onFailure { e ->
+                                                    if (e !is kotlinx.coroutines.CancellationException && selectedTypeId == item.id) {
+                                                        homeError = e.message
+                                                    }
+                                                }
+                                                if (selectedTypeId == item.id) loading = false
+                                            }
+                                            return@clickable
+                                        }
                                         if (item.id.startsWith("msearch:", ignoreCase = true)) {
                                             onNavigateToSearch(item.title)
                                             return@clickable
@@ -1721,7 +1815,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                         val parsed = parseVodDetail(res, item)
                                                 val isSearchOnly = parsed.routes.isEmpty() || parsed.routes.all { r ->
                                                     r.name.contains("搜索") || r.name.equals("msearch", ignoreCase = true) ||
-                                                        r.episodes.all { ep -> ep.url.isBlank() || ep.url.startsWith("msearch:", ignoreCase = true) || ep.url == parsed.title }
+                                                        r.episodes.all { ep -> ep.url.isBlank() || ep.url.startsWith("msearch:", ignoreCase = true) || ep.url.contains("douban.com/subject/", ignoreCase = true) || ep.url == parsed.title }
                                                 }
                                                 if (isSearchOnly) {
                                                     detailLoadingRoutes = false; detailData = null; onNavigateToSearch(parsed.title.ifBlank { item.title })
@@ -4634,8 +4728,9 @@ private fun parseVodItems(raw: Any?, sourceKey: String, sourceName: String): Lis
             val title = obj.optString("vod_name").ifBlank { obj.optString("title") }
             val poster = obj.optString("vod_pic").ifBlank { obj.optString("poster") }
             val remarks = obj.optString("vod_remarks").ifBlank { obj.optString("remarks") }
+            val vodTag = obj.optString("vod_tag")
             if (id.isNotBlank() && title.isNotBlank()) {
-                add(VodItem(id, title, poster, remarks, sourceKey, sourceName))
+                add(VodItem(id, title, poster, remarks, sourceKey, sourceName, vodTag))
             }
         }
     }

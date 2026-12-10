@@ -818,6 +818,15 @@ pub fn parse_catpaw_config_json(
         if key.eq_ignore_ascii_case("nodejs_baseset") || key.eq_ignore_ascii_case("baseset") {
             continue;
         }
+        let site_type = site.get("type").and_then(Value::as_i64);
+        if matches!(site_type, Some(0 | 4 | 7))
+            || api.starts_with("/spider/push/")
+            || api.starts_with("/spider/webpage/")
+            || api.ends_with("/0")
+            || api.ends_with("/4")
+        {
+            continue;
+        }
         let ext = ext_to_option(site.get("ext"));
         let searchable = site
             .get("searchable")
@@ -1641,6 +1650,7 @@ fn parse_vod_list(val: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodI
                 source_id: source.id.clone(),
                 source_name: source.name.clone(),
                 action: value_to_string(item.get("action")),
+                vod_tag: value_to_string(item.get("vod_tag")),
                 latency_ms,
             })
         })
@@ -1692,6 +1702,7 @@ pub fn parse_xml_vod_list(xml: &str, source: &SourceSite, latency_ms: u64) -> Ve
                 source_id: source.id.clone(),
                 source_name: source.name.clone(),
                 action: String::new(),
+                vod_tag: String::new(),
                 latency_ms,
             });
         }
@@ -2528,6 +2539,9 @@ mod tests {
             "video": {
                 "sites": [
                     {"key": "nodejs_baseset", "name": "「设」配置", "type": 3, "api": "/spider/baseset/3"},
+                    {"key": "nodejs_push", "name": "推送", "type": 4, "api": "/spider/push/4"},
+                    {"key": "nodejs_webpage", "name": "Apple Music", "type": 7, "api": "/spider/webpage/7/abc"},
+                    {"key": "nodejs_notice", "name": "20261028", "type": 0, "api": "/spider/20261028/0"},
                     {"key": "nodejs_douban", "name": "「荐」豆瓣", "type": 3, "api": "/spider/douban/3"},
                     {"key": "nodejs_duoduo", "name": "「盘」多多", "type": 3, "api": "/spider/duoduo/3"}
                 ]

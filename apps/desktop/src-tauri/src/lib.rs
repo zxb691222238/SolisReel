@@ -585,9 +585,16 @@ async fn player_play(
                                 }
                             }
                             if !resolved_via_parses {
-                                if let Ok(sniffed) = state.sniffer.sniff_media_url(&app, &state.core.logs, &req.url, 12).await {
-                                    req.url = sniffed.url;
-                                    for (k, v) in sniffed.headers { req.custom_headers.entry(k).or_insert(v); }
+                                match state.sniffer.sniff_media_url(&app, &state.core.logs, &req.url, 12).await {
+                                    Ok(sniffed) => {
+                                        req.url = sniffed.url;
+                                        for (k, v) in sniffed.headers {
+                                            req.custom_headers.entry(k).or_insert(v);
+                                        }
+                                    }
+                                    Err(sniff_err) => {
+                                        return Err(format!("该线路网页嗅探未捕获到有效视频流，请切换其他线路或稍后重试 ({sniff_err})"));
+                                    }
                                 }
                             }
                         }

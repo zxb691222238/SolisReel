@@ -836,11 +836,17 @@ fn get_i64(val: &Value, keys: &[&str]) -> Option<i64> {
 }
 
 fn extract_vod_categories(body: &Value) -> Vec<VodCategory> {
-    let cls_arr = body
+    let top_cls = body.get("class").and_then(Value::as_array);
+    let data_cls = body
         .get("data")
         .and_then(|d| d.get("class"))
-        .or_else(|| body.get("class"))
         .and_then(Value::as_array);
+    let cls_arr = match (top_cls, data_cls) {
+        (Some(t), _) if !t.is_empty() => Some(t),
+        (_, Some(d)) if !d.is_empty() => Some(d),
+        (Some(t), _) => Some(t),
+        (_, d) => d,
+    };
     let Some(arr) = cls_arr else {
         return Vec::new();
     };
@@ -854,12 +860,19 @@ fn extract_vod_categories(body: &Value) -> Vec<VodCategory> {
 }
 
 fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<VodItem> {
-    let list = body
+    let top_list = body.get("list").and_then(Value::as_array);
+    let data_list = body
         .get("data")
         .and_then(|d| d.get("list").or_else(|| d.is_array().then_some(d)))
-        .or_else(|| body.get("list"))
-        .or_else(|| body.is_array().then_some(body))
         .and_then(Value::as_array);
+    let body_arr = body.as_array();
+    let list = match (top_list, data_list, body_arr) {
+        (Some(t), _, _) if !t.is_empty() => Some(t),
+        (_, Some(d), _) if !d.is_empty() => Some(d),
+        (_, _, Some(b)) => Some(b),
+        (Some(t), _, _) => Some(t),
+        (_, d, _) => d,
+    };
 
     let Some(arr) = list else {
         return Vec::new();
@@ -867,7 +880,24 @@ fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<
 
     arr.iter()
         .filter_map(|item| {
-            let vod_id = get_str(item, &["vod_id", "id"])?;
+            let mut vod_tag = get_str(item, &["vod_tag"]).unwrap_or_default();
+            if vod_tag.is_empty()
+                && item
+                    .get("cate")
+                    .and_then(|c| c.get("id"))
+                    .is_some_and(|v| !v.is_null() && v.as_str().map(|s| !s.is_empty()).unwrap_or(true))
+            {
+                vod_tag = "folder".to_string();
+            }
+            let vod_id = get_str(item, &["vod_id", "id"]).or_else(|| {
+                if vod_tag == "folder" {
+                    item.get("cate")
+                        .and_then(|c| get_str(c, &["id"]))
+                        .or_else(|| get_str(item, &["type_id"]))
+                } else {
+                    None
+                }
+            })?;
             let vod_name = get_str(item, &["vod_name", "name", "title"]).unwrap_or_default();
             Some(VodItem {
                 vod_id,
@@ -880,6 +910,7 @@ fn extract_vod_items(body: &Value, source: &SourceSite, latency_ms: u64) -> Vec<
                 source_id: source.id.clone(),
                 source_name: source.name.clone(),
                 action: get_str(item, &["action"]).unwrap_or_default(),
+                vod_tag,
                 latency_ms,
             })
         })
@@ -1301,5 +1332,21 @@ mod tests {
         });
         let u = extract_play_url(&play_body).expect("should extract top-level array url");
         assert_eq!(u, "https://example.com/video.m4s");
+
+        let home_body = json!({
+            "class": [{ "type_id": "1", "type_name": "电影" }],
+            "list": [
+                { "vod_id": "folder_1", "vod_name": "合集目录", "vod_tag": "folder" },
+                { "vod_name": "子目录", "cate": { "id": "sub_2" } }
+            ],
+            "data": { "list": [], "class": [] }
+        });
+        let src = sample_source();
+        assert_eq!(extract_vod_categories(&home_body).len(), 1);
+        let items = extract_vod_items(&home_body, &src, 50);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].vod_tag, "folder");
+        assert_eq!(items[1].vod_id, "sub_2");
+        assert_eq!(items[1].vod_tag, "folder");
     }
 }

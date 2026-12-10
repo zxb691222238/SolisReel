@@ -91,13 +91,36 @@ const state = {
   detailEpSearch: '',
   homeCategoryId: '',
   homeRecommendList: [],
+  folderStack: [],
 };
 
 function isConfigLikeSource(sourceId, item = null) {
+  if (item?.vod_tag === 'folder') return false;
   if (item?.action) return true;
   const src = state.sources.find((s) => s.id === sourceId);
   const hint = `${src?.name || ''} ${src?.api || ''}`;
   return /配置|中心|云盘|网盘|Config|MyDrive|PanConfig|FishConfig/i.test(hint);
+}
+
+function isDoubanCatalogSource(sourceId) {
+  const src = state.sources.find((s) => s.id === sourceId);
+  const api = String(src?.api || '').toLowerCase();
+  return /\/spider\/(?:douban|modou|newdb|gengxin)\b/i.test(api);
+}
+
+function isNonPlayableCatalogDetail(sourceId, detail) {
+  const routes = Array.isArray(detail?.routes) ? detail.routes : [];
+  if (routes.length === 0) {
+    return isDoubanCatalogSource(sourceId);
+  }
+  return routes.every((r) => {
+    const eps = Array.isArray(r?.episodes) ? r.episodes : [];
+    if (eps.length === 0) return true;
+    return eps.every((ep) => {
+      const u = String(ep?.url || '').trim().toLowerCase();
+      return !u || u.startsWith('msearch:') || u.includes('douban.com/subject/');
+    });
+  });
 }
 
 async function fetchVodDetailCached(sourceId, vodId) {
@@ -277,13 +300,94 @@ function describeNavSnapshot(snap) {
   return VIEW_LABELS[snap.view] || '上一级';
 }
 
+function syncHomeFolderBreadcrumb() {
+  const grid = $('home-poster-grid');
+  if (!grid || !grid.parentElement) return;
+  let bar = $('home-folder-breadcrumb');
+  const stack = Array.isArray(state.folderStack) ? state.folderStack : [];
+  if (stack.length === 0) {
+    if (bar) bar.classList.add('hidden');
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'home-folder-breadcrumb';
+    bar.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;margin:0 0 10px 0;border-radius:10px;background:rgba(255,255,255,0.06);font-size:13px;';
+    grid.parentElement.insertBefore(bar, grid);
+  }
+  bar.classList.remove('hidden');
+  const trail = stack.map((f) => f.title).filter(Boolean).join(' / ');
+  bar.innerHTML = '';
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'btn-secondary';
+  backBtn.style.cssText = 'padding:4px 10px;font-size:12px;';
+  backBtn.textContent = '← 返回上级';
+  backBtn.addEventListener('click', () => popHomeFolderStep());
+  const titleSpan = document.createElement('span');
+  titleSpan.style.cssText = 'opacity:0.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+  titleSpan.textContent = `当前目录：${trail || '子目录'}`;
+  bar.append(backBtn, titleSpan);
+}
+
+function popHomeFolderStep() {
+  if (!Array.isArray(state.folderStack) || state.folderStack.length === 0) return false;
+  const prev = state.folderStack.pop();
+  state.homeCatSeq++;
+  state.homeResolvedSourceId = prev.sourceId || state.homeResolvedSourceId;
+  state.homeCategoryId = prev.catId || '';
+  state.homeCurrentItems = Array.isArray(prev.items) ? prev.items : [];
+  state.homePage = prev.page || 1;
+  state.homeHasMore = Boolean(prev.hasMore);
+  state.homeLoadingMore = false;
+  syncHomeFolderBreadcrumb();
+  syncHomeLoadMore();
+  const grid = $('home-poster-grid');
+  if (grid) {
+    renderPosterGrid(grid, state.homeCurrentItems, '该目录下暂无内容', false);
+  }
+  updateGlobalBackBar();
+  return true;
+}
+
+async function enterHomeFolder(item) {
+  const sourceId = state.homeResolvedSourceId || item.source_id;
+  const targetCatId = String(item.vod_id || '').trim();
+  if (!sourceId || !targetCatId) return;
+  const curItems = (Array.isArray(state.homeCurrentItems) && state.homeCurrentItems.length > 0)
+    ? state.homeCurrentItems
+    : (Array.isArray(state.homeRecommendList) ? state.homeRecommendList : []);
+  state.folderStack.push({
+    sourceId,
+    catId: state.homeCategoryId || '',
+    title: item.vod_name || '子目录',
+    items: curItems,
+    page: state.homePage || 1,
+    hasMore: Boolean(state.homeHasMore),
+  });
+  state.homeResolvedSourceId = sourceId;
+  state.homeCategoryId = targetCatId;
+  syncHomeFolderBreadcrumb();
+  updateGlobalBackBar();
+  await loadHomeCategoryPage(sourceId, targetCatId, 1, false, true);
+}
+
 function updateGlobalBackBar() {
   const bar = $('global-nav-back-bar');
   if (!bar) return;
   const view = state.currentView || 'home';
-  const show = view !== 'home' && view !== 'player' && view !== 'detail';
+  const inHomeFolder = view === 'home' && Array.isArray(state.folderStack) && state.folderStack.length > 0;
+  const show = inHomeFolder || (view !== 'home' && view !== 'player' && view !== 'detail');
   bar.classList.toggle('hidden', !show);
   if (show) {
+    if (inHomeFolder) {
+      const topFolder = state.folderStack[state.folderStack.length - 1];
+      const lbl = $('global-nav-back-label');
+      const btn = $('btn-global-nav-back');
+      if (lbl) lbl.textContent = '返回上级目录';
+      if (btn) btn.title = `返回上级 (${topFolder?.title || '目录'}) [Esc]`;
+      return;
+    }
     const prev = state.navHistory[state.navHistory.length - 1];
     const targetName = describeNavSnapshot(prev);
     const btn = $('btn-global-nav-back');
@@ -308,6 +412,9 @@ function activateSettingsTab(tabName, recordHistory = false) {
 
 function navigateBackStep() {
   if (state.currentView === 'player') return false;
+  if (state.currentView === 'home' && Array.isArray(state.folderStack) && state.folderStack.length > 0) {
+    return popHomeFolderStep();
+  }
   if (state.currentView === 'quark' && Array.isArray(state.quarkPath) && state.quarkPath.length > 1) {
     const parentCrumb = state.quarkPath[state.quarkPath.length - 2];
     if (parentCrumb && typeof loadQuarkDir === 'function') {
@@ -1301,9 +1408,11 @@ function renderPosterGrid(container, items, emptyText = '暂无内容', append =
     const card = document.createElement('div');
     card.className = 'poster-card';
     const picUrl = proxyPosterUrl(item.vod_pic || '');
+    const isFolder = item.vod_tag === 'folder';
+    const badgeText = item.vod_remarks || (isFolder ? '📁 目录' : '');
     card.innerHTML = `
       <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="" onerror="this.classList.add('broken')" />
-      ${item.vod_remarks ? `<span class="poster-badge">${escapeHtml(item.vod_remarks)}</span>` : ''}
+      ${badgeText ? `<span class="poster-badge">${escapeHtml(badgeText)}</span>` : ''}
       <div class="poster-body">
         <div class="poster-name">${escapeHtml(item.vod_name)}</div>
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
@@ -1311,7 +1420,7 @@ function renderPosterGrid(container, items, emptyText = '暂无内容', append =
     `;
     const vid = String(item.vod_id || '').trim();
     const act = String(item.action || '').trim();
-    if (!act && vid && !/^msearch:/i.test(vid) && vid !== 'no_data' && !isConfigLikeSource(item.source_id, item)) {
+    if (!isFolder && !act && vid && !/^msearch:/i.test(vid) && vid !== 'no_data' && !isConfigLikeSource(item.source_id, item)) {
       let hoverTimer = null;
       card.addEventListener('mouseenter', () => {
         clearTimeout(hoverTimer);
@@ -1324,6 +1433,10 @@ function renderPosterGrid(container, items, emptyText = '暂无内容', append =
     }
     card.addEventListener('click', async () => {
       const vname = String(item.vod_name || '').trim();
+      if (isFolder) {
+        await enterHomeFolder(item);
+        return;
+      }
       if (act) {
         if (card.dataset.actionBusy === '1') return;
         card.dataset.actionBusy = '1';
@@ -1599,7 +1712,10 @@ function renderHomeCategories(sourceId) {
   bar.querySelectorAll('[data-cat-id]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const catId = btn.getAttribute('data-cat-id') || '';
-      if (catId === state.homeCategoryId) return;
+      if (catId === state.homeCategoryId && (!Array.isArray(state.folderStack) || state.folderStack.length === 0)) return;
+      state.folderStack = [];
+      syncHomeFolderBreadcrumb();
+      updateGlobalBackBar();
       state.homeCategoryId = catId;
       state.homeFilterValues = {};
       state.homeFiltersExpanded = false;
@@ -1652,6 +1768,9 @@ async function loadHomeGrid(forceRefresh = false) {
   }
 
   // 立即切换到当前线路视图，避免残留上一个线路的旧片单
+  state.folderStack = [];
+  syncHomeFolderBreadcrumb();
+  updateGlobalBackBar();
   state.homeCategories = [];
   state.homeFiltersMap = {};
   state.homeFilterValues = {};
@@ -1933,6 +2052,17 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
       if (!detail.vod_name) detail.vod_name = fallbackItem.vod_name || '';
       if (!detail.vod_pic) detail.vod_pic = fallbackItem.vod_pic || '';
       if (!detail.vod_remarks) detail.vod_remarks = fallbackItem.vod_remarks || '';
+    }
+    const searchTitle = (detail.vod_name || fallbackItem?.vod_name || '').trim();
+    if (!configLike && searchTitle && isNonPlayableCatalogDetail(sourceId, detail)) {
+      if (state.currentView === 'detail') {
+        navigateBackStep();
+      }
+      const input = $('home-search-input');
+      if (input) input.value = searchTitle;
+      showToast(`推荐目录项，正在全网聚合搜索《${searchTitle}》...`, 2400);
+      runGlobalSearch(searchTitle);
+      return;
     }
     state.detail = detail;
     state.detailRouteIdx = 0;
