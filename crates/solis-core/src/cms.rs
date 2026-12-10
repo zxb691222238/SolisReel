@@ -2227,9 +2227,10 @@ pub async fn search_concurrent(
     keyword: &str,
     timeout_secs: u64,
 ) -> SearchResponse {
+   let single_mode = sources.len() == 1;
     let ordered = sort_sources_by_health(sources)
         .into_iter()
-        .filter(|s| s.searchable && s.is_direct_http())
+        .filter(|s| (single_mode || s.searchable) && s.is_direct_http())
         .collect::<Vec<_>>();
     let sem = Arc::new(Semaphore::new(6));
     let timeout_dur = Duration::from_secs(timeout_secs.clamp(2, 20));
@@ -2244,7 +2245,7 @@ pub async fn search_concurrent(
             let _permit = sem.acquire_owned().await.ok();
             let started = Instant::now();
             let req_url = if source.source_type == "tvbox_t4" {
-                build_cms_url(&source, &[("wd", &kw)])
+                build_cms_url(&source, &[("wd", &kw), ("pg", "1")])
             } else {
                 build_cms_url(&source, &[("ac", "videolist"), ("wd", &kw)])
             };
