@@ -462,6 +462,11 @@ async fn window_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, 
     window.set_fullscreen(next).map_err(|e| e.to_string())?;
     Ok(next)
 }
+#[tauri::command]
+async fn window_set_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> Result<bool, String> {
+    window.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
+    Ok(fullscreen)
+}
 
 #[tauri::command]
 async fn trigger_boss_key(
@@ -3290,6 +3295,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             download_libmpv,
             player_set_viewport,
             window_toggle_fullscreen,
+            window_set_fullscreen,
             trigger_boss_key,
             clear_app_caches,
             player_play,
