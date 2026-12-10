@@ -167,8 +167,11 @@ body.player-hud-hidden .player-bottom-hud {
   display: none !important;
 }
 
-body.player-hud-hidden .player-viewport {
-  cursor: none;
+body.player-hud-hidden .player-viewport,
+body.player-hud-hidden .player-viewport *,
+body.player-clean-hud .player-viewport,
+body.player-clean-hud .player-viewport * {
+  cursor: none !important;
 }
 
 #app-shell {

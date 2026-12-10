@@ -25,12 +25,13 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, IsIconic, LoadCursorW, RegisterClassW,
-    SetCursor, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, CS_DBLCLKS, HWND_TOP,
-    IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOCOPYBITS,
-    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_PAINT, WM_PARENTNOTIFY, WM_SETCURSOR, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindow, IsIconic, LoadCursorW,
+    RegisterClassW, SendMessageTimeoutW, SetCursor, SetLayeredWindowAttributes, SetWindowPos,
+    ShowWindow, CS_DBLCLKS, GW_CHILD, HWND_TOP, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY,
+    SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_PARENTNOTIFY, WM_SETCURSOR,
+    WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 #[cfg(windows)]
@@ -41,6 +42,8 @@ static TRANSPORT_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRANSPORT_PAUSED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static TRANSPORT_HOVER_IDX: AtomicI32 = AtomicI32::new(-1);
+#[cfg(windows)]
+static CANVAS_CURSOR_HIDDEN: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static LAST_MOUSEMOVE_XY: AtomicI32 = AtomicI32::new(-1);
 #[cfg(windows)]
@@ -720,6 +723,68 @@ unsafe fn ensure_transport_overlay_hwnd(owner: HWND) -> HWND {
     hwnd
 }
 
+#[cfg(windows)]
+unsafe fn apply_canvas_cursor_state(
+    target: HWND,
+    screen_x: i32,
+    screen_y: i32,
+    w: i32,
+    h: i32,
+    visible: bool,
+    hide_cursor: bool,
+    prev_hidden: bool,
+) {
+    let mut pt = POINT { x: 0, y: 0 };
+    let has_pt = GetCursorPos(&mut pt) != 0;
+    if hide_cursor && !prev_hidden && has_pt {
+        let packed = (pt.x & 0xFFFF) | ((pt.y & 0xFFFF) << 16);
+        LAST_MOUSEMOVE_XY.store(packed, Ordering::Relaxed);
+    }
+    let in_canvas = has_pt
+        && visible
+        && w > 0
+        && h > 0
+        && pt.x >= screen_x
+        && pt.x < screen_x + w
+        && pt.y >= screen_y
+        && pt.y < screen_y + h;
+
+    if hide_cursor && in_canvas {
+        SetCursor(std::ptr::null_mut());
+        let child = GetWindow(target, GW_CHILD);
+        if !child.is_null() {
+            let lparam = (1 | ((WM_MOUSEMOVE as isize) << 16)) as LPARAM;
+            SendMessageTimeoutW(
+                child,
+                WM_SETCURSOR,
+                child as WPARAM,
+                lparam,
+                SMTO_ABORTIFHUNG,
+                50,
+                std::ptr::null_mut(),
+            );
+        }
+    } else if !hide_cursor && prev_hidden && (in_canvas || visible) {
+        let cur = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+        if !cur.is_null() {
+            SetCursor(cur);
+        }
+        let child = GetWindow(target, GW_CHILD);
+        if !child.is_null() {
+            let lparam = (1 | ((WM_MOUSEMOVE as isize) << 16)) as LPARAM;
+            SendMessageTimeoutW(
+                child,
+                WM_SETCURSOR,
+                child as WPARAM,
+                lparam,
+                SMTO_ABORTIFHUNG,
+                50,
+                std::ptr::null_mut(),
+            );
+        }
+    }
+}
+
 /// Win32 原生嵌入式子窗口（捕获单击唤醒/隐藏播控栏及双击全屏）
 #[cfg(windows)]
 unsafe extern "system" fn mpv_child_wnd_proc(
@@ -730,11 +795,17 @@ unsafe extern "system" fn mpv_child_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_SETCURSOR => {
-            let cur = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
-            if !cur.is_null() {
-                SetCursor(cur);
+            if (lparam & 0xFFFF) == 1 {
+                if CANVAS_CURSOR_HIDDEN.load(Ordering::Relaxed) {
+                    SetCursor(std::ptr::null_mut());
+                } else {
+                    let cur = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+                    if !cur.is_null() {
+                        SetCursor(cur);
+                    }
+                }
+                return 1;
             }
-            return 1;
         }
         WM_MOUSEMOVE => {
             emit_throttled_mousemove(lparam);
@@ -856,7 +927,10 @@ pub fn update_child_hwnd_rect(
     unsafe {
         let target = hwnd as HWND;
         let owner = EMBEDDED_OWNER_HWND.load(Ordering::Relaxed) as HWND;
-        if visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0 {
+        let showing_canvas = visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0;
+        let hide_cursor = showing_canvas && !hud_visible;
+        let prev_hidden = CANVAS_CURSOR_HIDDEN.swap(hide_cursor, Ordering::Relaxed);
+        if showing_canvas {
             let mut pt = POINT { x, y };
             ClientToScreen(owner, &mut pt);
             ShowWindow(target, SW_SHOWNA);
@@ -889,12 +963,14 @@ pub fn update_child_hwnd_rect(
                     ShowWindow(overlay, SW_HIDE);
                 }
             }
+            apply_canvas_cursor_state(target, pt.x, pt.y, w, h, true, hide_cursor, prev_hidden);
         } else {
             ShowWindow(target, SW_HIDE);
             let overlay = TRANSPORT_OVERLAY_HWND.load(Ordering::Relaxed);
             if overlay != 0 {
                 ShowWindow(overlay as HWND, SW_HIDE);
             }
+            apply_canvas_cursor_state(target, 0, 0, 0, 0, false, false, prev_hidden);
         }
     }
 }
@@ -914,6 +990,7 @@ pub fn sync_embedded_position(hwnd: isize) {
 
 #[cfg(windows)]
 pub fn destroy_child_hwnd(hwnd: isize) {
+    CANVAS_CURSOR_HIDDEN.store(false, Ordering::Relaxed);
     if hwnd != 0 {
         unsafe {
             DestroyWindow(hwnd as HWND);
@@ -1041,8 +1118,16 @@ impl MpvHost {
             return;
         }
         #[cfg(windows)]
-        if let Some(hwnd) = guard.embedded_hwnd {
-            update_child_hwnd_rect(hwnd, x, y, w, h, visible, hud_visible);
+        {
+            let hide_cursor = visible && w > 0 && h > 0 && !hud_visible;
+            if hide_cursor != CANVAS_CURSOR_HIDDEN.load(Ordering::Relaxed) {
+                if let Some(inst) = guard.instance.as_ref() {
+                    inst.set_prop_str("cursor-autohide", if hide_cursor { "always" } else { "no" });
+                }
+            }
+            if let Some(hwnd) = guard.embedded_hwnd {
+                update_child_hwnd_rect(hwnd, x, y, w, h, visible, hud_visible);
+            }
         }
     }
 
