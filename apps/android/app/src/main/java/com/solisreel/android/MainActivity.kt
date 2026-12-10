@@ -193,8 +193,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import androidx.compose.foundation.lazy.rememberLazyListState
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 private const val CMS_CACHE_TTL_MS = 180_000L
@@ -286,7 +290,21 @@ data class LiveChannel(
     val name: String,
     val url: String,
     val group: String = "",
-    val logo: String = ""
+    val logo: String = "",
+    val ua: String = ""
+)
+
+data class LivePlaybackCandidate(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val forcedMimeType: String? = null
+)
+
+data class LiveProbeResult(
+    val ok: Boolean,
+    val candidate: LivePlaybackCandidate,
+    val httpCode: Int = 0,
+    val networkError: Boolean = false
 )
 
 data class LibraryEntry(
@@ -309,7 +327,9 @@ data class PlayerSession(
     val currentIndex: Int = 0,
     val directUrl: String = "",
     val headers: Map<String, String> = emptyMap(),
-    val poster: String = ""
+    val poster: String = "",
+    val liveCandidates: List<LiveChannel> = emptyList(),
+    val liveDefaultUa: String = ""
 )
 private var solisSafeBootMode: Boolean = false
 
@@ -855,12 +875,19 @@ fun SolisMainApp(
                             onOpenDetail = { detail -> activeDetail = detail }
                         )
                     2 -> LiveScreen(
-                        onPlayChannel = { channel ->
+                        onPlayChannel = { channel, backupChannels, globalLiveUa ->
+                            val initialHeaders = when {
+                                channel.ua.isNotBlank() -> mapOf("User-Agent" to channel.ua)
+                                globalLiveUa.isNotBlank() -> mapOf("User-Agent" to globalLiveUa)
+                                else -> emptyMap()
+                            }
                             activePlayer = PlayerSession(
                                 title = channel.name,
                                 isLive = true,
                                 directUrl = channel.url,
-                                headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+                                headers = initialHeaders,
+                                liveCandidates = listOf(channel) + backupChannels,
+                                liveDefaultUa = globalLiveUa
                             )
                         }
                     )
@@ -1881,21 +1908,25 @@ Text("全网聚合搜索")
 
 @Composable
 fun LiveScreen(
-    onPlayChannel: (LiveChannel) -> Unit
+    onPlayChannel: (LiveChannel, List<LiveChannel>, String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val listState = rememberLazyListState()
     var liveSources by remember { mutableStateOf<List<LiveSource>>(emptyList()) }
     var selectedLiveKey by remember { mutableStateOf("") }
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
+    var globalLiveUa by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var selectedChannelGroup by remember { mutableStateOf<String?>(null) }
     var liveSourcesExpanded by remember { mutableStateOf(false) }
     var liveGroupsExpanded by remember { mutableStateOf(false) }
-    
+
     LaunchedEffect(Unit) {
         loading = true
         try {
+            val settingsObj = SolisNative.call("get_settings") as? JSONObject
+            globalLiveUa = settingsObj?.optString("live_user_agent").orEmpty().trim()
             val res = SolisNative.call("list_lives")
             val list = parseLiveSources(res)
             liveSources = list
@@ -1913,118 +1944,171 @@ fun LiveScreen(
             }
         } catch (e: Throwable) {
             Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
-            } finally {
-        loading = false
+        } finally {
+            loading = false
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text("IPTV 直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(8.dp))
+    val nameCounts = liveSources.groupingBy { it.name }.eachCount()
+    val nameSeen = mutableMapOf<String, Int>()
+    val sourceItems = liveSources.map { src ->
+        val seq = (nameSeen[src.name] ?: 0) + 1
+        nameSeen[src.name] = seq
+        src to (if ((nameCounts[src.name] ?: 0) > 1) "${src.name} ($seq)" else src.name)
+    }
+    val visibleSources = if (liveSourcesExpanded || sourceItems.size <= 3) sourceItems else sourceItems.take(3)
+    val sourceRows = visibleSources.chunked(3)
+
+    val groups = channels.map { it.group.ifBlank { "默认分组" } }.distinct()
+    val filteredChannels = if (selectedChannelGroup == null) channels else channels.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
+    val groupItems: List<Pair<String?, String>> = listOf(null to "全部 (${channels.size})") + groups.map { it to it }
+    val visibleGroups = if (liveGroupsExpanded || groupItems.size <= 3) groupItems else groupItems.take(3)
+    val groupRows = visibleGroups.chunked(3)
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "live_header") {
+            Text("IPTV 直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
 
         if (liveSources.isNotEmpty()) {
-            val nameCounts = liveSources.groupingBy { it.name }.eachCount(); val nameSeen = mutableMapOf<String, Int>(); val sourceItems = liveSources.map { src -> val seq = (nameSeen[src.name] ?: 0) + 1; nameSeen[src.name] = seq; src to (if ((nameCounts[src.name] ?: 0) > 1) "${src.name} ($seq)" else src.name) }; val visibleSources = if (liveSourcesExpanded || sourceItems.size <= 3) sourceItems else sourceItems.take(3)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    visibleSources.chunked(3).forEach { rowItems ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowItems.forEach { (src, displayName) ->
-                    FilterChip(
-                        modifier = Modifier.weight(1f),
-                                selected = src.key == selectedLiveKey,
-                        onClick = {
-                            selectedLiveKey = src.key; selectedChannelGroup = null
-                            scope.launch {
-                                loading = true
-                                try {
-                                    val chRes = SolisNative.call(
-                                        "live_fetch_channels",
-                                        JSONObject().apply {
-                                            put("key", src.key)
-                                            put("url", src.url)
-                                            put("live_id", src.key)
-                                        }
-                                    )
-                                    channels = parseLiveChannels(chRes)
-                                } catch (e: Throwable) {
-                                    Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                                } finally {
-                                    loading = false
+            items(sourceRows.size, key = { idx -> "src_row_$idx" }) { rowIdx ->
+                val rowItems = sourceRows[rowIdx]
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems.forEach { (src, displayName) ->
+                        FilterChip(
+                            modifier = Modifier.weight(1f),
+                            selected = src.key == selectedLiveKey,
+                            onClick = {
+                                selectedLiveKey = src.key
+                                selectedChannelGroup = null
+                                liveGroupsExpanded = false
+                                scope.launch {
+                                    loading = true
+                                    try {
+                                        val chRes = SolisNative.call(
+                                            "live_fetch_channels",
+                                            JSONObject().apply {
+                                                put("key", src.key)
+                                                put("url", src.url)
+                                                put("live_id", src.key)
+                                            }
+                                        )
+                                        channels = parseLiveChannels(chRes)
+                                    } catch (e: Throwable) {
+                                        Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        loading = false
+                                    }
                                 }
-                            }
-                        },
-                        label = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                )
-                            }
-                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                        }
+                            },
+                            label = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
                     }
-                    if (sourceItems.size > 3) {
-                        TextButton(onClick = { liveSourcesExpanded = !liveSourcesExpanded }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.align(Alignment.End)) {
+                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            if (sourceItems.size > 3) {
+                item(key = "src_expand_toggle") {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(
+                            onClick = { liveSourcesExpanded = !liveSourcesExpanded },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        ) {
                             Text(if (liveSourcesExpanded) "收起 ▲" else "展开 (+${sourceItems.size - 3}) ▼")
                         }
                     }
                 }
-            Spacer(modifier = Modifier.height(8.dp))
+            }
         }
 
         if (loading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+            item(key = "live_loading") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
             }
         } else if (channels.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("暂无直播频道，请在设置中导入订阅")
+            item(key = "live_empty") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("暂无直播频道，请在设置中导入订阅")
+                }
             }
         } else {
-            val groups = channels.map { it.group.ifBlank { "默认分组" } }.distinct()
-            val filteredChannels = if (selectedChannelGroup == null) channels else channels.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
-            val groupItems: List<Pair<String?, String>> = listOf(null to "全部 (${channels.size})") + groups.map { it to it }
-            val visibleGroups = if (liveGroupsExpanded || groupItems.size <= 3) groupItems else groupItems.take(3)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                visibleGroups.chunked(3).forEach { rowItems ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowItems.forEach { (grpKey, grpLabel) ->
-                            FilterChip(modifier = Modifier.weight(1f), selected = selectedChannelGroup == grpKey, onClick = { selectedChannelGroup = grpKey }, label = { Text(grpLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                        }
-                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            items(groupRows.size, key = { idx -> "grp_row_$idx" }) { rowIdx ->
+                val rowItems = groupRows[rowIdx]
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems.forEach { (grpKey, grpLabel) ->
+                        FilterChip(
+                            modifier = Modifier.weight(1f),
+                            selected = selectedChannelGroup == grpKey,
+                            onClick = { selectedChannelGroup = grpKey },
+                            label = { Text(grpLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
                     }
+                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
-                if (groupItems.size > 3) {
-                    TextButton(onClick = { liveGroupsExpanded = !liveGroupsExpanded }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.align(Alignment.End)) {
-                        Text(if (liveGroupsExpanded) "收起 ▲" else "展开 (+${groupItems.size - 3}) ▼")
+            }
+            if (groupItems.size > 3) {
+                item(key = "grp_expand_toggle") {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(
+                            onClick = { liveGroupsExpanded = !liveGroupsExpanded },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        ) {
+                            Text(if (liveGroupsExpanded) "收起 ▲" else "展开 (+${groupItems.size - 3}) ▼")
+                        }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(filteredChannels) { channel ->
-                    Card(
+
+            items(filteredChannels) { channel ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val targetName = channel.name.trim()
+                            val sameGroupBackups = channels.filter {
+                                it !== channel && it.name.trim() == targetName &&
+                                    it.group == channel.group && (it.url != channel.url || it.ua != channel.ua)
+                            }
+                            val otherGroupBackups = channels.filter {
+                                it !== channel && it.name.trim() == targetName &&
+                                    it.group != channel.group && (it.url != channel.url || it.ua != channel.ua)
+                            }
+                            onPlayChannel(channel, sameGroupBackups + otherGroupBackups, globalLiveUa)
+                        }
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPlayChannel(channel) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(channel.name, fontWeight = FontWeight.Medium)
-                                if (channel.group.isNotBlank()) {
-                                    Text(
-                                        text = channel.group,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(channel.name, fontWeight = FontWeight.Medium)
+                            if (channel.group.isNotBlank()) {
+                                Text(
+                                    text = channel.group,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            Icon(Icons.Default.PlayArrow, contentDescription = "播放")
                         }
+                        Icon(Icons.Default.PlayArrow, contentDescription = "播放")
                     }
                 }
             }
@@ -3189,7 +3273,12 @@ fun Media3PlayerOverlay(
     var resolving by remember(session.currentIndex, session.directUrl, reloadNonce) { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var playErrorMsg by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(session.vodId, session.currentIndex, reloadNonce) {
+    val liveCandidates = remember(session.directUrl, session.liveCandidates, session.headers, session.liveDefaultUa, session.isLive) {
+        if (session.isLive) buildLiveCandidates(session) else emptyList()
+    }
+    var liveAttemptIndex by remember(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { mutableIntStateOf(0) }
+    var liveNextIndexAfterProbe by remember(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { mutableIntStateOf(0) }
+    LaunchedEffect(session.vodId, session.directUrl, session.currentIndex, reloadNonce) {
         isBuffering = true
         playErrorMsg = null
     }
@@ -3332,19 +3421,43 @@ fun Media3PlayerOverlay(
                 }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                isBuffering = false; val pos = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); val isNetIo = error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE; if (isNetIo && pos > 2000L && autoRecoverCount < 3) { autoRecoverCount += 1; val targetPos = when (autoRecoverCount) { 1 -> if (lastRecoverPosMs >= 0L && kotlin.math.abs(pos - lastRecoverPosMs) < 3000L) pos + 2500L else pos; 2 -> pos + 2500L; else -> pos + 5000L }; val dur = exoPlayer.duration; val safeTarget = if (dur > 0L) targetPos.coerceAtMost((dur - 1000L).coerceAtLeast(0L)) else targetPos; lastRecoverPosMs = pos; lastRecoverResetPosMs = safeTarget; exoPlayer.seekTo(safeTarget); exoPlayer.prepare(); exoPlayer.play(); Toast.makeText(context, "网络波动，自动续接播放 (${autoRecoverCount}/3)", Toast.LENGTH_SHORT).show(); return }; var cause: Throwable? = error.cause; var httpCode: Int? = null; while (cause != null) { if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { httpCode = cause.responseCode; break }; cause = cause.cause }; val httpSuffix = if (httpCode != null) " [HTTP $httpCode]" else ""
-                playErrorMsg = "播放失败（${error.errorCodeName}$httpSuffix}）：${error.localizedMessage ?: "无法加载视频流"}"
+                isBuffering = false; val pos = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); val isNetIo = error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE; if (isNetIo && pos > 2000L && autoRecoverCount < 3) { autoRecoverCount += 1; val targetPos = when (autoRecoverCount) { 1 -> if (lastRecoverPosMs >= 0L && kotlin.math.abs(pos - lastRecoverPosMs) < 3000L) pos + 2500L else pos; 2 -> pos + 2500L; else -> pos + 5000L }; val dur = exoPlayer.duration; val safeTarget = if (dur > 0L) targetPos.coerceAtMost((dur - 1000L).coerceAtLeast(0L)) else targetPos; lastRecoverPosMs = pos; lastRecoverResetPosMs = safeTarget; exoPlayer.seekTo(safeTarget); exoPlayer.prepare(); exoPlayer.play(); Toast.makeText(context, "网络波动，自动续接播放 (${autoRecoverCount}/3)", Toast.LENGTH_SHORT).show(); return }; var cause: Throwable? = error.cause; var httpCode: Int? = null; while (cause != null) { if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { httpCode = cause.responseCode; break }; cause = cause.cause }
+                if (session.isLive && liveNextIndexAfterProbe < liveCandidates.size) {
+                    val nextIdx = liveNextIndexAfterProbe
+                    liveAttemptIndex = nextIdx
+                    playErrorMsg = null
+                    isBuffering = true
+                    Toast.makeText(context, "当前直播线路不可用，正在切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val httpSuffix = if (httpCode != null) " [HTTP $httpCode]" else ""
+                playErrorMsg = "播放失败（${error.errorCodeName}$httpSuffix）：${error.localizedMessage ?: "无法加载视频流"}"
             }
         }
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener) }
     }
-    LaunchedEffect(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { exoPlayer.stop(); exoPlayer.clearMediaItems();
+    LaunchedEffect(session.directUrl, session.currentIndex, session.isLive, reloadNonce, liveAttemptIndex) { exoPlayer.stop(); exoPlayer.clearMediaItems();
         resolving = true
+        playErrorMsg = null
         val headerMap = session.headers.toMutableMap()
         var resolvedObj: JSONObject? = null
+        var forcedMimeType: String? = null
         var finalUrl = if (session.isLive) {
-            session.directUrl
+            val probed = withContext(Dispatchers.IO) {
+                probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
+            }
+            if (probed != null) {
+                val (matchedIdx, candidate, foundWorking) = probed
+                liveNextIndexAfterProbe = if (foundWorking) matchedIdx + 1 else liveCandidates.size
+                headerMap.clear()
+                headerMap.putAll(candidate.headers)
+                forcedMimeType = candidate.forcedMimeType
+                candidate.url
+            } else {
+                liveNextIndexAfterProbe = liveCandidates.size
+                session.directUrl
+            }
         } else {
             runCatching {
                val cacheKey = "${session.sourceKey}|${session.routeName}|${session.directUrl}"; if (reloadNonce > 0) playResolveCache.remove(cacheKey); val cached = playResolveCache[cacheKey]; val res: Any? = if (cached != null && System.currentTimeMillis() - cached.first < 120_000L) { val raw = cached.second; if (raw.trimStart().startsWith("{")) runCatching { JSONObject(raw) }.getOrNull() ?: raw else raw } else { val fetched = SolisNative.call("resolve_play", JSONObject().apply { put("sourceKey", session.sourceKey); put("vodId", session.vodId); put("flag", session.routeName); put("url", session.directUrl) }); val resolvedStr = when (fetched) { is JSONObject -> if (fetched.optString("url").isNotBlank()) fetched.toString() else ""; is String -> fetched; else -> "" }; if (resolvedStr.isNotBlank()) { if (playResolveCache.size >= 30) playResolveCache.keys.firstOrNull()?.let { playResolveCache.remove(it) }; playResolveCache[cacheKey] = System.currentTimeMillis() to resolvedStr }; fetched }
@@ -3404,7 +3517,16 @@ fun Media3PlayerOverlay(
                 .setDefaultRequestProperties(headerMap)
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
-                val lowerFinalUrl = finalUrl.lowercase(); val mediaItemBuilder = MediaItem.Builder().setUri(finalUrl); if (lowerFinalUrl.contains("type=mpd") || lowerFinalUrl.contains(".mpd")) { mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD) } else if (lowerFinalUrl.contains(".m3u8")) { mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }; val mediaItem = mediaItemBuilder.build()
+            val lowerFinalUrl = finalUrl.lowercase()
+            val mediaItemBuilder = MediaItem.Builder().setUri(finalUrl)
+            if (!forcedMimeType.isNullOrBlank()) {
+                mediaItemBuilder.setMimeType(forcedMimeType)
+            } else if (lowerFinalUrl.contains("type=mpd") || lowerFinalUrl.contains(".mpd")) {
+                mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+            } else if (lowerFinalUrl.contains(".m3u8")) {
+                mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            }
+            val mediaItem = mediaItemBuilder.build()
             val mediaSource = (if (lowerFinalUrl.contains(".iso") || lowerFinalUrl.contains("byteimg.com") || lowerFinalUrl.contains(".image?") || lowerFinalUrl.contains(".jpg~tplv") || lowerFinalUrl.contains("mime_type=video_mp4") || lowerFinalUrl.contains("mime_type=video/mp4") || lowerFinalUrl.contains("video/tos/")) ProgressiveMediaSource.Factory(dsFactory, extractorsFactory) else DefaultMediaSourceFactory(dsFactory, extractorsFactory))
                 .createMediaSource(mediaItem)
             exoPlayer.setMediaSource(mediaSource)
@@ -4599,11 +4721,218 @@ private fun parseLiveChannels(raw: Any?): List<LiveChannel> {
             val obj = array.optJSONObject(i) ?: continue
             val name = obj.optString("name")
             val url = obj.optString("url")
+            val ua = obj.optString("ua").ifBlank { obj.optString("user_agent") }
             if (name.isNotBlank() && url.isNotBlank()) {
-                add(LiveChannel(name, url, obj.optString("group"), obj.optString("logo")))
+                add(LiveChannel(name, url, obj.optString("group"), obj.optString("logo"), ua))
             }
         }
     }
+}
+
+private val liveProbeHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(3500L, TimeUnit.MILLISECONDS)
+        .readTimeout(4000L, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+}
+
+private val liveFallbackUserAgents = listOf(
+    "okhttp/4.12.0",
+    "Lavf/58.76.100",
+    "AptvPlayer/1.3.0",
+    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+)
+
+private fun splitLiveRawUrls(raw: String): List<String> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    val parts = trimmed.split(Regex("""#(?=[^#]*(?:https?|rtsp|rtmp)://)""", RegexOption.IGNORE_CASE))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    return parts.ifEmpty { listOf(trimmed) }
+}
+
+private fun parseLivePipeSegment(segment: String): Pair<String, Map<String, String>> {
+    var work = segment.trim()
+    val embeddedProtocolMatch = Regex("""\b(https?|rtsp|rtmp)://""", RegexOption.IGNORE_CASE).find(work)
+    if (embeddedProtocolMatch != null && embeddedProtocolMatch.range.first > 0) {
+        val prefix = work.substring(0, embeddedProtocolMatch.range.first)
+        if (prefix.contains('$')) {
+            work = work.substring(embeddedProtocolMatch.range.first)
+        }
+    }
+    val pipeIdx = work.indexOf('|')
+    val rawUrlPart = if (pipeIdx >= 0) work.substring(0, pipeIdx).trim() else work
+    val headerPart = if (pipeIdx >= 0) work.substring(pipeIdx + 1).trim() else ""
+
+    val cleanUrl = run {
+        val dollarIdx = rawUrlPart.lastIndexOf('$')
+        if (dollarIdx > 0) {
+            val suffix = rawUrlPart.substring(dollarIdx + 1)
+            if (!suffix.contains('/') && !suffix.contains('=')) {
+                rawUrlPart.substring(0, dollarIdx).trim()
+            } else {
+                rawUrlPart
+            }
+        } else {
+            rawUrlPart
+        }
+    }
+
+    val headers = linkedMapOf<String, String>()
+    if (headerPart.isNotBlank()) {
+        val pairs = headerPart.split('&', ';')
+        for (pair in pairs) {
+            val eqIdx = pair.indexOf('=')
+            if (eqIdx <= 0) continue
+            val rawKey = pair.substring(0, eqIdx).trim()
+            val rawVal = pair.substring(eqIdx + 1).trim()
+            if (rawVal.isBlank()) continue
+            val decodedVal = runCatching { Uri.decode(rawVal) }.getOrDefault(rawVal)
+            val normKey = when (rawKey.lowercase()) {
+                "user-agent", "ua" -> "User-Agent"
+                "referer", "referrer" -> "Referer"
+                "origin" -> "Origin"
+                "cookie" -> "Cookie"
+                "authorization", "auth" -> "Authorization"
+                else -> rawKey
+            }
+            headers[normKey] = decodedVal
+        }
+    }
+    return cleanUrl to headers
+}
+
+private fun buildLiveCandidates(session: PlayerSession): List<LivePlaybackCandidate> {
+    val sourceChannels = session.liveCandidates.ifEmpty {
+        listOf(LiveChannel(name = session.title, url = session.directUrl))
+    }
+    val results = mutableListOf<LivePlaybackCandidate>()
+    val seenKeys = mutableSetOf<String>()
+
+    fun addUniqueCandidate(url: String, headers: Map<String, String>) {
+        if (url.isBlank()) return
+        val key = url + "|" + headers.entries.sortedBy { it.key.lowercase() }
+            .joinToString("&") { "${it.key.lowercase()}=${it.value}" }
+        if (seenKeys.add(key)) {
+            results.add(LivePlaybackCandidate(url = url, headers = headers))
+        }
+    }
+
+    for (ch in sourceChannels) {
+        val segments = splitLiveRawUrls(ch.url)
+        for (seg in segments) {
+            val (cleanUrl, pipeHeaders) = parseLivePipeSegment(seg)
+            if (cleanUrl.isBlank()) continue
+            val baseHeaders = linkedMapOf<String, String>()
+            session.headers.forEach { (k, v) ->
+                if (v.isNotBlank()) baseHeaders[k] = v
+            }
+            pipeHeaders.forEach { (k, v) ->
+                if (v.isNotBlank()) {
+                    baseHeaders.keys.filter { it.equals(k, ignoreCase = true) }.toList().forEach { baseHeaders.remove(it) }
+                    baseHeaders[k] = v
+                }
+            }
+            val explicitPipeUa = pipeHeaders.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+            val uaList = linkedSetOf<String>()
+            if (!explicitPipeUa.isNullOrBlank()) {
+                uaList.add(explicitPipeUa)
+                uaList.add("okhttp/4.12.0")
+            } else {
+                if (ch.ua.isNotBlank()) uaList.add(ch.ua.trim())
+                if (session.liveDefaultUa.isNotBlank()) uaList.add(session.liveDefaultUa.trim())
+                liveFallbackUserAgents.forEach { uaList.add(it) }
+            }
+            for (ua in uaList) {
+                val merged = baseHeaders.toMutableMap()
+                merged.keys.filter { it.equals("User-Agent", ignoreCase = true) }.toList().forEach { merged.remove(it) }
+                merged["User-Agent"] = ua
+                addUniqueCandidate(cleanUrl, merged)
+                if (results.size >= 16) return results
+            }
+        }
+    }
+    return results
+}
+
+private fun probeLiveCandidate(candidate: LivePlaybackCandidate): LiveProbeResult {
+    val trimmed = candidate.url.trim()
+    val isHttp = trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)
+    if (!isHttp) {
+        return LiveProbeResult(ok = true, candidate = candidate)
+    }
+    return try {
+        val reqBuilder = Request.Builder().url(trimmed).get()
+        candidate.headers.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) {
+                reqBuilder.header(k, v)
+            }
+        }
+        liveProbeHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            val code = resp.code
+            if (!resp.isSuccessful) {
+                return LiveProbeResult(ok = false, candidate = candidate, httpCode = code)
+            }
+            val finalUrl = resp.request.url.toString()
+            val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+            val buf = ByteArray(1024)
+            val stream = resp.body?.byteStream()
+            val bytesRead = if (stream != null) runCatching { stream.read(buf) }.getOrDefault(0) else 0
+            val headText = if (bytesRead > 0) String(buf, 0, bytesRead, Charsets.UTF_8) else ""
+            val trimmedHead = headText.trimStart()
+            val lowerUrl = finalUrl.substringBefore('?').lowercase()
+
+            if (ct.contains("text/html") &&
+                !trimmedHead.startsWith("#EXTM3U", ignoreCase = true) &&
+                !trimmedHead.startsWith("<MPD", ignoreCase = true)
+            ) {
+                return LiveProbeResult(ok = false, candidate = candidate, httpCode = code)
+            }
+
+            val detectedMime = when {
+                trimmedHead.startsWith("#EXTM3U", ignoreCase = true) ||
+                    ct.contains("mpegurl") ||
+                    lowerUrl.endsWith(".m3u8") -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+                trimmedHead.startsWith("<MPD", ignoreCase = true) ||
+                    ct.contains("dash+xml") ||
+                    lowerUrl.endsWith(".mpd") -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+                else -> null
+            }
+            LiveProbeResult(
+                ok = true,
+                candidate = candidate.copy(url = finalUrl, forcedMimeType = detectedMime),
+                httpCode = code
+            )
+        }
+    } catch (_: Throwable) {
+        LiveProbeResult(ok = false, candidate = candidate, networkError = true)
+    }
+}
+
+private fun probeFirstWorkingLiveCandidate(
+    candidates: List<LivePlaybackCandidate>,
+    startIndex: Int
+): Triple<Int, LivePlaybackCandidate, Boolean>? {
+    if (candidates.isEmpty() || startIndex !in candidates.indices) return null
+    val deadHosts = mutableSetOf<String>()
+    for (i in startIndex until candidates.size) {
+        val candidate = candidates[i]
+        val host = runCatching { Uri.parse(candidate.url).host?.lowercase().orEmpty() }.getOrDefault("")
+        if (host.isNotBlank() && deadHosts.contains(host)) {
+            continue
+        }
+        val probe = probeLiveCandidate(candidate)
+        if (probe.ok) {
+            return Triple(i, probe.candidate, true)
+        }
+        if (probe.networkError && host.isNotBlank()) {
+            deadHosts.add(host)
+        }
+    }
+    return Triple(startIndex, candidates[startIndex], false)
 }
 
 private fun parseLibraryEntries(raw: Any?): List<LibraryEntry> {
