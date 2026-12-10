@@ -2174,7 +2174,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
     const doubanNonce = (state._doubanNonce = (state._doubanNonce || 0) + 1);
     const curVodTitle = detail.vod_name || '';
 
-    ();
+    renderDetailRoutes();
     if (state.currentView !== 'detail') {
       switchView('detail', { fromBack });
     }
