@@ -1871,7 +1871,66 @@ async function loadHomeGrid(forceRefresh = false) {
     renderPosterGrid(grid, [], `加载片单失败: ${err}`);
   }
 }
+function renderSearchPosterGrid(container, items, allItems, emptyText = '未找到相关内容') {
+  const filtered = filterBlockedVodItems(items);
+  if (!container) return;
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText || '未找到相关内容')}</div>`;
+    return;
+  }
 
+  const titleSourcesMap = new Map();
+  for (const it of (allItems || filtered)) {
+    const key = String(it.vod_name || '').trim().toLowerCase();
+    if (!key) continue;
+    if (!titleSourcesMap.has(key)) titleSourcesMap.set(key, new Set());
+    if (it.source_id) titleSourcesMap.get(key).add(it.source_id);
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const item of filtered) {
+    const card = document.createElement('div');
+    card.className = 'search-card';
+    const pic = proxyPosterUrl(item.vod_pic);
+    const title = item.vod_name || '未命名';
+    const firstChar = title.trim().charAt(0) || '影';
+    const sourceName = item.source_name || item.source_id || '';
+    const remarks = item.vod_remarks || '';
+    const isFolder = item.vod_tag === 'folder';
+
+    const titleKey = String(title).trim().toLowerCase();
+    const srcSet = titleKey ? titleSourcesMap.get(titleKey) : null;
+    let otherCount = 0;
+    if (srcSet) {
+      otherCount = srcSet.has(item.source_id) ? Math.max(0, srcSet.size - 1) : srcSet.size;
+    }
+
+    card.innerHTML = `
+      <div class="search-card-poster">
+        ${pic ? `<img src="${escapeHtml(pic)}" alt="${escapeHtml(title)}" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" />` : ''}
+        <div class="search-card-monogram" style="${pic ? 'display:none;' : ''}">${escapeHtml(firstChar)}</div>
+        ${sourceName ? `<span class="search-card-source">${escapeHtml(sourceName)}</span>` : ''}
+        ${remarks ? `<span class="search-card-remarks">${escapeHtml(remarks)}</span>` : ''}
+      </div>
+      <div class="search-card-info">
+        <div class="search-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+        ${otherCount > 0 ? `<div class="search-card-more">● 另有 ${otherCount} 个源</div>` : ''}
+      </div>
+    `;
+
+    card.addEventListener('click', async () => {
+      if (isFolder) {
+        await enterHomeFolder(item);
+        return;
+      }
+      openVodDetail(item.source_id, item.vod_id, item);
+    });
+    frag.appendChild(card);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(frag);
+}
 async function runGlobalSearch(rawInput) {
   const q = rawInput.trim();
   if (!q) return;
@@ -1882,11 +1941,16 @@ async function runGlobalSearch(rawInput) {
     return;
   }
 
+  const pageInput = $('search-page-input');
+  if (pageInput) pageInput.value = q;
+  const pageClearBtn = $('btn-search-page-clear');
+  if (pageClearBtn) pageClearBtn.style.display = q ? '' : 'none';
+
   switchView('search');
- const mySeq = (state.searchSeq = (state.searchSeq || 0) + 1);
+  const mySeq = (state.searchSeq = (state.searchSeq || 0) + 1);
   const activeSourceId = $('home-source-select')?.value || state.homeResolvedSourceId || '';
-const activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
-const activeGroup = (activeSrcObj?.group_name || (state.pickerGroup && state.pickerGroup !== '全部' ? state.pickerGroup : '')).trim();
+  const activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
+  const activeGroup = (activeSrcObj?.group_name || (state.pickerGroup && state.pickerGroup !== '全部' ? state.pickerGroup : '')).trim();
   const scopeLabel = activeGroup ? `「${activeGroup}」全部线路` : '全部线路';
   const excludeRe = /douban|mydrive|panconfig|fishconfig|csp_config|push|配置|设置|听书|直播/i;
   const allSearchable = (state.sources || []).filter((s) => {
@@ -1896,104 +1960,201 @@ const activeGroup = (activeSrcObj?.group_name || (state.pickerGroup && state.pic
     return !excludeRe.test(api) && !excludeRe.test(name);
   });
   let candidates = activeGroup
-    ? allSearchable.filter((s) => String(s.group_name || '').trim() === activeGroup)
+    ? allSearchable.filter((s) => (s.group_name || '').trim() === activeGroup)
     : allSearchable;
   if (candidates.length === 0) candidates = allSearchable;
-  candidates = [...candidates].sort((a, b) => {
-    if (a.id === activeSourceId && b.id !== activeSourceId) return -1;
-    if (b.id === activeSourceId && a.id !== activeSourceId) return 1;
-    const la = a.avg_latency_ms > 0 ? a.avg_latency_ms : 999999;
-    const lb = b.avg_latency_ms > 0 ? b.avg_latency_ms : 999999;
-    return la - lb;
-  });
   const targetSources = candidates.slice(0, 120);
+
+  const siteCountEl = $('search-site-count');
+  if (siteCountEl) siteCountEl.textContent = `同时搜索 ${targetSources.length} 个站点`;
+  const filterCardEl = $('search-filter-card');
+  if (filterCardEl) filterCardEl.style.display = '';
+
   const pillsEl = $('search-health-pills');
   const gridEl = $('search-results-grid');
-  pillsEl.innerHTML = '';
+  const statusTextEl = $('search-status-text');
+  const statusMetaEl = $('search-status-meta');
+
   if (targetSources.length === 0) {
-    renderPosterGrid(gridEl, [], `在${scopeLabel}中未找到可用的搜索线路。`);
+    if (pillsEl) pillsEl.innerHTML = '';
+    if (statusTextEl) statusTextEl.textContent = `「${q}」找到 0 条结果`;
+    if (statusMetaEl) statusMetaEl.textContent = '0 个源命中  0 个源无结果';
+    renderSearchPosterGrid(gridEl, [], [], `在${scopeLabel}中未找到可用的搜索线路。`);
     return;
   }
-  const progressPill = document.createElement('span');
-  progressPill.className = 'health-pill';
-  progressPill.textContent = `正在搜索「${q}」 (0/${targetSources.length}) · 命中 0 源 · 0 条`;
-  pillsEl.appendChild(progressPill);
-  gridEl.innerHTML = `<div class="empty-state">正在${scopeLabel}中 12 路并发搜索「${escapeHtml(q)}」...</div>`;
-  const total = targetSources.length;
+
   let cursor = 0;
-  let completed = 0;
-  let hitSources = 0;
   const seenKeys = new Set();
   const mergedItems = [];
-  const updateProgress = (done = false) => {
-    const prefix = done ? `搜索「${q}」完成` : `正在搜索「${q}」`;
-    progressPill.textContent = `${prefix} (${completed}/${total}) · 命中 ${hitSources} 源 · ${mergedItems.length} 条`;
+  const sourceHits = new Map();
+  let emptySources = 0;
+  let selectedSourceId = null;
+  let isSearchDone = false;
+
+  const refreshSearchUI = (done = false) => {
+    isSearchDone = done;
+    const totalCount = mergedItems.length;
+    if (statusTextEl) {
+      if (!done) {
+        statusTextEl.textContent = `「${q}」找到 ${totalCount} 条结果 · 搜索中`;
+      } else if (emptySources > 0) {
+        statusTextEl.textContent = `「${q}」找到 ${totalCount} 条结果 · 部分源无结果`;
+      } else {
+        statusTextEl.textContent = `「${q}」找到 ${totalCount} 条结果`;
+      }
+    }
+    if (statusMetaEl) {
+      statusMetaEl.textContent = `${sourceHits.size} 个源命中  ${emptySources} 个源无结果`;
+    }
+
+    if (pillsEl) {
+      pillsEl.innerHTML = '';
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = 'health-pill' + (selectedSourceId === null ? ' active' : '');
+      allBtn.textContent = `✓ 全部 ${totalCount}`;
+      allBtn.addEventListener('click', () => {
+        selectedSourceId = null;
+        refreshSearchUI(isSearchDone);
+      });
+      pillsEl.appendChild(allBtn);
+
+      for (const hit of sourceHits.values()) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'health-pill ok' + (selectedSourceId === hit.id ? ' active' : '');
+        btn.textContent = `${hit.name} ${hit.count}`;
+        btn.addEventListener('click', () => {
+          selectedSourceId = selectedSourceId === hit.id ? null : hit.id;
+          refreshSearchUI(isSearchDone);
+        });
+        pillsEl.appendChild(btn);
+      }
+    }
+
+    const visibleItems = selectedSourceId
+      ? mergedItems.filter((it) => (it.source_id || '') === selectedSourceId)
+      : mergedItems;
+
+    if (!done && mergedItems.length === 0) {
+      if (gridEl) {
+        gridEl.innerHTML = `<div class="empty-state">正在${scopeLabel}中 12 路并发搜索「${escapeHtml(q)}」...</div>`;
+      }
+    } else {
+      renderSearchPosterGrid(
+        gridEl,
+        visibleItems,
+        mergedItems,
+        `在${scopeLabel}中未找到「${q}」的相关结果。`
+      );
+    }
   };
-  const worker = async () => {
-    while (true) {
+
+  refreshSearchUI(false);
+
+  const workerCount = Math.min(12, targetSources.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < targetSources.length) {
       if (mySeq !== state.searchSeq) return;
-      const idx = cursor++;
-      if (idx >= total) return;
-      const src = targetSources[idx];
-      const t0 = performance.now();
+      const src = targetSources[cursor++];
       try {
-        const res = await invoke('cms_search', {
+   const res = await invoke('cms_search', {
           keyword: q,
           sourceId: src.id,
           groupName: null,
         });
         if (mySeq !== state.searchSeq) return;
-        completed += 1;
+
         const rawItems = Array.isArray(res?.items) ? res.items : [];
-        let added = 0;
+        let addedCount = 0;
         for (const item of rawItems) {
           const sid = item.source_id || src.id;
-          const vid = item.vod_id || item.id || item.vod_name || '';
-          const key = `${sid}::${vid}`;
-          if (!seenKeys.has(key)) {
-            seenKeys.add(key);
-            mergedItems.push(item);
-            added += 1;
-          }
+          const k = `${sid}::${item.vod_id}`;
+          if (seenKeys.has(k)) continue;
+          seenKeys.add(k);
+          mergedItems.push(item);
+          addedCount += 1;
         }
+
         if (rawItems.length > 0) {
-          hitSources += 1;
           const srcInfo = Array.isArray(res?.sources) && res.sources[0] ? res.sources[0] : null;
-          const latency = srcInfo?.latency_ms ?? Math.round(performance.now() - t0);
-          const pill = document.createElement('span');
-          pill.className = 'health-pill ok';
-          pill.textContent = `${srcInfo?.source_name || src.name}: ${rawItems.length}条 (${latency}ms)`;
-          pillsEl.appendChild(pill);
-          if (added > 0 || mergedItems.length > 0) {
-            renderPosterGrid(gridEl, mergedItems);
+          const hitId = srcInfo?.source_id || src.id;
+          const hitName = srcInfo?.source_name || src.name || src.id;
+          const prev = sourceHits.get(hitId);
+          if (prev) {
+            prev.count += addedCount;
+          } else {
+            sourceHits.set(hitId, { id: hitId, name: hitName, count: addedCount });
           }
+        } else {
+          emptySources += 1;
         }
-        updateProgress(false);
-      } catch (_) {
+      } catch (_err) {
         if (mySeq !== state.searchSeq) return;
-        completed += 1;
-        updateProgress(false);
+        emptySources += 1;
+      } finally {
+        if (mySeq === state.searchSeq) {
+          refreshSearchUI(false);
+        }
       }
     }
-  };
-  try {
-    const workerCount = Math.min(12, total);
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-    if (mySeq !== state.searchSeq) return;
-    updateProgress(true);
-    if (mergedItems.length === 0) {
-      renderPosterGrid(
-        gridEl,
-        [],
-        `在${scopeLabel}中未找到与「${q}」匹配的影视，可切换其他订阅源后再搜。`
-      );
-    }
-    await refreshSources();
-  } catch (err) {
-    if (mySeq !== state.searchSeq) return;
-    showToast(`搜索失败：${err}`);
-  }
+  });
+
+  await Promise.all(workers);
+  if (mySeq !== state.searchSeq) return;
+  refreshSearchUI(true);
 }
+
+(function bindSearchPageControls() {
+  const setup = () => {
+    const backBtn = $('btn-search-back');
+    const inputEl = $('search-page-input');
+    const clearBtn = $('btn-search-page-clear');
+
+    if (backBtn && !backBtn.dataset.bound) {
+      backBtn.dataset.bound = '1';
+      backBtn.addEventListener('click', () => {
+        switchView('home');
+      });
+    }
+
+    if (inputEl && !inputEl.dataset.bound) {
+      inputEl.dataset.bound = '1';
+      inputEl.addEventListener('input', () => {
+        if (clearBtn) {
+          clearBtn.style.display = inputEl.value.trim() ? '' : 'none';
+        }
+      });
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runGlobalSearch(inputEl.value);
+        }
+      });
+    }
+
+    if (clearBtn && !clearBtn.dataset.bound) {
+      clearBtn.dataset.bound = '1';
+      clearBtn.addEventListener('click', () => {
+        if (inputEl) {
+          inputEl.value = '';
+          inputEl.focus();
+        }
+        clearBtn.style.display = 'none';
+      });
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', setup);
+  } else {
+    setup();
+  }
+})();
+
+
+
+
 
 async function playDirectUrl(url) {
   const fileName = url.split('?')[0].split('/').pop() || '直链视频';
