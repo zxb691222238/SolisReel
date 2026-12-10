@@ -161,16 +161,15 @@ body.player-embedded-active #mpv-missing-banner {
 /* 纯净观影模式（按 H 键隐藏控制栏与抽屉，视频铺满全窗口） */
 body.player-clean-hud .player-top-hud,
 body.player-clean-hud .player-bottom-hud,
-body.player-clean-hud .player-drawer,
+body.player-clean-hud .player-drawer { display: none !important; }
 body.player-hud-hidden .player-top-hud,
-body.player-hud-hidden .player-bottom-hud {
-  display: none !important;
+body.player-hud-hidden .player-bottom-hud { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important;
 }
 
-body.player-hud-hidden .player-viewport,
-body.player-hud-hidden .player-viewport *,
-body.player-clean-hud .player-viewport,
-body.player-clean-hud .player-viewport * {
+body.player-embedded-active.player-hud-hidden .player-viewport,
+body.player-embedded-active.player-hud-hidden .player-viewport *,
+body.player-embedded-active.player-clean-hud .player-viewport,
+body.player-embedded-active.player-clean-hud .player-viewport * {
   cursor: none !important;
 }
 
@@ -1024,7 +1023,7 @@ select optgroup {
   justify-content: space-between;
   gap: 14px;
   background: linear-gradient(180deg, rgba(10, 12, 18, 0.96), rgba(10, 12, 18, 0.88));
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06); transition: opacity 0.16s ease;
 }
 .player-top-left {
   display: flex;
@@ -1082,7 +1081,7 @@ select optgroup {
   flex-direction: column;
   gap: 6px;
   background: linear-gradient(0deg, rgba(10, 12, 18, 0.96), rgba(10, 12, 18, 0.88));
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgba(255, 255, 255, 0.06); transition: opacity 0.16s ease;
 }
 
 .telemetry-capsule {
@@ -2504,7 +2503,7 @@ html:is([data-theme="light"], [data-theme="paper"], [data-theme="sakura"], [data
 .hud-svg-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
 .hud-svg-btn.active { background: rgba(246,196,83,0.22); color: var(--accent-gold); }
 .hud-svg-btn:active { transform: scale(0.92); }
-.player-popover { position: static; width: 100%; margin: 2px 0 4px; padding: 8px 14px; border-radius: 10px; background: rgba(20,23,32,0.95); border: 1px solid rgba(255,255,255,0.14); color: var(--text-primary); display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; } .player-popover.hidden, .popover-panel.hidden { display: none !important; } .popover-panel { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; } .popover-title { font-size: 12px; color: var(--text-secondary); font-weight: 600; margin-right: 4px; } .skip-inputs-row { display: flex; align-items: center; gap: 6px; } .player-wake-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; z-index: 12; cursor: pointer; background: transparent; }
+.player-popover { position: static; width: fit-content; max-width: min(560px, calc(100% - 16px)); align-self: flex-start; margin: 2px 0 4px; padding: 8px 14px; border-radius: 12px; background: rgba(16, 19, 28, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); color: var(--text-primary); display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px; } .popover-panel-ext-player { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%; } .popover-panel-ext-player button, .popover-panel-ext-player .hud-pill-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.08); color: var(--text-primary); font-size: 12px; line-height: 1.3; white-space: nowrap; flex-shrink: 0; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; } .popover-panel-ext-player button:hover, .popover-panel-ext-player .hud-pill-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.28); } .player-popover.hidden, .popover-panel.hidden { display: none !important; } .popover-panel { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; } .popover-title { font-size: 12px; color: var(--text-secondary); font-weight: 600; margin-right: 4px; } .skip-inputs-row { display: flex; align-items: center; gap: 6px; } .player-wake-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; z-index: 12; cursor: pointer; background: transparent; }
 
 /* 首页横向分类胶囊条（参考推荐/电影/剧集样式） */
 .home-category-bar {
@@ -2893,12 +2892,7 @@ html:is([data-theme="light"], [data-theme="paper"], [data-theme="sakura"], [data
 
 /* ===== 播放弹窗浅色主题高对比度修复 ===== */
 #view-player .player-popover,
-.player-popover {
-  background: rgba(16, 20, 30, 0.94) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  color: #f8fafc !important;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-}
+.player-popover { position: static; width: fit-content; max-width: min(560px, calc(100% - 16px)); align-self: flex-start; margin: 2px 0 4px; padding: 8px 14px; border-radius: 12px; background: rgba(16, 19, 28, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); color: var(--text-primary); display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px; } .popover-panel-ext-player { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%; } .popover-panel-ext-player button, .popover-panel-ext-player .hud-pill-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.08); color: var(--text-primary); font-size: 12px; line-height: 1.3; white-space: nowrap; flex-shrink: 0; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; } .popover-panel-ext-player button:hover, .popover-panel-ext-player .hud-pill-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.28); }
 #view-player .player-popover .popover-title,
 #view-player .player-popover .popover-switch,
 #view-player .player-popover .vol-label {
