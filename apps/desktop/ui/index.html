@@ -149,16 +149,32 @@
       </section>
 
       <!-- 视图 B：当前订阅源全线路搜索 -->
-      <section id="view-search" class="view">
-        <div class="section-header">
-          <div>
-            <h2>当前源全线路搜索</h2>
-            <p class="section-sub">仅在当前选定订阅源的所有影视线路内并发搜索 · 自动过滤无关推荐</p>
-          </div>
-          <div id="search-health-pills" class="health-pills"></div>
-        </div>
-        <div id="search-results-grid" class="poster-grid"></div>
-      </section>
+    <section id="view-search" class="view search-view">
+        <div class="search-page-header">
+  <div class="search-page-title-group">
+  <button id="btn-search-back" type="button" class="search-back-btn">←</button>
+<h2 class="search-page-title">搜索</h2>
+    </div>
+<span id="search-site-count" class="search-site-count">同时搜索 0 个站点</span>
+</div>
+<div class="search-page-bar">
+<span class="search-bar-icon">🔍</span>
+<input id="search-page-input" type="text" class="search-bar-input" placeholder="输入影视片名、演员，或粘贴直链播放..." />
+<button id="btn-search-page-clear" type="button" class="search-bar-clear hidden">✕</button>
+</div><div id="search-filter-card" class="search-filter-card hidden">
+<div class="search-filter-top">
+<div class="search-status-left">
+<span id="search-status-dot" class="search-status-dot">✓</span>
+<span id="search-status-text" class="search-status-text"></span>
+</div>
+<div id="search-status-meta" class="search-status-meta"></div>
+</div>
+<div id="search-health-pills" class="search-source-pills"></div>
+<div class="search-filter-hint">只显示有结果的源；点标签只看该源，再点一次回到全部</div>
+</div>
+<div id="search-results-grid" class="search-poster-grid"></div>
+    </section>
+      
 
       <!-- 视图 C：夸克网盘直连 -->
       <section id="view-quark" class="view">
