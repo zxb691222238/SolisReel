@@ -83,6 +83,7 @@ const MPV_FORMAT_DOUBLE: c_int = 5;
 const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
 const MPV_EVENT_END_FILE: c_int = 7;
+const MPV_EVENT_FILE_LOADED: c_int = 8;
 
 type FnMpvCreate = unsafe extern "C" fn() -> *mut MpvHandle;
 type FnMpvInitialize = unsafe extern "C" fn(*mut MpvHandle) -> c_int;
@@ -176,6 +177,7 @@ struct RawMpvInstance {
     event_stop: Arc<AtomicBool>,
     eof_flag: Arc<AtomicBool>,
     playing_flag: Arc<AtomicBool>,
+    autoplay_pending: Arc<AtomicBool>,
 }
 
 unsafe impl Send for RawMpvInstance {}
@@ -231,8 +233,8 @@ impl RawMpvInstance {
             set_opt("osd-level", "0");
 set_opt("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5");
 set_opt("network-timeout", "20");
-set_opt("cache-pause-initial", "yes");
-set_opt("cache-pause-wait", "2");
+set_opt("cache-pause-initial", "no");
+set_opt("cache-pause-wait", "1");
 
             if settings.interpolation_240hz {
                 set_opt("video-sync", "display-resample");
@@ -264,6 +266,7 @@ set_opt("cache-pause-wait", "2");
 
             let event_stop = Arc::new(AtomicBool::new(false));
             let eof_flag = Arc::new(AtomicBool::new(false));
+        let autoplay_pending = Arc::new(AtomicBool::new(false));
             let playing_flag = Arc::new(AtomicBool::new(false));
 
             // 后台事件线程持续消费 mpv 事件队列并检测片尾结束
@@ -272,6 +275,7 @@ set_opt("cache-pause-wait", "2");
             let stop_ev = event_stop.clone();
             let eof_ev = eof_flag.clone();
             let play_ev = playing_flag.clone();
+        let autoplay_ev = autoplay_pending.clone();
             std::thread::Builder::new()
                 .name("mpv-events".into())
                 .spawn(move || {
@@ -288,8 +292,19 @@ set_opt("cache-pause-wait", "2");
                         if eid == MPV_EVENT_SHUTDOWN {
                             break;
                         }
-                        if eid == MPV_EVENT_END_FILE {
-                       let data = (*ev).data;
+                if eid == MPV_EVENT_FILE_LOADED {
+                    if autoplay_ev.swap(false, Ordering::Relaxed) {
+                        eof_ev.store(false, Ordering::Relaxed);
+                        play_ev.store(true, Ordering::Relaxed);
+                        if let (Ok(ck), Ok(cv)) = (CString::new("pause"), CString::new("no")) {
+                            unsafe {
+                                (api_ev.set_property_string)(h, ck.as_ptr(), cv.as_ptr());
+                            }
+                        }
+                    }
+                }
+                if eid == MPV_EVENT_END_FILE {
+                    let data = (*ev).data;
                         if !data.is_null() {
                             let reason = (*(data as *const MpvEventEndFile)).reason;
                             match reason {
@@ -315,6 +330,7 @@ set_opt("cache-pause-wait", "2");
                 event_stop,
                 eof_flag,
                 playing_flag,
+            autoplay_pending,
             })
         }
     }
@@ -1168,6 +1184,8 @@ impl MpvHost {
             .as_ref()
             .ok_or_else(|| anyhow!("libmpv 引擎尚未初始化"))?;
 
+        let _ = inst.run_command(&["stop"]);
+        inst.autoplay_pending.store(true, Ordering::Relaxed);
         inst.eof_flag.store(false, Ordering::Relaxed);
         inst.playing_flag.store(true, Ordering::Relaxed);
 
@@ -1260,6 +1278,7 @@ impl MpvHost {
             let _ = inst.run_command(&["change-list", "audio-files", "append", audio]);
         }
         inst.run_command(&["loadfile", url, "replace"])?;
+        inst.set_prop_flag("pause", false);
         if settings.prevent_sleep {
             set_windows_prevent_sleep(true);
         }
@@ -1284,6 +1303,7 @@ impl MpvHost {
             .ok_or_else(|| anyhow!("libmpv 未加载"))?;
         let paused = inst.get_prop_flag("pause").unwrap_or(false);
         let next = !paused;
+        if next { inst.autoplay_pending.store(false, Ordering::Relaxed); }
         inst.set_prop_flag("pause", next);
         #[cfg(windows)]
         set_transport_paused_state(next);
@@ -1299,6 +1319,7 @@ impl MpvHost {
             .instance
             .as_ref()
             .ok_or_else(|| anyhow!("libmpv 未加载"))?;
+        if paused { inst.autoplay_pending.store(false, Ordering::Relaxed); }
         inst.set_prop_flag("pause", paused);
         #[cfg(windows)]
         set_transport_paused_state(paused);
