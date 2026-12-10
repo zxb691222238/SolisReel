@@ -1232,10 +1232,18 @@ private static String findSpiderClass(StackTraceElement[] st) {
                 if (wd.isEmpty()) wd = asString(params.get("key"));
                 boolean quick = asBoolean(params.get("quick"), false);
                 String pg = asString(params.get("pg"));
-                if (!pg.isEmpty()) {
-                    return spider.searchContent(wd, quick, pg);
-                }
-                return spider.searchContent(wd, quick);
+                boolean useTwoArgFirst = pg.isEmpty() || "1".equals(pg);
+                String primary = useTwoArgFirst ? spider.searchContent(wd, quick) : spider.searchContent(wd, quick, pg);
+                String primaryTrimmed = primary != null ? primary.trim() : "";
+                JsonObject primaryObj = !primaryTrimmed.isEmpty() ? tryParseJsonObject(primaryTrimmed) : null;
+                boolean primaryHasList = (primaryTrimmed.startsWith("[") && primaryTrimmed.length() > 2) || (primaryObj != null && primaryObj.has("list") && primaryObj.get("list").isJsonArray() && primaryObj.getAsJsonArray("list").size() > 0);
+                if (primaryHasList) return primary;
+                String fallback = useTwoArgFirst ? spider.searchContent(wd, quick, "1") : spider.searchContent(wd, quick);
+                String fallbackTrimmed = fallback != null ? fallback.trim() : "";
+                JsonObject fallbackObj = !fallbackTrimmed.isEmpty() ? tryParseJsonObject(fallbackTrimmed) : null;
+                boolean fallbackHasList = (fallbackTrimmed.startsWith("[") && fallbackTrimmed.length() > 2) || (fallbackObj != null && fallbackObj.has("list") && fallbackObj.get("list").isJsonArray() && fallbackObj.getAsJsonArray("list").size() > 0);
+                if (fallbackHasList) return fallback;
+                return !primaryTrimmed.isEmpty() ? primary : (fallback != null ? fallback : "");
             }
             case "play": {
                 String flag = asString(params.get("flag"));
