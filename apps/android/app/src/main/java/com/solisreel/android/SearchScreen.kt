@@ -213,7 +213,7 @@ fun SearchScreen(
                         compareByDescending<SourceEntry> { it.id == activeSourceKey }
                             .thenBy { it.avgLatency }
                     )
-                    if (useGroupOnly) sorted else sorted.take(120)
+                    if (useGroupOnly) sorted.take(60) else sorted.take(50)
                 }
 
                 searchTotalCount = sources.size
@@ -222,7 +222,7 @@ fun SearchScreen(
                     return@launch
                 }
 
-                val semaphore = Semaphore(12)
+                val semaphore = Semaphore(18)
                 val seen = HashSet<String>()
                 val merged = mutableListOf<SearchVodItem>()
 
@@ -231,13 +231,13 @@ fun SearchScreen(
                         launch {
                             val items = semaphore.withPermit {
                                 withContext(Dispatchers.IO) {
-                                    runCatching {
+                                    kotlinx.coroutines.withTimeoutOrNull(6000L) { runCatching {
                                         val raw = SolisNative.call(
                                             "cms_search",
                                             JSONObject().apply {
                                                 put("keyword", kw)
                                                 put("source_id", src.id)
-                                                put("timeout_secs", 8)
+                                                put("timeout_secs", 5)
                                             }
                                         )
                                         parseSearchItems(raw?.toString() ?: "", kw).map { item ->
@@ -248,7 +248,7 @@ fun SearchScreen(
                                                 )
                                             } else item
                                         }
-                                    }.getOrDefault(emptyList())
+                                    }.getOrDefault(emptyList()) } ?: emptyList()
                                 }
                             }
                             searchDoneCount += 1
