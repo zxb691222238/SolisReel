@@ -543,10 +543,10 @@ function exitPlayerVisualMode() {
   clearPlayerHudTimer();
   document.body.classList.remove('player-embedded-active', 'player-clean-hud', 'player-hud-hidden');
   stopTelemetryPolling();
-  invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {});
+  invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false }).catch(() => {}); if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); } try { const win = window.__TAURI__?.window?.getCurrentWindow?.(); if (win?.isFullscreen) { Promise.resolve(win.isFullscreen()).then((isFs) => { if (isFs) { return win.setFullscreen ? win.setFullscreen(false) : invoke('window_toggle_fullscreen'); } }).catch(() => {}); } } catch {}
 }
 
-function clearPlayerHudTimer() {
+let fullscreenToggleLocked = false; async function toggleFullscreenSafe() { if (fullscreenToggleLocked) return; fullscreenToggleLocked = true; try { if (document.fullscreenElement) { await document.exitFullscreen(); } else { await invoke('window_toggle_fullscreen'); } } catch {} requestAnimationFrame(() => syncViewportToNative()); setTimeout(() => syncViewportToNative(), 120); setTimeout(() => syncViewportToNative(), 320); setTimeout(() => { fullscreenToggleLocked = false; }, 350); } function clearPlayerHudTimer() {
   if (state.hudHideTimer) {
     clearTimeout(state.hudHideTimer);
     state.hudHideTimer = null;
@@ -3188,10 +3188,10 @@ function bindEvents() {
   $('btn-bar-intro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-intro'));
   $('btn-bar-outro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-outro'));
   $('btn-bar-fullscreen')?.addEventListener('click', () => {
-    invoke('window_toggle_fullscreen').catch(() => {});
+    toggleFullscreenSafe();
   });
   $('player-video-canvas')?.addEventListener('dblclick', () => {
-    invoke('window_toggle_fullscreen').catch(() => {});
+    toggleFullscreenSafe();
   });
   $('btn-bar-speed')?.addEventListener('click', async () => {
     const presets = [1.0, 1.25, 1.5, 2.0, 0.75];
@@ -3209,7 +3209,7 @@ function bindEvents() {
   vp?.addEventListener('mousedown', () => wakePlayerHud());
 
   $('btn-player-fullscreen')?.addEventListener('click', () => {
-    invoke('window_toggle_fullscreen').catch(() => {});
+    toggleFullscreenSafe();
   });
 
   $('btn-play-pause')?.addEventListener('click', () => invoke('player_toggle_pause').catch(() => {}));
@@ -3368,7 +3368,7 @@ function bindEvents() {
       else invoke('player_toggle_pause').catch(() => {});
     } else if (isEnter) {
       prevent();
-      invoke('window_toggle_fullscreen').catch(() => {});
+      toggleFullscreenSafe();
     } else if (code === 'ArrowLeft') {
       prevent();
       invoke('player_seek_relative', { delta: -10 }).catch(() => {});
@@ -3400,7 +3400,7 @@ function bindEvents() {
       invoke('player_set_volume', { volume: v }).catch(() => {});
     } else if (key === 'f' || key === 'F' || code === 'KeyF') {
       prevent();
-      invoke('window_toggle_fullscreen').catch(() => {});
+      toggleFullscreenSafe();
     } else if (key === 'm' || key === 'M' || code === 'KeyM') {
       prevent();
       $('btn-mute')?.click();
@@ -3422,10 +3422,10 @@ function bindEvents() {
         } else {
           try {
             const win = window.__TAURI__?.window?.getCurrentWindow?.();
-            if (win?.setFullscreen) await win.setFullscreen(false);
-            else await invoke('window_toggle_fullscreen');
+            if (win?.setFullscreen) await toggleFullscreenSafe();
+            else await toggleFullscreenSafe();
           } catch {
-            invoke('window_toggle_fullscreen').catch(() => {});
+            toggleFullscreenSafe();
           }
         }
         return;
@@ -4395,11 +4395,11 @@ function initMisaPlayerControls() {
   });
   listenEvent('mpv-canvas-dblclick', () => {
     if (state.currentView === 'player') {
-      invoke('window_toggle_fullscreen').catch(() => {});
+      toggleFullscreenSafe();
     }
   });
   $('btn-fullscreen')?.addEventListener('click', () => {
-    invoke('window_toggle_fullscreen').catch(() => {});
+    toggleFullscreenSafe();
   });
   $('btn-bar-danmaku')?.addEventListener('click', async () => {
     state._danmakuOn = !state._danmakuOn;
