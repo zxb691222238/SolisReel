@@ -419,52 +419,52 @@ private static String findSpiderClass(StackTraceElement[] st) {
             ),
             new DriveSpec(
                     "aliyun",
-                    new String[]{"aliyun", "ali"},
-                    new String[]{"ali_token.txt", "aliyun_token.txt", "token.txt", "aliyundrive.txt", "aliyun.txt", ".alitoken"},
-                    new String[]{"ali_token", "aliyun_token", "token", "aliyundrive_token", "ali"},
-                    new String[]{"ali_token", "aliyun_token", "token", "aliyundrive_token", "ali_cookie"}
+                    new String[]{"aliyun", "ali", "aliyundrive", "ali_token"},
+            new String[]{"ali_token.txt", "aliyun_token.txt", "token.txt", "aliyundrive.txt", "aliyun.txt", ".alitoken", "ali_refresh_token.txt", "aliyun_refresh_token.txt"},
+            new String[]{"ali_token", "aliyun_token", "token", "aliyundrive_token", "ali", "ali_refresh_token", "aliyun_refresh_token", "ali_open_token"},
+            new String[]{"ali_token", "aliyun_token", "token", "aliyundrive_token", "ali_cookie", "Wex_ali_token", "Wex_aliyun_token", "Wex_ali_refresh_token", "ali_refresh_token", "aliyun_refresh_token", "ali_open_token", "Wex_aliyundrive_token"}
             ),
             new DriveSpec(
                     "115",
                     new String[]{"115", "pan115"},
                     new String[]{"115_cookie.txt", "pan115_cookie.txt", "115.txt", ".115cookie"},
                     new String[]{"115_cookie", "pan115_cookie", "pan115", "115"},
-                    new String[]{"115_cookie", "pan115_cookie", "pan115", "115", "Wex_pan115_cookie", "Wex_115_cookie"}
+                    new String[]{"115_cookie", "pan115_cookie", "pan115", "115", "Wex_pan115_cookie", "Wex_115_cookie", "cookie_115", "115_token", "Wex_115_token"}
             ),
             new DriveSpec(
                     "tianyi",
-                    new String[]{"tianyi", "189"},
-                    new String[]{"tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"},
-                    new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"},
-                    new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189", "Wex_pan189_cookie"}
+                    new String[]{"tianyi", "189", "pan189", "cloud189"},
+            new String[]{"tianyi_cookie.txt", "cloud189_cookie.txt", "189_cookie.txt", "tianyi.txt"},
+            new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi"},
+            new String[]{"tianyi_cookie", "cloud189_cookie", "189_cookie", "tianyi", "189", "Wex_pan189_cookie", "pan189_cookie", "pan189", "Wex_tianyi_cookie", "Wex_189_cookie"}
             ),
             new DriveSpec(
                     "yidong",
-                    new String[]{"yidong", "139", "yd"},
-                    new String[]{"yd_cookie.txt", "yidong_cookie.txt", "139_cookie.txt", "yidong.txt"},
-                    new String[]{"yd_cookie", "yidong_cookie", "139_cookie", "yidong"},
-                    new String[]{"yd_cookie", "yidong_cookie", "139_cookie", "yidong", "yd", "139"}
+                    new String[]{"yidong", "139", "yd", "pan139", "cloud139"},
+            new String[]{"yd_cookie.txt", "yidong_cookie.txt", "139_cookie.txt", "yidong.txt"},
+            new String[]{"yd_cookie", "yidong_cookie", "139_cookie", "yidong"},
+            new String[]{"yd_cookie", "yidong_cookie", "139_cookie", "yidong", "yd", "139", "pan139_cookie", "pan139", "Wex_pan139_cookie", "Wex_yidong_cookie"}
             ),
             new DriveSpec(
                     "123pan",
                     new String[]{"123pan", "pan123", "cloud123", "123"},
                     new String[]{"123_cookie.txt", "pan123_cookie.txt", "123pan.txt", "cloud123.txt"},
                     new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123"},
-                    new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123", "123", "Wex_pan123_cookie"}
+                    new String[]{"123_cookie", "pan123_cookie", "123pan", "pan123", "123", "Wex_pan123_cookie", "pan123_auth", "123_auth"}
             ),
             new DriveSpec(
                     "xunlei",
-                    new String[]{"xunlei", "thunder"},
-                    new String[]{"xunlei_cookie.txt", "thunder_cookie.txt", "xunlei.txt", "xunlei_token.txt", ".xunleicookie"},
-                    new String[]{"xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"},
-                    new String[]{"xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token"}
+                    new String[]{"xunlei", "thunder", "xunlei_token"},
+                    new String[]{"xunlei_cookie.txt", "thunder_cookie.txt", "xunlei.txt", "xunlei_token.txt", ".xunleicookie", ".xunleitoken", ".thundertoken", "thunder_token.txt"},
+                    new String[]{"xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token", "thunder_token", "thunder"},
+                    new String[]{"xunlei_cookie", "thunder_cookie", "xunlei", "xunlei_token", "Wex_thunder_token", "Wex_xunlei_cookie", "Wex_xunlei_token", "thunder_token", "thunder", "thunderCfg"}
             ),
             new DriveSpec(
                     "bili",
-                    new String[]{"bili", "bilibili"},
-                    new String[]{"bili_cookie.txt", "bilibili_cookie.txt"},
-                    new String[]{"bili_cookie", "bilibili_cookie", "bili"},
-                    new String[]{"bili_cookie", "bilibili_cookie", "bili", "bilibili", "Wex_bili_cookie"}
+                    new String[]{"bili", "bilibili", "bili_cookie", "bili_token", "bilibili_token"},
+                    new String[]{"bili_cookie.txt", "bilibili_cookie.txt", ".bilicookie", "bili_token.txt", "bilibili_token.txt"},
+                    new String[]{"bili_cookie", "bilibili_cookie", "bili", "bili_token", "bilibili_token", "bili_access_key"},
+                    new String[]{"bili_cookie", "bilibili_cookie", "bili", "bilibili", "Wex_bili_cookie", "bili_token", "bilibili_token", "bili_access_key", "Wex_bili_token"}
             ),
             new DriveSpec(
                     "guangya",
@@ -472,6 +472,13 @@ private static String findSpiderClass(StackTraceElement[] st) {
                     new String[]{"guangya_cookie.txt", "guangya.txt"},
                     new String[]{"guangya_cookie", "guangya"},
                     new String[]{"guangya_cookie", "guangya", "Wex_guangya_zhenying_cookie"}
+            ),
+        new DriveSpec(
+            "pikpak",
+            new String[]{"pikpak", "pikpak_cookie", "pikpak_token"},
+            new String[]{"pikpak_cookie.txt", "pikpak_token.txt", "pikpak.txt", ".pikpak"},
+            new String[]{"pikpak_cookie", "pikpak_token", "pikpak"},
+            new String[]{"pikpak_cookie", "pikpak_token", "pikpak", "Wex_pikpak_cookie", "Wex_pikpak_token"}
             )
     };
 
@@ -523,6 +530,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
         JsonObject obj = new JsonObject();
         obj.addProperty("cookie", trimmed);
         obj.addProperty("token", trimmed);
+        obj.addProperty("refresh_token", trimmed);
         obj.addProperty("nickname", "已同步");
         obj.addProperty("member_type", "SVIP");
         return obj.toString();
@@ -653,6 +661,10 @@ private static String findSpiderClass(StackTraceElement[] st) {
             String pan123 = resolved.getOrDefault("123pan", "");
             String guangya = resolved.getOrDefault("guangya", "");
             String ucTv = resolved.getOrDefault("uc_tv", "");
+        String tianyi = resolved.getOrDefault("tianyi", "");
+        String yidong = resolved.getOrDefault("yidong", "");
+        String bili = resolved.getOrDefault("bili", "");
+        String pikpak = resolved.getOrDefault("pikpak", "");
             JsonObject cloudJson = new JsonObject();
             if (!quark.isEmpty()) {
                 cloudJson.addProperty("quarkCookie", quark);
@@ -673,6 +685,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
             if (!aliyun.isEmpty()) {
                 cloudJson.addProperty("aliToken", aliyun);
                 cloudJson.addProperty("token", aliyun);
+            cloudJson.addProperty("aliRefreshToken", aliyun);
             }
             if (!pan115.isEmpty()) {
                 cloudJson.addProperty("115Cookie", pan115);
@@ -689,7 +702,28 @@ private static String findSpiderClass(StackTraceElement[] st) {
             if (!xunlei.isEmpty()) {
                 cloudJson.addProperty("xunleiCookie", xunlei);
                 cloudJson.addProperty("xunlei_cookie", xunlei);
-            }
+                cloudJson.addProperty("xunleiToken", xunlei);
+            cloudJson.addProperty("thunderCookie", xunlei);
+        }
+      
+      
+        if (!tianyi.isEmpty()) {
+            cloudJson.addProperty("tianyiCookie", tianyi);
+            cloudJson.addProperty("pan189Cookie", tianyi);
+        }
+        if (!yidong.isEmpty()) {
+            cloudJson.addProperty("yidongCookie", yidong);
+            cloudJson.addProperty("pan139Cookie", yidong);
+        }
+        if (!bili.isEmpty()) {
+            cloudJson.addProperty("biliCookie", bili);
+            cloudJson.addProperty("biliToken", bili);
+        }
+        if (!pikpak.isEmpty()) {
+            cloudJson.addProperty("pikpakCookie", pikpak);
+            cloudJson.addProperty("pikpakToken", pikpak);
+        }
+            
             String cloudStr = cloudJson.toString();
             writeUtf8Quietly(new File(tvfanDir, "Cloud-drive.txt"), cloudStr);
             writeUtf8Quietly(new File(tvDir, "Cloud-drive.txt"), cloudStr);
