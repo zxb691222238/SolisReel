@@ -1354,7 +1354,7 @@ loadHome(selectedSourceKey)
                 var showSourcePicker by remember { mutableStateOf(false) }
                 val currentSource = sources.find { it.key == selectedSourceKey } ?: sources.first()
                val inlineScope = rememberCoroutineScope()
-val optJSONArray("sources"): (String) -> Unit = { rawQuery ->
+val performInlineSearch: (String) -> Unit = { rawQuery ->
 val q = rawQuery.trim()
 if (q.isEmpty()) {
 inlineSearchActive = false
