@@ -1447,6 +1447,33 @@ select optgroup {
   display: flex;
   gap: 8px;
 }
+.win-size-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+.win-size-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.win-dim-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.win-dim-input {
+  width: 78px !important;
+  text-align: center;
+}
+.win-dim-sep {
+  opacity: 0.6;
+  font-size: 13px;
+}
 .inline-form-row {
   display: flex;
   align-items: center;

@@ -256,6 +256,101 @@ pub struct PlayResponse {
     pub start_pos_secs: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct DesktopWindowPrefs {
+    /// "remember" (记忆上次大小) | "custom" (固定自定义宽高) | "maximized" (启动时最大化)
+    pub mode: String,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl Default for DesktopWindowPrefs {
+    fn default() -> Self {
+        Self {
+            mode: "remember".to_string(),
+            width: 1360,
+            height: 840,
+            maximized: false,
+        }
+    }
+}
+
+fn normalize_desktop_window_prefs(mut prefs: DesktopWindowPrefs) -> DesktopWindowPrefs {
+    let mode = prefs.mode.trim().to_ascii_lowercase();
+    prefs.mode = match mode.as_str() {
+        "custom" => "custom".to_string(),
+        "maximized" => "maximized".to_string(),
+        _ => "remember".to_string(),
+    };
+    prefs.width = prefs.width.clamp(640, 7680);
+    prefs.height = prefs.height.clamp(480, 4320);
+    if prefs.mode == "custom" {
+        prefs.maximized = false;
+    } else if prefs.mode == "maximized" {
+        prefs.maximized = true;
+    }
+    prefs
+}
+
+fn load_desktop_window_prefs(path: &std::path::Path) -> DesktopWindowPrefs {
+    if let Ok(raw) = std::fs::read_to_string(path) {
+        if let Ok(parsed) = serde_json::from_str::<DesktopWindowPrefs>(&raw) {
+            return normalize_desktop_window_prefs(parsed);
+        }
+    }
+    DesktopWindowPrefs::default()
+}
+
+fn save_desktop_window_prefs_sync(path: &std::path::Path, prefs: &DesktopWindowPrefs) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let norm = normalize_desktop_window_prefs(prefs.clone());
+    let json = serde_json::to_string_pretty(&norm)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json.as_bytes())?;
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn compute_logical_size(
+    phys: tauri::Result<tauri::PhysicalSize<u32>>,
+    scale: tauri::Result<f64>,
+) -> Option<(u32, u32)> {
+    let phys = phys.ok()?;
+    let scale = scale.unwrap_or(1.0).max(0.5);
+    let w = ((phys.width as f64) / scale).round() as u32;
+    let h = ((phys.height as f64) / scale).round() as u32;
+    if w >= 320 && h >= 240 {
+        Some((w.clamp(640, 7680), h.clamp(480, 4320)))
+    } else {
+        None
+    }
+}
+
+fn apply_desktop_window_prefs(window: &tauri::WebviewWindow, prefs: &DesktopWindowPrefs, center_if_resized: bool) {
+    if window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    let norm = normalize_desktop_window_prefs(prefs.clone());
+    if norm.mode == "maximized" || (norm.mode == "remember" && norm.maximized) {
+        let _ = window.maximize();
+        return;
+    }
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    let _ = window.set_size(tauri::LogicalSize::new(norm.width as f64, norm.height as f64));
+    if center_if_resized {
+        let _ = window.center();
+    }
+}
+
 pub struct AppState {
     pub core: Arc<SolisCore>,
     pub mpv: Arc<MpvHost>,
@@ -263,6 +358,10 @@ pub struct AppState {
     pub embedded_hwnd: Arc<RwLock<Option<isize>>>,
     pub runtime_host: Arc<runtime_host::RuntimeHost>,
     pub sniffer: Arc<sniffer::SnifferState>,
+    pub window_prefs_path: PathBuf,
+    pub window_prefs: std::sync::Mutex<DesktopWindowPrefs>,
+    pub window_resize_seq: std::sync::atomic::AtomicU64,
+    pub startup_instant: std::time::Instant,
 }
 
 /// 数据文件路径：exe 同目录存在 portable.flag 时走便携模式，否则走 %APPDATA%/SolisReel/data.json
@@ -2871,6 +2970,9 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
     let runtime_host = Arc::new(runtime_host::RuntimeHost::new(core.logs.clone()));
      let _ = runtime_host.ensure_bridge_scripts(&core.spider.runtimes_dir());
      
+    let window_prefs_path = store_path.with_file_name("desktop_window.json");
+    let initial_window_prefs = load_desktop_window_prefs(&window_prefs_path);
+
     let app_state = AppState {
         core: core.clone(),
         mpv: mpv.clone(),
@@ -2878,6 +2980,10 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
         embedded_hwnd: embedded_hwnd.clone(),
         runtime_host: runtime_host.clone(),
         sniffer: Arc::new(sniffer::SnifferState::new()),
+        window_prefs_path: window_prefs_path.clone(),
+        window_prefs: std::sync::Mutex::new(initial_window_prefs.clone()),
+        window_resize_seq: std::sync::atomic::AtomicU64::new(0),
+        startup_instant: std::time::Instant::now(),
     };
 
     // 启动 Tauri 异步运行时桥接
@@ -2919,6 +3025,16 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
         .setup(|app| {
             mpv_host::register_event_app_handle(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
+                {
+                    let state = app.state::<AppState>();
+                    let prefs = state
+                        .window_prefs
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    let need_center = (prefs.width != 1360 || prefs.height != 840) && !prefs.maximized && prefs.mode != "maximized";
+                    apply_desktop_window_prefs(&window, &prefs, need_center);
+                }
                 #[cfg(windows)]
                 if let Ok(wh) = window.window_handle() {
                     if let RawWindowHandle::Win32(h) = wh.as_raw() {
@@ -2981,6 +3097,19 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             tauri::WindowEvent::CloseRequested { .. } => {
                 let state = window.state::<AppState>();
                 tauri::async_runtime::block_on(flush_active_history(&state));
+                if let Ok(mut guard) = state.window_prefs.lock() {
+                    if guard.mode == "remember" && !window.is_fullscreen().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+                        let is_max = window.is_maximized().unwrap_or(guard.maximized);
+                        guard.maximized = is_max;
+                        if !is_max {
+                            if let Some((w, h)) = compute_logical_size(window.inner_size(), window.scale_factor()) {
+                                guard.width = w;
+                                guard.height = h;
+                            }
+                        }
+                    }
+                    let _ = save_desktop_window_prefs_sync(&state.window_prefs_path, &guard);
+                };
             }
             tauri::WindowEvent::Destroyed => {
                 let state = window.state::<AppState>();
@@ -2992,7 +3121,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                     }
                 };
             }
-            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+            tauri::WindowEvent::Moved(_) => {
                 #[cfg(windows)]
                 {
                     let state = window.state::<AppState>();
@@ -3001,6 +3130,52 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                             mpv_host::sync_embedded_position(hwnd);
                         }
                     };
+                }
+            }
+            tauri::WindowEvent::Resized(_) => {
+                let state = window.state::<AppState>();
+                #[cfg(windows)]
+                if let Ok(guard) = state.embedded_hwnd.try_read() {
+                    if let Some(hwnd) = *guard {
+                        mpv_host::sync_embedded_position(hwnd);
+                    }
+                };
+                if state.startup_instant.elapsed().as_millis() >= 1200
+                    && !window.is_fullscreen().unwrap_or(false)
+                    && !window.is_minimized().unwrap_or(false)
+                {
+                    let mut updated_for_emit: Option<DesktopWindowPrefs> = None;
+                    if let Ok(mut guard) = state.window_prefs.lock() {
+                        if guard.mode == "remember" {
+                            let is_max = window.is_maximized().unwrap_or(false);
+                            guard.maximized = is_max;
+                            if !is_max {
+                                if let Some((w, h)) = compute_logical_size(window.inner_size(), window.scale_factor()) {
+                                    guard.width = w;
+                                    guard.height = h;
+                                }
+                            }
+                            updated_for_emit = Some(guard.clone());
+                        }
+                    }
+                    if let Some(snapshot) = updated_for_emit {
+                        let _ = window.emit("desktop-window-size-changed", &snapshot);
+                        let seq = state
+                            .window_resize_seq
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                            + 1;
+                        let path = state.window_prefs_path.clone();
+                        let app_handle = window.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                            let st = app_handle.state::<AppState>();
+                            if st.window_resize_seq.load(std::sync::atomic::Ordering::Relaxed) == seq {
+                                if let Ok(g) = st.window_prefs.lock() {
+                                    let _ = save_desktop_window_prefs_sync(&path, &g);
+                                }
+                            }
+                        });
+                    }
                 }
             }
             _ => {}
@@ -3079,7 +3254,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
-            get_app_version, fetch_douban_meta, decode_heic_to_data_url,
+            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url,
         ])
         .run(tauri::generate_context!())
         .expect("运行 SolisReel Tauri 应用失败");
@@ -3087,6 +3262,59 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
 #[tauri::command]
 fn get_app_version() -> String {
     format!("v{}", env!("SOLIS_APP_VERSION"))
+}
+
+#[tauri::command]
+fn get_desktop_window_prefs(state: State<'_, AppState>) -> Result<DesktopWindowPrefs, String> {
+    state
+        .window_prefs
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "读取窗口设置锁失败".to_string())
+}
+
+#[tauri::command]
+fn get_current_window_size(window: tauri::WebviewWindow) -> Result<serde_json::Value, String> {
+    let maximized = window.is_maximized().unwrap_or(false);
+    let (width, height) = compute_logical_size(window.inner_size(), window.scale_factor()).unwrap_or((1360, 840));
+    Ok(serde_json::json!({
+        "width": width,
+        "height": height,
+        "maximized": maximized,
+    }))
+}
+
+#[tauri::command]
+fn save_desktop_window_prefs(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    prefs: DesktopWindowPrefs,
+    apply_resize: Option<bool>,
+) -> Result<DesktopWindowPrefs, String> {
+    let norm = normalize_desktop_window_prefs(prefs);
+    let should_apply = apply_resize.unwrap_or(true);
+    if should_apply {
+        apply_desktop_window_prefs(&window, &norm, false);
+    }
+    let stored = if should_apply {
+        norm.clone()
+    } else {
+        let mut adjusted = norm.clone();
+        if adjusted.mode == "remember" {
+            adjusted.maximized = window.is_maximized().unwrap_or(adjusted.maximized);
+        }
+        adjusted
+    };
+    {
+        let mut guard = state
+            .window_prefs
+            .lock()
+            .map_err(|_| "保存窗口设置锁失败".to_string())?;
+        *guard = stored.clone();
+    }
+    save_desktop_window_prefs_sync(&state.window_prefs_path, &stored)
+        .map_err(|e| format!("保存窗口配置文件失败: {e}"))?;
+    Ok(stored)
 }
 
 static HEIC_CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> =
@@ -3464,7 +3692,11 @@ async fn fetch_douban_meta(
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_bytedance_spade_a, extract_dash_mpd_tracks, parse_hongguo_proxy_url};
+    use super::{
+        decode_bytedance_spade_a, extract_dash_mpd_tracks, load_desktop_window_prefs,
+        normalize_desktop_window_prefs, parse_hongguo_proxy_url, save_desktop_window_prefs_sync,
+        DesktopWindowPrefs,
+    };
 
     #[test]
     fn test_decode_bytedance_spade_a() {
@@ -3520,5 +3752,36 @@ mod tests {
             audio.as_deref(),
             Some("https://upos-sz-mirrorcos.bilivideo.com/aud.m4s?mid=0&os=cos")
         );
+    }
+
+    #[test]
+    fn test_desktop_window_prefs_normalize_and_roundtrip() {
+        let clamped = normalize_desktop_window_prefs(DesktopWindowPrefs {
+            mode: "INVALID".to_string(),
+            width: 100,
+            height: 99999,
+            maximized: true,
+        });
+        assert_eq!(clamped.mode, "remember");
+        assert_eq!(clamped.width, 640);
+        assert_eq!(clamped.height, 4320);
+        assert!(clamped.maximized);
+
+        let custom = normalize_desktop_window_prefs(DesktopWindowPrefs {
+            mode: "custom".to_string(),
+            width: 1600,
+            height: 900,
+            maximized: true,
+        });
+        assert_eq!(custom.mode, "custom");
+        assert!(!custom.maximized);
+
+        let tmp_dir = std::env::temp_dir().join(format!("solis_win_prefs_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let path = tmp_dir.join("desktop_window.json");
+        save_desktop_window_prefs_sync(&path, &custom).expect("save desktop_window.json");
+        let loaded = load_desktop_window_prefs(&path);
+        assert_eq!(loaded, custom);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

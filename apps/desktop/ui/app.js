@@ -3784,6 +3784,111 @@ if (key) cb.checked = btns[key] !== false;
 });
 };
 
+state.windowPrefs = { mode: 'remember', width: 1360, height: 840, maximized: false };
+state.windowPrefsFormDirty = false;
+
+const syncWindowSizeInputsState = () => {
+  const mode = $('set-win-size-mode')?.value || 'remember';
+  const isMax = mode === 'maximized';
+  if ($('set-win-width')) $('set-win-width').disabled = isMax;
+  if ($('set-win-height')) $('set-win-height').disabled = isMax;
+  if ($('set-win-size-preset')) $('set-win-size-preset').disabled = isMax;
+};
+
+const populateWindowSizeForm = (prefs = {}) => {
+  const mode = prefs.mode || 'remember';
+  const width = Math.min(7680, Math.max(640, Math.round(Number(prefs.width || 1360))));
+  const height = Math.min(4320, Math.max(480, Math.round(Number(prefs.height || 840))));
+  state.windowPrefs = { mode, width, height, maximized: Boolean(prefs.maximized) };
+  state.windowPrefsFormDirty = false;
+  if ($('set-win-size-mode')) $('set-win-size-mode').value = mode;
+  if ($('set-win-width')) $('set-win-width').value = String(width);
+  if ($('set-win-height')) $('set-win-height').value = String(height);
+  if ($('set-win-size-preset')) {
+    const key = `${width}x${height}`;
+    const hasOpt = Array.from($('set-win-size-preset').options).some((o) => o.value === key);
+    $('set-win-size-preset').value = hasOpt ? key : '';
+  }
+  syncWindowSizeInputsState();
+};
+
+const collectWindowSizeForm = () => {
+  const prev = state.windowPrefs || { mode: 'remember', width: 1360, height: 840, maximized: false };
+  const mode = $('set-win-size-mode')?.value || prev.mode || 'remember';
+  const rawW = Number($('set-win-width')?.value || prev.width || 1360);
+  const rawH = Number($('set-win-height')?.value || prev.height || 840);
+  const width = Math.min(7680, Math.max(640, Number.isFinite(rawW) ? Math.round(rawW) : 1360));
+  const height = Math.min(4320, Math.max(480, Number.isFinite(rawH) ? Math.round(rawH) : 840));
+  return {
+    mode,
+    width,
+    height,
+    maximized: mode === 'maximized' ? true : (mode === 'custom' ? false : Boolean(prev.maximized)),
+  };
+};
+
+invoke('get_desktop_window_prefs').then((prefs) => {
+  if (prefs) populateWindowSizeForm(prefs);
+}).catch(() => {});
+
+listenEvent('desktop-window-size-changed', (ev) => {
+  const p = ev?.payload;
+  if (!p) return;
+  if (!state.windowPrefsFormDirty && ($('set-win-size-mode')?.value || 'remember') === 'remember') {
+    populateWindowSizeForm(p);
+  }
+});
+
+$('set-win-size-mode')?.addEventListener('change', () => {
+  state.windowPrefsFormDirty = true;
+  syncWindowSizeInputsState();
+});
+[$('set-win-width'), $('set-win-height')].forEach((el) => {
+  el?.addEventListener('input', () => {
+    state.windowPrefsFormDirty = true;
+    if ($('set-win-size-preset')) {
+      const key = `${Number($('set-win-width')?.value || 0)}x${Number($('set-win-height')?.value || 0)}`;
+      const hasOpt = Array.from($('set-win-size-preset').options).some((o) => o.value === key);
+      $('set-win-size-preset').value = hasOpt ? key : '';
+    }
+  });
+});
+$('set-win-size-preset')?.addEventListener('change', (e) => {
+  const val = String(e.target?.value || '');
+  const parts = val.split('x');
+  if (parts.length === 2) {
+    const w = Number(parts[0]);
+    const h = Number(parts[1]);
+    if (w >= 640 && h >= 480) {
+      if ($('set-win-width')) $('set-win-width').value = String(w);
+      if ($('set-win-height')) $('set-win-height').value = String(h);
+      if ($('set-win-size-mode')?.value === 'maximized') {
+        $('set-win-size-mode').value = 'custom';
+      }
+      state.windowPrefsFormDirty = true;
+      syncWindowSizeInputsState();
+    }
+  }
+});
+$('btn-win-size-current')?.addEventListener('click', async () => {
+  try {
+    const cur = await invoke('get_current_window_size');
+    if (cur) {
+      if ($('set-win-width')) $('set-win-width').value = String(cur.width || 1360);
+      if ($('set-win-height')) $('set-win-height').value = String(cur.height || 840);
+      if ($('set-win-size-preset')) {
+        const key = `${cur.width}x${cur.height}`;
+        const hasOpt = Array.from($('set-win-size-preset').options).some((o) => o.value === key);
+        $('set-win-size-preset').value = hasOpt ? key : '';
+      }
+      state.windowPrefsFormDirty = true;
+      showToast(`已读取当前窗口尺寸：${cur.width} × ${cur.height}`);
+    }
+  } catch (err) {
+    showToast(`读取窗口尺寸失败: ${err}`);
+  }
+});
+
 invoke('get_settings').then((s) => {
 if (!s) return;
 const savedStdTheme = (localStorage.getItem(VISUAL_LS_KEYS.theme) || '').trim();
@@ -3828,10 +3933,20 @@ cb.addEventListener('change', () => applyAllVisualSettings(collectFormSettings()
 // Unified save
 const saveAll = async () => {
 const merged = collectFormSettings();
+const winPrefs = collectWindowSizeForm();
+const prevWin = state.windowPrefs || {};
+const applyResize = Boolean(
+  state.windowPrefsFormDirty
+  || winPrefs.mode !== prevWin.mode
+  || winPrefs.width !== prevWin.width
+  || winPrefs.height !== prevWin.height
+);
 try {
-await invoke('save_settings', { settings: merged });
-state.settings = merged;
+const savedSettings = await invoke('save_settings', { settings: merged });
+state.settings = savedSettings || merged;
 applyAllVisualSettings(state.settings);
+const savedWin = await invoke('save_desktop_window_prefs', { prefs: winPrefs, applyResize });
+if (savedWin) populateWindowSizeForm(savedWin);
 showToast('全部设置已保存并生效');
 } catch (e) {
 showToast(`保存设置失败: ${e}`);
