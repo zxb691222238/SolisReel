@@ -492,7 +492,7 @@ fun SearchScreen(
             }
         }
 
-        if (results.isEmpty() && ! && errorMessage.isNullOrBlank()) {
+        if (results.isEmpty() && !isSearching && errorMessage.isNullOrBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(
                     modifier = Modifier
