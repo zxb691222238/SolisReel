@@ -1251,9 +1251,9 @@ impl MpvHost {
         inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));
         Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
         if let Some(key) = decryption_key.map(str::trim).filter(|s| !s.is_empty()) {
-            inst.set_prop_str("demuxer-lavf-o", &format!("decryption_key={key}"));
+            inst.set_prop_str("demuxer-lavf-o", &format!("extension_picky=0,decryption_key={key}"));
         } else {
-            inst.set_prop_str("demuxer-lavf-o", "");
+            inst.set_prop_str("demuxer-lavf-o", "extension_picky=0");
         }
         let _ = inst.run_command(&["change-list", "audio-files", "clr", ""]);
         if let Some(audio) = audio_url.map(str::trim).filter(|s| !s.is_empty()) {

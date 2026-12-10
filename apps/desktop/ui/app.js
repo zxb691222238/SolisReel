@@ -785,13 +785,14 @@ function updateHomeSiteTrigger(sources) {
 function getSourceHealthInfo(s) {
   const live = state.sourceHealthMap.get(s.id);
   if (live) return live;
-  if ((s.failure_count || 0) > 0) {
-    return { status: 'fail', latency_ms: s.avg_latency_ms || 0, error: `历史失败 ${s.failure_count} 次` };
-  }
-  if ((s.avg_latency_ms || 0) > 0) {
+  if (s.last_ok_at && (s.failure_count || 0) === 0 && (s.avg_latency_ms || 0) > 0) {
     return { status: 'ok', latency_ms: s.avg_latency_ms, error: '' };
   }
-  return { status: 'untested', latency_ms: 0, error: '' };
+  return {
+    status: 'untested',
+    latency_ms: s.avg_latency_ms || 0,
+    error: s.last_ok_at ? '上次可用 · 待重新体检' : '未检测',
+  };
 }
 
 function renderHealthBadgeHtml(info) {
@@ -943,10 +944,10 @@ function syncHealthActionBar() {
   const probeBtn = $('btn-probe-sources');
   const cleanBtn = $('btn-clean-failed-sources');
   const failedInScope = (state.filteredSettingsSources || []).filter(
-    (s) => getSourceHealthInfo(s).status === 'fail'
+    (s) => state.sourceHealthMap.get(s.id)?.status === 'fail'
   );
   const allFailed = (state.sources || []).filter(
-    (s) => getSourceHealthInfo(s).status === 'fail'
+    (s) => state.sourceHealthMap.get(s.id)?.status === 'fail'
   );
   const cleanCount = failedInScope.length > 0 ? failedInScope.length : allFailed.length;
 
@@ -965,7 +966,20 @@ async function probeSingleSource(sourceId, silent = false) {
   state.sourceHealthMap.set(sourceId, { status: 'probing', latency_ms: 0, error: '' });
   renderSettingsSourcesList();
   try {
-    const res = await invoke('probe_source_health', { id: sourceId, timeoutSecs: 8 });
+    const src = state.sources.find((x) => x.id === sourceId);
+    const st = (src?.source_type || '').toLowerCase();
+    const isSpider =
+      st.startsWith('spider_') ||
+      st.includes('jar') ||
+      st.includes('js') ||
+      st.includes('py') ||
+      st.includes('catpaw');
+    const timeoutSecs = isSpider ? 15 : 10;
+
+    let res = await invoke('probe_source_health', { id: sourceId, timeoutSecs });
+    if (!res.ok && /超时|timeout|timed out/i.test(res.error || '')) {
+      res = await invoke('probe_source_health', { id: sourceId, timeoutSecs: 18 });
+    }
     state.sourceHealthMap.set(sourceId, {
       status: res.ok ? 'ok' : 'fail',
       latency_ms: res.latency_ms || 0,
@@ -973,10 +987,14 @@ async function probeSingleSource(sourceId, silent = false) {
       category_count: res.category_count || 0,
       error: res.error || '',
     });
-    const src = state.sources.find((x) => x.id === sourceId);
     if (src) {
       src.avg_latency_ms = res.latency_ms || src.avg_latency_ms;
-      src.failure_count = res.ok ? 0 : (src.failure_count || 0) + 1;
+      if (res.ok) {
+        src.failure_count = 0;
+        src.last_ok_at = Math.floor(Date.now() / 1000);
+      } else {
+        src.failure_count = (src.failure_count || 0) + 1;
+      }
     }
     if (!silent) {
       showToast(
@@ -1017,7 +1035,17 @@ async function runBatchSourceProbe() {
   let okCount = 0;
   let failCount = 0;
   const total = targets.length;
-  const concurrency = 4;
+  const hasSpiders = targets.some((s) => {
+    const st = (s.source_type || '').toLowerCase();
+    return (
+      st.startsWith('spider_') ||
+      st.includes('jar') ||
+      st.includes('js') ||
+      st.includes('py') ||
+      st.includes('catpaw')
+    );
+  });
+  const concurrency = hasSpiders ? 2 : 4;
   let cursor = 0;
 
   const updateProgress = () => {
@@ -1128,7 +1156,16 @@ function renderSettingsSourcesList() {
     const meta = getSourceTypeMeta(s.source_type);
     const isChecked = state.selectedSourceIds.has(s.id);
     const health = getSourceHealthInfo(s);
-    const errText = health.status === 'fail' && health.error ? ` · ${health.error.slice(0, 48)}` : '';
+    const healthSummary =
+      health.status === 'probing'
+        ? '探测中...'
+        : health.status === 'ok'
+        ? `可用 · ${health.latency_ms || s.avg_latency_ms || 0}ms`
+        : health.status === 'fail'
+        ? `失效${health.error ? ` · ${health.error.slice(0, 48)}` : ''}`
+        : s.last_ok_at
+        ? '上次可用 · 待体检'
+        : '未检测';
     const row = document.createElement('div');
     row.className = 'site-card-item';
     row.style.cursor = 'default';
@@ -1137,7 +1174,7 @@ function renderSettingsSourcesList() {
       <span class="site-card-icon ${meta.cls}">${meta.label}</span>
       <div class="site-card-body">
         <div class="site-card-name"><span class="health-dot ${health.status}"></span>${escapeHtml(s.name)}${renderHealthBadgeHtml(health)}</div>
-        <div class="site-card-sub" title="${escapeHtml(health.error || '')}">${meta.label} · ${escapeHtml(s.id)} · ${s.avg_latency_ms}ms · 失败${s.failure_count}${escapeHtml(errText)}</div>
+        <div class="site-card-sub" title="${escapeHtml(health.error || '')}">${meta.label} · ${escapeHtml(s.id)} · ${escapeHtml(healthSummary)}</div>
       </div>
       <div class="source-row-actions">
         <button class="btn-ghost btn-sm" data-probe-id="${escapeHtml(s.id)}" ${health.status === 'probing' ? 'disabled' : ''}>${health.status === 'probing' ? '探测中' : '测速'}</button>
@@ -2901,13 +2938,16 @@ function bindEvents() {
   $('btn-probe-sources')?.addEventListener('click', () => runBatchSourceProbe());
   $('btn-clean-failed-sources')?.addEventListener('click', async () => {
     const failedInScope = (state.filteredSettingsSources || []).filter(
-      (s) => getSourceHealthInfo(s).status === 'fail'
+      (s) => state.sourceHealthMap.get(s.id)?.status === 'fail'
     );
     const targets = failedInScope.length > 0
       ? failedInScope
-      : (state.sources || []).filter((s) => getSourceHealthInfo(s).status === 'fail');
+      : (state.sources || []).filter((s) => state.sourceHealthMap.get(s.id)?.status === 'fail');
     if (targets.length === 0) {
-      showToast('当前没有可清理的失效源');
+      showToast('请先执行源体检，仅清理本次体检确认失效的源');
+      return;
+    }
+    if (!window.confirm(`确认清理本次体检失败的 ${targets.length} 个源吗？`)) {
       return;
     }
     const ids = targets.map((s) => s.id);

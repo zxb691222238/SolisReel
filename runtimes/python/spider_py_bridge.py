@@ -22,6 +22,12 @@ _SPIDER_CACHE = {}
 _CACHE_DIR = os.path.join(tempfile.gettempdir(), "solisreel_py_spiders")
 
 
+def _make_unverified_ssl_context():
+    ctx = ssl._create_unverified_context()
+    ctx.options |= getattr(ssl, "OP_IGNORE_UNEXPECTED_EOF", 0x4)
+    return ctx
+
+
 def _safe_url(url):
     raw = str(url or "").strip()
     if not raw or all(ord(ch) < 128 for ch in raw):
@@ -79,8 +85,17 @@ class BaseSpider:
         if data is not None:
             body = data.encode("utf-8") if isinstance(data, str) else data
         req = urllib.request.Request(_safe_url(url), data=body, headers=req_headers, method=method)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="replace")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode("utf-8", errors="replace")
+        except Exception as exc:
+            if "SSL" in str(exc).upper() or isinstance(exc, ssl.SSLError):
+                opener = urllib.request.build_opener(
+                    urllib.request.HTTPSHandler(context=_make_unverified_ssl_context())
+                )
+                with opener.open(req, timeout=timeout) as resp:
+                    return resp.read().decode("utf-8", errors="replace")
+            raise
 
 
 def _inject_base_spider_module():
@@ -209,8 +224,7 @@ def _install_requests_fallback_if_missing():
         req = urllib.request.Request(_safe_url(url), data=body, headers=req_headers, method=method.upper())
         handlers = []
         if not verify:
-            ctx = ssl._create_unverified_context()
-            handlers.append(urllib.request.HTTPSHandler(context=ctx))
+            handlers.append(urllib.request.HTTPSHandler(context=_make_unverified_ssl_context()))
         if not allow_redirects:
             handlers.append(_NoRedirect())
         cj = http.cookiejar.CookieJar()
@@ -229,7 +243,27 @@ def _install_requests_fallback_if_missing():
             status = he.code
             final_url = he.geturl() or url
         except Exception as exc:
-            raise RequestException(str(exc)) from exc
+            if verify and ("SSL" in str(exc).upper() or isinstance(exc, ssl.SSLError)):
+                fb_handlers = [urllib.request.HTTPSHandler(context=_make_unverified_ssl_context())]
+                if not allow_redirects:
+                    fb_handlers.append(_NoRedirect())
+                fb_handlers.append(urllib.request.HTTPCookieProcessor(cj))
+                fb_opener = urllib.request.build_opener(*fb_handlers)
+                try:
+                    with fb_opener.open(req, timeout=eff_timeout) as resp:
+                        raw = resp.read()
+                        resp_headers = dict(resp.info().items())
+                        status = resp.getcode()
+                        final_url = resp.geturl()
+                except urllib.error.HTTPError as he:
+                    raw = he.read()
+                    resp_headers = dict(he.headers.items()) if he.headers else {}
+                    status = he.code
+                    final_url = he.geturl() or url
+                except Exception as exc2:
+                    raise RequestException(str(exc2)) from exc2
+            else:
+                raise RequestException(str(exc)) from exc
 
         if resp_headers.get("Content-Encoding", "").lower() == "gzip" or (len(raw) >= 2 and raw[:2] == b"\x1f\x8b"):
             try:
@@ -318,7 +352,7 @@ def _resolve_spider_path(api):
                     content = resp.read()
             except Exception as exc:
                 if "SSL" in str(exc).upper() or isinstance(exc, ssl.SSLError):
-                    ctx = ssl._create_unverified_context()
+                    ctx = _make_unverified_ssl_context()
                     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx))
                     with opener.open(req, timeout=20) as resp:
                         content = resp.read()

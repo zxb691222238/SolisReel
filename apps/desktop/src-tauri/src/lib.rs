@@ -714,16 +714,18 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
     }
 
     let lower_url = req.url.to_ascii_lowercase();
-let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains(".mpd") || lower_url.contains("type=mpd") || lower_url.contains("/live.") || lower_url.contains("live.php");
-let is_loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| lower_url.starts_with(&format!("http://{h}")) || lower_url.starts_with(&format!("https://{h}")));
-let is_cloud_drive = req.is_quark || ["quark", "ucweb", "drive-pc", "alipan", "aliyundrive", "115cdn", "115", "189", "xunlei", "baidupcs", "123pan"].iter().any(|kw| lower_url.contains(kw));
-let should_relay = !is_live_or_hls && !is_loopback && is_cloud_drive && (req.use_relay || req.is_quark);
+    let lower_ep = req.episode_name.to_ascii_lowercase();
+    let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains(".mpd") || lower_url.contains("type=mpd") || lower_url.contains("/live.") || lower_url.contains("live.php");
+    let is_loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| lower_url.starts_with(&format!("http://{h}")) || lower_url.starts_with(&format!("https://{h}")));
+    let is_cloud_drive = req.is_quark || ["quark", "ucweb", "drive-pc", "alipan", "aliyundrive", "115cdn", "115", "189", "xunlei", "baidupcs", "123pan"].iter().any(|kw| lower_url.contains(kw));
+    let is_iso_media = lower_url.contains(".iso") || lower_ep.contains(".iso");
+    let should_relay = !is_live_or_hls && !is_loopback && (is_iso_media || (is_cloud_drive && (req.use_relay || req.is_quark)));
 
     let playback_url = if should_relay {
         state
             .core
             .relay
-            .register_stream(req.url.clone(), req.custom_headers.clone())
+            .register_stream_with_hint(req.url.clone(), req.custom_headers.clone(), is_iso_media)
             .await
     } else {
         state.core.relay.clear_session().await;
@@ -1324,6 +1326,34 @@ struct SourceProbeResult {
     error: Option<String>,
 }
 
+async fn probe_search_fallback(state: &AppState, src: &SourceSite) -> Result<usize, String> {
+    if !src.searchable {
+        return Ok(0);
+    }
+    for kw in ["斗罗", "爱"] {
+        if src.is_spider() {
+            let (items, health) = state.core.spider.search_single(src, kw, 10).await;
+            if !items.is_empty() {
+                return Ok(items.len());
+            }
+            if !health.ok {
+                return Err(health.error.unwrap_or_else(|| "搜索探测失败".to_string()));
+            }
+        } else {
+            let resp = cms::search_concurrent(&state.core.client, std::slice::from_ref(src), kw, 10).await;
+            if !resp.items.is_empty() {
+                return Ok(resp.items.len());
+            }
+            if let Some(sh) = resp.sources.first() {
+                if !sh.ok {
+                    return Err(sh.error.clone().unwrap_or_else(|| "搜索探测失败".to_string()));
+                }
+            }
+        }
+    }
+    Ok(0)
+}
+
 #[tauri::command]
 async fn probe_source_health(
     state: State<'_, AppState>,
@@ -1334,18 +1364,39 @@ async fn probe_source_health(
     let Some(src) = sources.into_iter().find(|s| s.id == id) else {
         return Err(format!("未找到点播源: {id}"));
     };
-    let timeout = std::time::Duration::from_secs(timeout_secs.unwrap_or(8).clamp(3, 25));
+
+    // Cold runtime startup (JVM/Node/Python) must not count against the per-source probe timeout.
+    if src.is_spider() {
+        if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+            if let Err(err) = state
+                .runtime_host
+                .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                .await
+            {
+                let msg = err.to_string();
+                let _ = state
+                    .core
+                    .store
+                    .record_source_results(&[(id.clone(), 0, false)])
+                    .await;
+                return Ok(SourceProbeResult {
+                    id,
+                    ok: false,
+                    latency_ms: 0,
+                    item_count: 0,
+                    category_count: 0,
+                    error: Some(format!("运行时启动失败: {msg}")),
+                });
+            }
+        }
+    }
+
+    let default_secs = if src.is_spider() { 15 } else { 10 };
+    let timeout = std::time::Duration::from_secs(timeout_secs.unwrap_or(default_secs).clamp(4, 30));
     let started = std::time::Instant::now();
 
     let fut = async {
-        if src.is_spider() {
-            if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
-                state
-                    .runtime_host
-                    .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
+        let home_res = if src.is_spider() {
             state
                 .core
                 .spider
@@ -1356,19 +1407,38 @@ async fn probe_source_health(
             cms::fetch_home_bundle(&state.core.client, &src, 1)
                 .await
                 .map_err(|e| e.to_string())
+        };
+
+        match home_res {
+            Ok(bundle) if !bundle.items.is_empty() || !bundle.classes.is_empty() => {
+                Ok((bundle.items.len(), bundle.classes.len()))
+            }
+            Ok(_) => match probe_search_fallback(&state, &src).await {
+                Ok(n) if n > 0 => Ok((n, 0)),
+                Ok(_) => Err("返回空片单与空分类".to_string()),
+                Err(se) => Err(format!("首页空且搜索失败: {se}")),
+            },
+            Err(home_err) => {
+                let lower = home_err.to_ascii_lowercase();
+                let maybe_search_only = src.searchable
+                    && (lower.contains("404")
+                        || lower.contains("not found")
+                        || lower.contains("unsupported action")
+                        || lower.contains("站点或操作不存在"));
+                if maybe_search_only {
+                    if let Ok(n) = probe_search_fallback(&state, &src).await {
+                        if n > 0 {
+                            return Ok((n, 0));
+                        }
+                    }
+                }
+                Err(home_err)
+            }
         }
     };
 
     let (ok, item_count, category_count, error) = match tokio::time::timeout(timeout, fut).await {
-        Ok(Ok(bundle)) => {
-            let items = bundle.items.len();
-            let cats = bundle.classes.len();
-            if items > 0 || cats > 0 {
-                (true, items, cats, None)
-            } else {
-                (false, 0, 0, Some("返回空片单与空分类".to_string()))
-            }
-        }
+        Ok(Ok((items, cats))) => (true, items, cats, None),
         Ok(Err(e)) => (false, 0, 0, Some(e)),
         Err(_) => (false, 0, 0, Some(format!("探测超时 ({}s)", timeout.as_secs()))),
     };
@@ -1412,7 +1482,8 @@ async fn cms_home_feed(
     let Some(src) = target else {
         return Ok(HomeFeed::default());
     };
-    if src.is_spider() {
+    let started = std::time::Instant::now();
+    let res = if src.is_spider() {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
             state
                 .runtime_host
@@ -1434,7 +1505,14 @@ async fn cms_home_feed(
         cms::fetch_home_feed(&state.core.client, &src, page.unwrap_or(1))
             .await
             .map_err(|e| e.to_string())
+    };
+    if let Ok(ref feed) = res {
+        if !feed.list.is_empty() || !feed.classes.is_empty() {
+            let ms = started.elapsed().as_millis().max(1) as u64;
+            let _ = state.core.store.record_source_results(&[(src.id.clone(), ms, true)]).await;
+        }
     }
+    res
 }
 
 #[tauri::command]
@@ -1454,7 +1532,8 @@ async fn cms_home_bundle(
     let Some(src) = target else {
         return Ok(solis_core::HomeBundle::default());
     };
-    if src.is_spider() {
+    let started = std::time::Instant::now();
+    let res = if src.is_spider() {
         if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
             state
                 .runtime_host
@@ -1476,7 +1555,14 @@ async fn cms_home_bundle(
         cms::fetch_home_bundle(&state.core.client, &src, page.unwrap_or(1))
             .await
             .map_err(|e| e.to_string())
+    };
+    if let Ok(ref bundle) = res {
+        if !bundle.items.is_empty() || !bundle.classes.is_empty() {
+            let ms = started.elapsed().as_millis().max(1) as u64;
+            let _ = state.core.store.record_source_results(&[(src.id.clone(), ms, true)]).await;
+        }
     }
+    res
 }
 
 #[tauri::command]
@@ -1782,12 +1868,17 @@ async fn cms_search(
         }
     }
 
+    // Only record positive search completions so short global-search timeouts
+    // do not permanently mark slow-but-healthy sources as failed.
     let metrics: Vec<(String, u64, bool)> = res
         .sources
         .iter()
-        .map(|s| (s.source_id.clone(), s.latency_ms, s.ok))
+        .filter(|s| s.ok)
+        .map(|s| (s.source_id.clone(), s.latency_ms, true))
         .collect();
-    let _ = state.core.store.record_source_results(&metrics).await;
+    if !metrics.is_empty() {
+        let _ = state.core.store.record_source_results(&metrics).await;
+    }
     Ok(res)
 }
 
