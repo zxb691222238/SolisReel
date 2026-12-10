@@ -189,9 +189,9 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
                 }
                 "category" -> { val ext = HashMap<String, String>(); (params.optJSONObject("extend") ?: params.optJSONObject("ext"))?.let { o -> o.keys().forEach { k -> ext[k] = o.optString(k, "") } }; adapter.category(params.optString("tid", params.optString("t", "")), params.optString("pg", "1"), params.optBoolean("filter", true), ext) }
                 "search" -> adapter.search(
-                    params.optString("keyword", params.optString("key", "")),
+                    params.optString("keyword").ifBlank { params.optString("wd") }.ifBlank { params.optString("key") },
                     params.optBoolean("quick", false),
-                    params.optString("pg", "1")
+                    params.optString("pg", "")
                 )
                 "play" -> adapter.play(
                     params.optString("flag").ifBlank { params.optString("route_name") },
@@ -776,19 +776,28 @@ File(filesDir, "moyu"),
         }
 
         fun search(keyword: String, quick: Boolean, pg: String): String {
-            return try {
-                invokeString(
-                    "searchContent",
-                    arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!, String::class.java),
-                    arrayOf(keyword, quick, pg)
-                )
-            } catch (_: NoSuchMethodException) {
-                invokeString(
-                    "searchContent",
-                    arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!),
-                    arrayOf(keyword, quick)
-                )
-            }
+           val cleanPg = pg.trim()
+           fun hasNonEmptyList(raw: String?): Boolean {
+               val trimmed = raw?.trim().orEmpty()
+               if (trimmed.isEmpty()) return false
+               return runCatching {
+                   if (trimmed.startsWith("{")) (JSONObject(trimmed).optJSONArray("list")?.length() ?: 0) > 0 else if (trimmed.startsWith("[")) org.json.JSONArray(trimmed).length() > 0 else false
+                   }.getOrDefault(false)
+           }
+           fun callTwoArg(): String? = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!), arrayOf(keyword, quick)) }.getOrNull()
+           fun callThreeArg(page: String): String? = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!, String::class.java), arrayOf(keyword, quick, page)) }.getOrNull()
+           return if (cleanPg.isEmpty() || cleanPg == "1") {
+               val twoArg = callTwoArg()
+               if (hasNonEmptyList(twoArg)) twoArg!! else {
+                   val threeArg = callThreeArg("1")
+                   if (hasNonEmptyList(threeArg)) threeArg!! else twoArg?.takeIf { it.isNotBlank() } ?: threeArg.orEmpty()
+               }} else {
+               val threeArg = callThreeArg(cleanPg)
+               if (hasNonEmptyList(threeArg)) threeArg!! else {
+                   val twoArg = callTwoArg()
+                   if (hasNonEmptyList(twoArg)) twoArg!! else threeArg?.takeIf { it.isNotBlank() } ?: twoArg.orEmpty()
+                   }}
+               
         }
 
         fun play(flag: String, id: String, vipFlags: List<String>): String {
