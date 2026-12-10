@@ -938,10 +938,15 @@ async function invokeCatpawSpider(srv, apiPath, action, ext, params) {
     return normalizeCatpawPlayOutput(out, srv.port);
   }
   if (action === 'search' || action === 'searchContent') {
+    const wd = String(p.wd || p.keyword || p.key || '');
+    const page = String(p.pg || p.page || '1');
     return postJson('search', {
-      wd: String(p.wd || p.key || ''),
+      wd,
+      key: wd,
+      keyword: wd,
       quick: Boolean(p.quick),
-      page: String(p.pg || '1'),
+      page,
+      pg: page,
     });
   }
   return postJson(action, p);
