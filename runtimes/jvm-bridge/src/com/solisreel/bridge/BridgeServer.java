@@ -37,7 +37,8 @@ public class BridgeServer {
     private static final int TVBOX_PROXY_PORT = 9978;
     private static final Map<String, Spider> SPIDER_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, URLClassLoader> LOADER_CACHE = new ConcurrentHashMap<>();
-    private static final Map<String, File> JAR_ASSETS_DIR_MAP = new ConcurrentHashMap<>();
+    private static final Map<String, File> JAR_ASSETS_DIR_MAP = new ConcurrentHashMap<>(); 
+    private static final Map<String, String> CLASS_INIT_ERRORS = new ConcurrentHashMap<>();
     private static volatile URLClassLoader lastActiveLoader = null;
     private static File cacheDir = new File(System.getProperty("java.io.tmpdir"), "solisreel-jvm-cache");
 
@@ -300,14 +301,43 @@ public class BridgeServer {
             String msg = root.getMessage();
             String full = (msg != null && !msg.isEmpty())
                     ? root.getClass().getName() + ": " + msg
-                    : root.getClass().getName();
+                    : root.getClass().getName(); 
+            recordClassInitError(t, root);
+            full = appendClassInitErrorIfNeeded(root, msg, full);
             if (isFishNativeError(t, full)) {
                 full = full + "（说明：摸鱼儿最新加密壳依赖安卓 ARM64 原生 .so 库 FishGuard/FishNative，Windows 桌面端 JVM 无法加载该原生库，仅可在安卓端使用，桌面端请换用王二小/饭太硬/潇洒/猫爪源）";
             }
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(full) + "\"}");
         }
-    }
-
+    } 
+    private static void recordClassInitError(Throwable t, Throwable root) {
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 16) {
+            if (cur instanceof ExceptionInInitializerError) {
+                String failedClass = findSpiderClass(root.getStackTrace());
+                if (failedClass == null) failedClass = findSpiderClass(cur.getStackTrace());
+                if (failedClass != null) {
+                    String rm = root.getMessage();
+                    String info = (rm != null && !rm.isEmpty()) ? root.getClass().getName() + ": " + rm : root.getClass().getName();
+                    StackTraceElement[] st = root.getStackTrace(); if (st != null && st.length > 0) info += " @ " + st[0];
+                    CLASS_INIT_ERRORS.putIfAbsent(failedClass, info);
+                    } return;
+                } cur = cur.getCause(); depth++; } }
+    
+private static String findSpiderClass(StackTraceElement[] st) {
+    if (st == null) return null;
+    for (StackTraceElement ste : st) {
+        String cls = ste.getClassName(); if (cls == null) continue;
+        if (cls.startsWith("com.github.catvod.spider.") || ("<clinit>".equals(ste.getMethodName()) && !cls.startsWith("java.") && !cls.startsWith("javax.") && !cls.startsWith("sun.") && !cls.startsWith("jdk.") && !cls.startsWith("com.solisreel."))) return cls;
+        } return null; }
+    private static String appendClassInitErrorIfNeeded(Throwable root, String msg, String full) {
+        if (root instanceof NoClassDefFoundError && msg != null) {
+            String prefix = "Could not initialize class "; int idx = msg.indexOf(prefix);
+            if (idx >= 0) { String initCause = CLASS_INIT_ERRORS.get(msg.substring(idx + prefix.length()).trim());
+                      if (initCause != null && !initCause.isEmpty()) return full + " | 首次初始化失败根因: " + initCause;
+                      } } return full; }
+    
     private static boolean isFishNativeError(Throwable t, String full) {
         if (full != null && (full.contains("FishCrypto") || full.contains("FishNative") || full.contains("moyu.fucking"))) {
             return true;
