@@ -978,6 +978,31 @@ select optgroup {
   color: #090A0E;
   font-weight: 700;
 }
+.ep-btn .episode-label {
+  display: block;
+width: 100%;
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
+}
+.ep-btn.is-marquee .episode-label {
+  display: inline-block;
+  width: max-content;
+  overflow: visible;
+  text-overflow: clip;
+  animation: epLabelMarquee var(--marquee-dur, 4s) linear infinite;
+}
+@keyframes epLabelMarquee {
+  0%, 12% {
+    transform: translateX(0);
+  }
+  52%, 68% {
+    transform: translateX(var(--marquee-dist, 0px));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
 
 /* 播放页三区无重叠布局（原生 HWND_TOP 舞台 + 底部控制栏 + 右侧抽屉） */
 .player-viewport {
