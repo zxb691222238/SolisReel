@@ -71,6 +71,10 @@ import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -126,6 +130,10 @@ fun SearchScreen(
     var detailData by remember { mutableStateOf<VodDetail?>(null) }
     var selectedSourceFilter by remember { mutableStateOf<String?>(null) }
     var sourcesExpanded by remember(results) { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var searchDoneCount by remember { mutableIntStateOf(0) }
+    var searchTotalCount by remember { mutableIntStateOf(0) }
+    var searchAllGroups by remember { mutableStateOf(false) }
     
     fun runSearch(rawKeyword: String) {
         val kw = rawKeyword.trim()
@@ -137,27 +145,145 @@ fun SearchScreen(
         history = updatedHistory
         saveSearchHistory(context, updatedHistory)
 
-        scope.launch {
-            isSearching = true
-            errorMessage = null
+            searchJob?.cancel()
+        results = emptyList()
+        errorMessage = null
+        searchDoneCount = 0
+        searchTotalCount = 0
+        isSearching = true
+
+        val activeSourceKey = PlayerPrefs.getLastSourceKey(context)
+        lateinit var currentJob: Job
+        currentJob = scope.launch {
             try {
-                val raw = withContext(Dispatchers.IO) {
-                    SolisNative.call("cms_search", JSONObject().apply { put("keyword", kw); put("active_source_id", PlayerPrefs.getLastSourceKey(context)) })
+                class SourceEntry(val id: String, val name: String, val groupName: String, val avgLatency: Double)
+                val sources = withContext(Dispatchers.IO) {
+                    val raw = SolisNative.call("list_sources", JSONObject())
+                    val rootObj = (raw as? JSONObject)
+                        ?: runCatching { JSONObject(raw?.toString() ?: "") }.getOrNull()
+                    val arr = rootObj?.optJSONArray("sources")
+                        ?: rootObj?.optJSONArray("data")
+                        ?: rootObj?.optJSONArray("items")
+                        ?: rootObj?.optJSONArray("list")
+                        ?: runCatching { JSONArray(raw?.toString() ?: "") }.getOrNull()
+                        ?: JSONArray()
+                    val invalidTokens = listOf(
+                        "douban", "mydrive", "panconfig", "fishconfig", "csp_config",
+                        "push", "配置", "设置", "听书", "直播"
+                    )
+                    val valid = mutableListOf<SourceEntry>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val enabled = when (val v = obj.opt("enabled")) {
+                            is Boolean -> v
+                            is Number -> v.toInt() != 0
+                            is String -> v != "0" && !v.equals("false", true)
+                            else -> true
+                        }
+                        val disabled = obj.optBoolean("disabled", false)
+                        val searchable = when (val v = obj.opt("searchable")) {
+                            is Boolean -> v
+                            is Number -> v.toInt() != 0
+                            is String -> v != "0" && !v.equals("false", true)
+                            else -> true
+                        }
+                        if (!enabled || disabled || !searchable) continue
+                        val id = obj.optString("id").ifBlank { obj.optString("source_id") }.ifBlank { obj.optString("key") }.trim()
+                        if (id.isBlank()) continue
+                        val name = obj.optString("name").ifBlank { obj.optString("title") }.trim()
+                        val api = obj.optString("api").ifBlank { obj.optString("url") }.trim()
+                        val combined = "${api.lowercase()} ${name.lowercase()}"
+                        if (invalidTokens.any { combined.contains(it) }) continue
+                        val groupName = obj.optString("group_name").ifBlank { obj.optString("groupName") }.trim()
+                        val latency = listOf("avg_latency_ms", "avg_latency", "latency_ms", "latency", "ping_ms")
+                            .firstNotNullOfOrNull { k ->
+                                if (obj.has(k) && !obj.isNull(k)) {
+                                    obj.optDouble(k, Double.MAX_VALUE).takeIf { !it.isNaN() && it > 0 }
+                                } else null
+                            } ?: Double.MAX_VALUE
+                        valid.add(SourceEntry(id, name.ifBlank { id }, groupName, latency))
+                    }
+                    val activeGroup = valid.firstOrNull { it.id == activeSourceKey }?.groupName.orEmpty()
+                    val groupSources = if (!searchAllGroups && activeGroup.isNotBlank()) {
+                        valid.filter { it.groupName == activeGroup }
+                    } else emptyList()
+                    val useGroupOnly = groupSources.isNotEmpty()
+                    val selected = if (useGroupOnly) groupSources else valid
+                    val sorted = selected.sortedWith(
+                        compareByDescending<SourceEntry> { it.id == activeSourceKey }
+                            .thenBy { it.avgLatency }
+                    )
+                    if (useGroupOnly) sorted else sorted.take(120)
                 }
-                results = parseSearchItems(raw?.toString() ?: "", kw)
+
+                searchTotalCount = sources.size
+                if (sources.isEmpty()) {
+                    errorMessage = "暂无可用的搜索线路"
+                    return@launch
+                }
+
+                val semaphore = Semaphore(12)
+                val seen = HashSet<String>()
+                val merged = mutableListOf<SearchVodItem>()
+
+                coroutineScope {
+                    sources.forEach { src ->
+                        launch {
+                            val items = semaphore.withPermit {
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val raw = SolisNative.call(
+                                            "cms_search",
+                                            JSONObject().apply {
+                                                put("keyword", kw)
+                                                put("source_id", src.id)
+                                                put("timeout_secs", 8)
+                                            }
+                                        )
+                                        parseSearchItems(raw?.toString() ?: "", kw).map { item ->
+                                            if (item.sourceKey.isBlank() || item.sourceName.isBlank()) {
+                                                item.copy(
+                                                    sourceKey = item.sourceKey.ifBlank { src.id },
+                                                    sourceName = item.sourceName.ifBlank { src.name }
+                                                )
+                                            } else item
+                                        }
+                                    }.getOrDefault(emptyList())
+                                }
+                            }
+                            searchDoneCount += 1
+                            if (items.isNotEmpty()) {
+                                var changed = false
+                                for (item in items) {
+                                    if (seen.add("${item.sourceKey}::${item.id}")) {
+                                        merged.add(item)
+                                        changed = true
+                                    }
+                                }
+                                if (changed) {
+                                    results = rankSearchItems(merged, kw)
+                                }
+                            }
+                        }
+                    }
+                }
                 if (results.isEmpty()) {
                     errorMessage = "未找到相关影视结果"
                 }
             } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 val msg = e.message ?: e.javaClass.simpleName
                 errorMessage = "搜索失败: $msg"
                 withContext(Dispatchers.IO) {
                     reportSearchError("cms_search[$kw]: $msg")
                 }
             } finally {
-                isSearching = false
+                if (searchJob === currentJob) {
+                    isSearching = false
+                }
             }
         }
+        searchJob = currentJob
     }
 
     LaunchedEffect(initialQuery) {
@@ -273,7 +399,7 @@ fun SearchScreen(
             }
         }
 
-        if (results.isNotEmpty()) {
+        if (results.isNotEmpty() || isSearching) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val grouped = results.groupBy { it.sourceName }
                 val chipItems = listOf<Pair<String?, String>>(
@@ -298,7 +424,7 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "已命中 ${grouped.size} 个源 · 共 ${results.size} 条结果",
+                                text = if (isSearching) "正在搜索「${query.trim()}」· $searchDoneCount/$searchTotalCount · 已命中 ${grouped.size} 个源" else "已命中 ${grouped.size} 个源 · 共 ${results.size} 条结果",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -316,6 +442,7 @@ fun SearchScreen(
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
+                            TextButton(onClick = { searchAllGroups = !searchAllGroups; if (query.isNotBlank()) runSearch(query) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (searchAllGroups) "全部订阅" else "当前订阅", style = MaterialTheme.typography.labelMedium) }
                         }
 
                         for (rowItems in visibleChips.chunked(3)) {
@@ -365,7 +492,7 @@ fun SearchScreen(
             }
         }
 
-        if (results.isEmpty() && !isSearching && errorMessage.isNullOrBlank()) {
+        if (results.isEmpty() && ! && errorMessage.isNullOrBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(
                     modifier = Modifier
@@ -494,7 +621,7 @@ if (item.sourceName.isNotBlank()) {
                 }
         }
         
-        if (isSearching || isLoadingDetail) {
+        if (isSearching && results.isEmpty() || isLoadingDetail) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
     }
