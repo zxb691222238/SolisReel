@@ -2474,6 +2474,9 @@ async fn drive_qr_poll(
     if res.status == "done" {
         if let (Some(key), Some(val)) = (res.save_key.as_deref(), res.value.as_deref()) {
             let _ = persist_drive_cookie(&state.core, key, val).await;
+            if let (Some(ekey), Some(eval)) = (res.extra_save_key.as_deref(), res.extra_value.as_deref()) {
+                let _ = persist_drive_cookie(&state.core, ekey, eval).await;
+            }
         }
     }
     Ok(res)
