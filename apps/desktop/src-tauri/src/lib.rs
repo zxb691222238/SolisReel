@@ -1556,7 +1556,7 @@ async fn cms_search(
 ) -> Result<SearchResponse, String> {
     let sources = state.core.store.list_sources().await;
     let settings = state.core.store.get_settings().await;
-    let per_source_timeout = 2;
+    let per_source_timeout = 7;
 
     let scoped_sources: Vec<SourceSite> =
         if let Some(sid) = source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1646,7 +1646,7 @@ async fn cms_search(
             });
         }
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(4);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
         while let Ok(Some(joined)) = tokio::time::timeout_at(deadline, join_set.join_next()).await {
             if let Ok((s_items, s_health)) = joined {
                 res.items.extend(s_items);
