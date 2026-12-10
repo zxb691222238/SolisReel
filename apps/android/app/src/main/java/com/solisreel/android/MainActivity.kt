@@ -1354,7 +1354,7 @@ loadHome(selectedSourceKey)
                 var showSourcePicker by remember { mutableStateOf(false) }
                 val currentSource = sources.find { it.key == selectedSourceKey } ?: sources.first()
                val inlineScope = rememberCoroutineScope()
-val performInlineSearch: (String) -> Unit = { rawQuery ->
+val optJSONArray("sources"): (String) -> Unit = { rawQuery ->
 val q = rawQuery.trim()
 if (q.isEmpty()) {
 inlineSearchActive = false
@@ -1380,6 +1380,13 @@ val parsed = parseVodItems(res, sid, sname)
 val filtered = parsed.filter { it.sourceKey == sid }
 vodItems = if (filtered.isNotEmpty()) filtered else parsed
 hasMore = false
+    if (vodItems.isEmpty()) {
+        val firstSource = (res as? JSONObject)?.optJSONArray("sources")?.optJSONObject(0)
+        if (firstSource != null && !firstSource.optBoolean("ok", true)) {
+            val srcErr = if (firstSource.isNull("error")) "" else firstSource.optString("error").trim()
+            if (srcErr.isNotEmpty()) { homeError = "搜索失败：$srcErr" }
+        }
+    }
 }.onFailure { e ->
 homeError = e.message
 }
@@ -1653,7 +1660,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
             }
         } else if (vodItems.isEmpty() && homeError != null) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { val displayErr = homeError?.let { if (it.contains("JSONArray.length()") || it.contains("NullPointerException")) "该线路上游接口返回数据异常（空列表），请点击重试或切换其他线路" else it } ?: "加载失败"; Text(displayErr, color = MaterialTheme.colorScheme.error); Button(onClick = { loadHome(selectedSourceKey) }) { Text("重试") } } } } else if (vodItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("输入关键词搜索或切换点播源浏览")
+                Text(if (inlineSearchActive && inlineQuery.trim().isNotEmpty()) "未在当前线路找到对应关键词" else "输入关键词搜索或切换点播源浏览")
             }
         } else {
             LazyVerticalGrid(
