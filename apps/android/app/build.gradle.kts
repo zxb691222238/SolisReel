@@ -29,6 +29,7 @@ android {
     packaging {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
+            useLegacyPackaging = true
         }
     }
 
