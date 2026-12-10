@@ -784,8 +784,26 @@ File(filesDir, "moyu"),
                    if (trimmed.startsWith("{")) JSONObject(trimmed).let { (it.optJSONArray("list")?.length() ?: 0) > 0 || (it.optJSONObject("data")?.optJSONArray("list")?.length() ?: 0) > 0 } else if (trimmed.startsWith("[")) org.json.JSONArray(trimmed).length() > 0 else false
                    }.getOrDefault(false)
            }
+            fun isJsonPayload(raw: String?): Boolean {
+                val trimmed = raw?.trim().orEmpty()
+                return trimmed.startsWith("{") || trimmed.startsWith("[")
+            }
            fun callTwoArg(): Result<String> = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!), arrayOf(keyword, quick)) }
            fun callThreeArg(page: String): Result<String> = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!, String::class.java), arrayOf(keyword, quick, page)) }
+            if (cleanPg.isEmpty() || cleanPg == "1") {
+                val two = callTwoArg()
+                val twoVal = two.getOrNull()
+                if (hasNonEmptyList(twoVal) || isJsonPayload(twoVal)) return twoVal!!
+                val three = callThreeArg("1")
+                val threeVal = three.getOrNull()
+                if (hasNonEmptyList(threeVal)) return threeVal!!
+                val nonBlank = twoVal?.takeIf { it.isNotBlank() } ?: threeVal?.takeIf { it.isNotBlank() }
+                if (nonBlank != null) return nonBlank
+                val errors = listOfNotNull(two.exceptionOrNull(), three.exceptionOrNull())
+                val preferred = errors.firstOrNull { it !is NoSuchMethodException && it.cause !is NoSuchMethodException } ?: errors.firstOrNull { it !is NoSuchMethodException } ?: errors.firstOrNull()
+                if (preferred != null) throw (preferred.cause ?: preferred)
+                return ""
+            }
            val primary = if (cleanPg.isEmpty() || cleanPg == "1") callTwoArg() else callThreeArg(cleanPg)
         val primaryVal = primary.getOrNull()
         if (hasNonEmptyList(primaryVal)) return primaryVal!!
