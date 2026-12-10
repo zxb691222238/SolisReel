@@ -19,3 +19,9 @@ libc = "0.2"
 serde_json = "1"
 solis-core = { path = "../solis-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true
