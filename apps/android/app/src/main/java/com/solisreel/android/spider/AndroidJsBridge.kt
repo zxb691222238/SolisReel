@@ -540,7 +540,7 @@ val body = match.value.removePrefix(match.groupValues[1]).trim().replace("*/", "
       } else if (action === "detail") {
         result = safeParse(await spider.detail(params.id || ""));
       } else if (action === "search") {
-        result = safeParse(await spider.search(params.wd || "", params.quick || false, params.pg || 1));
+        var kw = params.wd || params.keyword || ""; result = typeof spider.search === "function" ? safeParse(await spider.search(kw, params.quick || false, params.pg || 1)) : (typeof spider.searchContent === "function" ? safeParse(await spider.searchContent(kw, params.quick || false, params.pg || 1)) : {});
       } else if (action === "play") {
         result = safeParse(await spider.play(params.flag || "", params.id || "", params.vipFlags || []));
       } else {
