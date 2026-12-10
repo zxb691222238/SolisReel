@@ -549,10 +549,15 @@ async function invokeCatpawSpider(payload) {
     body = { id: firstId };
   } else if (action === 'search' || action === 'searchContent') {
     endpoint = 'search';
+    const wd = String(p.wd || p.keyword || p.key || payload.keyword || '');
+    const page = String(p.pg || p.page || payload.page || '1');
     body = {
-      wd: String(p.wd || p.key || payload.keyword || ''),
+      wd,
+      key: wd,
+      keyword: wd,
       quick: Boolean(p.quick ?? payload.quick),
-      page: String(p.pg || payload.page || '1'),
+      page,
+      pg: page,
     };
   } else if (action === 'play' || action === 'playerContent') {
     endpoint = 'play';
@@ -575,6 +580,14 @@ async function invokeCatpawSpider(payload) {
     parsed = JSON.parse(res.text);
   } catch (_) {
     parsed = res.text;
+  }
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        parsed = JSON.parse(trimmed);
+        } catch (_) {}
+    }
   }
   if ((action === 'home' || action === 'homeContent') && parsed && typeof parsed === 'object' && (!Array.isArray(parsed.list) || parsed.list.length === 0)) {
     try {
