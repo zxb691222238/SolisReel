@@ -1549,34 +1549,115 @@ async function runGlobalSearch(rawInput) {
   }
 
   switchView('search');
+ const mySeq = (state.searchSeq = (state.searchSeq || 0) + 1);
   const activeSourceId = $('home-source-select')?.value || state.homeResolvedSourceId || '';
-  const activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
-  const activeGroup = (activeSrcObj?.group_name || (state.pickerGroup && state.pickerGroup !== '全部' ? state.pickerGroup : '')).trim();
-  const scopeLabel = activeGroup ? `「${activeGroup}」全部线路` : '当前源';
-  $('search-results-grid').innerHTML = `<div class="empty-state">正在${scopeLabel}中并发搜索「${escapeHtml(q)}」...</div>`;
-  $('search-health-pills').innerHTML = '';
+const activeSrcObj = state.sources.find((s) => s.id === activeSourceId);
+const activeGroup = (activeSrcObj?.group_name || (state.pickerGroup && state.pickerGroup !== '全部' ? state.pickerGroup : '')).trim();
+  const scopeLabel = activeGroup ? `「${activeGroup}」全部线路` : '全部线路';
+  const excludeRe = /douban|mydrive|panconfig|fishconfig|csp_config|push|配置|设置|听书|直播/i;
+  const allSearchable = (state.sources || []).filter((s) => {
+    if (!s || s.enabled === false || s.searchable === false) return false;
+    const api = String(s.api || '');
+    const name = String(s.name || '');
+    return !excludeRe.test(api) && !excludeRe.test(name);
+  });
+  let candidates = activeGroup
+    ? allSearchable.filter((s) => String(s.group_name || '').trim() === activeGroup)
+    : allSearchable;
+  if (candidates.length === 0) candidates = allSearchable;
+  candidates = [...candidates].sort((a, b) => {
+    if (a.id === activeSourceId && b.id !== activeSourceId) return -1;
+    if (b.id === activeSourceId && a.id !== activeSourceId) return 1;
+    const la = a.avg_latency_ms > 0 ? a.avg_latency_ms : 999999;
+    const lb = b.avg_latency_ms > 0 ? b.avg_latency_ms : 999999;
+    return la - lb;
+  });
+  const targetSources = candidates.slice(0, 120);
+  const pillsEl = $('search-health-pills');
+  const gridEl = $('search-results-grid');
+  pillsEl.innerHTML = '';
+  if (targetSources.length === 0) {
+    renderPosterGrid(gridEl, [], `在${scopeLabel}中未找到可用的搜索线路。`);
+    return;
+  }
+  const progressPill = document.createElement('span');
+  progressPill.className = 'health-pill';
+  progressPill.textContent = `正在搜索「${q}」 (0/${targetSources.length}) · 命中 0 源 · 0 条`;
+  pillsEl.appendChild(progressPill);
+  gridEl.innerHTML = `<div class="empty-state">正在${scopeLabel}中 12 路并发搜索「${escapeHtml(q)}」...</div>`;
+  const total = targetSources.length;
+  let cursor = 0;
+  let completed = 0;
+  let hitSources = 0;
+  const seenKeys = new Set();
+  const mergedItems = [];
+  const updateProgress = (done = false) => {
+    const prefix = done ? `搜索「${q}」完成` : `正在搜索「${q}」`;
+    progressPill.textContent = `${prefix} (${completed}/${total}) · 命中 ${hitSources} 源 · ${mergedItems.length} 条`;
+  };
+  const worker = async () => {
+    while (true) {
+      if (mySeq !== state.searchSeq) return;
+      const idx = cursor++;
+      if (idx >= total) return;
+      const src = targetSources[idx];
+      const t0 = performance.now();
+      try {
+        const res = await invoke('cms_search', {
+          keyword: q,
+          sourceId: src.id,
+          groupName: null,
+        });
+        if (mySeq !== state.searchSeq) return;
+        completed += 1;
+        const rawItems = Array.isArray(res?.items) ? res.items : [];
+        let added = 0;
+        for (const item of rawItems) {
+          const sid = item.source_id || src.id;
+          const vid = item.vod_id || item.id || item.vod_name || '';
+          const key = `${sid}::${vid}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            mergedItems.push(item);
+            added += 1;
+          }
+        }
+        if (rawItems.length > 0) {
+          hitSources += 1;
+          const srcInfo = Array.isArray(res?.sources) && res.sources[0] ? res.sources[0] : null;
+          const latency = srcInfo?.latency_ms ?? Math.round(performance.now() - t0);
+          const pill = document.createElement('span');
+          pill.className = 'health-pill ok';
+          pill.textContent = `${srcInfo?.source_name || src.name}: ${rawItems.length}条 (${latency}ms)`;
+          pillsEl.appendChild(pill);
+          if (added > 0 || mergedItems.length > 0) {
+            renderPosterGrid(gridEl, mergedItems);
+          }
+        }
+        updateProgress(false);
+      } catch (_) {
+        if (mySeq !== state.searchSeq) return;
+        completed += 1;
+        updateProgress(false);
+      }
+    }
+  };
   try {
-    const res = await invoke('cms_search', {
-      keyword: q,
-      sourceId: null,
-      groupName: activeGroup || null,
-    });
-    res.sources.forEach((s) => {
-      const pill = document.createElement('span');
-      pill.className = `health-pill ${s.ok ? 'ok' : 'fail'}`;
-      pill.textContent = s.ok
-        ? `${s.source_name}: ${s.count}条 (${s.latency_ms}ms)`
-        : `${s.source_name}: 失败`;
-      $('search-health-pills').appendChild(pill);
-    });
-    renderPosterGrid(
-      $('search-results-grid'),
-      res.items,
-      `在${scopeLabel}中未找到与「${q}」匹配的影视，可切换其他订阅源后再搜。`,
-    );
+    const workerCount = Math.min(12, total);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    if (mySeq !== state.searchSeq) return;
+    updateProgress(true);
+    if (mergedItems.length === 0) {
+      renderPosterGrid(
+        gridEl,
+        [],
+        `在${scopeLabel}中未找到与「${q}」匹配的影视，可切换其他订阅源后再搜。`
+      );
+    }
     await refreshSources();
   } catch (err) {
-    showToast(`搜索失败: ${err}`);
+    if (mySeq !== state.searchSeq) return;
+    showToast(`搜索失败：${err}`);
   }
 }
 
