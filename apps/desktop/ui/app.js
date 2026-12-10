@@ -4631,39 +4631,112 @@ function initMisaPlayerControls() {
     } catch {}
   };
 
-  $('btn-bar-intro')?.addEventListener('click', async (e) => {
-    e.stopImmediatePropagation();
-    wake();
-    const cur = Math.max(0, Math.round(Number($('seek-slider')?.value || 0)));
-    const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
-    const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
-    const nextIntro = (prevIntro > 0 && (cur <= 0 || Math.abs(cur - prevIntro) <= 3)) ? 0 : cur;
-    if ($('drawer-skip-intro')) $('drawer-skip-intro').value = String(nextIntro);
-    if (state.playerContext?.req) state.playerContext.req.skip_intro_secs = nextIntro;
-    $('btn-bar-intro')?.classList.toggle('active', nextIntro > 0);
-    $('btn-bar-intro').title = nextIntro > 0 ? `跳过片头 (${fmtTime(nextIntro)})` : '跳过片头（点击记录当前位置）';
-    saveSeriesSkip(nextIntro, prevOutro);
-    await invoke('player_update_skip_times', { skipIntroSecs: nextIntro, skipOutroSecs: prevOutro }).catch(() => {});
-    showToast(nextIntro > 0 ? `已为本剧记忆片头：${fmtTime(nextIntro)}（${nextIntro}秒）` : '已清除本剧片头记忆', 2800);
-  }, { capture: true });
+  const bindSkipButton = (btnId, onRecord, onClear) => {
+    const btn = $(btnId);
+    if (!btn) return;
+    let holdTimer = null;
+    let longPressed = false;
+    const cancelHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      longPressed = false;
+      cancelHold();
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        longPressed = true;
+        wake();
+        Promise.resolve(onClear()).catch(() => {});
+      }, 550);
+    }, { capture: true });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((evt) => {
+      btn.addEventListener(evt, cancelHold, { capture: true });
+    });
+    btn.addEventListener('click', async (e) => {
+      e.stopImmediatePropagation();
+      cancelHold();
+      wake();
+      if (longPressed) {
+        longPressed = false;
+        return;
+      }
+      await onRecord();
+    }, { capture: true });
+  };
 
-  $('btn-bar-outro')?.addEventListener('click', async (e) => {
-    e.stopImmediatePropagation();
-    wake();
-    const cur = Math.max(0, Math.round(Number($('seek-slider')?.value || 0)));
-    const dur = Math.max(0, Math.round(Number($('seek-slider')?.max || 0)));
-    const rem = dur > cur ? (dur - cur) : 0;
-    const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
-    const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
-    const nextOutro = (prevOutro > 0 && (rem <= 0 || Math.abs(rem - prevOutro) <= 3)) ? 0 : rem;
-    if ($('drawer-skip-outro')) $('drawer-skip-outro').value = String(nextOutro);
-    if (state.playerContext?.req) state.playerContext.req.skip_outro_secs = nextOutro;
-    $('btn-bar-outro')?.classList.toggle('active', nextOutro > 0);
-    $('btn-bar-outro').title = nextOutro > 0 ? `跳过片尾 (最后 ${fmtTime(nextOutro)})` : '跳过片尾（点击记录剩余时长）';
-    saveSeriesSkip(prevIntro, nextOutro);
-    await invoke('player_update_skip_times', { skipIntroSecs: prevIntro, skipOutroSecs: nextOutro }).catch(() => {});
-    showToast(nextOutro > 0 ? `已为本剧记忆片尾：最后 ${fmtTime(nextOutro)}（${nextOutro}秒）` : '已清除本剧片尾记忆', 2800);
-  }, { capture: true });
+  bindSkipButton(
+    'btn-bar-intro',
+    async () => {
+      const cur = Math.max(0, Math.round(Number($('seek-slider')?.value || 0)));
+      if (cur <= 0) {
+        showToast('请先播放到片头结束位置再点击', 2600);
+        return;
+      }
+      const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
+      if ($('drawer-skip-intro')) $('drawer-skip-intro').value = String(cur);
+      if (state.playerContext?.req) state.playerContext.req.skip_intro_secs = cur;
+      $('btn-bar-intro')?.classList.add('active');
+      if ($('btn-bar-intro')) $('btn-bar-intro').title = `跳过片头 (${fmtTime(cur)}) · 单击更新 / 长按取消`;
+      saveSeriesSkip(cur, prevOutro);
+      await invoke('player_update_skip_times', { skipIntroSecs: cur, skipOutroSecs: prevOutro }).catch(() => {});
+      showToast(`已记录本剧跳过片头：${fmtTime(cur)}（${cur}秒，长按取消）`, 2800);
+    },
+    async () => {
+      const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
+      if (prevIntro <= 0) {
+        showToast('当前未设置片头跳过', 2400);
+        return;
+      }
+      const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
+      if ($('drawer-skip-intro')) $('drawer-skip-intro').value = '0';
+      if (state.playerContext?.req) state.playerContext.req.skip_intro_secs = 0;
+      $('btn-bar-intro')?.classList.remove('active');
+      if ($('btn-bar-intro')) $('btn-bar-intro').title = '跳过片头（点击记录当前位置，长按取消）';
+      saveSeriesSkip(0, prevOutro);
+      await invoke('player_update_skip_times', { skipIntroSecs: 0, skipOutroSecs: prevOutro }).catch(() => {});
+      showToast('已取消本剧跳过片头记录', 2800);
+    }
+  );
+
+  bindSkipButton(
+    'btn-bar-outro',
+    async () => {
+      const cur = Math.max(0, Math.round(Number($('seek-slider')?.value || 0)));
+      const dur = Math.max(0, Math.round(Number($('seek-slider')?.max || 0)));
+      const rem = dur > cur ? (dur - cur) : 0;
+      if (dur <= 0 || rem <= 0) {
+        showToast('请先播放到片尾开始位置再点击', 2600);
+        return;
+      }
+      const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
+      if ($('drawer-skip-outro')) $('drawer-skip-outro').value = String(rem);
+      if (state.playerContext?.req) state.playerContext.req.skip_outro_secs = rem;
+      $('btn-bar-outro')?.classList.add('active');
+      if ($('btn-bar-outro')) $('btn-bar-outro').title = `跳过片尾 (最后 ${fmtTime(rem)}) · 单击更新 / 长按取消`;
+      saveSeriesSkip(prevIntro, rem);
+      await invoke('player_update_skip_times', { skipIntroSecs: prevIntro, skipOutroSecs: rem }).catch(() => {});
+      showToast(`已记录本剧跳过片尾：最后 ${fmtTime(rem)}（${rem}秒，长按取消）`, 2800);
+    },
+    async () => {
+      const prevOutro = Number(state.playerContext?.req?.skip_outro_secs || $('drawer-skip-outro')?.value || 0);
+      if (prevOutro <= 0) {
+        showToast('当前未设置片尾跳过', 2400);
+        return;
+      }
+      const prevIntro = Number(state.playerContext?.req?.skip_intro_secs || $('drawer-skip-intro')?.value || 0);
+      if ($('drawer-skip-outro')) $('drawer-skip-outro').value = '0';
+      if (state.playerContext?.req) state.playerContext.req.skip_outro_secs = 0;
+      $('btn-bar-outro')?.classList.remove('active');
+      if ($('btn-bar-outro')) $('btn-bar-outro').title = '跳过片尾（点击记录剩余时长，长按取消）';
+      saveSeriesSkip(prevIntro, 0);
+      await invoke('player_update_skip_times', { skipIntroSecs: prevIntro, skipOutroSecs: 0 }).catch(() => {});
+      showToast('已取消本剧跳过片尾记录', 2800);
+    }
+  );
 
   panels.forEach((name) => {
     const btn = $('btn-bar-' + name);

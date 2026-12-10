@@ -362,7 +362,24 @@ def _resolve_spider_path(api):
                 f.write(content)
         return cached_path
     if api.startswith("/data/user/") and not os.path.exists(api):
-        raise FileNotFoundError(f"该 Python 源指向安卓本地路径，Windows 端无法直接访问: {api}")
+        fname = api.rsplit("/", 1)[-1].strip()
+        if fname:
+            base_py_dir = os.path.dirname(os.path.abspath(__file__))
+            candidates = [
+                os.path.abspath(os.path.join(base_py_dir, "..", "..", "local_sources", fname)),
+                os.path.abspath(os.path.join(base_py_dir, "..", "..", "..", "local_sources", fname)),
+                os.path.join(os.getcwd(), "solis_data", "local_sources", fname),
+                os.path.join(os.getcwd(), "local_sources", fname),
+            ]
+            appdata = os.environ.get("APPDATA")
+            if appdata:
+                candidates.append(os.path.join(appdata, "SolisReel", "local_sources", fname))
+            for cand in candidates:
+                if os.path.isfile(cand):
+                    return cand
+        raise FileNotFoundError(
+            f"该 Python 源指向安卓本地路径且 Windows 本地未找到同名脚本 ({fname}): {api}"
+        )
     return api
 
 

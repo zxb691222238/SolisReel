@@ -301,11 +301,34 @@ public class BridgeServer {
             String full = (msg != null && !msg.isEmpty())
                     ? root.getClass().getName() + ": " + msg
                     : root.getClass().getName();
-            if (full.contains("FishCrypto") || full.contains("FishNative")) {
-                full = full + "（说明：摸鱼儿加密壳依赖安卓宿主原生 .so 库 FishNative，当前桌面端 JVM 无法加载该原生加密库，请换用饭太硬/潇洒/王二小等纯 DEX/JS 源）";
+            if (isFishNativeError(t, full)) {
+                full = full + "（说明：摸鱼儿最新加密壳依赖安卓 ARM64 原生 .so 库 FishGuard/FishNative，Windows 桌面端 JVM 无法加载该原生库，仅可在安卓端使用，桌面端请换用王二小/饭太硬/潇洒/猫爪源）";
             }
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(full) + "\"}");
         }
+    }
+
+    private static boolean isFishNativeError(Throwable t, String full) {
+        if (full != null && (full.contains("FishCrypto") || full.contains("FishNative") || full.contains("moyu.fucking"))) {
+            return true;
+        }
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 12) {
+            String cn = cur.getClass().getName();
+            if (cn.contains("FishCrypto") || cn.contains("FishNative") || cn.contains("moyu.fucking")) {
+                return true;
+            }
+            for (StackTraceElement ste : cur.getStackTrace()) {
+                String cls = ste.getClassName();
+                if (cls.contains("FishCrypto") || cls.contains("FishNative") || cls.contains("moyu.fucking")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        return false;
     }
 
     private static volatile String lastQuarkCookie = "";
