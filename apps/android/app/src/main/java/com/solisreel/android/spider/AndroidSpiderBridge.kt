@@ -781,22 +781,23 @@ File(filesDir, "moyu"),
                val trimmed = raw?.trim().orEmpty()
                if (trimmed.isEmpty()) return false
                return runCatching {
-                   if (trimmed.startsWith("{")) (JSONObject(trimmed).optJSONArray("list")?.length() ?: 0) > 0 else if (trimmed.startsWith("[")) org.json.JSONArray(trimmed).length() > 0 else false
+                   if (trimmed.startsWith("{")) JSONObject(trimmed).let { (it.optJSONArray("list")?.length() ?: 0) > 0 || (it.optJSONObject("data")?.optJSONArray("list")?.length() ?: 0) > 0 } else if (trimmed.startsWith("[")) org.json.JSONArray(trimmed).length() > 0 else false
                    }.getOrDefault(false)
            }
-           fun callTwoArg(): String? = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!), arrayOf(keyword, quick)) }.getOrNull()
-           fun callThreeArg(page: String): String? = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!, String::class.java), arrayOf(keyword, quick, page)) }.getOrNull()
-           return if (cleanPg.isEmpty() || cleanPg == "1") {
-               val twoArg = callTwoArg()
-               if (hasNonEmptyList(twoArg)) twoArg!! else {
-                   val threeArg = callThreeArg("1")
-                   if (hasNonEmptyList(threeArg)) threeArg!! else twoArg?.takeIf { it.isNotBlank() } ?: threeArg.orEmpty()
-               }} else {
-               val threeArg = callThreeArg(cleanPg)
-               if (hasNonEmptyList(threeArg)) threeArg!! else {
-                   val twoArg = callTwoArg()
-                   if (hasNonEmptyList(twoArg)) twoArg!! else threeArg?.takeIf { it.isNotBlank() } ?: twoArg.orEmpty()
-                   }}
+           fun callTwoArg(): Result<String> = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!), arrayOf(keyword, quick)) }
+           fun callThreeArg(page: String): Result<String> = runCatching { invokeString("searchContent", arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!, String::class.java), arrayOf(keyword, quick, page)) }
+           val primary = if (cleanPg.isEmpty() || cleanPg == "1") callTwoArg() else callThreeArg(cleanPg)
+        val primaryVal = primary.getOrNull()
+        if (hasNonEmptyList(primaryVal)) return primaryVal!!
+        val secondary = if (cleanPg.isEmpty() || cleanPg == "1") callThreeArg("1") else callTwoArg()
+        val secondaryVal = secondary.getOrNull()
+        if (hasNonEmptyList(secondaryVal)) return secondaryVal!!
+        val nonBlank = primaryVal?.takeIf { it.isNotBlank() } ?: secondaryVal?.takeIf { it.isNotBlank() }
+        if (nonBlank != null) return nonBlank
+        val errors = listOfNotNull(primary.exceptionOrNull(), secondary.exceptionOrNull())
+        val preferred = errors.firstOrNull { it !is NoSuchMethodException && it.cause !is NoSuchMethodException } ?: errors.firstOrNull { it !is NoSuchMethodException } ?: errors.firstOrNull()
+        if (preferred != null) throw (preferred.cause ?: preferred)
+        return ""
                
         }
 
