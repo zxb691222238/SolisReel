@@ -3111,9 +3111,11 @@ body {
 
 /* Desktop Search View */
 .search-view {
-  display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.view.search-view.active {
+  display: flex;
 }
 .search-page-header {
   display: flex;
