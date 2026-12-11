@@ -16,6 +16,7 @@ data class FavoriteVod(
 )
 
 data class LocalHistoryItem(val vodId: String, val sourceKey: String, val title: String, val poster: String, val routeName: String, val episodeName: String, val episodeUrl: String, val watchedAt: Long, val positionMs: Long = 0L, val durationMs: Long = 0L)
+data class ExternalDownloaderApp(val id: String, val name: String, val packageName: String, val isDefault: Boolean = false)
 
 object PlayerPrefs {
     private const val PREFS_NAME = "solis_mobile_prefs"
@@ -391,4 +392,36 @@ object PlayerPrefs {
             if (!json.has(key)) 0L else json.optLong(key, 0L).coerceAtLeast(0L)
         }.getOrDefault(0L)
     }    
-}
+    private const val KEY_EXTERNAL_DOWNLOADERS = "external_downloaders_json"
+    fun listExternalDownloaders(ctx: Context): List<ExternalDownloaderApp> {
+        val raw = prefs(ctx).getString(KEY_EXTERNAL_DOWNLOADERS, null) ?: return emptyList()
+return runCatching {
+val arr = JSONArray(raw)
+val out = ArrayList<ExternalDownloaderApp>(arr.length())
+for (i in 0 until arr.length()) {
+val obj = arr.optJSONObject(i) ?: continue
+val id = obj.optString("id").trim()
+val name = obj.optString("name").trim()
+val pkg = obj.optString("packageName").trim()
+if (pkg.isNotEmpty()) {
+out.add(ExternalDownloaderApp(id.ifEmpty { "dl_$i" }, name.ifEmpty { pkg }, pkg, obj.optBoolean("isDefault", false)))
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveExternalDownloaders(ctx: Context, list: List<ExternalDownloaderApp>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(JSONObject().apply {
+                put("id", item.id)
+                put("name", item.name)
+                put("packageName", item.packageName)
+                put("isDefault", item.isDefault)
+            })
+        }
+        prefs(ctx).edit().putString(KEY_EXTERNAL_DOWNLOADERS, arr.toString()).apply()
+    }
+    
+    }
