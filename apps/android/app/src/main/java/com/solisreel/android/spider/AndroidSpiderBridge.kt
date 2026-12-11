@@ -919,22 +919,22 @@ File(filesDir, "moyu"),
             }
 
             val classLoader = synchronized(jarLoadLock) {
-                loaderCache.getOrPut(jarPath) {
+               val loader =  loaderCache.getOrPut(jarPath) {
                     val target = prepareReadOnlyJar(jarPath)
                     val optimizedDir = File(context.codeCacheDir, "spider_opt").apply { mkdirs() }
-                    DexClassLoader(
+                   val nativeSearchPath = listOfNotNull(context.applicationInfo?.nativeLibraryDir, context.cacheDir.absolutePath, context.codeCacheDir.absolutePath, context.filesDir.absolutePath).filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+                   DexClassLoader(
                         target.absolutePath,
                         optimizedDir.absolutePath,
-                        null,
+                        nativeSearchPath,
                         context.classLoader
                     )
                 }
-            }
            val spiderContext = resolveSpiderContext(context)
-                syncInitActivity(classLoader, spiderContext)
+                syncInitActivity(loader, spiderContext)
                 if (!initializedJars.contains(jarPath)) {
                runCatching {
-                   val initClass = classLoader.loadClass("com.github.catvod.spider.Init")
+                   val initClass = loader.loadClass("com.github.catvod.spider.Init")
                    initClass.getMethod("init", Context::class.java).invoke(null, context.applicationContext)
                    initializedJars.add(jarPath)
                    currentActivityRef?.get()?.let { activity ->
@@ -944,6 +944,8 @@ File(filesDir, "moyu"),
                    }
                }
            } // sync Proxy port
+                loader
+            }
                 runCatching {
                     val proxyClass = classLoader.loadClass("com.github.catvod.spider.Proxy")
                     val port = AndroidSpiderBridge.currentPort
