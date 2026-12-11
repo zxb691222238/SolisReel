@@ -627,15 +627,8 @@ fun SolisMainApp(
                             }
                         }
                     }
-                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    val dir = File(context.filesDir, "local_sources").apply { mkdirs() }
-                    val targetFile = File(dir, safeName)
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        targetFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    } ?: error("无法读取所选文件")
-                    quickPendingLocal = Pair(displayName, targetFile.absolutePath)
+                val resolvedPath = resolveLocalImportPath(context, uri, displayName)
+quickPendingLocal = Pair(displayName, resolvedPath)
                 }.onFailure {
                     Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                 }
@@ -2500,15 +2493,8 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    val dir = File(context.filesDir, "local_sources").apply { mkdirs() }
-                    val targetFile = File(dir, safeName)
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        targetFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    } ?: error("无法读取所选文件")
-                   pendingLocalFile = Pair(displayName, targetFile.absolutePath)
+                   val resolvedPath = resolveLocalImportPath(context, uri, displayName)
+                    pendingLocalFile = Pair(displayName, resolvedPath)
                 }.onFailure {
                     Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                 }
@@ -5093,4 +5079,72 @@ private fun saveSearchHistory(context: Context, list: List<String>) {
         .edit()
         .putString(KEY_SEARCH_HISTORY, arr.toString())
         .apply()
+}
+private fun resolveLocalImportPath(context: Context, uri: Uri, displayName: String): String {
+    if (displayName.endsWith(".zip", ignoreCase = true)) {
+val safeFolderName = displayName.substringBeforeLast(".").replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "zip_${System.currentTimeMillis()}" }
+val baseDir = File(context.filesDir, "local_sources").apply { mkdirs() }
+val extractDir = File(baseDir, safeFolderName).apply { if (exists()) deleteRecursively(); mkdirs() }
+val extractCanonical = extractDir.canonicalPath
+val extractedFiles = mutableListOf<File>()
+context.contentResolver.openInputStream(uri)?.use { rawInput ->
+    java.util.zip.ZipInputStream(rawInput).use { zis ->
+        var entry = zis.nextEntry
+        while (entry != null) {
+            val outFile = File(extractDir, entry.name)
+            val outCanonical = outFile.canonicalPath
+            if (!outCanonical.startsWith(extractCanonical + File.separator) && outCanonical != extractCanonical) {
+                throw SecurityException("非法压缩包路径: ${entry.name}")
+            }
+            if (entry.isDirectory) {
+                outFile.mkdirs()
+            } else {
+                outFile.parentFile?.mkdirs()
+                outFile.outputStream().use { out -> zis.copyTo(out) }
+                extractedFiles.add(outFile)
+            }
+            zis.closeEntry()
+            entry = zis.nextEntry
+        }
+    }
+} ?: error("无法读取所选文件")
+val jsonFiles = extractedFiles.filter { it.isFile && it.name.endsWith(".json", ignoreCase = true) }
+if (jsonFiles.isNotEmpty()) {
+    val preferredNames = setOf("api", "config", "tv", "tvbox", "easy")
+    val mainJson = jsonFiles.sortedWith(
+        compareBy<File>(
+            { file ->
+                val rel = file.relativeTo(extractDir).path
+                rel.count { it == File.separatorChar || it == '/' }
+            },
+            { file ->
+                val baseName = file.nameWithoutExtension.lowercase()
+                if (baseName in preferredNames) 0 else 1
+            },
+            { file -> file.name.lowercase() }
+        )
+    ).first()
+    return mainJson.absolutePath
+}
+error("压缩包中未找到 JSON 配置文件")
+}
+if (uri.authority == "com.android.externalstorage.documents") {
+    val docId = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+    if (!docId.isNullOrBlank() && docId.startsWith("primary:", ignoreCase = true)) {
+        val relPath = docId.substringAfter(":")
+        val realFile = File("/storage/emulated/0/$relPath")
+        if (realFile.exists() && realFile.isFile && realFile.canRead()) {
+            return realFile.absolutePath
+        }
+    }
+}
+val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+val dir = File(context.filesDir, "local_sources").apply { mkdirs() }
+val targetFile = File(dir, safeName)
+context.contentResolver.openInputStream(uri)?.use { input ->
+    targetFile.outputStream().use { output ->
+        input.copyTo(output)
+    }
+} ?: error("无法读取所选文件")
+return targetFile.absolutePath
 }
