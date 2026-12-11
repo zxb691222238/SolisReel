@@ -182,6 +182,30 @@ impl LocalStore {
         Ok(guard.sources.clone())
     }
 
+    pub async fn reorder_source_groups(&self, group_order: Vec<String>) -> Result<Vec<SourceSite>> {
+           let mut guard = self.data.write().await;
+            let normalize_group = |s: &SourceSite| -> String { s.group_name.as_deref().unwrap_or("").trim().to_string() };
+            let mut reordered: Vec<SourceSite> = Vec::with_capacity(guard.sources.len());
+            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for group in group_order {
+                let key = group.trim().to_string();
+                if seen.insert(key.clone()) {
+                    for src in &guard.sources {
+                        if normalize_group(src) == key {
+                            reordered.push(src.clone());
+                        }
+                    }
+                }
+            }
+        for src in &guard.sources {
+            if !seen.contains(&normalize_group(src)) {
+                reordered.push(src.clone());
+            }
+        }
+            guard.sources = reordered;
+            self.flush_locked(&guard).await?;
+            Ok(guard.sources.clone())
+    }
     pub async fn toggle_source(&self, id: &str, enabled: bool) -> Result<Vec<SourceSite>> {
         let mut guard = self.data.write().await;
         if let Some(s) = guard.sources.iter_mut().find(|s| s.id == id) {
