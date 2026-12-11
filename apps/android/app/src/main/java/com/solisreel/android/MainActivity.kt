@@ -1494,7 +1494,62 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
+                                val realGroups = groups.filter { it != "全部" }
+                        val curIdx = realGroups.indexOf(selectedGroup)
+                        if (selectedGroup != "全部" && realGroups.size > 1 && curIdx >= 0) {
+                            fun applyGroupOrder(newOrder: List<String>) {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        SolisNative.call(
+                                            "reorder_source_groups",
+                                            JSONObject().put("groups", JSONArray(newOrder))
+                                        )
+                                    }
+                                    sources = loadVodSources()
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        val next = realGroups.toMutableList()
+                                        val tmp = next[curIdx - 1]
+                                        next[curIdx - 1] = next[curIdx]
+                                        next[curIdx] = tmp
+                                        applyGroupOrder(next)
+                                    },
+                                    enabled = curIdx > 0
+                                ) {
+                                    Text("← 前移")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val next = realGroups.toMutableList()
+                                        val tmp = next[curIdx + 1]
+                                        next[curIdx + 1] = next[curIdx]
+                                        next[curIdx] = tmp
+                                        applyGroupOrder(next)
+                                    },
+                                    enabled = curIdx < realGroups.lastIndex
+                                ) {
+                                    Text("后移 →")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val next = realGroups.toMutableList()
+                                        val item = next.removeAt(curIdx)
+                                        next.add(0, item)
+                                        applyGroupOrder(next)
+                                    },
+                                    enabled = curIdx > 0
+                                ) {
+                                    Text("置顶")
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                                 LazyColumn(
                                     modifier = Modifier
                                         .fillMaxWidth()
