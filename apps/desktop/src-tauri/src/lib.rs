@@ -298,6 +298,7 @@ pub struct PlayRequest {
 pub struct PlayResponse {
     pub relay_url: String,
     pub start_pos_secs: f64,
+    pub effective_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -836,6 +837,7 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
     Ok(PlayResponse {
         relay_url: playback_url,
         start_pos_secs: start_pos,
+        effective_url: req.url,
     })
 }
 
@@ -1074,6 +1076,65 @@ async fn open_in_external_player(
         .and_then(|n| n.to_str())
         .unwrap_or("外部播放器")
         .to_string())
+}
+
+#[tauri::command]
+async fn open_in_external_downloader(
+    url: String,
+    custom_path: Option<String>,
+) -> Result<String, String> {
+    let target_url = url.trim().to_string();
+    if target_url.is_empty() {
+        return Err("当前没有可下载的视频直链".to_string());
+    }
+    let configured = custom_path.unwrap_or_default().trim().to_string();
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !configured.is_empty() {
+        candidates.push(PathBuf::from(&configured));
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(&local_app).join("Programs").join("Motrix").join("Motrix.exe"));
+        }
+        for p in [
+            r"C:\Program Files (x86)\Internet Download Manager\IDMan.exe",
+            r"C:\Program Files\Internet Download Manager\IDMan.exe",
+            r"D:\Program Files (x86)\Internet Download Manager\IDMan.exe",
+            r"C:\Program Files\Neat Download Manager\NeatDM.exe",
+            r"C:\Program Files (x86)\Neat Download Manager\NeatDM.exe",
+            r"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe",
+            r"C:\Program Files\Motrix\Motrix.exe",
+            r"C:\Program Files (x86)\Thunder Network\Thunder\Program\Thunder.exe",
+            r"C:\Program Files\Thunder Network\Thunder\Program\Thunder.exe",
+        ] {
+            candidates.push(PathBuf::from(p));
+        }
+    }
+    let resolved = candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            if configured.is_empty() {
+                "未检测到本机 IDM / FDM / Motrix / NeatDM / 迅雷，请在「设置 -> 播放设置」中添加第三方下载软件 .exe 路径".to_string()
+            } else {
+                format!("指定的下载软件不存在: {configured}")
+            }
+        })?;
+    let exe_name = resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("下载软件")
+        .to_string();
+    let lower_name = exe_name.to_ascii_lowercase();
+    let mut cmd = std::process::Command::new(&resolved);
+    if lower_name.contains("idman") {
+        cmd.arg("/d").arg(&target_url);
+    } else {
+        cmd.arg(&target_url);
+    }
+    cmd.spawn().map_err(|e| format!("启动下载软件失败: {e}"))?;
+    Ok(exe_name)
 }
 
 #[tauri::command]
@@ -3528,6 +3589,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             player_set_aspect_mode,
             player_load_external_subtitle,
             open_in_external_player,
+            open_in_external_downloader,
             player_fetch_danmaku,
             subtitle_search_online,
             subtitle_download_and_load,
