@@ -1391,6 +1391,10 @@ async fn remove_sources_batch(
         .await
         .map_err(|e| e.to_string())
 }
+#[tauri::command]
+async fn reorder_source_groups(state: State<'_, AppState>, groups: Vec<String>) -> Result<Vec<SourceSite>, String> {
+    state.core.store.reorder_source_groups(groups).await.map_err(|e| e.to_string())
+}
 
 #[tauri::command]
 async fn toggle_source(
@@ -3456,6 +3460,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             import_subscription,
             remove_source,
             remove_sources_batch,
+            reorder_source_groups,
             toggle_source,
             rename_source_group,
             remove_source_group,
