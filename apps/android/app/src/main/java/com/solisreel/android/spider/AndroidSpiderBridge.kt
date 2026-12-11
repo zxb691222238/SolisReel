@@ -553,12 +553,16 @@ syncDriveCookies(req.optJSONObject("drive_cookies"))
 File(filesDir, "TV/cookie"),
 File(filesDir, "config"),
 File(filesDir, "moyu"),
+            File(filesDir, "tvfan"),
+            File(filesDir, "TVBox"),
                 extDir,
                 extDir?.let { File(it, "TV") },
                 extDir?.let { File(it, "cookie") },
                 extDir?.let { File(it, "TV/cookie") },
                 extDir?.let { File(it, "config") },
                 extDir?.let { File(it, "moyu") },
+            extDir?.let { File(it, "tvfan") },
+            extDir?.let { File(it, "TVBox") },
             )
         }
 
@@ -570,6 +574,10 @@ File(filesDir, "moyu"),
                 File(File(filesDir, "TV"), "tokenm.json"),
                 extDir?.let { File(it, "tokenm.json") },
                 extDir?.let { File(File(it, "TV"), "tokenm.json") },
+            File(filesDir, "tvfan/Cloud-drive.txt"),
+            File(filesDir, "TV/Cloud-drive.txt"),
+            extDir?.let { File(it, "tvfan/Cloud-drive.txt") },
+            extDir?.let { File(it, "TV/Cloud-drive.txt") },
             )
         }
 
@@ -614,7 +622,23 @@ File(filesDir, "moyu"),
                     for (key in spec.tokenmKeys) {
                         json.put(key, value)
                     }
-                    tf.writeText(json.toString(), StandardCharsets.UTF_8)
+                    val fanCamelKeys = when (spec.id) {
+                    "quark" -> listOf("quarkCookie")
+                    "uc" -> listOf("ucCookie")
+                    "uc_tv" -> listOf("ucToken")
+                    "baidu" -> listOf("baiduCookie")
+                    "aliyun" -> listOf("aliToken", "aliRefreshToken")
+                    "115" -> listOf("115Cookie", "pan115Cookie")
+                    "123pan" -> listOf("pan123Cookie")
+                    "xunlei" -> listOf("xunleiCookie", "xunleiToken")
+                    "tianyi" -> listOf("tianyiCookie")
+                    "yidong" -> listOf("yidongCookie")
+                    else -> emptyList()
+                }
+                for (key in fanCamelKeys) {
+                    json.put(key, value)
+                }
+                tf.writeText(json.toString(), StandardCharsets.UTF_8)
                 }
             }
             for (prefName in drivePrefNames(context)) {
