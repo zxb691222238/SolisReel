@@ -1150,7 +1150,7 @@ if extract_dir.exists() {
 }
 std::fs::create_dir_all(&extract_dir)
     .map_err(|e| format!("创建解压目录失败: {e}"))?;
-runtime_host::extract_zip(&zip_path, &extract_dir)
+runtime_host::extract_zip(&zip_path, &extract_dir).await
     .map_err(|e| format!("解压 ZIP 压缩包失败: {e}"))?;
 let mut json_files: Vec<(usize, std::path::PathBuf)> = Vec::new();
 let mut stack: Vec<(std::path::PathBuf, usize)> = vec![(extract_dir.clone(), 0)];
