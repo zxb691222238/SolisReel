@@ -283,7 +283,22 @@ impl SpiderRuntimeManager {
                     .await?;
                 Some(cached.to_string_lossy().to_string())
             }
-            Some(local) => Some(local.to_string()),
+            Some(local) => {
+                let cleaned = local.split(";md5;").next().unwrap_or(local);
+                let normalized = if let Some(rest) = cleaned.strip_prefix("file://") {
+                    let bytes = rest.as_bytes();
+                    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+                        rest[1..].to_string()
+                        } else {
+                        rest.to_string()
+                    }
+                    } else if let Some(rest) = cleaned.strip_prefix("clan://localhost/") {
+                    format!("/sdcard/{}", rest)
+                        } else {
+                    cleaned.to_string()
+                    };
+                Some(normalized.replace("%20", " "))
+            }
             None => None,
         };
 
