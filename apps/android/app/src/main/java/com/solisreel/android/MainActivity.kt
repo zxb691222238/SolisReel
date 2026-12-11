@@ -441,6 +441,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); val prefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); if (prefs.getBoolean("booting", false)) { solisSafeBootMode = true }; prefs.edit().putBoolean("booting", true).commit(); window.decorView.postDelayed({ prefs.edit().putBoolean("booting", false).apply() }, 4000L)
+        installSolisCoilImageLoader(this)
         AndroidSpiderBridge.updateCurrentActivity(this)
         requestAllFilesAccessIfNeeded(force = false)
         val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
