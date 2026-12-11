@@ -1944,7 +1944,7 @@ async function runGlobalSearch(rawInput) {
   const pageInput = $('search-page-input');
   if (pageInput) pageInput.value = q;
   const pageClearBtn = $('btn-search-page-clear');
-  if (pageClearBtn) pageClearBtn.style.display = q ? '' : 'none';
+  if (pageClearBtn) pageClearBtn.classList.toggle('hidden', !q);
 
   switchView('search');
   const mySeq = (state.searchSeq = (state.searchSeq || 0) + 1);
@@ -1963,12 +1963,12 @@ async function runGlobalSearch(rawInput) {
     ? allSearchable.filter((s) => (s.group_name || '').trim() === activeGroup)
     : allSearchable;
   if (candidates.length === 0) candidates = allSearchable;
-  const targetSources = candidates.slice(0, 120);
+  const targetSources = candidates.slice(0, 60);
 
   const siteCountEl = $('search-site-count');
   if (siteCountEl) siteCountEl.textContent = `同时搜索 ${targetSources.length} 个站点`;
   const filterCardEl = $('search-filter-card');
-  if (filterCardEl) filterCardEl.style.display = '';
+  if (filterCardEl) { filterCardEl.classList.remove('hidden'); filterCardEl.style.display = ''; }
 
   const pillsEl = $('search-health-pills');
   const gridEl = $('search-results-grid');
@@ -2038,7 +2038,7 @@ async function runGlobalSearch(rawInput) {
 
     if (!done && mergedItems.length === 0) {
       if (gridEl) {
-        gridEl.innerHTML = `<div class="empty-state">正在${scopeLabel}中 12 路并发搜索「${escapeHtml(q)}」...</div>`;
+        gridEl.innerHTML = `<div class="empty-state">正在${scopeLabel}中 24 路并发搜索「${escapeHtml(q)}」...</div>`;
       }
     } else {
       renderSearchPosterGrid(
@@ -2052,17 +2052,17 @@ async function runGlobalSearch(rawInput) {
 
   refreshSearchUI(false);
 
-  const workerCount = Math.min(12, targetSources.length);
+  const workerCount = Math.min(24, targetSources.length); let uiTimer = null;
   const workers = Array.from({ length: workerCount }, async () => {
     while (cursor < targetSources.length) {
       if (mySeq !== state.searchSeq) return;
       const src = targetSources[cursor++];
       try {
-   const res = await invoke('cms_search', {
+   const res = await Promise.race([invoke('cms_search', {
           keyword: q,
           sourceId: src.id,
           groupName: null,
-        });
+        }), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5500))]);
         if (mySeq !== state.searchSeq) return;
 
         const rawItems = Array.isArray(res?.items) ? res.items : [];
@@ -2093,14 +2093,14 @@ async function runGlobalSearch(rawInput) {
         if (mySeq !== state.searchSeq) return;
         emptySources += 1;
       } finally {
-        if (mySeq === state.searchSeq) {
-          refreshSearchUI(false);
+        if (mySeq === state.searchSeq && !uiTimer) {
+          uiTimer = setTimeout(() => { uiTimer = null; if (mySeq === state.searchSeq) refreshSearchUI(false); }, 120);
         }
       }
     }
   });
 
-  await Promise.all(workers);
+  await Promise.all(workers); if (uiTimer) { clearTimeout(uiTimer); uiTimer = null; }
   if (mySeq !== state.searchSeq) return;
   refreshSearchUI(true);
 }
@@ -2122,7 +2122,7 @@ async function runGlobalSearch(rawInput) {
       inputEl.dataset.bound = '1';
       inputEl.addEventListener('input', () => {
         if (clearBtn) {
-          clearBtn.style.display = inputEl.value.trim() ? '' : 'none';
+          clearBtn.classList.toggle('hidden', !inputEl.value.trim());
         }
       });
       inputEl.addEventListener('keydown', (e) => {
@@ -2140,7 +2140,7 @@ async function runGlobalSearch(rawInput) {
           inputEl.value = '';
           inputEl.focus();
         }
-        clearBtn.style.display = 'none';
+        clearBtn.classList.add('hidden');
       });
     }
   };
