@@ -918,6 +918,7 @@ File(filesDir, "moyu"),
                 return target
             }
 
+           val spiderContext = resolveSpiderContext(context)
             val classLoader = synchronized(jarLoadLock) {
                val loader =  loaderCache.getOrPut(jarPath) {
                     val target = prepareReadOnlyJar(jarPath)
@@ -930,7 +931,6 @@ File(filesDir, "moyu"),
                         context.classLoader
                     )
                 }
-           val spiderContext = resolveSpiderContext(context)
                 syncInitActivity(loader, spiderContext)
                 if (!initializedJars.contains(jarPath)) {
                runCatching {
