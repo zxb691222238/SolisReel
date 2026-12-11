@@ -23,6 +23,32 @@ def _make_session():
 
 
 _HTTP_SESSION = _make_session()
+_REQUESTS_TLS = threading.local()
+
+
+def _get_thread_session():
+    sess = getattr(_REQUESTS_TLS, "session", None)
+    if sess is None:
+        sess = _make_session()
+        _REQUESTS_TLS.session = sess
+    return sess
+
+
+def _pooled_requests_api(method, url, **kwargs):
+    sess = _get_thread_session()
+    sess.cookies.clear()
+    try:
+        return sess.request(method=method, url=url, **kwargs)
+    finally:
+        sess.cookies.clear()
+
+
+try:
+    import requests.api as _requests_api
+    _requests_api.request = _pooled_requests_api
+    requests.request = _pooled_requests_api
+except Exception:
+    pass
 _SCRIPT_CACHE_DIR = os.path.join(tempfile.gettempdir(), "solisreel_py_scripts")
 _REMOTE_SCRIPT_TTL = 12 * 3600
 
