@@ -21,6 +21,17 @@ class AndroidSpiderBridge(private val context: Context) {
     private var executor: ExecutorService? = null
     private val adapterCache = ConcurrentHashMap<String, LocalSpiderAdapter>()
     private val jsBridge by lazy { AndroidJsBridge(context) }
+    @Volatile private var pyRunnerModule: com.chaquo.python.PyObject? = null
+    private fun ensurePythonRunner(): com.chaquo.python.PyObject {
+        pyRunnerModule?.let { return it }
+        synchronized(this) {
+            pyRunnerModule?.let { return it }
+            if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(context.applicationContext))
+            val module = com.chaquo.python.Python.getInstance().getModule("solis_py_runner")
+            pyRunnerModule = module
+            return module
+        }
+    }
     @Synchronized
     fun start(): String {
         if (running.get() && serverSocket != null) {
@@ -35,6 +46,7 @@ class AndroidSpiderBridge(private val context: Context) {
         activeInstance = this
                 executor?.execute { runCatching { pickupAndDistributeDriveCredentials() } }
                 
+            executor?.execute { runCatching { ensurePythonRunner() } }
         acceptThread = Thread({
             while (running.get() && !socket.isClosed) {
                 try {
@@ -149,23 +161,22 @@ class AndroidSpiderBridge(private val context: Context) {
     private fun handleInvoke(bodyText: String): String {
         return try {
             val req = if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
-syncDriveCookies(req.optJSONObject("drive_cookies"))
+            val api = req.optString("api", "")
+                 val sourceType = req.optString("source_type", "").trim().lowercase()
+                 val apiLower = api.trim().lowercase()
+                 if (sourceType == "spider_py" || apiLower.endsWith(".py")) {
+                     val pyResult = ensurePythonRunner().callAttr("invoke_spider", bodyText).toString()
+                     JSONObject(pyResult)
+                     return pyResult
+                 }
+                 if (sourceType == "spider_js" || apiLower.endsWith(".js")) return jsBridge.invoke(bodyText)
+                 syncDriveCookies(req.optJSONObject("drive_cookies"))
+                 req.optJSONObject("drive_cookies")?.let { syncDriveCookiesToAndroid(it) }
             val siteId = req.optString("site_id", req.optString("siteId", ""))
             val jarPath = req.optString("jar_path", req.optString("jarPath", ""))
-            val api = req.optString("api", "")
             val ext = (if (!req.isNull("ext")) req.opt("ext")?.toString()?.takeIf { it != "null" }.orEmpty() else "").ifBlank { if (!req.isNull("extend")) req.opt("extend")?.toString()?.takeIf { it != "null" }.orEmpty() else "" }
             val action = req.optString("action", req.optString("method", ""))
             val params = req.optJSONObject("params") ?: JSONObject()
-            val sourceType = req.optString("source_type", "").trim().lowercase()
-            val apiLower = api.trim().lowercase()
-            req.optJSONObject("drive_cookies")?.let { syncDriveCookiesToAndroid(it) }
-            if (sourceType == "spider_py" || apiLower.endsWith(".py")) {
-                if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(context.applicationContext))
-                val pyResult = com.chaquo.python.Python.getInstance().getModule("solis_py_runner").callAttr("invoke_spider", bodyText).toString()
-                JSONObject(pyResult)
-                return pyResult
-            }
-            if (sourceType == "spider_js" || apiLower.endsWith(".js")) return jsBridge.invoke(bodyText)
             val cacheKey = "$siteId::$jarPath::$api::${ext.hashCode()}::${ext.length}"
             val adapter = adapterCache.getOrPut(cacheKey) {
                 LocalSpiderAdapter.load(context, siteId, jarPath, api, ext)
