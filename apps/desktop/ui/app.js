@@ -5235,7 +5235,7 @@ function initSolisDesktopSyncUpgrades() {
   };
 
   const syncCollapsibleChips = () => {
-    const selectors = ['#detail-route-tabs', '#search-health-pills', '#live-group-pills', '#live-source-pills', '#live-source-tabs'];
+    const selectors = ['#detail-route-tabs', '#live-group-pills', '#live-source-pills', '#live-source-tabs'];
     selectors.forEach((sel) => {
       const box = document.querySelector(sel);
       if (!box) return;
