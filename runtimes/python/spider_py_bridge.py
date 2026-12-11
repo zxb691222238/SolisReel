@@ -364,6 +364,36 @@ def _install_requests_fallback_if_missing():
 
 _install_requests_fallback_if_missing()
 _SHARED_SESSION = _build_requests_session()
+_REQUESTS_TLS = threading.local()
+
+
+def _get_thread_requests_session():
+    sess = getattr(_REQUESTS_TLS, "session", None)
+    if sess is None:
+        sess = _build_requests_session()
+        _REQUESTS_TLS.session = sess
+        return sess
+
+if _SHARED_SESSION is not None:
+    try:
+        import requests as _real_requests
+        import requests.api as _real_requests_api
+
+        def _pooled_requests_api(method, url, **kwargs):
+            sess = _get_thread_requests_session()
+            if sess is None:
+                return _real_requests.Session().request(method=method, url=url, **kwargs)
+            sess.cookies.clear()
+            try:
+                return sess.request(method=method, url=url, **kwargs)
+            finally:
+                sess.cookies.clear()
+
+        _real_requests_api.request = _pooled_requests_api
+        _real_requests.request = _pooled_requests_api
+    except Exception:
+        pass
+
 
 def _resolve_spider_path(api):
     if api.startswith("http://") or api.startswith("https://"):
