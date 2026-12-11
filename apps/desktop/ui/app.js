@@ -753,6 +753,14 @@ function buildSourceGroupCounts(sources) {
 function renderGroupPills(container, groups, activeGroup, onSelect) {
   if (!container) return;
   container.innerHTML = '';
+  const realGroups = groups.filter((g) => g !== '全部');
+  let draggedGroup = null;
+  async function applyGroupOrder(nextOrder) {
+    state.sources = await invoke('reorder_source_groups', { groups: nextOrder });
+    if (typeof renderSitePickerModal === 'function') renderSitePickerModal();
+    if (typeof renderSettingsSourcesList === 'function') renderSettingsSourcesList();
+    updateHomeSiteTrigger(state.sources.filter((s) => s.enabled));
+  }
   groups.forEach((g) => {
     const isActive = g === activeGroup;
     const btn = document.createElement('button');
@@ -760,8 +768,57 @@ function renderGroupPills(container, groups, activeGroup, onSelect) {
     btn.className = `site-group-pill ${isActive ? 'active' : ''}`;
     btn.textContent = isActive ? `✓ ${g}` : g;
     btn.addEventListener('click', () => onSelect(g));
+    if (g !== '全部') {
+      btn.draggable = true;
+      btn.addEventListener('dragstart', (e) => {
+        draggedGroup = g;
+        if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g); }
+        });
+      btn.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        });
+      btn.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const fromGroup = draggedGroup || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+        draggedGroup = null;
+        if (!fromGroup || fromGroup === g) return;
+        const fromIdx = realGroups.indexOf(fromGroup);
+        const toIdx = realGroups.indexOf(g);
+        if (fromIdx === -1 || toIdx === -1) return;
+        const nextOrder = [...realGroups];
+        nextOrder.splice(fromIdx, 1);
+        nextOrder.splice(toIdx, 0, fromGroup);
+        applyGroupOrder(nextOrder);
+        });
+    }
     container.appendChild(btn);
   });
+  if (activeGroup && activeGroup !== '全部' && realGroups.length > 1) {
+    const idx = realGroups.indexOf(activeGroup);
+    if (idx !== -1) {
+      const addActionBtn = (label, disabled, onClick) => {
+        const actionBtn = document.createElement('button');
+        actionBtn.type = 'button'; actionBtn.className = 'site-group-pill';
+        actionBtn.textContent = label; actionBtn.disabled = disabled;
+        if (!disabled) actionBtn.addEventListener('click', onClick);
+        container.appendChild(actionBtn);
+        };
+      addActionBtn('← 前移', idx === 0, () => {
+        const nextOrder = [...realGroups];
+        [nextOrder[idx - 1], nextOrder[idx]] = [nextOrder[idx], nextOrder[idx - 1]];
+        applyGroupOrder(nextOrder);
+        });
+      addActionBtn('后移 →', idx === realGroups.length - 1, () => {
+        const nextOrder = [...realGroups];
+        [nextOrder[idx], nextOrder[idx + 1]] = [nextOrder[idx + 1], nextOrder[idx]];
+        applyGroupOrder(nextOrder);
+        });
+      addActionBtn('置顶', idx === 0, () => {
+        const nextOrder = [...realGroups]; nextOrder.splice(idx, 1); nextOrder.unshift(activeGroup); applyGroupOrder(nextOrder);
+        });
+    }
+  }
 }
 
 function updateHomeSiteTrigger(sources) {
