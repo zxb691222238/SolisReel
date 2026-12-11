@@ -364,7 +364,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
     private static volatile String lastQuarkCookie = "";
     private static volatile String lastUcCookie = "";
     private static volatile String lastSyncedCookieSignature = null;
-
+    private static final Map<String, String> lastAppDriveCookies = new ConcurrentHashMap<>();
     private static final class DriveSpec {
         final String id;
         final String[] aliases;
@@ -552,6 +552,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
             if (sig.equals(lastSyncedCookieSignature)) {
                 return;
             }
+            boolean sigChanged = lastSyncedCookieSignature != null;
             lastSyncedCookieSignature = sig;
 
             Application app = new Application();
@@ -567,9 +568,11 @@ private static String findSpiderClass(StackTraceElement[] st) {
             File filesTvboxDir = new File(filesDir, "TVBox");
             File sdCookieDir = new File(sdcard, "cookie");
             File filesCookieDir = new File(filesDir, "cookie");
+            File tvCookieDir = new File(tvDir, "cookie");
+            File filesTvCookieDir = new File(filesTvDir, "cookie");
 
             List<File> plainDirs = new ArrayList<>();
-            Collections.addAll(plainDirs, sdcard, tvDir, tvfanDir, sdCookieDir, filesDir, filesTvDir, filesTvfanDir, filesCookieDir);
+            Collections.addAll(plainDirs, sdcard, tvDir, tvfanDir, sdCookieDir, tvCookieDir, filesDir, filesTvDir, filesTvfanDir, filesCookieDir, filesTvCookieDir);
             if (extDir != null) plainDirs.add(extDir);
             if (extTvDir != null) plainDirs.add(extTvDir);
             File[] tvboxDirs = {tvboxDir, filesTvboxDir};
@@ -581,10 +584,12 @@ private static String findSpiderClass(StackTraceElement[] st) {
                 if (d != null && !d.exists()) d.mkdirs();
             }
 
+            java.util.Set<String> explicitlyCleared = new java.util.HashSet<>();
             // 1) 全 11 网盘凭证文件通道（裸值 + TVBox JSON 包装）
             for (DriveSpec spec : DRIVE_SYNC_SPECS) {
                 String val = resolved.getOrDefault(spec.id, "");
                 if (!val.isEmpty()) {
+                    lastAppDriveCookies.put(spec.id, val);
                     for (File d : plainDirs) {
                         for (String fileName : spec.files) {
                             writeUtf8Quietly(new File(d, fileName), val);
@@ -598,14 +603,17 @@ private static String findSpiderClass(StackTraceElement[] st) {
                         }
                     }
                 } else {
-                    for (File d : plainDirs) {
-                        for (String fileName : spec.files) {
-                            deleteQuietly(new File(d, fileName));
+                    if (lastAppDriveCookies.remove(spec.id) != null) {
+                        explicitlyCleared.add(spec.id);
+                        for (File d : plainDirs) {
+                            for (String fileName : spec.files) {
+                                deleteQuietly(new File(d, fileName));
+                            }
                         }
-                    }
-                    for (File d : tvboxDirs) {
-                        for (String fileName : spec.files) {
-                            deleteQuietly(new File(d, fileName));
+                        for (File d : tvboxDirs) {
+                            for (String fileName : spec.files) {
+                                deleteQuietly(new File(d, fileName));
+                            }
                         }
                     }
                 }
@@ -640,7 +648,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
                         for (String key : spec.tokenmKeys) {
                             tokenm.addProperty(key, val);
                         }
-                    } else {
+                    } else if (explicitlyCleared.contains(spec.id)) {
                         for (String key : spec.tokenmKeys) {
                             tokenm.remove(key);
                         }
@@ -743,7 +751,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
                         defEd.putString(key, val);
                         wexEd.putString(key, val);
                         tvbEd.putString(key, val);
-                    } else {
+                    } else if (explicitlyCleared.contains(spec.id)) {
                         defEd.remove(key);
                         wexEd.remove(key);
                         tvbEd.remove(key);
@@ -753,6 +761,9 @@ private static String findSpiderClass(StackTraceElement[] st) {
             defEd.apply();
             wexEd.apply();
             tvbEd.apply();
+                if (sigChanged) {
+                    SPIDER_CACHE.clear();
+                }
         } catch (Throwable ignored) {
         }
     }
@@ -1370,7 +1381,15 @@ private static String findSpiderClass(StackTraceElement[] st) {
             if (!curUrl.startsWith("http://127.0.0.1:") && !curUrl.startsWith("http://localhost:")) {
                 return rawPlay;
             }
-            java.net.URI uri = java.net.URI.create(curUrl);
+            if (curUrl.contains(":-1/")) {
+                JsonObject out = playObj.deepCopy();
+                String fixed = curUrl.replace(":-1/", ":" + TVBOX_PROXY_PORT + "/");
+                out.addProperty("url", fixed);
+                System.err.println("[LocalProxyRewrite] Rewrote invalid port -1 -> " + TVBOX_PROXY_PORT);
+                return out.toString();
+            }
+            String safeUriStr = curUrl.replace(" ", "%20").replace("[", "%5B").replace("]", "%5D").replace("|", "%7C");
+            java.net.URI uri = java.net.URI.create(safeUriStr);
             int port = uri.getPort();
             String path = uri.getPath() != null ? uri.getPath() : "";
             String query = uri.getRawQuery();
