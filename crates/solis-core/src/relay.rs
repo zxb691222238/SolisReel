@@ -16,7 +16,7 @@ use std::sync::{
     Arc,
 };
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 use uuid::Uuid;
 
 /// 首段 8MB：极速起播，避免单连接限速卡死首帧
@@ -24,8 +24,8 @@ pub const FIRST_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
 /// 后续分段 32MB：单连接限速分段拉取与后台预读块大小
 pub const SUBSEQUENT_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
 /// 最多 2 片（2 × 32MB = 64MB）LRU 内存预读缓存
-pub const MAX_PREFETCH_CHUNKS: usize = 12;
-pub const PARALLEL_PREFETCH_COUNT: usize = 4;
+pub const MAX_PREFETCH_CHUNKS: usize = 16;
+pub const PARALLEL_PREFETCH_COUNT: usize = 8;
 /// Range 分段夹取算法：start == 0 时限制首段最大 8MB；start > 0 时限制最大 32MB
 pub fn clamp_range(start: u64, req_end: Option<u64>, total_size: Option<u64>) -> (u64, u64) {
     let chunk_limit = if start == 0 {
@@ -585,6 +585,7 @@ struct RelayState {
     targets: Arc<RwLock<HashMap<String, StreamTarget>>>,
     cache: Arc<Mutex<PrefetchCache>>,
     inflight_prefetch: Arc<Mutex<HashSet<(String, u64)>>>,
+    prefetch_notify: Arc<Notify>,
     meter: Arc<SpeedMeter>,
 }
 
@@ -606,6 +607,7 @@ impl RelayServer {
             targets: Arc::new(RwLock::new(HashMap::new())),
             cache: Arc::new(Mutex::new(PrefetchCache::default())),
             inflight_prefetch: Arc::new(Mutex::new(HashSet::new())),
+            prefetch_notify: Arc::new(Notify::new()),
             meter: Arc::new(SpeedMeter::default()),
         };
 
@@ -694,6 +696,7 @@ impl RelayServer {
         self.state.targets.write().await.clear();
         self.state.cache.lock().await.clear_all();
         self.state.inflight_prefetch.lock().await.clear();
+        self.state.prefetch_notify.notify_waiters();
         self.state.meter.reset().await;
     }
 
@@ -1165,10 +1168,36 @@ fn build_continuous_stream_response(
 
         // 2. 无缝续接后续 32MB 分片直到文件末尾
         while cur_offset < total_size {
-            let cached = {
+            let mut cached = {
                 let mut cache = state.cache.lock().await;
                 cache.get_covering(&token, cur_offset)
             };
+            if cached.is_none() {
+                let wait_deadline = Instant::now() + Duration::from_secs(6);
+                while Instant::now() < wait_deadline {
+                    let notified = state.prefetch_notify.notified();
+                    let is_inflight = {
+                        let inflight = state.inflight_prefetch.lock().await;
+                        inflight.contains(&(token.clone(), cur_offset))
+                    };
+                    if !is_inflight {
+                        cached = {
+                            let mut cache = state.cache.lock().await;
+                            cache.get_covering(&token, cur_offset)
+                        };
+                        break;
+                    }
+                    let remain = wait_deadline.saturating_duration_since(Instant::now());
+                    let _ = tokio::time::timeout(remain.min(Duration::from_millis(300)), notified).await;
+                    cached = {
+                        let mut cache = state.cache.lock().await;
+                        cache.get_covering(&token, cur_offset)
+                    };
+                    if cached.is_some() || !state.targets.read().await.contains_key(&token) {
+                        break;
+                    }
+                }
+            }
             if let Some(chunk) = cached {
                 state.meter.record_prefetch_hit();
                 let slice_start = (cur_offset - chunk.start) as usize;
@@ -1388,6 +1417,7 @@ fn spawn_prefetch(
         }
 
         state.inflight_prefetch.lock().await.remove(&(token, offset));
+        state.prefetch_notify.notify_waiters();
     });
 }
 
