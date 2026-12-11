@@ -1237,7 +1237,8 @@ private static String findSpiderClass(StackTraceElement[] st) {
                 String primaryTrimmed = primary != null ? primary.trim() : "";
                 JsonObject primaryObj = !primaryTrimmed.isEmpty() ? tryParseJsonObject(primaryTrimmed) : null;
                 boolean primaryHasList = (primaryTrimmed.startsWith("[") && primaryTrimmed.length() > 2) || (primaryObj != null && primaryObj.has("list") && primaryObj.get("list").isJsonArray() && primaryObj.getAsJsonArray("list").size() > 0);
-                if (primaryHasList) return primary;
+                if (primaryHasList) return primary; 
+                if (useTwoArgFirst && (primaryObj != null || primaryTrimmed.startsWith("["))) return primary;
                 String fallback = useTwoArgFirst ? spider.searchContent(wd, quick, "1") : spider.searchContent(wd, quick);
                 String fallbackTrimmed = fallback != null ? fallback.trim() : "";
                 JsonObject fallbackObj = !fallbackTrimmed.isEmpty() ? tryParseJsonObject(fallbackTrimmed) : null;
