@@ -2736,8 +2736,14 @@ fn pickup_drive_cookies_from_desktop_disk(
 data_dir: &std::path::Path,
 drive_cookies: &mut std::collections::HashMap<String, String>,
 ) -> bool {
-let scan_dirs = [
-data_dir.join("runtimes").join("jvm"),
+let tmp_root = std::env::temp_dir().join("solisreel");
+    let tmp_sd = tmp_root.join("sdcard");
+    let tmp_files = tmp_root.join("files");
+    let scan_dirs = [
+tmp_sd.join("TV"), tmp_sd.join("tvfan"), tmp_sd.join("TVBox"), tmp_sd.join("cookie"),
+        tmp_sd.join("TV").join("cookie"), tmp_sd, tmp_files.join("TV"), tmp_files.join("tvfan"),
+        tmp_files.join("TVBox"), tmp_files.join("cookie"), tmp_files.join("TV").join("cookie"), tmp_files,
+        data_dir.join("runtimes").join("jvm"),
 data_dir.join("runtimes").join("jvm").join("TV"),
 data_dir.to_path_buf(),
 data_dir.join("TV"),
@@ -2764,10 +2770,18 @@ break;
 }
 }
 if found.is_none() {
-for dir in &scan_dirs {
-if let Ok(raw) = std::fs::read_to_string(dir.join("tokenm.json")) {
+let camel_keys: &[&str] = match spec.id {
+    "quark" => &["quarkCookie"], "uc" => &["ucCookie"], "uc_tv" => &["ucToken"],
+    "baidu" => &["baiduCookie"], "aliyun" => &["aliToken", "aliRefreshToken"],
+    "115" => &["115Cookie", "pan115Cookie"], "123pan" => &["pan123Cookie"],
+    "xunlei" => &["xunleiCookie", "xunleiToken"], "tianyi" => &["tianyiCookie"],
+    "yidong" => &["yidongCookie"], _ => &[],
+    };
+    for dir in &scan_dirs {
+for json_name in ["tokenm.json", "Cloud-drive.txt"] {
+    if let Ok(raw) = std::fs::read_to_string(dir.join(json_name)) {
 if let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw) {
-for key in spec.tokenm_keys {
+for key in spec.tokenm_keys.iter().chain(camel_keys.iter()) {
 if let Some(v) = map.get(*key).and_then(|v| v.as_str()) {
 let val = extract_raw_credential(v);
 if !val.is_empty() {
@@ -2778,7 +2792,9 @@ break;
 }
 }
 }
-if found.is_some() {
+if found.is_some() { break; }
+}
+        if found.is_some() {
 break;
 }
 }
@@ -2794,10 +2810,23 @@ picked_up
 
 #[tauri::command]
 async fn get_drive_cookies(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
-    let settings = state.core.store.get_settings().await;
-    let mut cookies = settings.drive_cookies;
+    let mut settings = state.core.store.get_settings().await;
+    let mut cookies = settings.drive_cookies.clone();
     if !settings.quark_cookie.trim().is_empty() && !cookies.contains_key("quark") {
-        cookies.insert("quark".to_string(), settings.quark_cookie);
+        cookies.insert("quark".to_string(), settings.quark_cookie.clone());
+    }
+    if let Some(data_dir) = state.core.store.file_path().parent() {
+        if pickup_drive_cookies_from_desktop_disk(data_dir, &mut cookies) {
+            settings.drive_cookies = cookies.clone();
+            if settings.quark_cookie.trim().is_empty() {
+                if let Some(q) = cookies.get("quark") {
+                    settings.quark_cookie = q.clone();
+                }
+            }
+            let _ = state.core.store.save_settings(settings).await;
+            state.core.spider.set_drive_cookies(cookies.clone());
+            sync_all_drive_cookies_to_desktop_disk(data_dir, &cookies);
+        }
     }
     Ok(cookies)
 }
