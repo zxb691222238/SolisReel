@@ -514,9 +514,10 @@
                 <input id="sub-name-input" type="text" class="input-pill" placeholder="可选源名称（单源时使用）" />
                 <button id="btn-import-sub" class="btn-gold">导入订阅源</button>
               </div>
-              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 TVBox 在线接口（T4 / 多仓 / lives / parses）、MacCMS JSON/XML、M3U/TXT 链接，或本地文件路径（.json / .txt / .m3u / .js / .py / .jar）..."></textarea>
+              <textarea id="sub-url-input" rows="3" class="textarea-pill" placeholder="粘贴 TVBox 在线接口（T4 / 多仓 / lives / parses）、MacCMS JSON/XML、M3U/TXT 链接，或本地文件路径（.json / .txt / .m3u / .js / .py / .jar / .zip)..."></textarea>
               <div class="btn-row">
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="json">本地 JSON/配置</button>
+                <button type="button" class="btn-glass btn-sm" data-local-source-kind="zip">本地 ZIP 压缩包</button>
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="live">本地直播 M3U/TXT</button>
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="js">本地 JS 爬虫</button>
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="py">本地 Python 爬虫</button>
