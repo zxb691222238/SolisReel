@@ -12,6 +12,7 @@ import os
 import ssl
 import sys
 import tempfile
+import threading
 import types
 import urllib.error
 import urllib.parse
@@ -19,6 +20,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DEFAULT_UA = "okhttp/3.15"
 _SPIDER_CACHE = {}
+_SPIDER_LOCK = threading.Lock()
 _CACHE_DIR = os.path.join(tempfile.gettempdir(), "solisreel_py_spiders")
 
 
@@ -50,6 +52,19 @@ def _ensure_site_packages_on_path():
 
 
 _ensure_site_packages_on_path()
+
+def _build_requests_session():
+    try:
+        import requests
+        from requests.adapters import HTTPAdapter
+        sess = requests.Session()
+        adapter = HTTPAdapter(pool_connections=32, pool_maxsize=32)
+        sess.mount("http://", adapter)
+        sess.mount("https://", adapter)
+        return sess
+    except Exception:
+        return None
+_SHARED_SESSION = None
 
 
 class BaseSpider:
@@ -84,6 +99,15 @@ class BaseSpider:
         body = None
         if data is not None:
             body = data.encode("utf-8") if isinstance(data, str) else data
+        if _SHARED_SESSION is not None:
+            try:
+                resp = _SHARED_SESSION.request(method, _safe_url(url), data=body, headers=req_headers, timeout=timeout)
+                return resp.text
+            except Exception as exc:
+                if "SSL" in str(exc).upper() or isinstance(exc, ssl.SSLError):
+                    resp = _SHARED_SESSION.request(method, _safe_url(url), data=body, headers=req_headers, timeout=timeout, verify=False)
+                    return resp.text
+                raise    
         req = urllib.request.Request(_safe_url(url), data=body, headers=req_headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -339,6 +363,7 @@ def _install_requests_fallback_if_missing():
 
 
 _install_requests_fallback_if_missing()
+_SHARED_SESSION = _build_requests_session()
 
 def _resolve_spider_path(api):
     if api.startswith("http://") or api.startswith("https://"):
@@ -385,32 +410,33 @@ def _resolve_spider_path(api):
 
 def _load_spider_instance(site_id, api, ext):
     cache_key = f"{site_id}::{api}"
-    if cache_key in _SPIDER_CACHE:
-        return _SPIDER_CACHE[cache_key]
-
-    file_path = _resolve_spider_path(api)
-    script_dir = os.path.dirname(os.path.abspath(file_path))
-    if script_dir and script_dir not in sys.path:
-        sys.path.insert(0, script_dir)
-    mod_name = "spider_" + hashlib.sha256(cache_key.encode("utf-8")).hexdigest()[:16]
-    spec = importlib.util.spec_from_file_location(mod_name, file_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Failed to load spider spec from {file_path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    spider_cls = None
-    for _, obj in inspect.getmembers(mod, inspect.isclass):
-        if issubclass(obj, BaseSpider) and obj is not BaseSpider:
-            spider_cls = obj
-            break
-    if spider_cls is None:
-        raise RuntimeError(f"No Spider subclass found in {api}")
-
-    inst = spider_cls()
-    inst.init(ext or "")
-    _SPIDER_CACHE[cache_key] = inst
-    return inst
+    with _SPIDER_LOCK:
+        if cache_key in _SPIDER_CACHE:
+            return _SPIDER_CACHE[cache_key]
+    
+        file_path = _resolve_spider_path(api)
+        script_dir = os.path.dirname(os.path.abspath(file_path))
+        if script_dir and script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        mod_name = "spider_" + hashlib.sha256(cache_key.encode("utf-8")).hexdigest()[:16]
+        spec = importlib.util.spec_from_file_location(mod_name, file_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Failed to load spider spec from {file_path}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    
+        spider_cls = None
+        for _, obj in inspect.getmembers(mod, inspect.isclass):
+            if issubclass(obj, BaseSpider) and obj is not BaseSpider:
+                spider_cls = obj
+                break
+        if spider_cls is None:
+            raise RuntimeError(f"No Spider subclass found in {api}")
+    
+        inst = spider_cls()
+        inst.init(ext or "")
+        _SPIDER_CACHE[cache_key] = inst
+        return inst
 
 
 def _normalize_result(res):
@@ -477,6 +503,11 @@ def _invoke_spider(payload):
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format, *args):
+        return
+        
     def _send_json(self, status_code, data):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
