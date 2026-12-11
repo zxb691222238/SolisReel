@@ -2625,9 +2625,10 @@ async function startPlayback(req, episodeList = []) {
     $('drawer-skip-outro').value = req.skip_outro_secs || 0;
     requestAnimationFrame(() => renderDrawerEpisodes(episodeList, req.episode_index));
 
-    const enterVisualPromise = enterPlayerVisualMode(); hidePlayerErrorCard(); showPlayerLoadingOverlay('正在解析/加载视频...');
+    if (window.solisDriveAuth && (await window.solisDriveAuth.ensureConfiguredForPlayback(req, episodeList))) return;
+      const enterVisualPromise = enterPlayerVisualMode(); hidePlayerErrorCard(); showPlayerLoadingOverlay('正在解析/加载视频...');
     const playReq = { ...req, incognito: Boolean(state.incognitoPlay) };
-    const [, playRes] = await Promise.all([enterVisualPromise, invoke('player_play', { req: playReq })]); if (playRes && (playRes.error || playRes.ok === false)) { showPlayerErrorCard('起播失败：' + (playRes.error || '未能解析有效播放地址')); return; } if (!String(req?.url || '').trim() && !(playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url))) { showPlayerErrorCard('未能解析到有效播放地址，请检查片源或切换线路'); return; }
+    const [, playRes] = await Promise.all([enterVisualPromise, invoke('player_play', { req: playReq })]); if (playRes && (playRes.error || playRes.ok === false)) { window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, playRes.error || ''); showPlayerErrorCard('起播失败：' + (playRes.error || '未能解析有效播放地址')); return; } if (!String(req?.url || '').trim() && !(playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url))) { showPlayerErrorCard('未能解析到有效播放地址，请检查片源或切换线路'); return; }
     if (playRes && Number(playRes.start_pos_secs || 0) > 3 && req.source_id !== 'live') {
       showToast(`已自动续播至 ${fmtTime(playRes.start_pos_secs)}`, 2600);
     }
@@ -2637,7 +2638,8 @@ async function startPlayback(req, episodeList = []) {
     void refreshLibrary().then(() => renderHeroBanner()).catch(() => {});
     renderHeroBanner();
   } catch (err) {
-    showPlayerErrorCard('起播失败：' + (err?.message || String(err || '未知错误'))); showToast(`播放失败: ${err}`);
+    window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, err?.message || String(err || ''));
+      showPlayerErrorCard('起播失败：' + (err?.message || String(err || '未知错误'))); showToast(`播放失败: ${err}`);
     if (String(err).includes('libmpv')) {
       exitPlayerVisualMode();
       switchView('home');
@@ -3931,8 +3933,10 @@ function initStep3SettingsTools() {
               if ($('quark-cookie-input')) $('quark-cookie-input').value = p.value;
             }
             await refreshDriveConfig();
-            closeDriveQrModal();
+            const onDoneCb = activeQrState?.onSuccess;
+          closeDriveQrModal();
             showToast(`${meta.name}${isTv ? ' TV 授权' : ''}成功！`, 3500);
+          if (typeof onDoneCb === 'function') setTimeout(() => onDoneCb(), 260);
           } else if (p.status === 'expired' || p.status === 'error') {
             stopQrPolling();
           }
@@ -3948,14 +3952,80 @@ function initStep3SettingsTools() {
     }
   }
 
-  function openDriveQrModal(qrProvider, meta) {
+  function openDriveQrModal(qrProvider, meta, onSuccess = null) {
     const modal = $('drive-qr-modal');
     if (!modal) return;
-    activeQrState = { qrProvider, meta, sessionId: null, timer: null };
+    activeQrState = { qrProvider, meta, sessionId: null, timer: null , onSuccess};
     modal.classList.remove('hidden');
     modal.setAttribute('aria-hidden', 'false');
     startQrSession(qrProvider, meta);
   }
+  window.solisDriveAuth = {
+    detectProvider(req, errMsg = '') {
+      const text = `${req?.route_name || ''} ${req?.url || ''} ${req?.source_name || ''} ${errMsg || ''}`.toLowerCase();
+      if (/夸克|夸父|quark/.test(text)) return 'quark';
+      if (/\buc\b|优汐|优视|uc网盘|uc原画|uc盘/.test(text)) return 'uc';
+      if (/阿里|小雅|aliyun|alipan|aliyundrive/.test(text)) return 'aliyun';
+      if (/百度|嘟嘟|baidu/.test(text)) return 'baidu';
+      if (/115网盘|115盘|pan115|\b115\b/.test(text)) return 'pan115';
+      if (/天翼|189云|cloud189/.test(text)) return 'tianyi';
+      if (/移动云|139云|和彩云/.test(text)) return 'yidong';
+      if (/123盘|123云盘|123pan/.test(text)) return '123pan';
+      if (/迅雷|xunlei|thunder/.test(text)) return 'xunlei';
+      if (/pikpak/.test(text)) return 'pikpak';
+      return null;
+    },
+    isAuthError(errMsg = '') {
+      return /未扫码|未登录|扫码登录|stoken|41016|cookie|token|未授权|授权已|登录失效|401|403/i.test(String(errMsg || ''));
+    },
+    hasCredential(providerId) {
+      if (!providerId) return true;
+      if (providerId === 'quark') return getSavedDriveValue('quark').length > 0 || String(state.settings?.quark_cookie || '').trim().length > 0;
+      if (providerId === 'uc') return getSavedDriveValue('uc').length > 0 || getSavedDriveValue('uc_tv').length > 0;
+      return getSavedDriveValue(providerId).length > 0;
+    },
+    promptLogin(providerId, tipText, onSuccess) {
+      const meta = DRIVE_PROVIDERS.find((it) => it.id === providerId);
+      if (!meta) return false;
+      if (typeof hidePlayerLoadingOverlay === 'function') hidePlayerLoadingOverlay();
+      showToast(tipText || `检测到 ${meta.name} 未登录授权，请扫码登录后自动续播`, 4200);
+      if (providerId === 'quark' || providerId === 'uc') {
+        openDriveQrModal(providerId, meta, onSuccess);
+        return true;
+      }
+      openDriveCookieModal(meta);
+      return true;
+    },
+    async ensureConfiguredForPlayback(req, episodeList) {
+      if (!req || req.is_quark || req.source_id === 'live') return false;
+      const rawUrl = String(req.url || '').trim().toLowerCase();
+      if (/\.(m3u8|mp4|mkv|flv|ts)(\?|$)/i.test(rawUrl) && rawUrl.startsWith('http')) return false;
+      const providerId = this.detectProvider(req, '');
+      if (!providerId || (providerId !== 'quark' && providerId !== 'uc')) return false;
+      if (Object.keys(driveCookiesCache).length === 0) {
+        try { await refreshDriveConfig(); } catch (_) {}
+      }
+      if (this.hasCredential(providerId)) return false;
+      const meta = DRIVE_PROVIDERS.find((it) => it.id === providerId);
+      return this.promptLogin(
+        providerId,
+        `检测到 ${meta ? meta.name : providerId} 未配置 Cookie，请扫码授权（成功后自动播放）`,
+        () => startPlayback(req, episodeList),
+      );
+    },
+    handlePlaybackAuthError(req, episodeList, errText) {
+      const providerId = this.detectProvider(req, errText);
+      if (!providerId) return false;
+      const authErr = this.isAuthError(errText);
+      if (!authErr && this.hasCredential(providerId)) return false;
+      const meta = DRIVE_PROVIDERS.find((it) => it.id === providerId);
+      return this.promptLogin(
+        providerId,
+        `检测到 ${meta ? meta.name : providerId} 未登录或授权已失效，请扫码登录（成功后自动续播）`,
+        () => startPlayback(req, episodeList),
+      );
+    },
+  };
 
   function getSavedDriveValue(key) {
     const v = driveCookiesCache[key];
