@@ -59,10 +59,40 @@ import org.json.JSONObject
 private const val DEFAULT_MOBILE_CHROME_UA =
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
+private val solisCoilImageLoaderInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+fun installSolisCoilImageLoader(context: Context) {
+if (!solisCoilImageLoaderInstalled.compareAndSet(false, true)) return
+val trustAllCerts = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+override fun checkClientTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?) {}
+override fun checkServerTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?) {}
+override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
+})
+val sslContext = javax.net.ssl.SSLContext.getInstance("TLS").apply {
+init(null, trustAllCerts, java.security.SecureRandom())
+}
+val okHttpClient = okhttp3.OkHttpClient.Builder()
+.sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as javax.net.ssl.X509TrustManager)
+.hostnameVerifier { _, _ -> true }
+.followRedirects(true)
+.followSslRedirects(true)
+.retryOnConnectionFailure(true)
+.connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+.readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+.build()
+val imageLoader = coil.ImageLoader.Builder(context.applicationContext)
+.okHttpClient(okHttpClient)
+.respectCacheHeaders(false)
+.build()
+coil.Coil.setImageLoader(imageLoader)
+}
+
 fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
     val trimmed = rawUrl.trim()
-    val parts = trimmed.split("@")
+    val parts = trimmed.split(Regex("@(?=(?:Referer|User-Agent|UserAgent|UA|Cookie|Headers|Origin)=)", RegexOption.IGNORE_CASE))
     var cleanUrl = parts.firstOrNull()?.trim().orEmpty()
+    if (cleanUrl.startsWith("//")) cleanUrl = "https:$cleanUrl"
+    cleanUrl = cleanUrl.replace(" ", "%20")
     val bridgePort = AndroidSpiderBridge.currentPort
     if (bridgePort > 0) {
         if (cleanUrl.startsWith("proxy://", ignoreCase = true)) {
@@ -88,6 +118,24 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
                     "referer" -> referer = value
                     "user-agent", "useragent", "ua" -> userAgent = value
                     "cookie" -> extraHeaders["Cookie"] = value
+                    "headers" -> {
+                        runCatching {
+                            val json = JSONObject(value)
+                            val keys = json.keys()
+                            while (keys.hasNext()) {
+                                val hKey = keys.next().trim()
+                                val hVal = json.optString(hKey, "").trim()
+                                if (hKey.isNotEmpty() && hVal.isNotEmpty()) {
+                                    when (hKey.lowercase()) {
+                                        "referer" -> referer = hVal
+                                        "user-agent", "useragent", "ua" -> userAgent = hVal
+                                        "cookie" -> extraHeaders["Cookie"] = hVal
+                                        else -> extraHeaders[hKey] = hVal
+                                    }
+                                }
+                            }
+                        }
+                    }
                     else -> {
                         val rawKey = segment.substring(0, eqIndex).trim()
                         if (rawKey.isNotEmpty()) extraHeaders[rawKey] = value
@@ -99,6 +147,17 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
 
     if (referer == null && cleanUrl.contains("doubanio.com", ignoreCase = true)) {
         referer = "https://movie.douban.com/"
+    }
+    if (referer == null) {
+        referer = when {
+            cleanUrl.contains("hdslb", ignoreCase = true) || cleanUrl.contains("bilibili", ignoreCase = true) -> "https://www.bilibili.com/"
+            cleanUrl.contains("sinaimg", ignoreCase = true) -> "https://weibo.com/"
+            cleanUrl.contains("qpic", ignoreCase = true) || cleanUrl.contains("gtimg", ignoreCase = true) -> "https://v.qq.com/"
+            cleanUrl.contains("iqiyipic", ignoreCase = true) -> "https://www.iqiyi.com/"
+            cleanUrl.contains("ykimg", ignoreCase = true) -> "https://www.youku.com/"
+            cleanUrl.contains("mgtv", ignoreCase = true) -> "https://www.mgtv.com/"
+            else -> null
+        }
     }
     fun sanitizeHeaderValue(raw: String): String = raw.filter { ch -> ch in '\u0020'..'\u007E' }.trim()
     
@@ -112,6 +171,9 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
         .diskCachePolicy(coil.request.CachePolicy.ENABLED)
     val safeUa = sanitizeHeaderValue(userAgent ?: DEFAULT_MOBILE_CHROME_UA).ifEmpty { DEFAULT_MOBILE_CHROME_UA }
     runCatching { builder.addHeader("User-Agent", safeUa) }
+    if (extraHeaders.keys.none { it.equals("Accept", ignoreCase = true) }) {
+        runCatching { builder.addHeader("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8") }
+    }
     val safeReferer = referer?.let(::sanitizeHeaderValue)
     if (!safeReferer.isNullOrBlank()) { runCatching { builder.addHeader("Referer", safeReferer) } }
     extraHeaders.forEach { (k, v) ->
