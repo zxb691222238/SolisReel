@@ -216,6 +216,50 @@ fn parse_hongguo_proxy_url(url: &str) -> Option<(String, String)> {
     Some((src, key_hex))
 }
 
+fn unwrap_local_spider_proxy_url(url: &str) -> Option<(String, HashMap<String, String>)> {
+    let lower = url.to_ascii_lowercase();
+    let http_prefix = concat!("http", "://");
+    let https_prefix = concat!("https", "://");
+    if !(lower.starts_with(&format!("{http_prefix}127.0.0.1:"))
+        || lower.starts_with(&format!("{http_prefix}localhost:")))
+    {
+        return None;
+    }
+    let path_part = lower.split('?').next().unwrap_or("");
+    if path_part.contains("hongguo") || path_part.contains("stream") || !lower.contains("url=") {
+        return None;
+    }
+    let query = url.split_once('?')?.1.split('#').next()?;
+    let mut target_url: Option<String> = None;
+    let mut headers = HashMap::new();
+    for pair in query.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        if k == "url" {
+            let decoded = percent_decode_component(v).trim().to_string();
+            if decoded.starts_with(http_prefix) || decoded.starts_with(https_prefix) {
+                target_url = Some(decoded);
+            }
+        } else if k == "header" || k == "headers" {
+            let decoded = percent_decode_component(v);
+            if let Ok(serde_json::Value::Object(map)) =
+                serde_json::from_str::<serde_json::Value>(decoded.trim())
+            {
+                for (hk, hv) in map {
+                    if let Some(s) = hv.as_str() {
+                        let sv = s.trim();
+                        if !sv.is_empty() {
+                            headers.insert(hk, sv.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Some((target_url?, headers))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayRequest {
     pub key: String,
@@ -708,6 +752,7 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
     // 直播流与 HLS(.m3u8) 不走 Range 分段中继，直接由 libmpv 原生跟随 302 与拉取分片；
     // 夸克直链及普通点播视频走本机 Axum 8MB+32MB 预读中继
     let mut decryption_key: Option<String> = None;
+    let mut unwrapped_spider_proxy = false;
     if let Some((real_src, key_hex)) = parse_hongguo_proxy_url(&req.url) {
         state.core.logs.push(
             "info",
@@ -716,13 +761,19 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
         );
         req.url = real_src;
         decryption_key = Some(key_hex);
+    } else if let Some((real_url, proxy_headers)) = unwrap_local_spider_proxy_url(&req.url) {
+        req.url = real_url;
+        for (k, v) in proxy_headers {
+            req.custom_headers.insert(k, v);
+        }
+        unwrapped_spider_proxy = true;
     }
 
     let lower_url = req.url.to_ascii_lowercase();
     let lower_ep = req.episode_name.to_ascii_lowercase();
     let is_live_or_hls = req.source_id == "live" || lower_url.contains(".m3u8") || lower_url.contains(".mpd") || lower_url.contains("type=mpd") || lower_url.contains("/live.") || lower_url.contains("live.php");
     let is_loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| lower_url.starts_with(&format!("http://{h}")) || lower_url.starts_with(&format!("https://{h}")));
-    let is_cloud_drive = req.is_quark || ["quark", "ucweb", "drive-pc", "alipan", "aliyundrive", "115cdn", "115", "189", "xunlei", "baidupcs", "123pan"].iter().any(|kw| lower_url.contains(kw));
+    let is_cloud_drive = req.is_quark || unwrapped_spider_proxy || ["quark", "ucweb", "pds.uc.cn", "drive.uc.cn", "uc.cn", "drive-pc", "alipan", "aliyundrive", "115cdn", "115", "189", "xunlei", "baidupcs", "123pan"].iter().any(|kw| lower_url.contains(kw));
     let is_iso_media = lower_url.contains(".iso") || lower_ep.contains(".iso");
     let should_relay = !is_live_or_hls && !is_loopback && (is_iso_media || (is_cloud_drive && (req.use_relay || req.is_quark)));
 
