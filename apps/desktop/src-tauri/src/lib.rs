@@ -1076,10 +1076,10 @@ async fn list_sources(state: State<'_, AppState>) -> Result<Vec<SourceSite>, Str
 async fn import_subscription(
     state: State<'_, AppState>,
     input: String,
-    custom_name: Option<String>,
+    mut custom_name: Option<String>,
 ) -> Result<ImportSummary, String> {
     let trimmed_input = input.trim();
-    let normalized_input = if trimmed_input
+    let mut normalized_input = if trimmed_input
         .get(..8)
         .map(|p| p.eq_ignore_ascii_case("https://"))
         .unwrap_or(false)
@@ -1094,6 +1094,132 @@ async fn import_subscription(
     } else {
         trimmed_input.to_string()
     };
+let lower_input = normalized_input.to_ascii_lowercase();
+if !lower_input.starts_with("http://") && !lower_input.starts_with("https://") && lower_input.ends_with(".zip") {
+let mut local_zip_str = normalized_input.as_str();
+if local_zip_str
+    .get(..7)
+    .map(|p| p.eq_ignore_ascii_case("file://"))
+    .unwrap_or(false)
+{
+    local_zip_str = &local_zip_str[7..];
+    let bytes = local_zip_str.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+    {
+        local_zip_str = &local_zip_str[1..];
+    }
+}
+let zip_path = std::path::PathBuf::from(local_zip_str);
+if !zip_path.exists() {
+    return Err(format!("本地 ZIP 文件不存在: {}", zip_path.display()));
+}
+let zip_stem = zip_path
+    .file_stem()
+    .and_then(|s| s.to_str())
+    .filter(|s| !s.trim().is_empty())
+    .unwrap_or("local_zip");
+let sanitized_name: String = zip_stem
+    .chars()
+    .map(|c| {
+        if c.is_alphanumeric() || c == '-' || c == '_' {
+            c
+        } else {
+            '_'
+        }
+    })
+    .collect();
+let safe_dir_name = if sanitized_name.trim_matches('_').is_empty() {
+    "local_zip".to_string()
+} else {
+    sanitized_name
+};
+let store_parent = state
+    .core
+    .store
+    .file_path()
+    .parent()
+    .map(|p| p.to_path_buf())
+    .unwrap_or_else(|| std::path::PathBuf::from("."));
+let extract_dir = store_parent.join("local_sources").join(&safe_dir_name);
+if extract_dir.exists() {
+    std::fs::remove_dir_all(&extract_dir)
+        .map_err(|e| format!("清理旧解压目录失败: {e}"))?;
+}
+std::fs::create_dir_all(&extract_dir)
+    .map_err(|e| format!("创建解压目录失败: {e}"))?;
+runtime_host::extract_zip(&zip_path, &extract_dir)
+    .map_err(|e| format!("解压 ZIP 压缩包失败: {e}"))?;
+let mut json_files: Vec<(usize, std::path::PathBuf)> = Vec::new();
+let mut stack: Vec<(std::path::PathBuf, usize)> = vec![(extract_dir.clone(), 0)];
+while let Some((dir, depth)) = stack.pop() {
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        continue;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            stack.push((path, depth + 1));
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("json"))
+            .unwrap_or(false)
+        {
+            json_files.push((depth, path));
+        }
+    }
+}
+json_files.sort_by(|(depth_a, path_a), (depth_b, path_b)| {
+    let stem_a = path_a
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let stem_b = path_b
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let prio_a: u8 = if matches!(stem_a.as_str(), "api" | "config" | "tv" | "tvbox" | "easy") {
+        0
+    } else {
+        1
+    };
+    let prio_b: u8 = if matches!(stem_b.as_str(), "api" | "config" | "tv" | "tvbox" | "easy") {
+        0
+    } else {
+        1
+    };
+    let name_a = path_a
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let name_b = path_b
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    depth_a
+        .cmp(depth_b)
+        .then_with(|| prio_a.cmp(&prio_b))
+        .then_with(|| name_a.cmp(&name_b))
+});
+let Some((_, main_json)) = json_files.into_iter().next() else {
+    return Err("ZIP 压缩包中未找到任何 .json 配置文件".to_string());
+};
+normalized_input = main_json.to_string_lossy().into_owned();
+if custom_name
+    .as_deref()
+    .map(|s| s.trim().is_empty())
+    .unwrap_or(true)
+{
+    custom_name = Some(zip_stem.to_string());
+}
+}
     let clean_path = normalized_input
         .split(['?', '#'])
         .next()
@@ -2944,8 +3070,12 @@ async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, 
         let (title, filter) = match kind.as_deref().unwrap_or("all") {
             "json" => (
                 "选择本地 TVBox / 订阅配置文件",
-                "配置文件 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*",
+                "配置文件 (*.json;*.txt;*.zip)|*.json;*.txt;*.zip|所有文件 (*.*)|*.*",
             ),
+"zip" => (
+    "选择本地 ZIP 配置文件包",
+    "ZIP 压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*",
+),
             "live" => (
                 "选择本地 IPTV 直播源文件",
                 "直播源文件 (*.m3u;*.m3u8;*.txt)|*.m3u;*.m3u8;*.txt|所有文件 (*.*)|*.*",
@@ -2972,7 +3102,7 @@ async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, 
             ),
             _ => (
                 "选择本地影视或直播源文件",
-                "所有支持源文件 (*.json;*.txt;*.m3u;*.m3u8;*.js;*.py;*.jar)|*.json;*.txt;*.m3u;*.m3u8;*.js;*.py;*.jar|所有文件 (*.*)|*.*",
+                "所有支持源文件 (*.json;*.txt;*.zip;*.m3u;*.m3u8;*.js;*.py;*.jar)|*.json;*.txt;*.zip;*.m3u;*.m3u8;*.js;*.py;*.jar|所有文件 (*.*)|*.*",
             ),
         };
         let ps_script = format!(
