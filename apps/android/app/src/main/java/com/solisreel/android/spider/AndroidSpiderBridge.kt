@@ -898,7 +898,12 @@ File(filesDir, "moyu"),
                 require(api.isNotBlank()) { "api is required for site $siteId" }
 
                fun prepareReadOnlyJar(rawPath: String): File {
-                val src = File(rawPath)
+                var cleanPath = rawPath.trim()
+                   cleanPath = cleanPath.substringBefore(";md5;").trim()
+                   if (cleanPath.startsWith("file://")) cleanPath = cleanPath.removePrefix("file://")
+                   else if (cleanPath.startsWith("clan://localhost/")) cleanPath = "/sdcard/" + cleanPath.removePrefix("clan://localhost/")
+                   if (cleanPath.contains("%")) cleanPath = java.net.URLDecoder.decode(cleanPath, "UTF-8")
+                   val src = File(cleanPath)
                 require(src.exists()) { "Spider jar not found: $rawPath" }
                 val target = File(context.codeCacheDir, "spider_jars/${src.name}_${src.length()}.jar")
                 target.parentFile?.mkdirs()
