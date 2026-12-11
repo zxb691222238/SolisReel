@@ -817,7 +817,7 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
             route_name: req.route_name,
             episode_index: req.episode_index,
             episode_name: req.episode_name,
-            play_url: req.url,
+            play_url: req.url.clone(),
             position_secs: start_pos,
             duration_secs: prev_duration,
             skip_intro_secs: effective_intro,
