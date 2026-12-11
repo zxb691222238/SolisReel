@@ -3406,6 +3406,16 @@ function bindEvents() {
       showToast(`选择播放器失败: ${err}`, 3500);
     }
   });
+  $('btn-pick-external-downloader')?.addEventListener('click', async () => {
+    try {
+      const picked = await invoke('pick_local_source_file', { kind: 'exe' });
+      if (picked && $('set-external-downloader')) {
+        $('set-external-downloader').value = picked;
+      }
+    } catch (err) {
+      showToast(`选择下载软件失败: ${err}`, 3500);
+    }
+  });
   $('btn-bar-intro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-intro'));
   $('btn-bar-outro')?.addEventListener('click', () => openDrawerAndFocus('drawer-skip-outro'));
   $('btn-bar-fullscreen')?.addEventListener('click', () => {
@@ -5148,6 +5158,202 @@ function initMultiExternalPlayers() { const KEY = 'solis_external_players'; cons
                                      const getPlayUrl = () => { const v = getEl('video-player') || document.querySelector('video'); return state?.currentPlayUrl || state?.lastPlayUrl || state?.currentStreamUrl || v?.currentSrc || v?.src || ''; }; const pausePlayer = () => { try { const v = getEl('video-player') || document.querySelector('video'); if (v && typeof v.pause === 'function' && !v.paused) v.pause(); } catch {} }; const launchExternal = async (customPath) => { const url = getPlayUrl(); if (!url) { showToast?.('当前没有可播放的视频直链', 2500); return; } pausePlayer(); try { await invoke('open_in_external_player', { url, customPath: customPath || null }); } catch (err) { showToast?.('启动外置播放器失败，请前往设置页添加本地外置播放器', 3500); } }; const showMenu = (btn, list) => { const popover = getEl('player-popover'); const view = getEl('player-view'); if (popover && view) { let panel = getEl('popover-panel-ext-player'); if (!panel) { panel = document.createElement('div'); panel.id = 'popover-panel-ext-player'; panel.className = 'player-popover-panel hidden'; popover.appendChild(panel); } document.querySelectorAll('.player-bar-btn.active, .player-top-btn.active').forEach((b) => b.classList.remove('active')); popover.querySelectorAll('.popover-panel').forEach((el) => { if (el !== panel) el.classList.add('hidden'); }); document.querySelectorAll('[id^="btn-bar-"].active, [id^="btn-top-"].active').forEach((b) => b.classList.remove('active')); panel.innerHTML = ''; const wrap = document.createElement('div'); Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '180px' }); list.forEach((item) => { const opt = document.createElement('button'); opt.type = 'button'; opt.textContent = item.isDefault ? `${item.name} (默认)` : item.name; Object.assign(opt.style, { textAlign: 'left', padding: '7px 10px', borderRadius: '6px', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', fontSize: '13px' }); opt.onmouseenter = () => { opt.style.background = 'rgba(255,255,255,0.12)'; }; opt.onmouseleave = () => { opt.style.background = 'transparent'; }; opt.onclick = () => { if (typeof closePlayerPopover === 'function') closePlayerPopover(); launchExternal(item.path); }; wrap.appendChild(opt); }); panel.appendChild(wrap); panel.classList.remove('hidden'); if (btn) btn.classList.add('active'); popover.classList.remove('hidden'); view.classList.add('player-popover-open'); playerPopoverPanel = 'ext-player'; requestAnimationFrame(() => { if (typeof positionPlayerPopoverNearButton === 'function') positionPlayerPopoverNearButton(btn); if (typeof syncViewportToNative === 'function') syncViewportToNative(); }); return; } getEl('sr-ext-player-menu')?.remove(); const menu = document.createElement('div'); menu.id = 'sr-ext-player-menu'; const rect = btn.getBoundingClientRect(); Object.assign(menu.style, { position: 'fixed', zIndex: '99999', bottom: `${Math.max(12, window.innerHeight - rect.top + 8)}px`, right: `${Math.max(12, window.innerWidth - rect.right)}px`, minWidth: '180px', padding: '6px', borderRadius: '10px', background: 'rgba(24,24,28,0.96)', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 10px 30px rgba(0,0,0,0.45)', backdropFilter: 'blur(12px)', display: 'flex', flexDirection: 'column', gap: '4px' }); list.forEach((item) => { const opt = document.createElement('button'); opt.type = 'button'; opt.textContent = item.isDefault ? `${item.name} (默认)` : item.name; Object.assign(opt.style, { textAlign: 'left', padding: '7px 10px', borderRadius: '6px', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', fontSize: '13px' }); opt.onmouseenter = () => { opt.style.background = 'rgba(255,255,255,0.12)'; }; opt.onmouseleave = () => { opt.style.background = 'transparent'; }; opt.onclick = () => { menu.remove(); launchExternal(item.path); }; menu.appendChild(opt); }); document.body.appendChild(menu); const onDocClick = (ev) => { if (!menu.contains(ev.target) && ev.target !== btn) { menu.remove(); document.removeEventListener('click', onDocClick, true); } }; setTimeout(() => { document.addEventListener('click', onDocClick, true); }, 0); }; const onExtBtnClick = (e) => { e.preventDefault(); e.stopImmediatePropagation(); const popover = getEl('player-popover'); const panel = getEl('popover-panel-ext-player'); if (popover && panel && !popover.classList.contains('hidden') && !panel.classList.contains('hidden')) { if (typeof closePlayerPopover === 'function') closePlayerPopover(); return; } const prev = getEl('sr-ext-player-menu'); if (prev) { prev.remove(); return; } const list = ensureMigrated(); if (list.length > 1) { showMenu(e.currentTarget, list); } else if (list.length === 1) { launchExternal(list[0].path); } else { launchExternal(state?.settings?.external_player_path || null); } };
                                      const renderSettingsBox = () => { const extInput = getEl('set-external-player'); const row = extInput?.closest('.setting-row'); if (!row) return; let box = getEl('sr-multi-ext-players'); if (!box) { box = document.createElement('div'); box.id = 'sr-multi-ext-players'; Object.assign(box.style, { marginTop: '10px', padding: '12px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }); box.innerHTML = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="sr-ext-player-name" type="text" placeholder="播放器名称（如 PotPlayer / MPV / IINA）" style="flex:1;min-width:160px;" /><button id="sr-ext-player-add" type="button" class="btn-secondary">添加到列表</button></div><div id="sr-ext-player-list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>'; row.insertAdjacentElement('afterend', box); getEl('sr-ext-player-add').onclick = () => { const nameEl = getEl('sr-ext-player-name'); const path = (getEl('set-external-player')?.value || '').trim(); if (!path) { showToast?.('请先在上方选择或输入外置播放器路径', 2500); return; } const name = (nameEl?.value || '').trim() || path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || '外置播放器'; const list = ensureMigrated(); list.push({ id: 'ext_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name, path, isDefault: list.length === 0 }); writeList(list); if (nameEl) nameEl.value = ''; renderList(); showToast?.('已添加到外置播放器列表', 2000); }; } renderList(); }; const renderList = () => { const listEl = getEl('sr-ext-player-list'); if (!listEl) return; const list = ensureMigrated(); listEl.innerHTML = ''; if (!list.length) { const empty = document.createElement('div'); empty.textContent = '暂无已添加的外置播放器，可在上方选择路径后输入名称添加到列表。'; Object.assign(empty.style, { fontSize: '12px', opacity: '0.7' }); listEl.appendChild(empty); return; } list.forEach((item) => { const itemRow = document.createElement('div'); Object.assign(itemRow.style, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 8px', borderRadius: '6px', background: 'rgba(255,255,255,0.03)' }); const info = document.createElement('div'); Object.assign(info.style, { flex: '1', minWidth: '0', overflow: 'hidden' }); const title = document.createElement('div'); title.textContent = item.isDefault ? `${item.name} [默认]` : item.name; Object.assign(title.style, { fontSize: '13px', fontWeight: '600' }); const pathDiv = document.createElement('div'); pathDiv.textContent = item.path; Object.assign(pathDiv.style, { fontSize: '11px', opacity: '0.7', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }); info.append(title, pathDiv); const actions = document.createElement('div'); Object.assign(actions.style, { display: 'flex', gap: '6px', flexShrink: '0' }); const defBtn = document.createElement('button'); defBtn.type = 'button'; defBtn.className = 'btn-secondary'; defBtn.textContent = item.isDefault ? '当前默认' : '设为默认'; defBtn.disabled = !!item.isDefault; defBtn.onclick = () => { const next = ensureMigrated().map((p) => ({ ...p, isDefault: p.id === item.id })); writeList(next); const extInput = getEl('set-external-player'); if (extInput) extInput.value = item.path; if (state?.settings) state.settings.external_player_path = item.path; renderList(); }; const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'btn-secondary'; delBtn.textContent = '删除'; delBtn.onclick = () => { let next = ensureMigrated().filter((p) => p.id !== item.id); if (next.length && !next.some((p) => p.isDefault)) next[0].isDefault = true; writeList(next); renderList(); }; actions.append(defBtn, delBtn); itemRow.append(info, actions); listEl.appendChild(itemRow); }); };
                                      const bindButtons = () => { const barRight = document.querySelector('.player-bar-right'); if (barRight) { let barBtn = getEl('btn-bar-external') || getEl('btn-bar-ext-player'); if (!barBtn) { barBtn = document.createElement('button'); barBtn.id = 'btn-bar-ext-player'; barBtn.type = 'button'; barBtn.className = 'player-bar-btn'; barBtn.textContent = '外置播放器'; barRight.appendChild(barBtn); } if (!barBtn.dataset.srExtBound) { barBtn.dataset.srExtBound = '1'; barBtn.addEventListener('click', onExtBtnClick, true); } } const errActions = document.querySelector('#sr-player-error-card .sr-player-error-actions'); if (errActions) { let errBtn = getEl('sr-error-ext-player'); if (!errBtn) { errBtn = document.createElement('button'); errBtn.id = 'sr-error-ext-player'; errBtn.type = 'button'; errBtn.className = 'btn-secondary'; errBtn.textContent = '外置播放器'; errActions.appendChild(errBtn); } if (!errBtn.dataset.srExtBound) { errBtn.dataset.srExtBound = '1'; errBtn.addEventListener('click', onExtBtnClick, true); } } }; const run = () => { renderSettingsBox(); bindButtons(); setTimeout(renderList, 1200); if (document.body && !document.body.dataset.srExtObs) { document.body.dataset.srExtObs = '1'; new MutationObserver(() => { if (getEl('set-external-player') && !getEl('sr-multi-ext-players')) renderSettingsBox(); bindButtons(); }).observe(document.body, { childList: true, subtree: true }); } }; if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', run, { once: true }); } else { run(); } } initMultiExternalPlayers();
+function initMultiExternalDownloaders() {
+  const KEY = 'solis_external_downloaders';
+  const getEl = (id) => document.getElementById(id);
+  const readList = () => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
+      return Array.isArray(arr) ? arr.filter((p) => p && typeof p.path === 'string' && p.path.trim()) : [];
+    } catch {
+      return [];
+    }
+  };
+  const writeList = (list) => {
+    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch {}
+  };
+  const getDownloadUrl = () => {
+    const relayUrl = String(state?.playerContext?.relayUrl || '').trim();
+    const reqUrl = String(state?.playerContext?.req?.url || '').trim();
+    if (relayUrl && !/127\.0\.0\.1|localhost/i.test(relayUrl)) return relayUrl;
+    if (reqUrl && /^https?:\/\//i.test(reqUrl) && !/127\.0\.0\.1|localhost/i.test(reqUrl)) return reqUrl;
+    return relayUrl || reqUrl || state?.currentPlayUrl || state?.lastPlayUrl || '';
+  };
+  const copyFallback = async (url, prefix = '') => {
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(`${prefix}已复制视频直链到剪贴板`, 3500);
+    } catch (_) {
+      showToast(`视频直链：${url.slice(0, 60)}...`, 3500);
+    }
+  };
+  const launchDownloader = async (customPath) => {
+    const url = getDownloadUrl();
+    if (!url) { showToast?.('当前没有可下载的视频直链', 2500); return; }
+    try {
+      const name = await invoke('open_in_external_downloader', { url, customPath: customPath || null });
+      showToast?.(`已调用下载软件：${name}`, 3200);
+    } catch (err) {
+      await copyFallback(url, '未检测到下载软件，');
+    }
+  };
+  const showMenu = (btn, list) => {
+    getEl('sr-ext-downloader-menu')?.remove();
+    const menu = document.createElement('div');
+    menu.id = 'sr-ext-downloader-menu';
+    const rect = btn.getBoundingClientRect();
+    Object.assign(menu.style, {
+      position: 'fixed', zIndex: '99999',
+      bottom: `${Math.max(12, window.innerHeight - rect.top + 8)}px`,
+      right: `${Math.max(12, window.innerWidth - rect.right)}px`,
+      minWidth: '200px', padding: '6px', borderRadius: '10px',
+      background: 'rgba(24,24,28,0.96)', border: '1px solid rgba(255,255,255,0.14)',
+      boxShadow: '0 10px 30px rgba(0,0,0,0.45)', backdropFilter: 'blur(12px)',
+      display: 'flex', flexDirection: 'column', gap: '4px',
+    });
+    list.forEach((item) => {
+      const opt = document.createElement('button');
+      opt.type = 'button';
+      opt.textContent = item.isDefault ? `${item.name} (默认)` : item.name;
+      Object.assign(opt.style, { textAlign: 'left', padding: '7px 10px', borderRadius: '6px', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', fontSize: '13px' });
+      opt.onmouseenter = () => { opt.style.background = 'rgba(255,255,255,0.12)'; };
+      opt.onmouseleave = () => { opt.style.background = 'transparent'; };
+      opt.onclick = () => { menu.remove(); launchDownloader(item.path); };
+      menu.appendChild(opt);
+    });
+    const copyOpt = document.createElement('button');
+    copyOpt.type = 'button';
+    copyOpt.textContent = '仅复制视频直链';
+    Object.assign(copyOpt.style, { textAlign: 'left', padding: '7px 10px', borderRadius: '6px', border: 'none', borderTop: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#94a3b8', cursor: 'pointer', fontSize: '12px' });
+    copyOpt.onclick = () => { menu.remove(); const u = getDownloadUrl(); if (u) copyFallback(u); };
+    menu.appendChild(copyOpt);
+    document.body.appendChild(menu);
+    const onDocClick = (ev) => { if (!menu.contains(ev.target) && ev.target !== btn) { menu.remove(); document.removeEventListener('click', onDocClick, true); } };
+    setTimeout(() => { document.addEventListener('click', onDocClick, true); }, 0);
+  };
+  const onDlBtnClick = (e) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const prev = getEl('sr-ext-downloader-menu');
+    if (prev) { prev.remove(); return; }
+    const list = readList();
+    if (list.length > 1) {
+      showMenu(e.currentTarget, list);
+    } else if (list.length === 1) {
+      launchDownloader(list[0].path);
+    } else {
+      const manualPath = (getEl('set-external-downloader')?.value || '').trim();
+      launchDownloader(manualPath || null);
+    }
+  };
+  const renderList = () => {
+    const listEl = getEl('sr-ext-downloader-list');
+    if (!listEl) return;
+    const list = readList();
+    listEl.innerHTML = '';
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.textContent = '暂无已添加的第三方下载软件，可在上方选择 .exe 后输入名称添加到列表。';
+      Object.assign(empty.style, { fontSize: '12px', opacity: '0.7' });
+      listEl.appendChild(empty);
+      return;
+    }
+    list.forEach((item) => {
+      const itemRow = document.createElement('div');
+      Object.assign(itemRow.style, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 8px', borderRadius: '6px', background: 'rgba(255,255,255,0.03)' });
+      const info = document.createElement('div');
+      Object.assign(info.style, { flex: '1', minWidth: '0', overflow: 'hidden' });
+      const title = document.createElement('div');
+      title.textContent = item.isDefault ? `${item.name} [默认]` : item.name;
+      Object.assign(title.style, { fontSize: '13px', fontWeight: '600' });
+      const pathDiv = document.createElement('div');
+      pathDiv.textContent = item.path;
+      Object.assign(pathDiv.style, { fontSize: '11px', opacity: '0.7', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+      info.append(title, pathDiv);
+      const actions = document.createElement('div');
+      Object.assign(actions.style, { display: 'flex', gap: '6px', flexShrink: '0' });
+      const defBtn = document.createElement('button');
+      defBtn.type = 'button';
+      defBtn.className = 'btn-secondary';
+      defBtn.textContent = item.isDefault ? '当前默认' : '设为默认';
+      defBtn.disabled = !!item.isDefault;
+      defBtn.onclick = () => {
+        const next = readList().map((p) => ({ ...p, isDefault: p.id === item.id }));
+        writeList(next);
+        if (getEl('set-external-downloader')) getEl('set-external-downloader').value = item.path;
+        renderList();
+      };
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-secondary';
+      delBtn.textContent = '删除';
+      delBtn.onclick = () => {
+        const next = readList().filter((p) => p.id !== item.id);
+        if (next.length && !next.some((p) => p.isDefault)) next[0].isDefault = true;
+        writeList(next);
+        renderList();
+      };
+      actions.append(defBtn, delBtn);
+      itemRow.append(info, actions);
+      listEl.appendChild(itemRow);
+    });
+  };
+  const renderSettingsBox = () => {
+    const dlInput = getEl('set-external-downloader');
+    const row = dlInput?.closest('.setting-row');
+    if (!row) return;
+    const def = readList().find((p) => p.isDefault) || readList()[0];
+    if (def && !dlInput.value.trim()) dlInput.value = def.path;
+    let box = getEl('sr-multi-ext-downloaders');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'sr-multi-ext-downloaders';
+      Object.assign(box.style, { marginTop: '10px', padding: '12px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' });
+      box.innerHTML = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="sr-ext-downloader-name" type="text" placeholder="下载器名称（如 IDM / 迅雷 / Motrix / FDM）" style="flex:1;min-width:160px;" /><button id="sr-ext-downloader-add" type="button" class="btn-secondary">添加到列表</button></div><div id="sr-ext-downloader-list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>';
+      row.insertAdjacentElement('afterend', box);
+      getEl('sr-ext-downloader-add').onclick = () => {
+        const nameEl = getEl('sr-ext-downloader-name');
+        const path = (getEl('set-external-downloader')?.value || '').trim();
+        if (!path) { showToast?.('请先在上方选择或输入下载软件路径', 2500); return; }
+        const name = (nameEl?.value || '').trim() || path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || '第三方下载器';
+        const list = readList();
+        list.push({ id: 'dl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name, path, isDefault: list.length === 0 });
+        writeList(list);
+        if (nameEl) nameEl.value = '';
+        renderList();
+        showToast?.('已添加到第三方下载软件列表', 2000);
+      };
+    }
+    renderList();
+  };
+  const bindButtons = () => {
+    ['btn-bar-download', 'btn-settings-download'].forEach((id) => {
+      const btn = getEl(id);
+      if (btn && !btn.dataset.srDlBound) {
+        btn.dataset.srDlBound = '1';
+        btn.addEventListener('click', onDlBtnClick, true);
+      }
+    });
+  };
+  const run = () => {
+    renderSettingsBox();
+    bindButtons();
+    setTimeout(renderList, 1200);
+    if (document.body && !document.body.dataset.srDlObs) {
+      document.body.dataset.srDlObs = '1';
+      new MutationObserver(() => {
+        if (getEl('set-external-downloader') && !getEl('sr-multi-ext-downloaders')) renderSettingsBox();
+        bindButtons();
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', run, { once: true });
+  } else {
+    run();
+  }
+}
+initMultiExternalDownloaders();
 function initSolisDesktopSyncUpgrades() {
   if (!document.body) {
     document.addEventListener('DOMContentLoaded', initSolisDesktopSyncUpgrades, { once: true });
