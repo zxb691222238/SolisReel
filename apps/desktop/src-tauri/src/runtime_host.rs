@@ -838,7 +838,7 @@ async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> R
     download_to_file_with_progress(client, url, dest, |_, _| {}).await
 }
 
-async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
+pub(crate) async fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
     tokio::fs::create_dir_all(dest_dir)
         .await
         .with_context(|| format!("create extract dir {}", dest_dir.display()))?;
