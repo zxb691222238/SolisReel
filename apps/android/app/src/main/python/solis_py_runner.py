@@ -1,16 +1,34 @@
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import sys
+import tempfile
 import threading
+import time
 import types
 from urllib.parse import urljoin
 
 import requests
+from requests.adapters import HTTPAdapter
+
+
+def _make_session():
+    session = requests.Session()
+    adapter = HTTPAdapter(pool_connections=32, pool_maxsize=32)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+
+_HTTP_SESSION = _make_session()
+_SCRIPT_CACHE_DIR = os.path.join(tempfile.gettempdir(), "solisreel_py_scripts")
+_REMOTE_SCRIPT_TTL = 12 * 3600
+
 class Spider:
     def __init__(self):
-        self._session = requests.Session()
+        self._session = _make_session()
         self._cache = {}
         self._lock = threading.Lock()
 
@@ -130,13 +148,30 @@ def _load_spider_class(kind, target):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     else:
-        resp = requests.get(target, timeout=15)
-        resp.raise_for_status()
-        resp.encoding = resp.encoding or "utf-8"
-        module = types.ModuleType(mod_name)
-        module.__file__ = target
-        code = compile(resp.text, target, "exec")
-        exec(code, module.__dict__)
+            digest = hashlib.sha256(target.encode("utf-8")).hexdigest()[:24]
+            cache_path = os.path.join(_SCRIPT_CACHE_DIR, f"{digest}.py")
+            source_text = None
+            if os.path.isfile(cache_path) and (time.time() - os.path.getmtime(cache_path)) < _REMOTE_SCRIPT_TTL:
+                try:
+                    with open(cache_path, "r", encoding="utf-8") as f:
+                        source_text = f.read()
+                except Exception:
+                    source_text = None
+            if source_text is None:
+                resp = _HTTP_SESSION.get(target, timeout=15)
+                resp.raise_for_status()
+                resp.encoding = resp.encoding or "utf-8"
+                source_text = resp.text
+                try:
+                    os.makedirs(_SCRIPT_CACHE_DIR, exist_ok=True)
+                    with open(cache_path, "w", encoding="utf-8") as f:
+                        f.write(source_text)
+                except Exception:
+                    pass
+            module = types.ModuleType(mod_name)
+            module.__file__ = target
+            code = compile(source_text, target, "exec")
+            exec(code, module.__dict__)
 
     spider_cls = None
     for attr in vars(module).values():
