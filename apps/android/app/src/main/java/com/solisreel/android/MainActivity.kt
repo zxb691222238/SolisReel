@@ -2689,7 +2689,115 @@ FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.
         ) {
             Text("保存外观设置")
         }
-            
+                HorizontalDivider()
+        Text("第三方下载软件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("配置后，在播放界面点击「下载」将直接调用手机上的下载软件（如 ADM / 1DM / 迅雷 / Aria2 等）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var extDownloaders by remember { mutableStateOf(PlayerPrefs.listExternalDownloaders(context)) }
+        var dlNameInput by remember { mutableStateOf("") }
+        var dlPkgInput by remember { mutableStateOf("") }
+        var showInstalledDlDialog by remember { mutableStateOf(false) }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showInstalledDlDialog = true }, modifier = Modifier.weight(1f)) { Text("选择已安装软件") }
+            OutlinedButton(
+                onClick = {
+                    val pkg = dlPkgInput.trim()
+                    if (pkg.isEmpty()) {
+                        Toast.makeText(context, "请先输入或选择应用包名", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val name = dlNameInput.trim().ifEmpty { pkg.substringAfterLast('.') }
+                        val next = extDownloaders + ExternalDownloaderApp(
+                            id = "dl_" + System.currentTimeMillis(),
+                            name = name,
+                            packageName = pkg,
+                            isDefault = extDownloaders.isEmpty(),
+                        )
+                        PlayerPrefs.saveExternalDownloaders(context, next)
+                        extDownloaders = next
+                        dlNameInput = ""
+                        dlPkgInput = ""
+                        Toast.makeText(context, "已添加 $name", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("添加到列表") }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = dlNameInput, onValueChange = { dlNameInput = it }, label = { Text("名称（如 ADM / 1DM）") }, modifier = Modifier.weight(1f), singleLine = true)
+            OutlinedTextField(value = dlPkgInput, onValueChange = { dlPkgInput = it }, label = { Text("包名（如 com.dv.adm）") }, modifier = Modifier.weight(1.3f), singleLine = true)
+        }
+        if (extDownloaders.isEmpty()) {
+            Text("暂未添加第三方下载软件，点击「选择已安装软件」可快速导入。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            extDownloaders.forEach { item ->
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(if (item.isDefault) "${item.name}（默认）" else item.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            Text(item.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!item.isDefault) {
+                            TextButton(onClick = {
+                                val next = extDownloaders.map { it.copy(isDefault = it.id == item.id) }
+                                PlayerPrefs.saveExternalDownloaders(context, next)
+                                extDownloaders = next
+                            }) { Text("设为默认") }
+                        }
+                        TextButton(onClick = {
+                            var next = extDownloaders.filter { it.id != item.id }
+                            if (next.isNotEmpty() && next.none { it.isDefault }) {
+                                next = next.mapIndexed { idx, app -> if (idx == 0) app.copy(isDefault = true) else app }
+                            }
+                            PlayerPrefs.saveExternalDownloaders(context, next)
+                            extDownloaders = next
+                        }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+        if (showInstalledDlDialog) {
+            val installedCandidates = remember(showInstalledDlDialog) {
+                runCatching {
+                    val pm = context.packageManager
+                    val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val allApps = pm.queryIntentActivities(mainIntent, 0)
+                    val kw = listOf("adm", "1dm", "idm", "download", "xunlei", "thunder", "aria2", "seal", "quark", "ucmobile", "torrent", "fdm", "motrix", "下载", "迅雷", "夸克", "浏览器")
+                    allApps.mapNotNull { ri ->
+                        val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                        if (pkg == context.packageName) return@mapNotNull null
+                        val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+                        Triple(label, pkg, kw.any { pkg.lowercase().contains(it) || label.lowercase().contains(it) })
+                    }.distinctBy { it.second }.sortedWith(compareByDescending<Triple<String, String, Boolean>> { it.third }.thenBy { it.first })
+                }.getOrDefault(emptyList())
+            }
+            AlertDialog(
+                onDismissRequest = { showInstalledDlDialog = false },
+                title = { Text("选择已安装的下载软件") },
+                text = {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(installedCandidates) { (appName, pkg, recommended) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (extDownloaders.none { it.packageName == pkg }) {
+                                        val next = extDownloaders + ExternalDownloaderApp("dl_" + System.currentTimeMillis(), appName, pkg, extDownloaders.isEmpty())
+                                        PlayerPrefs.saveExternalDownloaders(context, next)
+                                        extDownloaders = next
+                                        Toast.makeText(context, "已添加 $appName", Toast.LENGTH_SHORT).show()
+                                    }
+                                    showInstalledDlDialog = false
+                                }.padding(vertical = 8.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(if (recommended) "$appName（推荐）" else appName, fontWeight = FontWeight.Medium)
+                                    Text(pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showInstalledDlDialog = false }) { Text("关闭") } }
+            )
+        }
                     }
             1 -> {
         Text("订阅与源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -3425,6 +3533,60 @@ fun Media3PlayerOverlay(
     var isBuffering by remember { mutableStateOf(true) }
     var playErrorMsg by remember { mutableStateOf<String?>(null) }
     var playerAutoAuthProvider by remember { mutableStateOf<String?>(null) }
+    var downloadDirectUrl by remember { mutableStateOf<String?>(null) }
+    var showDownloaderPickerDialog by remember { mutableStateOf(false) }
+    val launchDownloaderPkg: (String, String, String) -> Unit = { pkg, url, title ->
+        val launched = runCatching {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(viewIntent)
+            true
+        }.getOrElse {
+            runCatching {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, url)
+                    putExtra(Intent.EXTRA_SUBJECT, title)
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(sendIntent)
+                true
+            }.getOrDefault(false)
+        }
+        if (!launched) {
+            Toast.makeText(context, "无法直接拉起该下载软件，已改用系统选择器", Toast.LENGTH_SHORT).show()
+            runCatching {
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "选择下载软件"))
+            }
+        }
+    }
+    val triggerExternalDownload: () -> Unit = {
+        val dlUrl = downloadDirectUrl.orEmpty().ifBlank { resolvedUrl.orEmpty() }.ifBlank { session.directUrl }.trim()
+        if (dlUrl.isBlank()) {
+            Toast.makeText(context, "当前没有可下载的视频直链", Toast.LENGTH_SHORT).show()
+        } else {
+            val list = PlayerPrefs.listExternalDownloaders(context)
+            if (list.size > 1) {
+                showDownloaderPickerDialog = true
+            } else if (list.size == 1) {
+                launchDownloaderPkg(list[0].packageName, dlUrl, session.title)
+            } else {
+                val opened = runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(Intent.createChooser(intent, "选择第三方下载软件"))
+                    true
+                }.getOrDefault(false)
+                if (!opened) {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("video_url", dlUrl))
+                    Toast.makeText(context, "未检测到可用下载软件，已复制直链", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     val liveCandidates = remember(session.directUrl, session.liveCandidates, session.headers, session.liveDefaultUa, session.isLive) {
         if (session.isLive) buildLiveCandidates(session) else emptyList()
     }
@@ -3652,7 +3814,7 @@ fun Media3PlayerOverlay(
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
             val effectiveUa = headerMap.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: defaultUa
         headerMap.keys.filter { it.equals("User-Agent", ignoreCase = true) }.forEach { headerMap.remove(it) }
-        if (finalUrl.contains("mpvideo", ignoreCase = true) && finalUrl.contains("qpic", ignoreCase = true) && headerMap.keys.none { it.equals("Referer", ignoreCase = true) }) { headerMap["Referer"] = "https://mp.weixin.qq.com/" }; resolvedUrl = finalUrl
+        if (finalUrl.contains("mpvideo", ignoreCase = true) && finalUrl.contains("qpic", ignoreCase = true) && headerMap.keys.none { it.equals("Referer", ignoreCase = true) }) { headerMap["Referer"] = "https://mp.weixin.qq.com/" }; downloadDirectUrl = proxyDirectUrl ?: finalUrl; resolvedUrl = finalUrl
         resolvedHeaders = headerMap.toMap()
         val trimmedUrl = finalUrl.trim()
         val hasValidScheme = trimmedUrl.startsWith("http://", ignoreCase = true) ||
@@ -3999,6 +4161,48 @@ playerAutoAuthProvider?.let { authProv ->
     if (authProv == "uc") { var qrSession by remember(authProv) { mutableStateOf<UcTvQrSession?>(null) }; var statusText by remember(authProv) { mutableStateOf("正在生成 UC TV 登录二维码...") }; LaunchedEffect(authProv) { val createRes = withContext(Dispatchers.IO) { UcTvOAuth.create() }; val s = createRes.getOrNull(); if (s == null) { statusText = "二维码生成失败：${createRes.exceptionOrNull()?.message ?: "网络异常"}"; return@LaunchedEffect }; qrSession = s; statusText = "请使用手机 UC 浏览器扫码登录"; while (playerAutoAuthProvider == "uc") { delay(2000L); val pollRes = withContext(Dispatchers.IO) { UcTvOAuth.poll(s) }; when (pollRes) { is UcTvPollResult.Pending -> {}; is UcTvPollResult.Expired -> { statusText = "二维码已过期，请关闭重试"; break }; is UcTvPollResult.Error -> { statusText = "轮询失败：${pollRes.message}"; break }; is UcTvPollResult.Authorized -> { statusText = "授权成功，正在保存凭证..."; val exRes = withContext(Dispatchers.IO) { UcTvOAuth.exchange(s, pollRes.code) }; val fullJson = exRes.getOrNull(); if (!fullJson.isNullOrBlank()) { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", fullJson) }); SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv_device_id"); put("cookie", s.deviceId) }); val updated = AndroidSpiderBridge.readDriveCookiesFromDisk(context).toMutableMap(); updated["uc_tv"] = fullJson; updated["uc_tv_device_id"] = s.deviceId; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updated) }; Toast.makeText(context, "UC 授权成功，自动续播中", Toast.LENGTH_SHORT).show(); playerAutoAuthProvider = null; playErrorMsg = null; reloadNonce += 1 } else { statusText = "换取令牌失败：${exRes.exceptionOrNull()?.message ?: "未知错误"}" }; break } } } }; Dialog(onDismissRequest = { playerAutoAuthProvider = null }) { Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) { Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("UC 网盘扫码登录", style = MaterialTheme.typography.titleMedium); val qrRaw = qrSession?.qrData?.trim().orEmpty(); if (qrRaw.startsWith("http", ignoreCase = true)) { AsyncImage(model = qrRaw, contentDescription = null, modifier = Modifier.size(200.dp)) } else if (qrRaw.isNotEmpty()) { val bmp = remember(qrRaw) { runCatching { val b64 = qrRaw.substringAfter("base64,", qrRaw); val bytes = Base64.decode(b64, Base64.DEFAULT); BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }; if (bmp != null) Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(200.dp)) else CircularProgressIndicator() } else { CircularProgressIndicator() }; Text(statusText, style = MaterialTheme.typography.bodySmall); TextButton(onClick = { playerAutoAuthProvider = null }) { Text("取消") } } } } }
     else { val loginUrl = when (authProv) { "baidu" -> "https" + "://" + "pan." + "baidu" + ".com"; "pan115" -> "https" + "://" + "115" + ".com"; "aliyun" -> "https" + "://" + "www." + "alipan" + ".com/sign/in"; else -> "https" + "://" + "pan." + "quark" + ".cn" }; val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"; LaunchedEffect(authProv) { val cm = CookieManager.getInstance(); cm.setAcceptCookie(true); while (playerAutoAuthProvider == authProv) { delay(1500L); val cookieStr = cm.getCookie(loginUrl).orEmpty(); val ok = when (authProv) { "quark" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus="); "baidu" -> cookieStr.contains("BDUSS=") && cookieStr.contains("STOKEN="); "pan115" -> cookieStr.contains("UID=") && cookieStr.contains("CID=") && cookieStr.contains("SEID="); "aliyun" -> cookieStr.contains("refresh_token") || cookieStr.contains("token=") || cookieStr.contains("SESSIONID="); else -> cookieStr.isNotBlank() }; if (ok) { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", authProv); put("cookie", cookieStr) }); val updated = AndroidSpiderBridge.readDriveCookiesFromDisk(context).toMutableMap(); updated[authProv] = cookieStr; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updated) }; Toast.makeText(context, "登录成功，自动续播中", Toast.LENGTH_SHORT).show(); playerAutoAuthProvider = null; playErrorMsg = null; reloadNonce += 1; break } } }; Dialog(onDismissRequest = { playerAutoAuthProvider = null }) { Surface(modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.85f), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) { Column(modifier = Modifier.fillMaxSize()) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("${authProv.uppercase()} 扫码登录", style = MaterialTheme.typography.titleMedium); TextButton(onClick = { playerAutoAuthProvider = null }) { Text("关闭") } }; AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { ctx -> WebView(ctx).apply { settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.userAgentString = desktopUa; CookieManager.getInstance().setAcceptThirdPartyCookies(this, true); webViewClient = WebViewClient(); loadUrl(loginUrl) } }) } } } }
 }
+if (showDownloaderPickerDialog) {
+    val dlUrl = downloadDirectUrl.orEmpty().ifBlank { resolvedUrl.orEmpty() }.ifBlank { session.directUrl }.trim()
+    val list = PlayerPrefs.listExternalDownloaders(context)
+    AlertDialog(
+        onDismissRequest = { showDownloaderPickerDialog = false },
+        title = { Text("选择第三方下载软件") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                list.forEach { item ->
+                    OutlinedButton(onClick = { showDownloaderPickerDialog = false; launchDownloaderPkg(item.packageName, dlUrl, session.title) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (item.isDefault) "${item.name}（默认）" else item.name)
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        showDownloaderPickerDialog = false
+                        runCatching {
+                            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+                            val req = android.app.DownloadManager.Request(Uri.parse(dlUrl))
+                                .setTitle(session.title)
+                                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "${session.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.mp4")
+                            dm.enqueue(req)
+                            Toast.makeText(context, "已加入系统下载队列", Toast.LENGTH_SHORT).show()
+                        }.onFailure { Toast.makeText(context, "系统下载失败: ${it.message}", Toast.LENGTH_SHORT).show() }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("使用系统 Downloads 下载") }
+                TextButton(
+                    onClick = {
+                        showDownloaderPickerDialog = false
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("video_url", dlUrl))
+                        Toast.makeText(context, "已复制视频直链", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("仅复制视频直链") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showDownloaderPickerDialog = false }) { Text("关闭") } }
+    )
+}
             // 3. 顶部悬浮条（左：返回 + 标题/副标题；右上角：睡眠定时 + 选集，纯图标无文字）
             if (showControls && !isLocked) {
                 val mainTitle = session.title.substringBefore(" - ")
@@ -4286,7 +4490,7 @@ playerAutoAuthProvider?.let { authProv ->
                         }
                     }
 
-                   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { pendingRefreshResumeMs = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); reloadNonce += 1; Toast.makeText(context, "正在刷新播放流...", Toast.LENGTH_SHORT).show() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("刷新", color = Color.White, fontSize = 13.sp) }; Spacer(modifier = Modifier.weight(1f)); LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { item { TextButton(onClick = { danmakuEnabled = !danmakuEnabled; PlayerPrefs.setDanmakuEnabled(context, danmakuEnabled) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = Color.White, fontSize = 13.sp) } }; item { Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { val livePosSec = (exoPlayer.currentPosition / 1000L).toInt(); if (livePosSec > 0) { skipIntroSec = livePosSec; PlayerPrefs.setIntroSkipSec(context, skipSeriesKey, livePosSec); Toast.makeText(context, "已记录本剧跳过片头 ${formatTimeMs(livePosSec * 1000L)}（长按取消）", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "请先播放到片头结束位置再点击", Toast.LENGTH_SHORT).show() } }, onLongClick = { if (skipIntroSec > 0) { skipIntroSec = 0; PlayerPrefs.setIntroSkipSec(context, skipSeriesKey, 0); Toast.makeText(context, "已取消本剧跳过片头记录", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "当前未设置片头跳过", Toast.LENGTH_SHORT).show() } }).padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) { Text(if (skipIntroSec > 0) "片头 ${skipIntroSec}s" else "片头", color = Color.White, fontSize = 13.sp) } }; item { Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { val livePosSec = (exoPlayer.currentPosition / 1000L).toInt(); val liveDurSec = (exoPlayer.duration / 1000L).toInt(); val remSec = (liveDurSec - livePosSec).coerceAtLeast(0); if (liveDurSec > 0 && remSec > 0) { skipOutroSec = remSec; PlayerPrefs.setOutroSkipSec(context, skipSeriesKey, remSec); Toast.makeText(context, "已记录本剧跳过片尾：最后 ${formatTimeMs(remSec * 1000L)}（长按取消）", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "请先播放到片尾开始位置再点击", Toast.LENGTH_SHORT).show() } }, onLongClick = { if (skipOutroSec > 0) { skipOutroSec = 0; PlayerPrefs.setOutroSkipSec(context, skipSeriesKey, 0); Toast.makeText(context, "已取消本剧跳过片尾记录", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "当前未设置片尾跳过", Toast.LENGTH_SHORT).show() } }).padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) { Text(if (skipOutroSec > 0) "片尾 ${skipOutroSec}s" else "片尾", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { activeBottomPanel = if (activeBottomPanel == "speed") "" else "speed" }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("倍速 ${speed}x", color = Color.White, fontSize = 13.sp) } }; if (!session.isLive && session.episodes.size > 1) { item { TextButton(onClick = { showEpisodePicker = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("选集", color = Color.White, fontSize = 13.sp) } } }; item { TextButton(onClick = { showSettingsSheet = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("设置", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { manualOrientation = true; isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (isLandscape) "竖屏" else "横屏", color = Color.White, fontSize = 13.sp) } } }
+                   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { pendingRefreshResumeMs = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); reloadNonce += 1; Toast.makeText(context, "正在刷新播放流...", Toast.LENGTH_SHORT).show() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("刷新", color = Color.White, fontSize = 13.sp) }; Spacer(modifier = Modifier.weight(1f)); LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { item { TextButton(onClick = { danmakuEnabled = !danmakuEnabled; PlayerPrefs.setDanmakuEnabled(context, danmakuEnabled) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = Color.White, fontSize = 13.sp) } }; item { Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { val livePosSec = (exoPlayer.currentPosition / 1000L).toInt(); if (livePosSec > 0) { skipIntroSec = livePosSec; PlayerPrefs.setIntroSkipSec(context, skipSeriesKey, livePosSec); Toast.makeText(context, "已记录本剧跳过片头 ${formatTimeMs(livePosSec * 1000L)}（长按取消）", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "请先播放到片头结束位置再点击", Toast.LENGTH_SHORT).show() } }, onLongClick = { if (skipIntroSec > 0) { skipIntroSec = 0; PlayerPrefs.setIntroSkipSec(context, skipSeriesKey, 0); Toast.makeText(context, "已取消本剧跳过片头记录", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "当前未设置片头跳过", Toast.LENGTH_SHORT).show() } }).padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) { Text(if (skipIntroSec > 0) "片头 ${skipIntroSec}s" else "片头", color = Color.White, fontSize = 13.sp) } }; item { Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { val livePosSec = (exoPlayer.currentPosition / 1000L).toInt(); val liveDurSec = (exoPlayer.duration / 1000L).toInt(); val remSec = (liveDurSec - livePosSec).coerceAtLeast(0); if (liveDurSec > 0 && remSec > 0) { skipOutroSec = remSec; PlayerPrefs.setOutroSkipSec(context, skipSeriesKey, remSec); Toast.makeText(context, "已记录本剧跳过片尾：最后 ${formatTimeMs(remSec * 1000L)}（长按取消）", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "请先播放到片尾开始位置再点击", Toast.LENGTH_SHORT).show() } }, onLongClick = { if (skipOutroSec > 0) { skipOutroSec = 0; PlayerPrefs.setOutroSkipSec(context, skipSeriesKey, 0); Toast.makeText(context, "已取消本剧跳过片尾记录", Toast.LENGTH_SHORT).show() } else { Toast.makeText(context, "当前未设置片尾跳过", Toast.LENGTH_SHORT).show() } }).padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) { Text(if (skipOutroSec > 0) "片尾 ${skipOutroSec}s" else "片尾", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { activeBottomPanel = if (activeBottomPanel == "speed") "" else "speed" }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("倍速 ${speed}x", color = Color.White, fontSize = 13.sp) } }; if (!session.isLive && session.episodes.size > 1) { item { TextButton(onClick = { showEpisodePicker = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("选集", color = Color.White, fontSize = 13.sp) } } }; item { TextButton(onClick = { triggerExternalDownload() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("下载", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { showSettingsSheet = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("设置", color = Color.White, fontSize = 13.sp) } }; item { TextButton(onClick = { manualOrientation = true; isLandscape = !isLandscape; activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(if (isLandscape) "竖屏" else "横屏", color = Color.White, fontSize = 13.sp) } } }
                    }
                 }
             }
@@ -4591,30 +4795,14 @@ playerAutoAuthProvider?.let { authProv ->
                             }
                             // 5. 下载视频
                             Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    showSettingsSheet = false
-                                    val playLink = resolvedUrl.orEmpty().ifBlank { session.directUrl }
-                                    if (playLink.isNotBlank()) {
-                                        runCatching {
-                                            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                                            val req = android.app.DownloadManager.Request(android.net.Uri.parse(playLink))
-                                                .setTitle(session.title)
-                                                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "${session.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.mp4")
-                                            dm.enqueue(req)
-                                            Toast.makeText(context, "已加入系统下载队列（Downloads 文件夹）", Toast.LENGTH_LONG).show()
-                                        }.onFailure {
-                                            Toast.makeText(context, "启动下载失败: ${it.message}", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }.padding(vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { showSettingsSheet = false; triggerExternalDownload() }.padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Icon(androidx.compose.material.icons.Icons.Filled.Download, contentDescription = null)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("下载视频", fontWeight = FontWeight.Medium)
-                                    Text("保存到系统 Downloads 文件夹", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("调用已配置的第三方下载软件或系统下载", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             // 6. 无痕播放
