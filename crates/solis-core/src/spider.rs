@@ -614,25 +614,53 @@ let detail = VodDetail {
         route_name: &str,
         raw_url: &str,
     ) -> Result<SpiderPlayResult> {
-        let (body, _) = self
-            .invoke(
-                source,
-                "play",
-                json!({
-                    "flag": route_name,
-                    "route_name": route_name,
-                    "id": raw_url,
-                    "url": raw_url
-                }),
-                None,
-            )
-            .await?;
+        let mut last_body = Value::Null;
+        let mut resolved_url_opt = None;
+        for attempt in 0..2 {
+            let (body, _) = self
+                .invoke(
+                    source,
+                    "play",
+                    json!({
+                        "flag": route_name,
+                        "route_name": route_name,
+                        "id": raw_url,
+                        "url": raw_url
+                    }),
+                    None,
+                )
+                .await?;
+            let data_obj = body.get("data");
+            if let Some(u) = extract_play_url(&body)
+                .or_else(|| data_obj.and_then(extract_play_url))
+                .filter(|s| !s.is_empty())
+            {
+                last_body = body;
+                resolved_url_opt = Some(u);
+                break;
+            }
+            let preview = serde_json::to_string(&body).unwrap_or_default();
+            let lower = preview.to_ascii_lowercase();
+            let is_transient = lower.contains("404")
+                || lower.contains("429")
+                || lower.contains("500")
+                || lower.contains("502")
+                || lower.contains("503")
+                || lower.contains("504")
+                || lower.contains("timeout")
+                || lower.contains("eof")
+                || preview.contains("接口异常");
+            last_body = body;
+            if attempt == 0 && is_transient {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                continue;
+            }
+            break;
+        }
 
+        let body = last_body;
         let data_obj = body.get("data");
-        let url = match extract_play_url(&body)
-            .or_else(|| data_obj.and_then(extract_play_url))
-            .filter(|s| !s.is_empty())
-        {
+        let url = match resolved_url_opt {
             Some(u) => u,
             None if raw_url.starts_with("http") => raw_url.to_string(),
             None => {
