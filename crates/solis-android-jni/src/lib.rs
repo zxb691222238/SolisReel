@@ -606,6 +606,7 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
             let mut resolved_url = url.to_string();
             let mut headers: HashMap<String, String> = HashMap::new();
             let mut needs_sniff = false;
+            let mut err_msg: Option<String> = None;
 
             if let Some(src) = src {
                 if src.source_type == "tvbox_t4" {
@@ -615,7 +616,7 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
                         Ok(resolved) => {
                         resolved_url = resolved.url;
                         headers = resolved.headers;
-                         } Err(e) => { core.logs.push("error", "android.jni", format!("resolve_play error: source={} flag={route_name} err={e}", source_id.unwrap_or(""))); }   
+                         } Err(e) => { core.logs.push("error", "android.jni", format!("resolve_play error: source={} flag={route_name} err={e}", source_id.unwrap_or(""))); err_msg = Some(e.to_string()); }   
                     }
                 } else if src.is_spider() {
                     match core.spider.resolve_play(src, route_name, url).await {
@@ -623,7 +624,7 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
                         resolved_url = resolved.url;
                         headers = resolved.headers;
                         needs_sniff = resolved.needs_sniff;
-                         } Err(e) => { core.logs.push("error", "android.jni", format!("resolve_play error: source={} flag={route_name} err={e}", source_id.unwrap_or(""))); }   
+                         } Err(e) => { core.logs.push("error", "android.jni", format!("resolve_play error: source={} flag={route_name} err={e}", source_id.unwrap_or(""))); err_msg = Some(e.to_string()); }   
                     }
                 }
             }
@@ -645,6 +646,7 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
                 "url": resolved_url,
                 "headers": headers,
                 "needs_sniff": needs_sniff,
+                "errMsg": err_msg.unwrap_or_default(),
             }))
         }
 
