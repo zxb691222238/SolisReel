@@ -3513,7 +3513,11 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             });
             Ok(())
         })
-        .on_window_event(|window, event| match event {
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            match event {
             tauri::WindowEvent::CloseRequested { .. } => {
                 let state = window.state::<AppState>();
                 tauri::async_runtime::block_on(flush_active_history(&state));
@@ -3599,6 +3603,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                 }
             }
             _ => {}
+        }
         })
         .invoke_handler(tauri::generate_handler![
             get_engine_status,
