@@ -1198,7 +1198,20 @@ private static String findSpiderClass(StackTraceElement[] st) {
                         }
                     }
                 }
-                return spider.categoryContent(tid, pg, filter, extend);
+                try {
+                    return spider.categoryContent(tid, pg, filter, extend);
+                } catch (NullPointerException npe) {
+                    String msg = npe.getMessage() != null ? npe.getMessage() : "";
+                        if (msg.contains("List.iterator()") || msg.contains("is null")) {
+                            try { Thread.sleep(450); } catch (InterruptedException ignored) {}
+                            try {
+                                return spider.categoryContent(tid, pg, filter, extend);
+                                } catch (NullPointerException retryNpe) {
+                                throw new IllegalStateException("上游接口未返回片单数据（可能触发 B站/站点频率风控，或需在「设置 → 网盘账户」配置/更新 B站 Cookie 后刷新重试）", retryNpe);
+                            }
+                        }
+                    throw npe;
+                }
             }
             case "detail": {
                 List<String> ids = asStringList(params.get("ids"));
