@@ -963,20 +963,33 @@ async fn handle_stream(
     clamped_end = mapped_v_end;
     let range_str = format!("bytes={}-{}", phys_start, phys_end);
 
-    let up_req = apply_custom_headers(
-        state
-            .client
-            .get(&target.url)
-            .header(header::RANGE, &range_str),
-        &target.headers,
-    );
-
-    let up_resp = match up_req.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::warn!("Relay 上游请求失败: {}", e);
-            return StatusCode::BAD_GATEWAY.into_response();
+    let mut up_resp_opt = None;
+    for attempt in 0..2 {
+        let up_req = apply_custom_headers(
+            state
+                .client
+                .get(&target.url)
+                .header(header::RANGE, &range_str),
+            &target.headers,
+        );
+        match tokio::time::timeout(Duration::from_secs(10), up_req.send()).await {
+            Ok(Ok(r)) => {
+                up_resp_opt = Some(r);
+                break;
+            }
+            Ok(Err(e)) => {
+                tracing::warn!("Relay 上游请求失败 (attempt {}): {}", attempt + 1, e);
+            }
+            Err(_) => {
+                tracing::warn!("Relay 上游请求超时 (attempt {})", attempt + 1);
+            }
         }
+        if attempt == 0 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+    let Some(up_resp) = up_resp_opt else {
+        return StatusCode::BAD_GATEWAY.into_response();
     };
 
     let up_status = up_resp.status();
@@ -1145,28 +1158,40 @@ fn build_continuous_stream_response(
                 }
             }
             FirstSegment::Upstream(resp) => {
+                let mut first_sent: u64 = 0;
+                let mut first_interrupted = false;
                 let mut s = resp.bytes_stream();
-                while let Some(item) = s.next().await {
-                    match item {
-                        Ok(b) => {
+                loop {
+                    match tokio::time::timeout(Duration::from_secs(8), s.next()).await {
+                        Ok(Some(Ok(b))) => {
                             let len = b.len();
+                            first_sent += len as u64;
                             meter.record_bytes(len).await;
                             if tx.send(Ok(b)).await.is_err() {
                                 return;
                             }
                         }
-                        Err(e) => {
-                            let _ = tx
-                                .send(Err(std::io::Error::new(std::io::ErrorKind::Other, e)))
-                                .await;
-                            return;
+                        Ok(Some(Err(e))) => {
+                            tracing::warn!("Relay 首片流中断，切换断点续传: {}", e);
+                            first_interrupted = true;
+                            break;
                         }
+                        Err(_) => {
+                            tracing::warn!("Relay 首片读取超时 8s，切换断点续传");
+                            first_interrupted = true;
+                            break;
+                        }
+                        Ok(None) => break,
                     }
+                }
+                if first_interrupted || start.saturating_add(first_sent) < initial_next_offset {
+                    cur_offset = start.saturating_add(first_sent);
                 }
             }
         }
 
         // 2. 无缝续接后续 32MB 分片直到文件末尾
+        let mut consecutive_failures: u32 = 0;
         while cur_offset < total_size {
             let mut cached = {
                 let mut cache = state.cache.lock().await;
@@ -1199,6 +1224,7 @@ fn build_continuous_stream_response(
                 }
             }
             if let Some(chunk) = cached {
+                consecutive_failures = 0;
                 state.meter.record_prefetch_hit();
                 let slice_start = (cur_offset - chunk.start) as usize;
                 let payload = chunk.data.slice(slice_start..);
@@ -1222,30 +1248,40 @@ fn build_continuous_stream_response(
                 break;
             };
             let range_str = format!("bytes={}-{}", phys_start, phys_end);
-            let up_req = apply_custom_headers(
-                state
-                    .client
-                    .get(&target.url)
-                    .header(header::RANGE, &range_str),
-                &target.headers,
-            );
-            let up_resp = match up_req.send().await {
-                Ok(r) if r.status().is_success() || r.status() == StatusCode::PARTIAL_CONTENT => r,
-                Ok(r) => {
-                    let _ = tx
-                        .send(Err(std::io::Error::new(
-                            std::io::ErrorKind::Other,
-                            format!("upstream status {}", r.status()),
-                        )))
-                        .await;
-                    return;
+            let mut up_resp_opt = None;
+            let mut last_err = String::new();
+            for attempt in 0..3 {
+                let up_req = apply_custom_headers(
+                    state
+                        .client
+                        .get(&target.url)
+                        .header(header::RANGE, &range_str),
+                    &target.headers,
+                );
+                match tokio::time::timeout(Duration::from_secs(8), up_req.send()).await {
+                    Ok(Ok(r)) if r.status().is_success() || r.status() == StatusCode::PARTIAL_CONTENT => {
+                        up_resp_opt = Some(r);
+                        break;
+                    }
+                    Ok(Ok(r)) => {
+                        last_err = format!("upstream status {}", r.status());
+                    }
+                    Ok(Err(e)) => {
+                        last_err = e.to_string();
+                    }
+                    Err(_) => {
+                        last_err = "upstream connect/header timeout".to_string();
+                    }
                 }
-                Err(e) => {
-                    let _ = tx
-                        .send(Err(std::io::Error::new(std::io::ErrorKind::Other, e)))
-                        .await;
-                    return;
+                if attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(250 * (attempt as u64 + 1))).await;
                 }
+            }
+            let Some(up_resp) = up_resp_opt else {
+                let _ = tx
+                    .send(Err(std::io::Error::new(std::io::ErrorKind::Other, last_err)))
+                    .await;
+                return;
             };
 
             let next_prefetch = mapped_v_end + 1;
@@ -1254,28 +1290,48 @@ fn build_continuous_stream_response(
             }
 
             let mut received: u64 = 0;
+            let mut chunk_interrupted = false;
             let mut s = up_resp.bytes_stream();
-            while let Some(item) = s.next().await {
-                match item {
-                    Ok(b) => {
+            loop {
+                match tokio::time::timeout(Duration::from_secs(8), s.next()).await {
+                    Ok(Some(Ok(b))) => {
                         received += b.len() as u64;
                         meter.record_bytes(b.len()).await;
                         if tx.send(Ok(b)).await.is_err() {
                             return;
                         }
                     }
-                    Err(e) => {
-                        let _ = tx
-                            .send(Err(std::io::Error::new(std::io::ErrorKind::Other, e)))
-                            .await;
-                        return;
+                    Ok(Some(Err(e))) => {
+                        tracing::warn!("Relay 分段流中断 (offset={}+{}): {}", cur_offset, received, e);
+                        chunk_interrupted = true;
+                        break;
                     }
+                    Err(_) => {
+                        tracing::warn!("Relay 分段读取超时 8s (offset={}+{})，重连续传", cur_offset, received);
+                        chunk_interrupted = true;
+                        break;
+                    }
+                    Ok(None) => break,
                 }
             }
-            if received == 0 {
+            if received > 0 {
+                cur_offset += received;
+                consecutive_failures = 0;
+            } else if chunk_interrupted {
+                consecutive_failures += 1;
+                if consecutive_failures >= 3 {
+                    let _ = tx
+                        .send(Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "relay upstream stalled repeatedly",
+                        )))
+                        .await;
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            } else {
                 break;
             }
-            cur_offset += received;
         }
     });
 
@@ -1372,7 +1428,7 @@ fn spawn_prefetch(
         for attempt in 0..2 {
             let req = apply_custom_headers(state.client.get(&target.url).header(header::RANGE, &range_str), &target.headers);
             let attempt_res: anyhow::Result<_> = async {
-                let resp = req.send().await?;
+                let resp = tokio::time::timeout(Duration::from_secs(8), req.send()).await.map_err(|_| anyhow::anyhow!("prefetch send timeout"))??;
                 if resp.status() != StatusCode::PARTIAL_CONTENT && !resp.status().is_success() {
                     anyhow::bail!("status {}", resp.status());
                 }
@@ -1381,7 +1437,7 @@ fn spawn_prefetch(
                 } else {
                     resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or(&target.content_type).to_string()
                 };
-                let bytes = resp.bytes().await?;
+                let bytes = tokio::time::timeout(Duration::from_secs(12), resp.bytes()).await.map_err(|_| anyhow::anyhow!("prefetch read timeout"))??;
                 Ok((ct, bytes))
             }.await;
             match attempt_res {
