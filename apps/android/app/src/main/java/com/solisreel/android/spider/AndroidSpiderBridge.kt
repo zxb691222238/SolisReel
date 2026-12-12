@@ -171,7 +171,6 @@ class AndroidSpiderBridge(private val context: Context) {
                  }
                  if (sourceType == "spider_js" || apiLower.endsWith(".js")) return jsBridge.invoke(bodyText)
                  syncDriveCookies(req.optJSONObject("drive_cookies"))
-                 req.optJSONObject("drive_cookies")?.let { syncDriveCookiesToAndroid(it) }
             val siteId = req.optString("site_id", req.optString("siteId", ""))
             val jarPath = req.optString("jar_path", req.optString("jarPath", ""))
             val ext = (if (!req.isNull("ext")) req.opt("ext")?.toString()?.takeIf { it != "null" }.orEmpty() else "").ifBlank { if (!req.isNull("extend")) req.opt("extend")?.toString()?.takeIf { it != "null" }.orEmpty() else "" }
@@ -189,14 +188,19 @@ class AndroidSpiderBridge(private val context: Context) {
                     val idsArray = params.optJSONArray("ids")
                     if (idsArray != null) {
                         for (i in 0 until idsArray.length()) {
-                            ids.add(idsArray.optString(i))
+                            idsArray.optString(i).takeIf { it.isNotBlank() }?.let { ids.add(it) }
                         }
-                    } else if (params.has("id")) {
-                        ids.add(params.optString("id"))
                     }
-                    params.optString("vod_id").takeIf { it.isNotBlank() }?.let { ids.add(it) }
-                    params.optString("vodId").takeIf { it.isNotBlank() }?.let { ids.add(it) }
-                    adapter.detail(ids)
+                    if (ids.isEmpty() && params.has("id")) {
+                        params.optString("id").takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    }
+                    if (ids.isEmpty()) {
+                        params.optString("vod_id").takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    }
+                    if (ids.isEmpty()) {
+                        params.optString("vodId").takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    }
+                    adapter.detail(ids.distinct())
                 }
                 "category" -> { val ext = HashMap<String, String>(); (params.optJSONObject("extend") ?: params.optJSONObject("ext"))?.let { o -> o.keys().forEach { k -> ext[k] = o.optString(k, "") } }; adapter.category(params.optString("tid", params.optString("t", "")), params.optString("pg", "1"), params.optBoolean("filter", true), ext) }
                 "search" -> adapter.search(
@@ -343,6 +347,13 @@ class AndroidSpiderBridge(private val context: Context) {
     }
 
     private fun syncDriveCookies(driveCookies: JSONObject?) {
+        val now = System.currentTimeMillis()
+        val sig = driveCookies?.toString().orEmpty()
+        if (sig == lastDriveCookiesSig && now - lastDriveSyncAt < 30_000L) {
+            return
+        }
+        lastDriveCookiesSig = sig
+        lastDriveSyncAt = now
         if (driveCookies == null || driveCookies.length() == 0) {
             pickupAndDistributeDriveCredentials()
             return
@@ -356,6 +367,8 @@ class AndroidSpiderBridge(private val context: Context) {
         private val syncedDriveCookiesCache = ConcurrentHashMap<String, String>()
         private val syncedDriveCookieTimestamps = ConcurrentHashMap<String, Long>()
         private val lastAppSentDriveCookies = java.util.concurrent.ConcurrentHashMap<String, String>()
+        @Volatile private var lastDriveSyncAt: Long = 0L
+        @Volatile private var lastDriveCookiesSig: String = ""
 
         private fun resolveActiveActivity(): android.app.Activity? {
             val act = currentActivityRef?.get() ?: return null
