@@ -3124,11 +3124,17 @@ async fn open_drive_login_window(
         .logs
         .push("INFO", "drive", format!("opened login window for {}", key));
 
-    let baseline_keys: std::collections::HashSet<String> = collect_window_cookies(&win, &parsed, &key)
-        .keys()
-        .filter(|k| k.as_str() != "__solis_ls_token")
-        .cloned()
-        .collect();
+    let win_closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let win_closed_ev = Arc::clone(&win_closed);
+    win.on_window_event(move |event| {
+        if matches!(
+            event,
+            tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+        ) {
+            win_closed_ev.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+
     let app_handle = app.clone();
     let core = Arc::clone(&state.core);
     let label_bg = label.clone();
@@ -3136,24 +3142,49 @@ async fn open_drive_login_window(
     let url_bg = parsed;
     tauri::async_runtime::spawn(async move {
         let required = drive_login::login_cookie_keys(&key_bg);
+        let mut baseline_keys: Option<std::collections::HashSet<String>> = None;
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
         for _ in 0..200 {
-            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            if win_closed.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
             let Some(w) = app_handle.get_webview_window(&label_bg) else {
                 break;
             };
             let _ = w.eval(DRIVE_STORAGE_PROBE_JS);
             tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-            let mut jar = collect_window_cookies(&w, &url_bg, &key_bg);
+            if win_closed.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            let w_for_cookies = w.clone();
+            let url_for_cookies = url_bg.clone();
+            let key_for_cookies = key_bg.clone();
+            let mut jar = match tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                tokio::task::spawn_blocking(move || {
+                    collect_window_cookies(&w_for_cookies, &url_for_cookies, &key_for_cookies)
+                }),
+            )
+            .await
+            {
+                Ok(Ok(m)) => m,
+                _ => {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    continue;
+                }
+            };
             let ls_token = jar
                 .remove("__solis_ls_token")
                 .map(|raw| decode_uri_component_lossy(&raw).trim().to_string())
                 .filter(|s| s.len() >= 16);
 
+            let base = baseline_keys.get_or_insert_with(|| jar.keys().cloned().collect());
+
             let cookie_logged_in = if !required.is_empty() {
                 required.iter().all(|k| jar.contains_key(*k))
             } else {
                 jar.iter().any(|(k, v)| {
-                    if baseline_keys.contains(k) || v.len() < 8 {
+                    if base.contains(k) || v.len() < 8 {
                         return false;
                     }
                     let lk = k.to_ascii_lowercase();
@@ -3195,14 +3226,19 @@ async fn open_drive_login_window(
                 if !credential.trim().is_empty()
                     && persist_drive_cookie(&core, &key_bg, &credential).await.is_ok()
                 {
+                    win_closed.store(true, std::sync::atomic::Ordering::SeqCst);
                     let _ = app_handle.emit(
                         "drive-cookie-updated",
                         serde_json::json!({ "provider": key_bg }),
                     );
-                    let _ = w.close();
+                    let w_close = w.clone();
+                    let _ = w.run_on_main_thread(move || {
+                        let _ = w_close.close();
+                    });
                     break;
                 }
             }
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         }
     });
 
