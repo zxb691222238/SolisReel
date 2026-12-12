@@ -7,10 +7,10 @@ use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
-
+use tokio::task::JoinSet;
 pub const TVBOX_USER_AGENT: &str = "okhttp/3.15";
 
 #[derive(Debug, Clone, Default)]
@@ -1945,6 +1945,11 @@ pub async fn fetch_category(
     let val: Value = parse_cms_json_value(&body)?;
     Ok(parse_vod_list(&val, source, latency))
 }
+const DETAIL_CACHE_TTL: Duration = Duration::from_secs(300);
+const DETAIL_CACHE_MAX_ENTRIES: usize = 128;
+fn detail_cache() -> &'static Mutex<HashMap<String, (Instant, VodDetail)>> { static CACHE: OnceLock<Mutex<HashMap<String, (Instant, VodDetail)>>> = OnceLock::new(); CACHE.get_or_init(|| Mutex::new(HashMap::new())) }
+fn detail_cache_get(key: &str) -> Option<VodDetail> { let mut cache = detail_cache().lock().ok()?; let now = Instant::now(); if let Some((inserted_at, detail)) = cache.get(key) { if now.duration_since(*inserted_at) < DETAIL_CACHE_TTL { return Some(detail.clone()); } } cache.remove(key); None }
+fn detail_cache_put(key: String, detail: VodDetail) { if let Ok(mut cache) = detail_cache().lock() { let now = Instant::now(); cache.retain(|_, (inserted_at, _)| now.duration_since(*inserted_at) < DETAIL_CACHE_TTL); if cache.len() >= DETAIL_CACHE_MAX_ENTRIES { if let Some(oldest_key) = cache.iter().min_by_key(|(_, (inserted_at, _))| *inserted_at).map(|(k, _)| k.clone()) { cache.remove(&oldest_key); } } cache.insert(key, (now, detail)); } }
 
 /// 获取单个影视详情及多线路选集（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
@@ -1955,7 +1960,8 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
             source.source_type
         ));
     }
-    let req_url = build_cms_url(source, &[("ac", "detail"), ("ids", vod_id)])?;
+    let cache_key = format!("{}:{}", source.id, vod_id); if let Some(detail) = detail_cache_get(&cache_key) { return Ok(detail); }
+let req_url = build_cms_url(source, &[("ac", "detail"), ("ids", vod_id)])?;
     let body = client
         .get(&req_url)
         .header("User-Agent", TVBOX_USER_AGENT)
@@ -1966,7 +1972,7 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
         .await?;
 
     if source.source_type == "maccms_xml" || body.trim_start().starts_with('<') {
-        return parse_xml_vod_detail(&body, source);
+        let detail = parse_xml_vod_detail(&body, source)?; if !detail.routes.is_empty() { detail_cache_put(cache_key, detail.clone()); } return Ok(detail);
     }
 
     let val: Value = parse_cms_json_value(&body)?;
@@ -1987,7 +1993,7 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
         .replace("<br/>", "\n")
         .replace("<br />", "\n");
 
-    Ok(VodDetail {
+    let detail = VodDetail {
         vod_id: value_to_string(item.get("vod_id")),
         vod_name: value_to_string(item.get("vod_name")),
         vod_pic: value_to_string(item.get("vod_pic")),
@@ -2002,7 +2008,7 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
         routes,
         dialog: None,
         toast: None,
-    })
+    }; if !detail.routes.is_empty() { detail_cache_put(cache_key, detail.clone()); } Ok(detail)
 }
 
 fn extract_headers_from_json(val: Option<&Value>) -> HashMap<String, String> {
@@ -2072,32 +2078,7 @@ pub async fn resolve_via_parses(
         return None;
     }
 
-    let encoded: String = url::form_urlencoded::byte_serialize(raw_url.as_bytes()).collect();
-    for p in parses.iter().filter(|x| x.parse_type == 1) {
-        let req_url = format!("{}{}", p.url, encoded);
-        let Ok(resp) = client
-            .get(&req_url)
-            .header("User-Agent", TVBOX_USER_AGENT)
-            .timeout(Duration::from_secs(6))
-            .send()
-            .await
-        else {
-            continue;
-        };
-        let Ok(val) = resp.json::<Value>().await else {
-            continue;
-        };
-        if let Some(u) = val
-            .get("url")
-            .and_then(|v| v.as_str())
-            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
-        {
-            return Some(ResolvedStream {
-                url: u.to_string(),
-                headers: extract_headers_from_json(val.get("header")),
-            });
-        }
-    }
+   let encoded: String = url::form_urlencoded::byte_serialize(raw_url.as_bytes()).collect(); let endpoints: Vec<String> = parses.iter().filter(|x| x.parse_type == 1).map(|x| x.url.clone()).collect(); for chunk in endpoints.chunks(4) { let mut join_set: JoinSet<Option<ResolvedStream>> = JoinSet::new(); for parse_url in chunk { let client = client.clone(); let req_url = format!("{}{}", parse_url, encoded); join_set.spawn(async move { let fut = async { let resp = client.get(&req_url).header("User-Agent", TVBOX_USER_AGENT).timeout(Duration::from_millis(4500)).send().await.ok()?; let val = resp.json::<Value>().await.ok()?; let u = val.get("url").and_then(|v| v.as_str()).filter(|s| s.starts_with("http://") || s.starts_with("https://"))?; Some(ResolvedStream { url: u.to_string(), headers: extract_headers_from_json(val.get("header")) }) }; tokio::time::timeout(Duration::from_millis(4500), fut).await.ok().flatten() }); } while let Some(res) = join_set.join_next().await { if let Ok(Some(resolved)) = res { join_set.abort_all(); return Some(resolved); } } }
     None
 }
 
