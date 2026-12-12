@@ -3614,7 +3614,7 @@ fun Media3PlayerOverlay(
     var isSeeking by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableStateOf(0L) }
     val exoPlayer = remember {
-        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 90_000, 500, 1_500).build()
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_000, 4_000).setPrioritizeTimeOverSizeThresholds(true).build()
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).setLoadControl(loadControl).build()
     }
 
@@ -3828,7 +3828,8 @@ fun Media3PlayerOverlay(
             val spiderErr = obj.optString("errMsg").ifBlank { obj.optString("msg") }; val errHint = "${session.routeName} ${session.directUrl} $spiderErr".lowercase(); val detectedErrProvider = when { errHint.contains("夸克") || errHint.contains("夸父") || errHint.contains("quark") -> "quark"; errHint.contains("uc") || errHint.contains("优汐") || errHint.contains("优视") -> "uc"; errHint.contains("百度") || errHint.contains("baidu") -> "baidu"; errHint.contains("阿里") || errHint.contains("aliyun") || errHint.contains("alipan") -> "aliyun"; errHint.contains("115") || errHint.contains("pan115") -> "pan115"; else -> null }; if (detectedErrProvider != null) { val errLower = spiderErr.lowercase(); val hasAuthHint = errLower.contains("扫码") || errLower.contains("登录") || errLower.contains("cookie") || errLower.contains("token") || errLower.contains("stoken"); val savedCookies = withContext(Dispatchers.IO) { AndroidSpiderBridge.readDriveCookiesFromDisk(context) }; val hasCred = if (detectedErrProvider == "uc") !savedCookies["uc"].isNullOrBlank() || !savedCookies["uc_tv"].isNullOrBlank() else !savedCookies[detectedErrProvider].isNullOrBlank(); if (hasAuthHint || !hasCred) { playerAutoAuthProvider = detectedErrProvider; playErrorMsg = spiderErr.ifBlank { "检测到网盘未登录或授权已失效，请扫码登录" } } }
         }
         if (playErrorMsg == null) {
-            val dsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(15_000)
+            val isLocalProxyStream = finalUrl.contains("127.0.0.1") || finalUrl.contains("localhost")
+            val dsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(if (isLocalProxyStream) 30_000 else 15_000)
                 .setAllowCrossProtocolRedirects(true).setUserAgent(effectiveUa)
                 .setDefaultRequestProperties(headerMap)
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
