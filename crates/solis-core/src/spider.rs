@@ -449,6 +449,22 @@ impl SpiderRuntimeManager {
     }
 
     pub async fn fetch_detail(&self, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
+        static DETAIL_CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, (Instant, VodDetail)>>> =
+            std::sync::OnceLock::new();
+        const SPIDER_DETAIL_CACHE_TTL: Duration = Duration::from_secs(600);
+        const SPIDER_DETAIL_CACHE_MAX: usize = 64;
+        let cache_key = format!("{}:{}", source.id, vod_id);
+        if let Ok(mut cache) = DETAIL_CACHE
+            .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+            .lock()
+        {
+            if let Some((ts, cached)) = cache.get(&cache_key) {
+                if ts.elapsed() < SPIDER_DETAIL_CACHE_TTL && !cached.routes.is_empty() {
+                    return Ok(cached.clone());
+                }
+            }
+            cache.remove(&cache_key);
+        }
         let (body, _) = self
             .invoke(
                 source,
@@ -510,7 +526,7 @@ impl SpiderRuntimeManager {
              let body_preview: String = raw_body.chars().take(300).collect();
              tracing::warn!(source = %source.name, vod_id = %vod_id, play_from = %play_from, play_url = %play_url, body_preview = %body_preview, "fetch_detail returned empty routes");
      }
-Ok(VodDetail {
+let detail = VodDetail {
             vod_id: get_str(obj, &["vod_id", "id"]).unwrap_or_else(|| vod_id.to_string()),
             vod_name: get_str(obj, &["vod_name", "name", "title"]).unwrap_or_default(),
             vod_pic: get_str(obj, &["vod_pic", "pic", "poster"]).unwrap_or_default(),
@@ -525,7 +541,26 @@ Ok(VodDetail {
             routes,
             dialog,
             toast,
-        })
+        };
+        if !detail.routes.is_empty() && detail.dialog.is_none() && detail.toast.is_none() {
+            if let Ok(mut cache) = DETAIL_CACHE
+                .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+                .lock()
+            {
+                cache.retain(|_, (ts, _)| ts.elapsed() < SPIDER_DETAIL_CACHE_TTL);
+                if cache.len() >= SPIDER_DETAIL_CACHE_MAX {
+                    if let Some(oldest) = cache
+                        .iter()
+                        .min_by_key(|(_, (ts, _))| *ts)
+                        .map(|(k, _)| k.clone())
+                    {
+                        cache.remove(&oldest);
+                    }
+                }
+                cache.insert(cache_key, (Instant::now(), detail.clone()));
+            }
+        }
+        Ok(detail)
     }
 
     pub async fn search_single(
