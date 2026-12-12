@@ -40,6 +40,9 @@ public class BridgeServer {
     private static final Map<String, File> JAR_ASSETS_DIR_MAP = new ConcurrentHashMap<>(); 
     private static final Map<String, String> CLASS_INIT_ERRORS = new ConcurrentHashMap<>();
     private static volatile URLClassLoader lastActiveLoader = null;
+    private static long lastBiliCategoryAtMs = 0L;
+    private static volatile String cachedBiliGuestCookie = "";
+    private static volatile long cachedBiliGuestCookieAtMs = 0L;
     private static File cacheDir = new File(System.getProperty("java.io.tmpdir"), "solisreel-jvm-cache");
 
     private static void registerBouncyCastleProvider() {
@@ -1198,20 +1201,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
                         }
                     }
                 }
-                try {
-                    return spider.categoryContent(tid, pg, filter, extend);
-                } catch (NullPointerException npe) {
-                    String msg = npe.getMessage() != null ? npe.getMessage() : "";
-                        if (msg.contains("List.iterator()") || msg.contains("is null")) {
-                            try { Thread.sleep(450); } catch (InterruptedException ignored) {}
-                            try {
-                                return spider.categoryContent(tid, pg, filter, extend);
-                                } catch (NullPointerException retryNpe) {
-                                throw new IllegalStateException("上游接口未返回片单数据（可能触发 B站/站点频率风控，或需在「设置 → 网盘账户」配置/更新 B站 Cookie 后刷新重试）", retryNpe);
-                            }
-                        }
-                    throw npe;
-                }
+               return invokeCategoryWithRetry(spider, tid, pg, filter, extend);
             }
             case "detail": {
                 List<String> ids = asStringList(params.get("ids"));
@@ -1742,6 +1732,162 @@ private static String findSpiderClass(StackTraceElement[] st) {
         }
     }
 
+    private static boolean isBiliSpider(Spider spider) {
+        if (spider == null) return false;
+        String name = spider.getClass().getName();
+        return name != null && name.toLowerCase().contains("bili");
+    }
+
+    private static boolean hasNonEmptyList(String rawJson) {
+        JsonObject obj = tryParseJsonObject(rawJson);
+        if (obj == null || !obj.has("list") || !obj.get("list").isJsonArray()) {
+            return false;
+        }
+        return obj.get("list").getAsJsonArray().size() > 0;
+    }
+
+    private static String fetchBiliGuestCookie(boolean forceRefresh) {
+        long now = System.currentTimeMillis();
+        if (!forceRefresh && !cachedBiliGuestCookie.isEmpty() && (now - cachedBiliGuestCookieAtMs) < 3600_000L) {
+            return cachedBiliGuestCookie;
+        }
+        try {
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                    new URL("https://api.bilibili.com/x/frontend/finger/spi").openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+            if (conn.getResponseCode() == 200) {
+                String body = readAll(conn.getInputStream());
+                JsonObject root = tryParseJsonObject(body);
+                if (root != null && root.has("data") && root.get("data").isJsonObject()) {
+                    JsonObject data = root.get("data").getAsJsonObject();
+                    String b3 = data.has("b_3") ? data.get("b_3").getAsString() : "";
+                    String b4 = data.has("b_4") ? data.get("b_4").getAsString() : "";
+                    StringBuilder sb = new StringBuilder();
+                    if (!b3.isEmpty()) sb.append("buvid3=").append(b3);
+                    if (!b4.isEmpty()) {
+                        if (sb.length() > 0) sb.append("; ");
+                        sb.append("buvid4=").append(b4);
+                    }
+                    if (sb.length() > 0) {
+                        cachedBiliGuestCookie = sb.toString();
+                        cachedBiliGuestCookieAtMs = now;
+                        return cachedBiliGuestCookie;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return cachedBiliGuestCookie;
+    }
+
+    private static void ensureBiliCookie(Spider spider, boolean forceRefresh) {
+        if (!isBiliSpider(spider)) return;
+        try {
+            String userCookie = lastAppDriveCookies.getOrDefault("bili", "");
+            String guest = fetchBiliGuestCookie(forceRefresh);
+            java.lang.reflect.Field f = null;
+            for (String fname : new String[]{"h", "cookie", "biliCookie"}) {
+                try {
+                    java.lang.reflect.Field cand = spider.getClass().getDeclaredField(fname);
+                    if (cand.getType() == String.class) {
+                        cand.setAccessible(true);
+                        f = cand;
+                        break;
+                    }
+                } catch (NoSuchFieldException ignored) {
+                }
+            }
+            if (f == null) return;
+            Object curObj = f.get(spider);
+            String cur = curObj instanceof String ? ((String) curObj).trim() : "";
+            if (cur.isEmpty() && !userCookie.isEmpty()) {
+                cur = userCookie.trim();
+            }
+            if (!guest.isEmpty()) {
+                if (cur.isEmpty()) {
+                    cur = guest;
+                } else if (!cur.contains("buvid3=")) {
+                    cur = cur + "; " + guest;
+                } else if (forceRefresh && userCookie.isEmpty()) {
+                    cur = guest;
+                }
+            }
+            if (!cur.isEmpty()) {
+                f.set(spider, cur);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String invokeCategoryWithRetry(
+            Spider spider,
+            String tid,
+            String pg,
+            boolean filter,
+            HashMap<String, String> extend
+    ) throws Exception {
+        boolean bili = isBiliSpider(spider);
+        int[] retryBackoffsMs = {900, 1600};
+        if (bili) {
+            synchronized (spider) {
+                return invokeCategoryLoop(spider, tid, pg, filter, extend, true, retryBackoffsMs);
+            }
+        }
+        return invokeCategoryLoop(spider, tid, pg, filter, extend, false, retryBackoffsMs);
+    }
+
+    private static String invokeCategoryLoop(
+            Spider spider,
+            String tid,
+            String pg,
+            boolean filter,
+            HashMap<String, String> extend,
+            boolean bili,
+            int[] retryBackoffsMs
+    ) throws Exception {
+        NullPointerException lastNpe = null;
+        String lastResult = null;
+        for (int attempt = 0; attempt <= retryBackoffsMs.length; attempt++) {
+            if (bili) {
+                ensureBiliCookie(spider, attempt > 0);
+                long now = System.currentTimeMillis();
+                long waitMs = 450L - (now - lastBiliCategoryAtMs);
+                if (waitMs > 0) {
+                    try { Thread.sleep(waitMs); } catch (InterruptedException ignored) {}
+                }
+                lastBiliCategoryAtMs = System.currentTimeMillis();
+            }
+            try {
+                String res = spider.categoryContent(tid, pg, filter, extend);
+                if (!bili || !"1".equals(pg) || hasNonEmptyList(res)) {
+                    return res;
+                }
+                lastResult = res;
+            } catch (NullPointerException npe) {
+                String msg = npe.getMessage() != null ? npe.getMessage() : "";
+                if (!msg.contains("List.iterator()") && !msg.contains("is null")) {
+                    throw npe;
+                }
+                lastNpe = npe;
+            }
+            if (attempt < retryBackoffsMs.length) {
+                try { Thread.sleep(retryBackoffsMs[attempt]); } catch (InterruptedException ignored) {}
+            }
+        }
+        if (lastResult != null) {
+            return lastResult;
+        }
+        throw new IllegalStateException(
+                "上游接口未返回片单数据（可能触发 B站/站点频率风控，或需在「设置 → 网盘账户」配置/更新 B站 Cookie 后刷新重试）",
+                lastNpe
+        );
+    }
+
     private static String enrichHomeResult(Spider spider, String rawHome) {
         JsonObject root = tryParseJsonObject(rawHome);
         if (root == null) {
@@ -1770,7 +1916,7 @@ private static String findSpiderClass(StackTraceElement[] st) {
                     JsonObject firstCls = classes.get(0).getAsJsonObject();
                     String tid = firstCls.has("type_id") ? firstCls.get("type_id").getAsString() : "";
                     if (!tid.isEmpty()) {
-                        String catRaw = spider.categoryContent(tid, "1", false, new HashMap<>());
+                        String catRaw = invokeCategoryWithRetry(spider, tid, "1", false, new HashMap<>());
                         JsonObject catObj = tryParseJsonObject(catRaw);
                         if (catObj != null && catObj.has("list") && catObj.get("list").isJsonArray()
                                 && catObj.getAsJsonArray("list").size() > 0) {
