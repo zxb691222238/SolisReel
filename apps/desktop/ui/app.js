@@ -1518,7 +1518,7 @@ function renderPosterGrid(container, items, emptyText = '暂无内容', append =
       let hoverTimer = null;
       card.addEventListener('mouseenter', () => {
         clearTimeout(hoverTimer);
-        hoverTimer = setTimeout(() => prefetchVodDetail(item.source_id, vid), 180);
+        hoverTimer = setTimeout(() => prefetchVodDetail(item.source_id, vid), 100);
       });
       card.addEventListener('mouseleave', () => {
         clearTimeout(hoverTimer);
