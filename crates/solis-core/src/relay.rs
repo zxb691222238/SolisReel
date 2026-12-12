@@ -19,12 +19,12 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify, RwLock};
 use uuid::Uuid;
 
-/// 首段 8MB：极速起播，避免单连接限速卡死首帧
-pub const FIRST_CHUNK_SIZE: u64 = 512 * 1024;
-/// 后续分段 32MB：单连接限速分段拉取与后台预读块大小
-pub const SUBSEQUENT_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
-/// 最多 2 片（2 × 32MB = 64MB）LRU 内存预读缓存
-pub const MAX_PREFETCH_CHUNKS: usize = 16;
+/// 首段 2MB：边下边吐，覆盖 4K MP4 moov 头与首帧关键帧，避免首帧被后台整片预读阻塞
+pub const FIRST_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
+/// 后续分段 2MB：降低单片完整下载等待时间，减少首帧与切段停顿
+pub const SUBSEQUENT_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
+/// 最多 24 片（24 × 2MB = 48MB）LRU 内存预读缓存
+pub const MAX_PREFETCH_CHUNKS: usize = 24;
 pub const PARALLEL_PREFETCH_COUNT: usize = 4;
 /// Range 分段夹取算法：start == 0 时限制首段最大 8MB；start > 0 时限制最大 32MB
 pub fn clamp_range(start: u64, req_end: Option<u64>, total_size: Option<u64>) -> (u64, u64) {
@@ -1173,7 +1173,7 @@ fn build_continuous_stream_response(
                 cache.get_covering(&token, cur_offset)
             };
             if cached.is_none() {
-                let wait_deadline = Instant::now() + Duration::from_secs(6);
+                let wait_deadline = Instant::now() + Duration::from_millis(2500);
                 while Instant::now() < wait_deadline {
                     let notified = state.prefetch_notify.notified();
                     let is_inflight = {
