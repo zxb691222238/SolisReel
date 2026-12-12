@@ -20,12 +20,12 @@ use tokio::sync::{Mutex, Notify, RwLock};
 use uuid::Uuid;
 
 /// 首段 8MB：极速起播，避免单连接限速卡死首帧
-pub const FIRST_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
+pub const FIRST_CHUNK_SIZE: u64 = 512 * 1024;
 /// 后续分段 32MB：单连接限速分段拉取与后台预读块大小
 pub const SUBSEQUENT_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
 /// 最多 2 片（2 × 32MB = 64MB）LRU 内存预读缓存
 pub const MAX_PREFETCH_CHUNKS: usize = 16;
-pub const PARALLEL_PREFETCH_COUNT: usize = 8;
+pub const PARALLEL_PREFETCH_COUNT: usize = 4;
 /// Range 分段夹取算法：start == 0 时限制首段最大 8MB；start > 0 时限制最大 32MB
 pub fn clamp_range(start: u64, req_end: Option<u64>, total_size: Option<u64>) -> (u64, u64) {
     let chunk_limit = if start == 0 {
