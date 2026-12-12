@@ -31,8 +31,10 @@ pub struct SolisCore {
 impl SolisCore {
     pub async fn init(store_path: impl AsRef<Path>) -> Result<Self> {
         let client = Client::builder()
-            .pool_max_idle_per_host(8)
-            .connect_timeout(Duration::from_secs(8))
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .connect_timeout(Duration::from_secs(6))
             .build()?;
         let base_dir = store_path.as_ref().parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf()).unwrap_or_else(|| std::env::temp_dir().join("solis_reel"));
         let store = Arc::new(LocalStore::load_or_init(store_path).await?);
