@@ -1806,7 +1806,10 @@ function renderHomeCategories(sourceId) {
   bar.querySelectorAll('[data-cat-id]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const catId = btn.getAttribute('data-cat-id') || '';
-      if (catId === state.homeCategoryId && (!Array.isArray(state.folderStack) || state.folderStack.length === 0)) return;
+      const sameCat = catId === state.homeCategoryId;
+      const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
+      const needRetryCurrent = sameCat && !inFolder && (!Array.isArray(state.homeCurrentItems) || state.homeCurrentItems.length === 0);
+      if (sameCat && !inFolder && !needRetryCurrent) return;
       state.folderStack = [];
       syncHomeFolderBreadcrumb();
       updateGlobalBackBar();
@@ -1824,7 +1827,7 @@ function renderHomeCategories(sourceId) {
         renderPosterGrid(grid, state.homeRecommendList, '该源首页暂无片单');
         return;
       }
-      await loadHomeCategoryPage(sourceId, catId, 1, false);
+      await loadHomeCategoryPage(sourceId, catId, 1, false), needRetryCurrent;
     });
   });
   renderHomeFilterPanel(sourceId);
