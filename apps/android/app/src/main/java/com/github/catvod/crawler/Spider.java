@@ -78,8 +78,15 @@ return okhttp3.Dns.SYSTEM;
         if (sharedClient == null) {
             synchronized (Spider.class) {
                 if (sharedClient == null) {
+                    okhttp3.Dispatcher dispatcher = new okhttp3.Dispatcher();
+                    dispatcher.setMaxRequests(64);
+                    dispatcher.setMaxRequestsPerHost(16);
                     sharedClient = new okhttp3.OkHttpClient.Builder()
                             .dns(safeDns())
+                            .dispatcher(dispatcher)
+                            .connectionPool(new okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES))
+                            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
                             .build();
                 }
             }
