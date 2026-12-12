@@ -212,8 +212,8 @@ impl RawMpvInstance {
             set_opt("speed", &format!("{:.2}", settings.default_speed.clamp(0.25, 4.0)));
             set_opt("cache", "yes");
             set_opt("force-seekable", "yes");
-            set_opt("demuxer-lavf-probesize", "10485760");
-            set_opt("demuxer-lavf-analyzeduration", "5");
+            set_opt("demuxer-lavf-probesize", "2097152");
+            set_opt("demuxer-lavf-analyzeduration", "1.5");
             set_opt("demuxer-lavf-o", "extension_picky=0");
             set_opt(
                 "demuxer-max-bytes",
@@ -232,9 +232,9 @@ impl RawMpvInstance {
             set_opt("osc", "no");
             set_opt("osd-level", "0");
 set_opt("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5");
-set_opt("network-timeout", "20");
+set_opt("network-timeout", "12");
 set_opt("cache-pause-initial", "no");
-set_opt("cache-pause-wait", "1");
+set_opt("cache-pause-wait", "0.5");
 
             if settings.interpolation_240hz {
                 set_opt("video-sync", "display-resample");
