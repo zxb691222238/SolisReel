@@ -597,6 +597,7 @@ fun SolisUniformChipGrid(
     val safeCols = columns.coerceAtLeast(1)
     val context = LocalContext.current
     val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+    val effectiveChipHeight = if (isTv) chipHeight.coerceAtLeast(48.dp) else chipHeight
     val rows = items.chunked(safeCols)
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -648,7 +649,7 @@ fun SolisUniformChipGrid(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(chipHeight)
+                            .height(effectiveChipHeight)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -688,7 +689,7 @@ fun SolisUniformChipGrid(
                         Text(
                             text = item.label,
                             color = textColor,
-                            fontSize = 13.sp,
+                            fontSize = if (isTv) 15.sp else 13.sp,
                             fontWeight = if (item.selected || focused) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
@@ -759,7 +760,7 @@ fun SolisTvActionButton(
 
     Row(
         modifier = modifier
-            .height(height)
+            .height(if (isTv) height.coerceAtLeast(44.dp) else height)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -790,7 +791,7 @@ fun SolisTvActionButton(
         Text(
             text = text,
             color = contentColor,
-            fontSize = 13.sp,
+            fontSize = if (isTv) 14.sp else 13.sp,
             fontWeight = if (focused || isPrimary) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
