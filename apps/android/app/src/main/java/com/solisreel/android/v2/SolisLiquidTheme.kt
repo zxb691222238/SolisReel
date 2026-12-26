@@ -318,6 +318,7 @@ fun SolisV2FloatingDock(
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenMusic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -416,6 +417,27 @@ fun SolisV2FloatingDock(
                         )
                     }
                 }
+            }
+        }
+
+        SolisLiquidGlassSurface(
+            modifier = Modifier
+                .size(54.dp)
+                .clickable { onOpenMusic() },
+            shape = CircleShape,
+            elevation = 16.dp,
+            accentTint = cs.primary
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "♪",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.primary
+                )
             }
         }
 
