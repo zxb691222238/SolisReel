@@ -621,7 +621,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                         }
 
                         else -> {
-                            SolisMainApp(
+                            com.solisreel.android.v2.SolisV2App(
                                 themeName = themeName,
                                 fontScale = fontScale,
                                 posterColumns = posterColumns,
