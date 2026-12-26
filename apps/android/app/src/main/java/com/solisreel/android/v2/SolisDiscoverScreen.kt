@@ -117,7 +117,15 @@ private object DiscoverDoubanFetcher {
         withContext(Dispatchers.IO) {
             val primary = queryOnce(type, tag, limit)
             if (primary.isNotEmpty()) return@withContext primary
-            queryOnce(type, fallbackTag, limit)
+            if (fallbackTag != tag) {
+                val second = queryOnce(type, fallbackTag, limit)
+                if (second.isNotEmpty()) return@withContext second
+            }
+            if (tag != "热门" && fallbackTag != "热门") {
+                val third = queryOnce(type, "热门", limit)
+                if (third.isNotEmpty()) return@withContext third
+            }
+            queryOnce(type, "豆瓣高分", limit)
         }
 
     private fun queryOnce(type: String, tag: String, limit: Int): List<DoubanPosterItem> {
@@ -847,8 +855,32 @@ private fun DiscoverCollectionPosterPage(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(posters, key = { it.id }) { item ->
+                    var appeared by remember(item.id) { mutableStateOf(false) }
+                    LaunchedEffect(item.id) { appeared = true }
+                    val enterScale by animateFloatAsState(
+                        targetValue = if (appeared) 1f else 0.92f,
+                        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+                        label = "discoverPosterScale"
+                    )
+                    val enterAlpha by animateFloatAsState(
+                        targetValue = if (appeared) 1f else 0f,
+                        animationSpec = tween(320, easing = FastOutSlowInEasing),
+                        label = "discoverPosterAlpha"
+                    )
+                    val enterShiftY by animateFloatAsState(
+                        targetValue = if (appeared) 0f else 18f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                        label = "discoverPosterY"
+                    )
                     Column(
-                        modifier = Modifier.clickable { onSelectPosterTitle(item.title) }
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = enterScale
+                                scaleY = enterScale
+                                alpha = enterAlpha
+                                translationY = enterShiftY
+                            }
+                            .clickable { onSelectPosterTitle(item.title) }
                     ) {
                         Box(
                             modifier = Modifier
@@ -859,7 +891,7 @@ private fun DiscoverCollectionPosterPage(
                                 .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
                         ) {
                             AsyncImage(
-                                model = buildPosterRequest(context, item.cover),
+                                model = buildPosterRequest(context, item.cover).newBuilder().crossfade(320).build(),
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
