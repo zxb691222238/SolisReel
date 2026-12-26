@@ -330,9 +330,9 @@ fun SolisV2FloatingDock(
             SolisDockItem(4, "我的", Icons.Filled.Person)
         )
     }
-
+    Box(modifier = modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -450,6 +450,7 @@ fun SolisV2FloatingDock(
                 )
             }
         }
+    }
     }
 }
 
@@ -650,4 +651,74 @@ fun SolisEffectPreviewDialog(
             TextButton(onClick = onDismiss) { Text("确定") }
         }
     )
+}
+@Composable
+fun SolisShimmerBox(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp)
+) {
+    val infinite = rememberInfiniteTransition(label = "solis_shimmer")
+    val shift by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_shift"
+    )
+    val base = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val highlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val specular = Color.White.copy(alpha = 0.12f)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(base, specular, highlight, base),
+                    start = Offset(shift * 420f, 0f),
+                    end = Offset((shift + 0.9f) * 420f, 240f)
+                )
+            )
+            .border(0.6.dp, Color.White.copy(alpha = 0.08f), shape)
+    )
+}
+
+@Composable
+fun SolisCinemaLoadingPill(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val infinite = rememberInfiniteTransition(label = "solis_loading_pill")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "pill_pulse"
+    )
+    SolisLiquidGlassSurface(
+        shape = CircleShape,
+        elevation = 10.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(cs.primary.copy(alpha = pulse))
+            )
+            Text(
+                text = text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface
+            )
+        }
+    }
 }
