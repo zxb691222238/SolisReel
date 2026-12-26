@@ -325,7 +325,7 @@ fun SolisV2App(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
             ) {
                 if (isTvLayout) {
                     val tvRoute = when (selectedTab) {
@@ -372,12 +372,10 @@ fun SolisV2App(
                     ) { tabIdx ->
                         when (tabIdx) {
                             0 -> key(homeRefreshTick) {
-                                HomeScreen(
+                                SolisHomeV2Screen(
                                     posterColumns = posterColumns,
                                     onPlayVod = { session -> activePlayer = session },
                                     onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
-                                    onOpenQuickSearch = { selectedTab = 1 },
-                                    isPlayerActive = (activePlayer != null),
                                     onOpenDetail = { detail -> activeDetail = detail },
                                     onDetailLoadingChange = { activeDetailLoadingRoutes = it }
                                 )
@@ -390,8 +388,8 @@ fun SolisV2App(
                                 isPlayerActive = (activePlayer != null),
                                 onOpenDetail = { detail -> activeDetail = detail }
                             )
-                            2 -> LiveScreen(
-                                onPlayChannel = { channel, backupChannels, globalLiveUa, allChannels ->
+                            2 -> SolisLiveV2Screen(
+                                onPlayChannelFullscreen = { channel, backupChannels, globalLiveUa, allChannels ->
                                     val initialHeaders = when {
                                         channel.ua.isNotBlank() -> mapOf("User-Agent" to channel.ua)
                                         globalLiveUa.isNotBlank() -> mapOf("User-Agent" to globalLiveUa)
