@@ -1,0 +1,197 @@
+package com.solisreel.android.v2
+
+import com.solisreel.android.CastAvatar
+import com.solisreel.android.MetadataScraper
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+data class EnrichedMediaMeta(
+    val rating: String = "",
+    val year: String = "",
+    val area: String = "",
+    val genres: List<String> = emptyList(),
+    val summary: String = "",
+    val cast: List<CastAvatar> = emptyList(),
+    val backdropUrl: String = "",
+    val posterUrl: String = "",
+    val stills: List<String> = emptyList()
+)
+
+data class CleanEpisodeLabel(
+    val title: String,
+    val badge: String
+)
+
+object SolisMediaEnricher {
+    private const val DOUBAN_HOST = "https://m.douban.com"
+    private const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    private const val TIMEOUT_MS = 2800
+    private val cache = ConcurrentHashMap<String, EnrichedMediaMeta>()
+
+    private val SIZE_TAG_REGEX = Regex("""^\s*[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]\s*""", RegexOption.IGNORE_CASE)
+    private val INLINE_SIZE_REGEX = Regex("""[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]""", RegexOption.IGNORE_CASE)
+    private val QUALITY_REGEX = Regex("""\b(8K|4K|2160P|1080P|720P|HDR10\+?|HDR|DV|Dolby|HEVC|REMUX|BluRay|60FPS|60帧)\b""", RegexOption.IGNORE_CASE)
+    private val EXT_REGEX = Regex("""\.(mp4|mkv|avi|mov|ts|flv|m3u8|webm)$""", RegexOption.IGNORE_CASE)
+    private val TRAILING_BRACKET_NOISE = Regex("""\s*[\[\(【（][^\]\)】）]{2,40}[\]\)】）]\s*$""")
+    private val LEADING_SITE_TAG = Regex("""^\s*[\[\(【（][^\]\)】）]{1,18}[\]\)】）]\s*""")
+
+    fun cleanEpisodeLabel(raw: String, index: Int): CleanEpisodeLabel {
+        var text = raw.trim()
+        var badge = ""
+        SIZE_TAG_REGEX.find(text)?.let { m ->
+            badge = m.groupValues[1].uppercase().replace(" ", "")
+            text = text.removeRange(m.range).trim()
+        }
+        if (badge.isEmpty()) {
+            INLINE_SIZE_REGEX.find(text)?.let { m ->
+                badge = m.groupValues[1].uppercase().replace(" ", "")
+                text = text.replace(m.value, " ").trim()
+            }
+        }
+        if (badge.isEmpty()) {
+            QUALITY_REGEX.find(text)?.let { m ->
+                badge = m.groupValues[1].uppercase()
+            }
+        }
+        text = LEADING_SITE_TAG.replace(text, "").trim()
+        text = EXT_REGEX.replace(text, "").trim()
+        text = TRAILING_BRACKET_NOISE.replace(text, "").trim()
+        text = text.replace(Regex("""\s+"""), " ").trim()
+        if (text.isBlank()) {
+            text = "第 ${index + 1} 集"
+        } else if (text.all { it.isDigit() } && text.length <= 3) {
+            text = "第 ${text.toIntOrNull() ?: (index + 1)} 集"
+        }
+        return CleanEpisodeLabel(title = text, badge = badge)
+    }
+
+    fun cleanContinueSubtitle(rawEpisode: String): String {
+        val cleaned = cleanEpisodeLabel(rawEpisode, 0)
+        return if (cleaned.title.isBlank()) "继续播放" else cleaned.title
+    }
+
+    fun cleanContinueTitle(rawTitle: String): String {
+        var t = rawTitle.trim()
+        t = SIZE_TAG_REGEX.replace(t, "").trim()
+        t = EXT_REGEX.replace(t, "").trim()
+        t = TRAILING_BRACKET_NOISE.replace(t, "").trim()
+        return t.ifBlank { rawTitle.trim() }
+    }
+
+    fun enrich(rawTitle: String): EnrichedMediaMeta? {
+        val query = MetadataScraper.cleanTitleForSearch(rawTitle)
+        if (query.isBlank()) return null
+        cache[query]?.let { return it }
+
+        val baseMeta = runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull()
+        var backdrop = ""
+        var poster = ""
+        val stills = mutableListOf<String>()
+
+        runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", "$DOUBAN_HOST/search/")
+            if (searchStr != null) {
+                val subject = extractSubject(JSONObject(searchStr))
+                if (subject != null) {
+                    val (type, id) = subject
+                    val detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", "$DOUBAN_HOST/")
+                    if (detailStr != null) {
+                        val dj = JSONObject(detailStr)
+                        val pic = dj.optJSONObject("pic")
+                        poster = pic?.optString("large").orEmpty().ifBlank { pic?.optString("normal").orEmpty() }
+                        val coverUrl = dj.optString("cover_url", "")
+                        if (poster.isBlank()) poster = coverUrl
+                        val photosArr = dj.optJSONArray("photos")
+                        if (photosArr != null) {
+                            for (i in 0 until photosArr.length()) {
+                                val u = photosArr.optString(i, "")
+                                if (u.startsWith("http")) stills.add(u)
+                            }
+                        }
+                    }
+                    val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/photos?count=20&type=S", "$DOUBAN_HOST/$type/$id/")
+                    if (photosStr != null) {
+                        val arr = JSONObject(photosStr).optJSONArray("photos")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val pObj = arr.optJSONObject(i) ?: continue
+                                val img = pObj.optJSONObject("image")
+                                val largeUrl = img?.optJSONObject("large")?.optString("url").orEmpty()
+                                val normalUrl = img?.optJSONObject("normal")?.optString("url").orEmpty()
+                                val url = largeUrl.ifBlank { normalUrl }
+                                val w = img?.optJSONObject("large")?.optInt("width", 0) ?: 0
+                                val h = img?.optJSONObject("large")?.optInt("height", 0) ?: 0
+                                if (url.startsWith("http")) {
+                                    if (backdrop.isBlank() && (w > h || w == 0)) {
+                                        backdrop = url
+                                    }
+                                    if (!stills.contains(url)) stills.add(url)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (backdrop.isBlank() && stills.isNotEmpty()) {
+            backdrop = stills.first()
+        }
+
+        val result = EnrichedMediaMeta(
+            rating = baseMeta?.rating.orEmpty(),
+            year = baseMeta?.year.orEmpty(),
+            area = baseMeta?.area.orEmpty(),
+            genres = baseMeta?.genres.orEmpty(),
+            summary = baseMeta?.summary.orEmpty(),
+            cast = baseMeta?.cast.orEmpty(),
+            backdropUrl = backdrop,
+            posterUrl = poster,
+            stills = stills.take(20)
+        )
+        if (cache.size >= 120) cache.clear()
+        cache[query] = result
+        return result
+    }
+
+    private fun extractSubject(searchJson: JSONObject): Pair<String, String>? {
+        val items = searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null
+        for (i in 0 until items.length()) {
+            val obj = items.optJSONObject(i) ?: continue
+            val target = obj.optJSONObject("target") ?: obj
+            val type = target.optString("type", obj.optString("target_type", ""))
+            val id = target.optString("id", obj.optString("target_id", ""))
+            if ((type == "movie" || type == "tv") && id.isNotBlank()) {
+                return type to id
+            }
+        }
+        return null
+    }
+
+    private fun httpGet(urlStr: String, referer: String): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", MOBILE_UA)
+                setRequestProperty("Referer", referer)
+                setRequestProperty("Accept", "application/json, text/plain, */*")
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+}
