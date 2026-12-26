@@ -530,7 +530,7 @@ fun SolisV2App(
             )
         }
 
-        activeDetail?.let { detail ->
+        AnimatedContent(targetState = activeDetail, transitionSpec = { (slideInVertically(tween(340)) { it / 10 } + scaleIn(tween(340), initialScale = 0.96f) + fadeIn(tween(260))) togetherWith (slideOutVertically(tween(240)) { it / 12 } + fadeOut(tween(200))) }, label = "detail_sheet_anim") { detail -> if (detail != null) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
                 SolisDetailV2Screen(
@@ -560,7 +560,7 @@ fun SolisV2App(
                     }
                 )
             }
-        }
+        } }
 
         AnimatedContent(
             targetState = activePlayer,
