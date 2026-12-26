@@ -130,6 +130,7 @@ fun SolisHomeV2Screen(
     var isLoadingMore by remember { mutableStateOf(false) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var sourceFilterQuery by remember { mutableStateOf("") }
+    var selectedSourceGroup by remember { mutableStateOf("全部") }
     var heroIndex by remember { mutableIntStateOf(0) }
     var watchHistory by remember { mutableStateOf<List<LocalHistoryItem>>(emptyList()) }
 
@@ -416,7 +417,20 @@ fun SolisHomeV2Screen(
                         if (!o.optBoolean("enabled", true)) continue
                         val k = o.optString("key").ifBlank { o.optString("id") }.trim()
                         val n = o.optString("name", k).trim()
-                        val g = o.optString("group_name").trim()
+                        val rawGroup = o.optString("group_name").trim()
+                        val baseUrl = o.optString("base_url").trim().lowercase()
+                        val g = rawGroup.ifBlank {
+                            when {
+                                baseUrl.contains("newwex") || baseUrl.contains("wex") -> "王二小"
+                                baseUrl.contains("饭太硬") || baseUrl.contains("fty") -> "饭太硬"
+                                baseUrl.contains("肥猫") -> "肥猫"
+                                baseUrl.contains("fish") -> "摸鱼儿"
+                                baseUrl.contains("xiaosa") || baseUrl.contains("one.json") -> "潇洒"
+                                baseUrl.contains("subhub") -> "subHub"
+                                baseUrl.startsWith("file://") || baseUrl.startsWith("/") -> "本地源"
+                                else -> runCatching { android.net.Uri.parse(baseUrl).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "默认分组"
+                            }
+                        }
                         if (k.isBlank()) continue
                         if (skipAudio.any { n.contains(it, ignoreCase = true) || g.contains(it, ignoreCase = true) }) continue
                         list.add(HomeSourceEntry(k, n, g))
@@ -471,10 +485,14 @@ fun SolisHomeV2Screen(
     }
 
     val safeCols = posterColumns.coerceIn(2, 5)
-    val filteredSources = remember(sources, sourceFilterQuery) {
+    val sourceGroups = remember(sources) {
+        listOf("全部") + sources.map { it.group.ifBlank { "默认分组" } }.distinct()
+    }
+    val filteredSources = remember(sources, sourceFilterQuery, selectedSourceGroup) {
+        val byGroup = if (selectedSourceGroup == "全部") sources else sources.filter { it.group.ifBlank { "默认分组" } == selectedSourceGroup }
         val q = sourceFilterQuery.trim().lowercase()
-        if (q.isBlank()) sources
-        else sources.filter { it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
+        if (q.isBlank()) byGroup
+        else byGroup.filter { it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
     }
 
     Box(
@@ -1075,6 +1093,31 @@ fun SolisHomeV2Screen(
                                         .size(17.dp)
                                         .clickable { sourceFilterQuery = "" }
                                 )
+                            }
+                        }
+                    }
+
+                    if (sourceGroups.size > 2) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(sourceGroups, key = { it }) { grp ->
+                                val isGrp = grp == selectedSourceGroup
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isGrp) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(
+                                        width = if (isGrp) 1.dp else 0.7.dp,
+                                        color = if (isGrp) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.1f)
+                                    ),
+                                    modifier = Modifier.clickable { selectedSourceGroup = grp }
+                                ) {
+                                    Text(
+                                        text = grp,
+                                        color = if (isGrp) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isGrp) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
                     }
