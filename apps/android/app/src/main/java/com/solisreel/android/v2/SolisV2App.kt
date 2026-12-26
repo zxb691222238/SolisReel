@@ -1,0 +1,757 @@
+package com.solisreel.android.v2
+
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.solisreel.android.HistoryScreen
+import com.solisreel.android.HomeScreen
+import com.solisreel.android.LiveChannel
+import com.solisreel.android.LiveScreen
+import com.solisreel.android.Media3PlayerOverlay
+import com.solisreel.android.MusicHubScreen
+import com.solisreel.android.MusicMiniPlayerBar
+import com.solisreel.android.MusicPlaybackManager
+import com.solisreel.android.MusicPlayerScreen
+import com.solisreel.android.PlayerSession
+import com.solisreel.android.SearchScreen
+import com.solisreel.android.SettingsScreen
+import com.solisreel.android.SolisAmbientBackdrop
+import com.solisreel.android.SolisBgPrefs
+import com.solisreel.android.VodDetail
+import com.solisreel.android.VodDetailFullScreen
+import com.solisreel.android.VodEpisode
+import com.solisreel.android.VodRoute
+import com.solisreel.android.core.SolisNative
+import com.solisreel.android.isAudioMusicSource
+import com.solisreel.android.isMusicSession
+import com.solisreel.android.resolveSolisTheme
+import com.solisreel.android.spider.AndroidSpiderBridge
+import com.solisreel.android.tv.TvMode
+import com.solisreel.android.tv.TvQrPushDialog
+import com.solisreel.android.tv.TvSideRail
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+@Composable
+fun SolisV2App(
+    themeName: String,
+    fontScale: Float,
+    posterColumns: Int,
+    onThemeChange: (String) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onPosterColumnsChange: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        SolisV2Prefs.init(context)
+        SolisEnginePrewarm.warmUp(context)
+    }
+
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
+    var activeDetail by remember { mutableStateOf<VodDetail?>(null) }
+    var activeDetailLoadingRoutes by remember { mutableStateOf(false) }
+    var activePlayer by remember { mutableStateOf<PlayerSession?>(null) }
+    var showMusicPlayer by remember { mutableStateOf(false) }
+    var showMusicHub by remember { mutableStateOf(false) }
+    var forceVideoForNextSession by remember { mutableStateOf(false) }
+
+    val musicAutoVideoState by MusicPlaybackManager.state.collectAsState()
+    LaunchedEffect(musicAutoVideoState.autoSwitchToVideoSession) {
+        val videoSess = musicAutoVideoState.autoSwitchToVideoSession
+        if (videoSess != null) {
+            MusicPlaybackManager.clearAutoSwitchToVideo()
+            showMusicPlayer = false
+            forceVideoForNextSession = true
+            activePlayer = videoSess
+        }
+    }
+    LaunchedEffect(activePlayer) {
+        val sess = activePlayer
+        if (sess != null) {
+            if (!forceVideoForNextSession && isMusicSession(sess)) {
+                MusicPlaybackManager.startSession(context, sess, forceAudio = false)
+                activePlayer = null
+                showMusicPlayer = true
+            } else if (MusicPlaybackManager.state.value.isPlaying) {
+                MusicPlaybackManager.togglePlayPause()
+            }
+        } else {
+            forceVideoForNextSession = false
+        }
+    }
+
+    val activeTheme = remember(themeName) { resolveSolisTheme(themeName) }
+    var customBgPath by remember { mutableStateOf(SolisBgPrefs.getCustomBgPath(context)) }
+    var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
+    val scope = rememberCoroutineScope()
+
+    var showQuickSubDialog by remember { mutableStateOf(false) }
+    var quickSubName by remember { mutableStateOf("") }
+    var quickSubUrl by remember { mutableStateOf("") }
+    var importingQuickSub by remember { mutableStateOf(false) }
+    var showMusicImportDialog by remember { mutableStateOf(false) }
+    var musicImportName by remember { mutableStateOf("") }
+    var musicImportUrl by remember { mutableStateOf("") }
+    var importingMusicSub by remember { mutableStateOf(false) }
+    var homeRefreshTick by remember { mutableIntStateOf(0) }
+    var musicRefreshTick by remember { mutableIntStateOf(0) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    BackHandler(enabled = activePlayer == null && activeDetail == null && !showMusicHub && !showMusicPlayer) {
+        if (selectedTab != 0) {
+            selectedTab = 0
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressMs <= 2000L) {
+                (context as? Activity)?.finish()
+            } else {
+                lastBackPressMs = now
+                Toast.makeText(context, "再按一次返回键退出曜影 2.0", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val isTvLayout = remember { TvMode.isWideRailLayout(context) }
+    var showTvQrPushDialog by remember { mutableStateOf(false) }
+    val tvAppVer = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("2.0")
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (SolisV2Prefs.oledPureBlack || customBgPath.isBlank()) {
+            SolisV2AmbientBackdrop(modifier = Modifier.fillMaxSize())
+        } else {
+            SolisAmbientBackdrop(
+                theme = activeTheme,
+                customBgPath = customBgPath,
+                bgAlpha = bgScrimAlpha,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                if (!isTvLayout) {
+                    val cs = MaterialTheme.colorScheme
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        SolisLiquidGlassSurface(shape = CircleShape, elevation = 6.dp) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "曜影 2.0",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = cs.onSurface
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SolisLiquidGlassSurface(
+                                shape = CircleShape,
+                                elevation = 6.dp,
+                                modifier = Modifier.clickable { showMusicHub = true }
+                            ) {
+                                Text(
+                                    text = "♪ 音乐",
+                                    color = cs.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                            if (selectedTab == 0) {
+                                SolisLiquidGlassSurface(
+                                    shape = CircleShape,
+                                    elevation = 6.dp,
+                                    modifier = Modifier.clickable { showQuickSubDialog = true }
+                                ) {
+                                    Text(
+                                        text = "+ 订阅",
+                                        color = cs.primary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                if (!isTvLayout) {
+                    SolisV2FloatingDock(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it },
+                        onOpenSearch = { selectedTab = 1 }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            if (showTvQrPushDialog) {
+                TvQrPushDialog(
+                    onPushSubscription = { pushedName, pushedUrl ->
+                        try {
+                            val res = runBlocking {
+                                SolisNative.call("import_subscription", JSONObject().apply {
+                                    put("url", pushedUrl)
+                                    if (pushedName.isNotBlank()) put("name", pushedName)
+                                })
+                            }
+                            val obj = res as? JSONObject ?: JSONObject()
+                            val count = obj.optInt("imported_count", obj.optInt("sources_count", 0))
+                            Handler(Looper.getMainLooper()).post {
+                                homeRefreshTick++
+                                Toast.makeText(context, "扫码推源成功，已导入 $count 个线路", Toast.LENGTH_LONG).show()
+                            }
+                            true to "导入成功（共 $count 个线路）"
+                        } catch (t: Throwable) {
+                            false to (t.message ?: "订阅解析失败")
+                        }
+                    },
+                    onPushBackup = { rawJson ->
+                        try {
+                            val res = runBlocking {
+                                SolisNative.call("import_backup", JSONObject().apply {
+                                    put("raw_json", rawJson)
+                                    put("data", rawJson)
+                                })
+                            }
+                            runCatching {
+                                val cookieRes = runBlocking { SolisNative.call("get_drive_cookies") } as? JSONObject
+                                if (cookieRes != null) {
+                                    val synced = mutableMapOf<String, String>()
+                                    val keys = cookieRes.keys()
+                                    while (keys.hasNext()) {
+                                        val k = keys.next()
+                                        val v = cookieRes.optString(k, "")
+                                        if (v.isNotBlank()) synced[k] = v
+                                    }
+                                    if (synced.isNotEmpty()) AndroidSpiderBridge.writeDriveCookiesToDisk(context, synced)
+                                }
+                            }
+                            val summary = (res as? JSONObject)?.optString("message")?.takeIf { it.isNotBlank() } ?: "配置与网盘 Cookie 已恢复"
+                            Handler(Looper.getMainLooper()).post {
+                                homeRefreshTick++
+                                Toast.makeText(context, "扫码恢复成功：$summary", Toast.LENGTH_LONG).show()
+                            }
+                            true to summary
+                        } catch (t: Throwable) {
+                            false to (t.message ?: "恢复失败")
+                        }
+                    },
+                    onDismiss = { showTvQrPushDialog = false }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isTvLayout) {
+                    val tvRoute = when (selectedTab) {
+                        0 -> "home"
+                        1 -> "search"
+                        2 -> "live"
+                        3 -> "history"
+                        else -> "settings"
+                    }
+                    TvSideRail(
+                        isCarMode = TvMode.isCar(context),
+                        currentRoute = if (showMusicHub) "music" else tvRoute,
+                        onSelectRoute = { r ->
+                            if (r == "music") {
+                                showMusicHub = true
+                            } else {
+                                if (showMusicHub || MusicPlaybackManager.state.value.active) {
+                                    MusicPlaybackManager.stopAndDismiss()
+                                    showMusicPlayer = false
+                                }
+                                showMusicHub = false
+                                selectedTab = when (r) {
+                                    "home" -> 0
+                                    "search" -> 1
+                                    "live" -> 2
+                                    "history", "library" -> 3
+                                    else -> 4
+                                }
+                            }
+                        },
+                        onOpenQrPush = { showTvQrPushDialog = true },
+                        appVersion = tvAppVer
+                    )
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.985f)) togetherWith
+                                fadeOut(tween(120))
+                        },
+                        label = "solis_v2_tab"
+                    ) { tabIdx ->
+                        when (tabIdx) {
+                            0 -> key(homeRefreshTick) {
+                                HomeScreen(
+                                    posterColumns = posterColumns,
+                                    onPlayVod = { session -> activePlayer = session },
+                                    onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
+                                    onOpenQuickSearch = { selectedTab = 1 },
+                                    isPlayerActive = (activePlayer != null),
+                                    onOpenDetail = { detail -> activeDetail = detail },
+                                    onDetailLoadingChange = { activeDetailLoadingRoutes = it }
+                                )
+                            }
+                            1 -> SearchScreen(
+                                posterColumns = posterColumns,
+                                initialQuery = pendingSearchQuery,
+                                onConsumeInitialQuery = { pendingSearchQuery = null },
+                                onPlayVod = { session -> activePlayer = session },
+                                isPlayerActive = (activePlayer != null),
+                                onOpenDetail = { detail -> activeDetail = detail }
+                            )
+                            2 -> LiveScreen(
+                                onPlayChannel = { channel, backupChannels, globalLiveUa, allChannels ->
+                                    val initialHeaders = when {
+                                        channel.ua.isNotBlank() -> mapOf("User-Agent" to channel.ua)
+                                        globalLiveUa.isNotBlank() -> mapOf("User-Agent" to globalLiveUa)
+                                        else -> emptyMap()
+                                    }
+                                    val groupedRoutes = allChannels
+                                        .groupBy { it.group.ifBlank { "默认分组" } }
+                                        .map { (grpName, chList) ->
+                                            val uniqueEps = chList.distinctBy { it.name.trim() }
+                                                .map { ch -> VodEpisode(name = ch.name.trim(), url = ch.url) }
+                                            VodRoute(name = grpName, episodes = uniqueEps)
+                                        }
+                                        .filter { it.episodes.isNotEmpty() }
+                                    val activeGroupName = channel.group.ifBlank { "默认分组" }
+                                    val activeRoute = groupedRoutes.firstOrNull { it.name == activeGroupName } ?: groupedRoutes.firstOrNull()
+                                    val activeEpisodes = activeRoute?.episodes ?: listOf(VodEpisode(channel.name.trim(), channel.url))
+                                    val activeIdx = activeEpisodes.indexOfFirst { it.name == channel.name.trim() }.coerceAtLeast(0)
+                                    activePlayer = PlayerSession(
+                                        title = channel.name,
+                                        isLive = true,
+                                        routeName = activeRoute?.name ?: activeGroupName,
+                                        episodes = activeEpisodes,
+                                        currentIndex = activeIdx,
+                                        directUrl = channel.url,
+                                        headers = initialHeaders,
+                                        liveCandidates = listOf(channel) + backupChannels,
+                                        liveDefaultUa = globalLiveUa,
+                                        routes = groupedRoutes,
+                                        liveAllChannels = allChannels
+                                    )
+                                }
+                            )
+                            3 -> HistoryScreen(
+                                onResumeVod = { entry ->
+                                    activePlayer = PlayerSession(
+                                        title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
+                                        isLive = false,
+                                        sourceKey = entry.sourceKey,
+                                        vodId = entry.id,
+                                        episodes = listOf(VodEpisode(entry.episodeName.ifBlank { "正片" }, entry.playUrl)),
+                                        currentIndex = 0,
+                                        directUrl = entry.playUrl
+                                    )
+                                },
+                                onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
+                            )
+                            4 -> SolisV2SettingsHub(
+                                legacySettingsContent = {
+                                    SettingsScreen(
+                                        themeName = themeName,
+                                        fontScale = fontScale,
+                                        posterColumns = posterColumns,
+                                        onThemeChange = onThemeChange,
+                                        onFontScaleChange = onFontScaleChange,
+                                        onPosterColumnsChange = onPosterColumnsChange,
+                                        customBgPath = customBgPath,
+                                        bgScrimAlpha = bgScrimAlpha,
+                                        onCustomBgPathChange = { customBgPath = it },
+                                        onBgScrimAlphaChange = { bgScrimAlpha = it },
+                                        onSourcesUpdated = { homeRefreshTick++ }
+                                    )
+                                }
+                            )
+                            5 -> SolisDiscoverScreen(
+                                onSearchKeyword = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
+                            )
+                        }
+                    }
+
+                    if (!showMusicPlayer && activePlayer == null) {
+                        MusicMiniPlayerBar(
+                            onExpand = { showMusicPlayer = true },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showQuickSubDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!importingQuickSub) showQuickSubDialog = false },
+                title = { Text("添加视频订阅") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = quickSubName,
+                            onValueChange = { quickSubName = it },
+                            label = { Text("订阅名称（可选）") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = quickSubUrl,
+                            onValueChange = { quickSubUrl = it },
+                            label = { Text("TVBox 在线接口 / 多仓 / M3U 链接") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !importingQuickSub && quickSubUrl.isNotBlank(),
+                        onClick = {
+                            val urlText = quickSubUrl.trim()
+                            val nameText = quickSubName.trim()
+                            scope.launch {
+                                importingQuickSub = true
+                                runCatching {
+                                    val res = withContext(Dispatchers.IO) {
+                                        SolisNative.call("import_subscription", JSONObject().apply {
+                                            put("url", urlText)
+                                            if (nameText.isNotBlank()) put("name", nameText)
+                                        }) as? JSONObject
+                                    }
+                                    val cnt = res?.optInt("imported_count", res.optInt("sources_count", 0)) ?: 0
+                                    Toast.makeText(context, "订阅导入成功（共 $cnt 个线路）", Toast.LENGTH_LONG).show()
+                                    quickSubName = ""
+                                    quickSubUrl = ""
+                                    showQuickSubDialog = false
+                                    homeRefreshTick++
+                                }.onFailure {
+                                    Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                }
+                                importingQuickSub = false
+                            }
+                        }
+                    ) { Text(if (importingQuickSub) "导入中..." else "导入") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !importingQuickSub, onClick = { showQuickSubDialog = false }) { Text("取消") }
+                }
+            )
+        }
+
+        activeDetail?.let { detail ->
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
+                VodDetailFullScreen(
+                    detail = detail,
+                    isLoadingRoutes = activeDetailLoadingRoutes,
+                    onBack = { activeDetail = null; activeDetailLoadingRoutes = false },
+                    onPlayEpisode = { routeName, eps, idx ->
+                        val epName = eps.getOrNull(idx)?.name.orEmpty()
+                        val playTitle = if (epName.isNotBlank()) "${detail.title} - $epName" else detail.title
+                        activePlayer = PlayerSession(
+                            title = playTitle,
+                            isLive = false,
+                            sourceKey = detail.sourceKey,
+                            vodId = detail.id,
+                            routeName = routeName,
+                            episodes = eps,
+                            currentIndex = idx,
+                            directUrl = eps.getOrNull(idx)?.url.orEmpty(),
+                            poster = detail.poster,
+                            routes = detail.routes
+                        )
+                    },
+                    onQuickSearch = { kw ->
+                        activeDetail = null
+                        pendingSearchQuery = kw
+                        selectedTab = 1
+                    }
+                )
+            }
+        }
+
+        AnimatedContent(
+            targetState = activePlayer,
+            contentKey = { it != null },
+            transitionSpec = {
+                (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f)) togetherWith
+                    (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f))
+            },
+            label = "v2_player_transition"
+        ) { currentPlayer ->
+            currentPlayer?.let { session ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Media3PlayerOverlay(
+                        session = session,
+                        onClose = { activePlayer = null },
+                        onSwitchEpisode = { newIndex ->
+                            if (newIndex in session.episodes.indices) {
+                                val ep = session.episodes[newIndex]
+                                if (session.isLive) {
+                                    val targetName = ep.name.trim()
+                                    val pool = session.liveAllChannels
+                                    val primary = pool.firstOrNull {
+                                        it.name.trim() == targetName && it.group.ifBlank { "默认分组" } == session.routeName
+                                    } ?: pool.firstOrNull { it.name.trim() == targetName }
+                                        ?: LiveChannel(name = targetName, url = ep.url, group = session.routeName)
+                                    val sameGrp = pool.filter {
+                                        it !== primary && it.name.trim() == targetName &&
+                                            it.group == primary.group && (it.url != primary.url || it.ua != primary.ua)
+                                    }
+                                    val otherGrp = pool.filter {
+                                        it !== primary && it.name.trim() == targetName &&
+                                            it.group != primary.group && (it.url != primary.url || it.ua != primary.ua)
+                                    }
+                                    val hdrs = when {
+                                        primary.ua.isNotBlank() -> mapOf("User-Agent" to primary.ua)
+                                        session.liveDefaultUa.isNotBlank() -> mapOf("User-Agent" to session.liveDefaultUa)
+                                        else -> emptyMap()
+                                    }
+                                    activePlayer = session.copy(
+                                        title = primary.name,
+                                        currentIndex = newIndex,
+                                        directUrl = primary.url,
+                                        headers = hdrs,
+                                        liveCandidates = listOf(primary) + sameGrp + otherGrp
+                                    )
+                                } else {
+                                    activePlayer = session.copy(
+                                        title = "${session.title.substringBefore(" - ")} - ${ep.name}",
+                                        currentIndex = newIndex,
+                                        directUrl = ep.url
+                                    )
+                                }
+                            }
+                        },
+                        onSwitchRoute = { newRoute, epIdx ->
+                            val safeIdx = epIdx.coerceIn(0, (newRoute.episodes.size - 1).coerceAtLeast(0))
+                            val ep = newRoute.episodes.getOrNull(safeIdx)
+                            if (ep != null) {
+                                activePlayer = session.copy(
+                                    title = if (session.isLive) ep.name else "${session.title.substringBefore(" - ")} - ${ep.name}",
+                                    routeName = newRoute.name,
+                                    episodes = newRoute.episodes,
+                                    currentIndex = safeIdx,
+                                    directUrl = ep.url
+                                )
+                            }
+                        },
+                        allowAutoMusicSwitch = !forceVideoForNextSession,
+                        onSwitchToMusicMode = { musicSess, manual ->
+                            activePlayer = null
+                            forceVideoForNextSession = false
+                            MusicPlaybackManager.startSession(context, musicSess, forceAudio = manual)
+                            showMusicPlayer = true
+                        }
+                    )
+                    SolisLaunchTransitionOverlay(
+                        triggerKey = "${session.vodId}_${session.currentIndex}_${session.directUrl}",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        if (showMusicHub || showMusicPlayer) {
+            val isTvMusicWindow = remember(context) { TvMode.isTv(context) }
+            val musicOverlayBody: @Composable () -> Unit = {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (showMusicHub) {
+                        MusicHubScreen(
+                            onBack = {
+                                MusicPlaybackManager.stopAndDismiss()
+                                showMusicPlayer = false
+                                showMusicHub = false
+                            },
+                            onOpenImport = { showMusicImportDialog = true },
+                            onStartMusicSession = { showMusicPlayer = true },
+                            onOpenMiniPlayer = { showMusicPlayer = true },
+                            onSourcesChanged = { musicRefreshTick++; homeRefreshTick++ },
+                            refreshKey = musicRefreshTick,
+                            isFullPlayerOpen = showMusicPlayer
+                        )
+                    }
+                    if (showMusicPlayer) {
+                        MusicPlayerScreen(
+                            onMinimize = { showMusicPlayer = false },
+                            onSwitchToVideoMode = { sess ->
+                                MusicPlaybackManager.stopAndDismiss()
+                                showMusicPlayer = false
+                                showMusicHub = false
+                                forceVideoForNextSession = true
+                                activePlayer = sess
+                            }
+                        )
+                    }
+                    if (showMusicImportDialog) {
+                        AlertDialog(
+                            onDismissRequest = { if (!importingMusicSub) showMusicImportDialog = false },
+                            title = { Text("导入音乐音源") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = musicImportName,
+                                        onValueChange = { musicImportName = it },
+                                        label = { Text("音源分组名称（可选）") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = musicImportUrl,
+                                        onValueChange = { musicImportUrl = it },
+                                        label = { Text("在线音源链接（.js / 音乐订阅地址）") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    enabled = !importingMusicSub && musicImportUrl.isNotBlank(),
+                                    onClick = {
+                                        val urlText = musicImportUrl.trim()
+                                        val groupLabel = musicImportName.trim().let {
+                                            if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
+                                        }
+                                        scope.launch {
+                                            importingMusicSub = true
+                                            runCatching {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    SolisNative.call("import_subscription", JSONObject().apply {
+                                                        put("url", urlText)
+                                                        put("name", groupLabel)
+                                                    }) as? JSONObject
+                                                }
+                                                val cnt = res?.optInt("source_count", res.optInt("sources_added", 0)) ?: 0
+                                                Toast.makeText(context, "音源导入成功：共 $cnt 条", Toast.LENGTH_LONG).show()
+                                                musicImportName = ""
+                                                musicImportUrl = ""
+                                                showMusicImportDialog = false
+                                                musicRefreshTick++
+                                                homeRefreshTick++
+                                            }.onFailure {
+                                                Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                            }
+                                            importingMusicSub = false
+                                        }
+                                    }
+                                ) { Text(if (importingMusicSub) "导入中..." else "导入") }
+                            },
+                            dismissButton = {
+                                TextButton(enabled = !importingMusicSub, onClick = { showMusicImportDialog = false }) { Text("取消") }
+                            }
+                        )
+                    }
+                }
+            }
+            if (isTvMusicWindow) {
+                Dialog(
+                    onDismissRequest = {
+                        if (showMusicPlayer) showMusicPlayer = false
+                        else {
+                            MusicPlaybackManager.stopAndDismiss()
+                            showMusicHub = false
+                        }
+                    },
+                    properties = DialogProperties(
+                        dismissOnBackPress = false,
+                        dismissOnClickOutside = false,
+                        usePlatformDefaultWidth = false,
+                        decorFitsSystemWindows = false
+                    )
+                ) { musicOverlayBody() }
+            } else {
+                musicOverlayBody()
+            }
+        }
+    }
+}
