@@ -211,19 +211,6 @@ fun SolisV2App(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            SolisLiquidGlassSurface(
-                                shape = CircleShape,
-                                elevation = 6.dp,
-                                modifier = Modifier.clickable { showMusicHub = true }
-                            ) {
-                                Text(
-                                    text = "♪ 音乐",
-                                    color = cs.primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                )
-                            }
                             if (selectedTab == 0) {
                                 SolisLiquidGlassSurface(
                                     shape = CircleShape,
@@ -255,7 +242,8 @@ fun SolisV2App(
                         SolisV2FloatingDock(
                             selectedTab = selectedTab,
                             onSelectTab = { selectedTab = it },
-                            onOpenSearch = { selectedTab = 1 }
+                            onOpenSearch = { selectedTab = 1 },
+                            onOpenMusic = { showMusicHub = true }
                         )
                     }
                 }
