@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -854,32 +855,10 @@ private fun DiscoverCollectionPosterPage(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(posters, key = { it.id }) { item ->
-                    var appeared by remember(item.id) { mutableStateOf(false) }
-                    LaunchedEffect(item.id) { appeared = true }
-                    val enterScale by animateFloatAsState(
-                        targetValue = if (appeared) 1f else 0.92f,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
-                        label = "discoverPosterScale"
-                    )
-                    val enterAlpha by animateFloatAsState(
-                        targetValue = if (appeared) 1f else 0f,
-                        animationSpec = tween(320, easing = FastOutSlowInEasing),
-                        label = "discoverPosterAlpha"
-                    )
-                    val enterShiftY by animateFloatAsState(
-                        targetValue = if (appeared) 0f else 18f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                        label = "discoverPosterY"
-                    )
+                itemsIndexed(posters, key = { _, it -> it.id }) { idx, item ->
                     Column(
                         modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = enterScale
-                                scaleY = enterScale
-                                alpha = enterAlpha
-                                translationY = enterShiftY
-                            }
+                            .solisPosterEntrance(index = idx, columns = 3, triggerKey = "${spec.id}_$reloadNonce")
                             .clickable { onSelectPosterTitle(item.title) }
                     ) {
                         Box(
