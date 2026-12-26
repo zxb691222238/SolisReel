@@ -174,7 +174,7 @@ fun SolisV2SettingsHub(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070A12))
+            .background(Color.Transparent)
     ) {
         AnimatedContent(
             targetState = directSection,
@@ -193,7 +193,7 @@ fun SolisV2SettingsHub(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF070A12))
+                        .background(Color.Transparent)
                         .statusBarsPadding()
                         .padding(bottom = 86.dp)
                 ) {
@@ -244,7 +244,7 @@ fun SolisV2SettingsHub(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(v2Theme.cardRadius))
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
                                 .padding(4.dp),
@@ -394,10 +394,11 @@ private fun CinemaControlDeckHero(
     cacheSize: String,
     onQuickCleanCache: () -> Unit
 ) {
+    val v2Theme = LocalSolisV2Theme.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(v2Theme.heroRadius))
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -408,15 +409,9 @@ private fun CinemaControlDeckHero(
                 )
             )
             .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        Color(0xFF38BDF8).copy(alpha = 0.55f),
-                        Color(0xFFA78BFA).copy(alpha = 0.35f),
-                        Color.White.copy(alpha = 0.10f)
-                    )
-                ),
-                shape = RoundedCornerShape(26.dp)
+                width = v2Theme.activeBorderWidth,
+                brush = v2Theme.activeBorderBrush,
+                shape = RoundedCornerShape(v2Theme.heroRadius)
             )
             .padding(20.dp)
     ) {
@@ -562,6 +557,11 @@ private fun AppearanceStudioPanel(
                             color = if (active) Color.White else Color.White.copy(alpha = 0.62f),
                             fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                        )
+                        Text(
+                            text = resolveSolisV2VisualTheme(orb.id).styleTag,
+                            color = if (active) LocalSolisV2Theme.current.accentPrimary else Color.White.copy(alpha = 0.42f),
+                            fontSize = 9.5.sp
                         )
                     }
                 }
@@ -795,12 +795,13 @@ private fun SettingsGlassCard(
     subtitle: String,
     content: @Composable () -> Unit
 ) {
+    val v2Theme = LocalSolisV2Theme.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(v2Theme.cardRadius))
             .background(Color.White.copy(alpha = 0.055f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+            .border(v2Theme.borderWidth, v2Theme.borderColor, RoundedCornerShape(v2Theme.cardRadius))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -826,24 +827,23 @@ private fun SettingsOptionPill(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "optPillScale"
     )
+    val v2Theme = LocalSolisV2Theme.current
     Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(v2Theme.cardRadius))
             .background(
-                if (selected) Brush.horizontalGradient(
-                    listOf(Color(0xFF38BDF8).copy(alpha = 0.30f), Color(0xFF6366F1).copy(alpha = 0.28f))
-                ) else Brush.horizontalGradient(
+                if (selected) v2Theme.activeFillBrush else Brush.horizontalGradient(
                     listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.04f))
                 )
             )
             .border(
-                width = if (selected) 1.dp else 0.7.dp,
-                color = if (selected) Color(0xFF38BDF8).copy(alpha = 0.75f) else Color.White.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(14.dp)
+                width = if (selected) v2Theme.activeBorderWidth else v2Theme.borderWidth,
+                color = if (selected) v2Theme.accentPrimary else v2Theme.borderColor,
+                shape = RoundedCornerShape(v2Theme.cardRadius)
             )
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 8.dp),
@@ -907,6 +907,7 @@ private fun DirectActionGlassRow(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "actionRowScale"
     )
+    val v2Theme = LocalSolisV2Theme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -914,7 +915,7 @@ private fun DirectActionGlassRow(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(v2Theme.cardRadius))
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -923,7 +924,7 @@ private fun DirectActionGlassRow(
                     )
                 )
             )
-            .border(0.85.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
+            .border(v2Theme.borderWidth, accent.copy(alpha = 0.30f), RoundedCornerShape(v2Theme.cardRadius))
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
