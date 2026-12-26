@@ -294,6 +294,62 @@ fun SolisHomeV2Screen(
                 }
             }
 
+      
+
+            // 3. 继续观看（仅在推荐首页且有观看记录时展示）
+            if (selectedCategoryId == null && historyItems.isNotEmpty()) {
+                item(key = "continue_watching") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "继续观看",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(historyItems, key = { "${it.sourceKey}_${it.vodId}_${it.watchedAt}" }) { hist ->
+                                ContinueWatchingGlassCard(
+                                    item = hist,
+                                    onClick = {
+                                        openVodDetail(
+                                            VodItem(
+                                                id = hist.vodId,
+                                                title = hist.title,
+                                                poster = hist.poster,
+                                                remarks = hist.episodeName,
+                                                sourceKey = hist.sourceKey,
+                                                sourceName = activeSource?.name.orEmpty()
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2. 动态流光分类胶囊栏
             if (categories.isNotEmpty()) {
                 item(key = "category_pills") {
@@ -322,61 +378,7 @@ fun SolisHomeV2Screen(
                 }
             }
 
-            // 3. 继续观看（仅在推荐首页且有观看记录时展示）
-            if (selectedCategoryId == null && historyItems.isNotEmpty()) {
-                item(key = "continue_watching") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.History,
-                                contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "继续观看",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(historyItems, key = { "${it.sourceKey}_${it.vodId}_${it.watchedAt}" }) { hist ->
-                                ContinueWatchingGlassCard(
-                                    item = hist,
-                                    onClick = {
-                                        openVodDetail(
-                                            VodItem(
-                                                id = hist.vodId,
-                                                title = hist.title,
-                                                poster = hist.poster,
-                                                remarks = hist.episodeName,
-                                                sourceKey = hist.sourceKey,
-                                                sourceName = activeSource?.name.orEmpty()
-                                            )
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. 列表区标题
+                        // 4. 列表区标题
             item(key = "grid_header") {
                 Row(
                     modifier = Modifier
@@ -1376,7 +1378,7 @@ private fun ContinueWatchingGlassCard(
 
     Box(
         modifier = Modifier
-            .width(172.dp)
+            .width(116.dp)
             .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .background(Color.White.copy(alpha = 0.06f))
             .border(LocalSolisV2Theme.current.borderWidth, LocalSolisV2Theme.current.borderColor, RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
@@ -1386,7 +1388,7 @@ private fun ContinueWatchingGlassCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp)
+                    .height(64.dp)
             ) {
                 AsyncImage(
                     model = buildPosterRequest(context, item.poster).newBuilder().crossfade(320).build(),
@@ -1407,22 +1409,22 @@ private fun ContinueWatchingGlassCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(2.5.dp)
                         .background(Color.White.copy(alpha = 0.18f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
-                            .height(3.dp)
+                            .height(2.5.dp)
                             .background(Color(0xFF38BDF8))
                     )
                 }
             }
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)) {
                 Text(
                     text = cleanTitle,
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1432,7 +1434,7 @@ private fun ContinueWatchingGlassCard(
                     Text(
                         text = cleanSub,
                         color = Color(0xFF7DD3FC).copy(alpha = 0.85f),
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
