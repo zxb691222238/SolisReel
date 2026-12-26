@@ -4318,6 +4318,14 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     var driveType by remember { mutableStateOf("quark") }
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
+    var audioPassthroughEnabled by remember { mutableStateOf(PlayerPrefs.getAudioPassthrough(context)) }
+    var showWebdavSyncDialog by remember { mutableStateOf(false) }
+    var webdavSyncUrl by remember { mutableStateOf(PlayerPrefs.getWebdavSyncUrl(context)) }
+    var webdavSyncUser by remember { mutableStateOf(PlayerPrefs.getWebdavSyncUser(context)) }
+    var webdavSyncPass by remember { mutableStateOf(PlayerPrefs.getWebdavSyncPass(context)) }
+    var webdavSyncPath by remember { mutableStateOf(PlayerPrefs.getWebdavSyncPath(context)) }
+    var webdavSyncBusy by remember { mutableStateOf(false) }
+    var webdavSyncStatus by remember { mutableStateOf<String?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }; val backupFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: "" }.onSuccess { text -> if (text.isNotBlank()) { backupJson = text; Toast.makeText(context, "已读取备份文件", Toast.LENGTH_SHORT).show() } }.onFailure { Toast.makeText(context, "读取备份文件失败: ${it.message}", Toast.LENGTH_SHORT).show() } } }
     var settingsTab by remember { mutableIntStateOf(0) }
     var driveCookiesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -5091,6 +5099,32 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         }
             3 -> {
                 Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("音频源码直通（Atmos / TrueHD / DTS-HD）", style = MaterialTheme.typography.bodyMedium)
+                Text("开启后 MPV 将通过 audio-spdif 透传多声道音轨", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+                checked = audioPassthroughEnabled,
+                onCheckedChange = {
+                    audioPassthroughEnabled = it
+                    PlayerPrefs.setAudioPassthrough(context, it)
+                }
+            )
+        }
+        OutlinedButton(
+            onClick = {
+                webdavSyncStatus = null
+                showWebdavSyncDialog = true
+            },
+            modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+        ) {
+            Text("WebDAV 四端云同步")
+        }
         OutlinedButton(
             onClick = {
                 scope.launch {
@@ -5627,6 +5661,103 @@ showDriveWebDialog = false
                 TextButton(onClick = { showManualDriveDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                     Text("取消")
                 }
+            }
+        )
+    }
+    if (showWebdavSyncDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!webdavSyncBusy) showWebdavSyncDialog = false },
+            title = { Text("WebDAV 四端云同步") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = webdavSyncUrl,
+                        onValueChange = { webdavSyncUrl = it },
+                        label = { Text("WebDAV 地址") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = webdavSyncUser,
+                        onValueChange = { webdavSyncUser = it },
+                        label = { Text("账号") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = webdavSyncPass,
+                        onValueChange = { webdavSyncPass = it },
+                        label = { Text("密码") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = webdavSyncPath,
+                        onValueChange = { webdavSyncPath = it },
+                        label = { Text("远端路径") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!webdavSyncStatus.isNullOrBlank()) {
+                        Text(webdavSyncStatus!!, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !webdavSyncBusy,
+                            onClick = {
+                                PlayerPrefs.setWebdavSyncConfig(context, webdavSyncUrl.trim(), webdavSyncUser.trim(), webdavSyncPass, webdavSyncPath.trim())
+                                webdavSyncBusy = true
+                                webdavSyncStatus = "正在推送..."
+                                scope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        val payload = JSONObject().apply {
+                                            put("url", webdavSyncUrl.trim())
+                                            put("user", webdavSyncUser.trim())
+                                            put("pass", webdavSyncPass)
+                                            put("path", webdavSyncPath.trim())
+                                        }
+                                        SolisNative.call("webdav_sync_push", payload)?.toString() ?: "推送完成"
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        webdavSyncBusy = false
+                                        val msg = res.getOrElse { "推送失败: " + (it.message ?: "未知错误") }
+                                        webdavSyncStatus = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) { Text("推送到云端") }
+                        OutlinedButton(
+                            enabled = !webdavSyncBusy,
+                            onClick = {
+                                PlayerPrefs.setWebdavSyncConfig(context, webdavSyncUrl.trim(), webdavSyncUser.trim(), webdavSyncPass, webdavSyncPath.trim())
+                                webdavSyncBusy = true
+                                webdavSyncStatus = "正在恢复..."
+                                scope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        val payload = JSONObject().apply {
+                                            put("url", webdavSyncUrl.trim())
+                                            put("user", webdavSyncUser.trim())
+                                            put("pass", webdavSyncPass)
+                                            put("path", webdavSyncPath.trim())
+                                        }
+                                        SolisNative.call("webdav_sync_pull", payload)?.toString() ?: "恢复完成"
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        webdavSyncBusy = false
+                                        val msg = res.getOrElse { "恢复失败: " + (it.message ?: "未知错误") }
+                                        webdavSyncStatus = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) { Text("从云端恢复") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !webdavSyncBusy, onClick = { showWebdavSyncDialog = false }) { Text("关闭") }
             }
         )
     }
@@ -9770,7 +9901,8 @@ private fun MediaServerAddDialog(
     val kinds = listOf(
         "emby" to "Emby",
         "jellyfin" to "Jellyfin",
-        "webdav" to "WebDAV"
+        "webdav" to "WebDAV",
+        "plex" to "Plex"
     )
 
     AlertDialog(
@@ -9854,7 +9986,7 @@ private fun MediaServerAddDialog(
                     OutlinedTextField(
                         value = apiKey,
                         onValueChange = { apiKey = it },
-                        label = { Text("API Key（可选，填写后免账号密码）") },
+                        label = { Text("API Key（可选，填写后免账号密码；Plex 填 X-Plex-Token）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
