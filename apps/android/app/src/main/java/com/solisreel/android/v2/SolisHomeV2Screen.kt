@@ -66,6 +66,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -247,6 +248,11 @@ fun SolisHomeV2Screen(
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
+        PullToRefreshBox(
+            isRefreshing = isLoading && items.isNotEmpty(),
+            onRefresh = { refreshNonce++ },
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 112.dp)
@@ -488,6 +494,7 @@ fun SolisHomeV2Screen(
                     }
                 }
             }
+        }
         }
 
         // 全新液态玻璃片源切换抽屉（告别土气平灰条）
