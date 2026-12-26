@@ -1,9 +1,20 @@
 package com.solisreel.android.v2
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,18 +29,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -54,271 +77,350 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.solisreel.android.buildPosterRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
+import java.net.URLEncoder
 
-private data class DoubanCollectionTab(
-    val id: String,
-    val label: String
-)
-
-private data class DiscoverMediaItem(
+private data class DiscoverCollectionSpec(
     val id: String,
     val title: String,
-    val poster: String,
-    val rating: String,
-    val subtitle: String
+    val subtitle: String,
+    val badge: String,
+    val accent: Color,
+    val doubanType: String,
+    val doubanTag: String,
+    val fallbackTag: String = "热门"
+)
+
+private data class DiscoverRankingCardSpec(
+    val spec: DiscoverCollectionSpec,
+    val icon: ImageVector
+)
+
+private data class DoubanPosterItem(
+    val id: String,
+    val title: String,
+    val rate: String,
+    val cover: String
 )
 
 private object DiscoverDoubanFetcher {
     private const val SCHEME = "https://"
-    private const val HOST = "m.douban.com"
-    private const val UA =
-        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-    private val cache = ConcurrentHashMap<String, List<DiscoverMediaItem>>()
+    private const val HOST = "movie.douban.com"
+    private const val PATH = "/j/search_subjects"
 
-    fun fetchCollection(collectionId: String, forceRefresh: Boolean = false): List<DiscoverMediaItem> {
-        if (!forceRefresh) {
-            cache[collectionId]?.takeIf { it.isNotEmpty() }?.let { return it }
+    suspend fun fetch(type: String, tag: String, fallbackTag: String = "热门", limit: Int = 30): List<DoubanPosterItem> =
+        withContext(Dispatchers.IO) {
+            val primary = queryOnce(type, tag, limit)
+            if (primary.isNotEmpty()) return@withContext primary
+            queryOnce(type, fallbackTag, limit)
         }
-        val base = "$SCHEME$HOST"
-        val urlStr = "$base/rexxar/api/v2/subject_collection/$collectionId/items?start=0&count=24&for_mobile=1"
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+
+    private fun queryOnce(type: String, tag: String, limit: Int): List<DoubanPosterItem> {
+        return runCatching {
+            val encodedTag = URLEncoder.encode(tag, "UTF-8")
+            val endpoint = "$SCHEME$HOST$PATH?type=$type&tag=$encodedTag&sort=recommend&page_limit=$limit&page_start=0"
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 7000
+                readTimeout = 8000
                 requestMethod = "GET"
-                connectTimeout = 4000
-                readTimeout = 4500
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Referer", "$base/subject_collection/$collectionId/")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
+                setRequestProperty("Referer", "$SCHEME$HOST/")
                 setRequestProperty("Accept", "application/json, text/plain, */*")
             }
-            if (conn.responseCode !in 200..299) return emptyList()
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val arr = JSONObject(body).optJSONArray("subject_collection_items") ?: return emptyList()
-            val out = mutableListOf<DiscoverMediaItem>()
+            if (conn.responseCode != 200) return emptyList()
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = JSONObject(body).optJSONArray("subjects") ?: return emptyList()
+            val list = mutableListOf<DoubanPosterItem>()
             for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val id = obj.optString("id", "").trim()
-                val title = obj.optString("title", "").trim()
-                if (title.isBlank()) continue
-                val cover = obj.optJSONObject("cover")
-                val pic = obj.optJSONObject("pic")
-                val poster = cover?.optString("url").orEmpty()
-                    .ifBlank { pic?.optString("large").orEmpty() }
-                    .ifBlank { pic?.optString("normal").orEmpty() }
-                val ratingObj = obj.optJSONObject("rating")
-                val score = ratingObj?.optDouble("value", 0.0) ?: 0.0
-                val ratingStr = if (score > 0.1) String.format("%.1f", score) else ""
-                val sub = obj.optString("card_subtitle", obj.optString("info", "")).trim()
-                out.add(DiscoverMediaItem(id = id.ifBlank { "$collectionId-$i" }, title = title, poster = poster, rating = ratingStr, subtitle = sub))
+                val o = arr.optJSONObject(i) ?: continue
+                val title = o.optString("title").trim()
+                val cover = o.optString("cover").trim()
+                if (title.isBlank() || cover.isBlank()) continue
+                list.add(
+                    DoubanPosterItem(
+                        id = o.optString("id").ifBlank { "$type-$i" },
+                        title = title,
+                        rate = o.optString("rate").trim(),
+                        cover = cover
+                    )
+                )
             }
-            if (out.isNotEmpty()) cache[collectionId] = out
-            out
-        } catch (_: Throwable) {
-            emptyList()
-        } finally {
-            runCatching { conn?.disconnect() }
-        }
+            list
+        }.getOrDefault(emptyList())
     }
 }
 
+private val HERO_COLLECTIONS = listOf(
+    DiscoverCollectionSpec(
+        id = "hero_scifi",
+        title = "周末必看科幻史诗",
+        subtitle = "一键全网聚搜高码率 HDR / 4K 蓝光原盘",
+        badge = "杜比视界 · 4K 蓝光",
+        accent = Color(0xFF38BDF8),
+        doubanType = "movie",
+        doubanTag = "科幻",
+        fallbackTag = "豆瓣高分"
+    ),
+    DiscoverCollectionSpec(
+        id = "hero_top",
+        title = "年度高分口碑神作",
+        subtitle = "豆瓣 8.5+ 影迷严选，每一部都值得收藏",
+        badge = "豆瓣高分 · 口碑严选",
+        accent = Color(0xFFF59E0B),
+        doubanType = "movie",
+        doubanTag = "豆瓣高分",
+        fallbackTag = "热门"
+    ),
+    DiscoverCollectionSpec(
+        id = "hero_series",
+        title = "全球爆款海外新剧",
+        subtitle = "同步追更美剧、韩剧、日剧高能新作",
+        badge = "海外新剧 · 实时同步",
+        accent = Color(0xFFA78BFA),
+        doubanType = "tv",
+        doubanTag = "美剧",
+        fallbackTag = "热门"
+    )
+)
+
+private val HOT_RANKING_CARDS = listOf(
+    DiscoverRankingCardSpec(
+        spec = DiscoverCollectionSpec(
+            id = "rank_hot",
+            title = "全网热播榜",
+            subtitle = "每日实时热度飙升",
+            badge = "热度飙升",
+            accent = Color(0xFFFB7185),
+            doubanType = "tv",
+            doubanTag = "热门",
+            fallbackTag = "国产剧"
+        ),
+        icon = Icons.Rounded.LocalFireDepartment
+    ),
+    DiscoverRankingCardSpec(
+        spec = DiscoverCollectionSpec(
+            id = "rank_high",
+            title = "豆瓣高分榜",
+            subtitle = "8.5+ 口碑严选",
+            badge = "高分殿堂",
+            accent = Color(0xFFFBBF24),
+            doubanType = "movie",
+            doubanTag = "豆瓣高分",
+            fallbackTag = "经典"
+        ),
+        icon = Icons.Rounded.Star
+    ),
+    DiscoverRankingCardSpec(
+        spec = DiscoverCollectionSpec(
+            id = "rank_4k",
+            title = "4K 杜比专区",
+            subtitle = "原盘高码率视觉盛宴",
+            badge = "视听盛宴",
+            accent = Color(0xFF38BDF8),
+            doubanType = "movie",
+            doubanTag = "科幻",
+            fallbackTag = "动作"
+        ),
+        icon = Icons.Rounded.AutoAwesome
+    ),
+    DiscoverRankingCardSpec(
+        spec = DiscoverCollectionSpec(
+            id = "rank_overseas",
+            title = "海外新剧榜",
+            subtitle = "美剧 · 韩剧 · 日剧",
+            badge = "全球同步",
+            accent = Color(0xFFA78BFA),
+            doubanType = "tv",
+            doubanTag = "美剧",
+            fallbackTag = "韩剧"
+        ),
+        icon = Icons.Rounded.Public
+    )
+)
+
+private val STUDIO_TILES = listOf(
+    DiscoverCollectionSpec("studio_netflix", "Netflix", "原创剧集 · 全球爆款", "Netflix", Color(0xFFE50914), "tv", "美剧", "热门"),
+    DiscoverCollectionSpec("studio_hbo", "HBO", "质感美剧 · 艾美常客", "HBO", Color(0xFF93C5FD), "tv", "英剧", "美剧"),
+    DiscoverCollectionSpec("studio_disney", "Disney+", "漫威星战 · 阖家欢", "Disney+", Color(0xFF38BDF8), "movie", "科幻", "热门"),
+    DiscoverCollectionSpec("studio_apple", "Apple TV+", "极简美学 · 科幻悬疑", "Apple TV+", Color(0xFFE2E8F0), "tv", "美剧", "热门"),
+    DiscoverCollectionSpec("studio_a24", "A24 影业", "先锋独立 · 艺术口碑", "A24", Color(0xFFFBBF24), "movie", "冷门佳片", "豆瓣高分"),
+    DiscoverCollectionSpec("studio_ghibli", "吉卜力", "治愈动画 · 永恒经典", "Ghibli", Color(0xFF34D399), "movie", "日本", "经典"),
+    DiscoverCollectionSpec("studio_suspense", "高分悬疑", "反转烧脑 · 全程高能", "悬疑", Color(0xFFC084FC), "movie", "悬疑", "热门"),
+    DiscoverCollectionSpec("studio_scifi", "硬核科幻", "星际穿越 · 未来视界", "科幻", Color(0xFF22D3EE), "movie", "科幻", "热门"),
+    DiscoverCollectionSpec("studio_anime", "经典日漫", "高燃番剧 · 评分天花板", "日漫", Color(0xFFF472B6), "tv", "日本动画", "日剧"),
+    DiscoverCollectionSpec("studio_kr", "口碑韩剧", "细腻叙事 · 年度黑马", "韩剧", Color(0xFFFB7185), "tv", "韩剧", "热门"),
+    DiscoverCollectionSpec("studio_jp", "质感日剧", "治愈深夜 · 社会洞察", "日剧", Color(0xFF60A5FA), "tv", "日剧", "热门"),
+    DiscoverCollectionSpec("studio_cn", "华语精选", "国产高分 · 实力口碑", "华语", Color(0xFFF59E0B), "movie", "华语", "豆瓣高分"),
+    DiscoverCollectionSpec("studio_doc", "高分纪录", "自然人文 · 4K 实拍", "纪录片", Color(0xFF2DD4BF), "tv", "纪录片", "热门"),
+    DiscoverCollectionSpec("studio_action", "动作大片", "肾上腺素 · 硬派爽片", "动作", Color(0xFFFB923C), "movie", "动作", "热门"),
+    DiscoverCollectionSpec("studio_comedy", "喜剧解压", "轻松下饭 · 爆笑推荐", "喜剧", Color(0xFFFACC15), "movie", "喜剧", "热门"),
+    DiscoverCollectionSpec("studio_classic", "影史经典", "必看百大 · 历久弥新", "经典", Color(0xFFA3E635), "movie", "经典", "豆瓣高分")
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SolisDiscoverScreen(
     onSearchKeyword: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
+    var activeCollection by remember { mutableStateOf<DiscoverCollectionSpec?>(null) }
 
-    val tabs = remember {
-        listOf(
-            DoubanCollectionTab("movie_showing", "院线热映"),
-            DoubanCollectionTab("movie_hot_gaia", "豆瓣热门电影"),
-            DoubanCollectionTab("tv_hot", "热播剧集"),
-            DoubanCollectionTab("tv_american", "高分美剧"),
-            DoubanCollectionTab("tv_korean", "热门韩剧"),
-            DoubanCollectionTab("tv_animation", "热门动漫"),
-            DoubanCollectionTab("tv_variety_show", "热门综艺"),
-            DoubanCollectionTab("tv_documentary", "高分纪录片")
-        )
+    BackHandler(enabled = activeCollection != null) {
+        activeCollection = null
     }
 
-    var selectedTabIdx by remember { mutableIntStateOf(0) }
-    var items by remember { mutableStateOf<List<DiscoverMediaItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-
-    fun loadTab(idx: Int, force: Boolean = false) {
-        selectedTabIdx = idx
-        isLoading = true
-        val tabId = tabs[idx].id
-        scope.launch {
-            val fetched = withContext(Dispatchers.IO) {
-                DiscoverDoubanFetcher.fetchCollection(tabId, forceRefresh = force)
-            }
-            if (selectedTabIdx == idx) {
-                items = fetched
-                isLoading = false
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF070A12))
+    ) {
+        AnimatedContent(
+            targetState = activeCollection,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(260)) { -it / 6 } + fadeOut(tween(200)))
+                } else {
+                    (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(240))) togetherWith
+                        (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(180)))
+                }
+            },
+            label = "discoverDrillDown"
+        ) { opened ->
+            if (opened == null) {
+                DiscoverMagazineCoverFront(
+                    onOpenCollection = { activeCollection = it }
+                )
+            } else {
+                DiscoverCollectionPosterPage(
+                    spec = opened,
+                    onBack = { activeCollection = null },
+                    onSelectPosterTitle = { title -> onSearchKeyword(title) }
+                )
             }
         }
     }
+}
 
-    LaunchedEffect(Unit) {
-        loadTab(0)
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DiscoverMagazineCoverFront(
+    onOpenCollection: (DiscoverCollectionSpec) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { HERO_COLLECTIONS.size })
+
+    LaunchedEffect(pagerState.isScrollInProgress) {
+        if (pagerState.isScrollInProgress) return@LaunchedEffect
+        while (true) {
+            delay(5600L)
+            if (!pagerState.isScrollInProgress) {
+                pagerState.animateScrollToPage((pagerState.currentPage + 1) % HERO_COLLECTIONS.size)
+            }
+        }
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(SolisV2Colors.PureBlack)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 118.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        item(key = "discover_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
+        // 1. 杂志大标题
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "发现影单",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "精选榜单 · 全球厂牌 · 一键全网聚搜",
+                    color = Color.White.copy(alpha = 0.56f),
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        // 2. 可手动滑动的杂志感 Hero 封面卡片
+        item(key = "hero_banner") {
+            HorizontalPager(
+                state = pagerState,
+                pageSpacing = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) { page ->
+                val spec = HERO_COLLECTIONS[page]
+                DiscoverEditorialHeroCard(
+                    spec = spec,
+                    currentIndex = pagerState.currentPage,
+                    totalCount = HERO_COLLECTIONS.size,
+                    onSelectIndicator = { idx ->
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    onClick = { onOpenCollection(spec) }
+                )
+            }
+        }
+
+        // 3. 热门榜单 2x2 流光 Bento 卡片
+        item(key = "hot_rankings") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "热门榜单",
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                HOT_RANKING_CARDS.chunked(2).forEach { rowCards ->
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Rounded.LocalFireDepartment, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(22.dp))
-                        Text(
-                            text = "豆瓣实时片单",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    Text(
-                        text = "点击任意电影或剧集海报，直达全网 4K / 网盘片源",
-                        color = SolisV2Colors.TextMuted,
-                        fontSize = 12.sp
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
-                    modifier = Modifier.clickable { loadTab(selectedTabIdx, force = true) }
-                ) {
-                    Box(Modifier.padding(9.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-
-        item(key = "discover_tabs") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(tabs) { idx, tab ->
-                    val selected = idx == selectedTabIdx
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                        border = BorderStroke(
-                            width = if (selected) 1.1.dp else 0.7.dp,
-                            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.1f)
-                        ),
-                        modifier = Modifier.clickable { loadTab(idx) }
-                    ) {
-                        Text(
-                            text = tab.label,
-                            color = if (selected) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (isLoading) {
-            item(key = "discover_loading_pill") {
-                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                    SolisCinemaLoadingPill(text = "正在同步豆瓣实时榜单…")
-                }
-            }
-            items(3, key = { "disc_shimmer_$it" }) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    repeat(3) {
-                        SolisShimmerBox(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(2f / 3f),
-                            cornerRadius = 14.dp
-                        )
-                    }
-                }
-            }
-        } else if (items.isEmpty()) {
-            item(key = "discover_empty") {
-                SolisLiquidGlassSurface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    cornerRadius = 20.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("暂时无法连接豆瓣实时榜单", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("请检查网络后点击重试", color = SolisV2Colors.TextMuted, fontSize = 12.sp)
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SolisV2Colors.AccentCyan.copy(alpha = 0.2f),
-                            modifier = Modifier.clickable { loadTab(selectedTabIdx, force = true) }
-                        ) {
-                            Text(
-                                text = "重新加载",
-                                color = SolisV2Colors.AccentCyan,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                        rowCards.forEach { card ->
+                            DiscoverRankingBentoCard(
+                                card = card,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onOpenCollection(card.spec) }
                             )
                         }
                     }
                 }
             }
-        } else {
-            val rows = items.chunked(3)
-            itemsIndexed(rows, key = { rIdx, _ -> "disc_row_${selectedTabIdx}_$rIdx" }) { _, rowItems ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    rowItems.forEach { media ->
-                        DiscoverPosterCard(
-                            modifier = Modifier.weight(1f),
-                            item = media,
-                            onClick = { onSearchKeyword(media.title) }
-                        )
-                    }
-                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        }
+
+        // 4. 全球厂牌与题材 2 列流光玻璃磁贴
+        item(key = "studios_header") {
+            Text(
+                text = "全球厂牌与题材",
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        val studioRows = STUDIO_TILES.chunked(2)
+        items(studioRows.size, key = { "studio_row_$it" }) { rowIdx ->
+            val pair = studioRows[rowIdx]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                pair.forEach { tile ->
+                    DiscoverStudioGlassTile(
+                        spec = tile,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenCollection(tile) }
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -326,89 +428,498 @@ fun SolisDiscoverScreen(
 }
 
 @Composable
-private fun DiscoverPosterCard(
-    modifier: Modifier = Modifier,
-    item: DiscoverMediaItem,
+private fun DiscoverEditorialHeroCard(
+    spec: DiscoverCollectionSpec,
+    currentIndex: Int,
+    totalCount: Int,
+    onSelectIndicator: (Int) -> Unit,
     onClick: () -> Unit
 ) {
-    val ctx = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "disc_poster_bounce"
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "editorialScale"
     )
 
-    Column(
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        spec.accent.copy(alpha = 0.24f),
+                        Color(0xFF12182D).copy(alpha = 0.94f),
+                        Color(0xFF0B0F1C)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        spec.accent.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.14f)
+                    )
+                ),
+                shape = RoundedCornerShape(24.dp)
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(spec.accent.copy(alpha = 0.18f))
+                    .border(0.7.dp, spec.accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = spec.badge,
+                    color = spec.accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Text(
+                text = spec.title,
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = spec.subtitle,
+                        color = Color.White.copy(alpha = 0.66f),
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(totalCount) { idx ->
+                            val active = idx == currentIndex
+                            val w by animateDpAsState(
+                                targetValue = if (active) 24.dp else 6.dp,
+                                animationSpec = spring(dampingRatio = 0.7f),
+                                label = "heroDotW"
+                            )
+                            val c by animateColorAsState(
+                                targetValue = if (active) spec.accent else Color.White.copy(alpha = 0.28f),
+                                label = "heroDotC"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(5.dp)
+                                    .width(w)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .clickable { onSelectIndicator(idx) }
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(spec.accent)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "进入影单",
+                        tint = Color(0xFF070A12),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverRankingBentoCard(
+    card: DiscoverRankingCardSpec,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "bentoScale"
+    )
+    val accent = card.spec.accent
+
+    Box(
+        modifier = modifier
+            .height(148.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.22f),
+                        Color(0xFF101522).copy(alpha = 0.92f)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.50f),
+                        accent.copy(alpha = 0.14f)
+                    )
+                ),
+                shape = RoundedCornerShape(22.dp)
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.20f))
+                    .border(0.8.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = card.icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = card.spec.title,
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = card.spec.subtitle,
+                    color = Color.White.copy(alpha = 0.58f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverStudioGlassTile(
+    spec: DiscoverCollectionSpec,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "studioScale"
+    )
+
+    Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(14.dp))
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                .background(Color(0xFF141824))
-        ) {
-            if (item.poster.isNotBlank()) {
-                val req = remember(item.poster) { buildPosterRequest(ctx, item.poster) }
-                AsyncImage(
-                    model = req,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        spec.accent.copy(alpha = 0.12f),
+                        Color(0xFF101522).copy(alpha = 0.88f)
+                    )
                 )
-            } else {
-                SolisShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 14.dp)
-            }
-
+            )
+            .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.65f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.65f)
-                        )
-                    )
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(spec.accent)
             )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = spec.title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = spec.subtitle,
+                    color = Color.White.copy(alpha = 0.52f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
 
-            if (item.rating.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = Color.Black.copy(alpha = 0.68f),
-                    border = BorderStroke(0.6.dp, Color(0xFFFFD54F).copy(alpha = 0.55f)),
+@Composable
+private fun DiscoverCollectionPosterPage(
+    spec: DiscoverCollectionSpec,
+    onBack: () -> Unit,
+    onSelectPosterTitle: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var posters by remember(spec.id) { mutableStateOf<List<DoubanPosterItem>>(emptyList()) }
+    var loading by remember(spec.id) { mutableStateOf(true) }
+    var reloadNonce by remember(spec.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(spec.id, reloadNonce) {
+        loading = true
+        posters = DiscoverDoubanFetcher.fetch(spec.doubanType, spec.doubanTag, spec.fallbackTag, 30)
+        loading = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        spec.accent.copy(alpha = 0.16f),
+                        Color(0xFF070A12),
+                        Color(0xFF070A12)
+                    )
+                )
+            )
+            .statusBarsPadding()
+    ) {
+        // 顶部液态玻璃返回头
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Icon(
+                        Icons.Rounded.ArrowBack,
+                        contentDescription = "返回发现",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column {
                     Text(
-                        text = "★ ${item.rating}",
-                        color = Color(0xFFFFDF7E),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        text = spec.title,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${spec.subtitle} · 点击海报一键全网搜源",
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable { reloadNonce++ },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "刷新",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
 
-        Text(
-            text = item.title,
-            color = Color.White.copy(alpha = 0.94f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
+        if (loading) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(
+                        color = spec.accent,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "正在获取豆瓣实时影单...",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        } else if (posters.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "影单加载失败，请检查网络后重试",
+                        color = Color.White.copy(alpha = 0.68f),
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(spec.accent.copy(alpha = 0.25f))
+                            .border(1.dp, spec.accent, CircleShape)
+                            .clickable { reloadNonce++ }
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                    ) {
+                        Text("重新加载", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(posters, key = { it.id }) { item ->
+                    Column(
+                        modifier = Modifier.clickable { onSelectPosterTitle(item.title) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF131929))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        ) {
+                            AsyncImage(
+                                model = buildPosterRequest(context, item.cover),
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (item.rate.isNotBlank() && item.rate != "0.0") {
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(5.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF070A12).copy(alpha = 0.78f))
+                                        .border(0.6.dp, Color(0xFFFBBF24).copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFBBF24),
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                    Text(
+                                        text = item.rate,
+                                        color = Color(0xFFFDE68A),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = item.title,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }
