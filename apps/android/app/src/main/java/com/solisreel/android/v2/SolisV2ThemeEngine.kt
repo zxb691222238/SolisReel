@@ -583,13 +583,7 @@ CARD_DROP("card_drop", "落卡展开"),
 WAVE_FLIP("wave_flip", "波浪翻牌"),
 FAN_SPREAD("fan_spread", "扇形展开"),
 DUAL_SLIDE("dual_slide", "两侧滑入"),
-NONE("none", "关闭");
-
-companion object {
-fun fromId(id: String?): SolisPosterEntranceStyle {
-return entries.firstOrNull { it.id == id } ?: STAR_RING
-}
-}
+NONE("none", "关闭")
 }
 
 object SolisEntrancePrefs {
@@ -602,7 +596,19 @@ private set
 
 fun getStyle(context: Context): SolisPosterEntranceStyle {
 val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-return SolisPosterEntranceStyle.fromId(sp.getString(KEY_STYLE, SolisPosterEntranceStyle.STAR_RING.id))
+return fromId(sp.getString(KEY_STYLE, SolisPosterEntranceStyle.STAR_RING.id))
+}
+
+fun fromId(id: String?): SolisPosterEntranceStyle {
+return when (id) {
+"star_ring" -> SolisPosterEntranceStyle.STAR_RING
+"card_drop" -> SolisPosterEntranceStyle.CARD_DROP
+"wave_flip" -> SolisPosterEntranceStyle.WAVE_FLIP
+"fan_spread" -> SolisPosterEntranceStyle.FAN_SPREAD
+"dual_slide" -> SolisPosterEntranceStyle.DUAL_SLIDE
+"none" -> SolisPosterEntranceStyle.NONE
+else -> SolisPosterEntranceStyle.STAR_RING
+}
 }
 
 fun setStyle(context: Context, style: SolisPosterEntranceStyle) {
