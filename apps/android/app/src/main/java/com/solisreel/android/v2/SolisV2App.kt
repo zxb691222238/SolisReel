@@ -11,6 +11,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -190,7 +194,7 @@ fun SolisV2App(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                if (!isTvLayout) {
+                if (selectedTab == 0 && !isTvLayout) {
                     val cs = MaterialTheme.colorScheme
                     Row(
                         modifier = Modifier
@@ -365,8 +369,8 @@ fun SolisV2App(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.985f)) togetherWith
-                                fadeOut(tween(120))
+                            val dir = if (targetState >= initialState) 1 else -1; (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 7 * dir } + scaleIn(tween(260), initialScale = 0.97f)) togetherWith
+                                (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it / 10 * dir })
                         },
                         label = "solis_v2_tab"
                     ) { tabIdx ->
@@ -380,14 +384,14 @@ fun SolisV2App(
                                     onDetailLoadingChange = { activeDetailLoadingRoutes = it }
                                 )
                             }
-                            1 -> SearchScreen(
+                            1 -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 86.dp)) { SearchScreen(
                                 posterColumns = posterColumns,
                                 initialQuery = pendingSearchQuery,
                                 onConsumeInitialQuery = { pendingSearchQuery = null },
                                 onPlayVod = { session -> activePlayer = session },
                                 isPlayerActive = (activePlayer != null),
                                 onOpenDetail = { detail -> activeDetail = detail }
-                            )
+                            ) }
                             2 -> SolisLiveV2Screen(
                                 onPlayChannelFullscreen = { channel, backupChannels, globalLiveUa, allChannels ->
                                     val initialHeaders = when {
@@ -422,7 +426,7 @@ fun SolisV2App(
                                     )
                                 }
                             )
-                            3 -> HistoryScreen(
+                            3 -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 86.dp)) { HistoryScreen(
                                 onResumeVod = { entry ->
                                     activePlayer = PlayerSession(
                                         title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
@@ -435,7 +439,7 @@ fun SolisV2App(
                                     )
                                 },
                                 onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
-                            )
+                            ) }
                             4 -> SolisV2SettingsHub(
                                 legacySettingsContent = {
                                     SettingsScreen(
