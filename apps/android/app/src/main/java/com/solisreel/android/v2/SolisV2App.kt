@@ -441,6 +441,12 @@ fun SolisV2App(
                                 onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
                             ) }
                             4 -> SolisV2SettingsHub(
+                                themeName = themeName,
+                                fontScale = fontScale,
+                                posterColumns = posterColumns,
+                                onThemeChange = onThemeChange,
+                                onFontScaleChange = onFontScaleChange,
+                                onPosterColumnsChange = onPosterColumnsChange,
                                 legacySettingsContent = {
                                     SettingsScreen(
                                         themeName = themeName,
