@@ -575,7 +575,8 @@ fun SolisCinemaLaunchOverlay(
                 )
             }
         }
-    
+    }
+}    
 
 data class SolisPosterEntranceStyle(val id: String, val label: String) {
     companion object {
