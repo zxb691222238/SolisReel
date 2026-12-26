@@ -969,7 +969,7 @@ item(key = "inline_preview_card") {
                                 val isWatched = historyItem?.episodeName == ep.name
 
                                 EpisodeThumbCard(
-                                    modifier = Modifier.weight(1f.solisPosterEntrance(index = rIdx * 2 + cIdx, columns = 2, triggerKey = "${selectedRouteIndex}_${safePage}_$reverseOrder")),
+                                    modifier = Modifier.weight(1f).solisPosterEntrance(index = rIdx * 2 + cIdx, columns = 2, triggerKey = "${selectedRouteIndex}_${safePage}_$reverseOrder"),
                                     epNumber = extractEpisodeBadge(ep.name, origIdx + 1),
                                     title = cleaned.title,
                                     badge = cleaned.badge,
