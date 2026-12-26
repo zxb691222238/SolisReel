@@ -7429,7 +7429,7 @@ fun Media3PlayerOverlay(
             }
 
             // 2.5 画面中央缓冲与错误提示浮层
-            if ((resolving || isBuffering) && playErrorMsg == null) {
+            if ((resolving || isBuffering) && playErrorMsg == null) { com.solisreel.android.v2.SolisVideoLaunchOverlay(title = mainTitle, subtitle = if (resolving) "正在解析高清片源..." else "正在缓冲高清流...", modifier = Modifier.align(Alignment.Center)) }; if (false) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(12.dp),
@@ -7601,7 +7601,7 @@ if (showDownloaderPickerDialog) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        }
+                        }; val liveVideoFmt = exoPlayer.videoFormat; val liveAudioFmt = exoPlayer.audioFormat; val colorInfo = liveVideoFmt?.colorInfo; val isHdrStream = colorInfo != null && (colorInfo.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || colorInfo.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG); val isDvStream = detectedDolbyVisionStream || (liveVideoFmt?.sampleMimeType?.contains("dolby-vision", true) == true); val bitDepth = if (isHdrStream || isDvStream || (liveVideoFmt?.codecs?.contains("hev1.2", true) == true) || (liveVideoFmt?.codecs?.contains("hvc1.2", true) == true)) 10 else 8; com.solisreel.android.v2.SolisPlayerMediaBadges(width = if (videoWidth > 0) videoWidth else (liveVideoFmt?.width ?: 0), height = if (videoHeight > 0) videoHeight else (liveVideoFmt?.height ?: 0), videoMime = liveVideoFmt?.sampleMimeType, videoCodecs = liveVideoFmt?.codecs, frameRate = liveVideoFmt?.frameRate ?: 0f, audioMime = liveAudioFmt?.sampleMimeType, channelCount = liveAudioFmt?.channelCount ?: 0, isHdr = isHdrStream, isDolbyVision = isDvStream, bitDepth = bitDepth, titleHint = "$mainTitle $subTitle ${session.routeName}", modifier = Modifier.padding(top = 4.dp))
                     }
                     var liveSpeedLabel by remember { mutableStateOf("") }
                     LaunchedEffect(Unit) {
