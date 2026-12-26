@@ -1,5 +1,17 @@
 package com.solisreel.android.v2
 
+import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.cos
+import kotlin.math.sin
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -563,5 +575,423 @@ fun SolisCinemaLaunchOverlay(
                 )
             }
         }
-    }
+    
+
+enum class SolisPosterEntranceStyle(val id: String, val label: String) {
+STAR_RING("star_ring", "星环汇聚"),
+CARD_DROP("card_drop", "落卡展开"),
+WAVE_FLIP("wave_flip", "波浪翻牌"),
+FAN_SPREAD("fan_spread", "扇形展开"),
+DUAL_SLIDE("dual_slide", "两侧滑入"),
+NONE("none", "关闭");
+
+companion object {
+fun fromId(id: String?): SolisPosterEntranceStyle {
+return entries.firstOrNull { it.id == id } ?: STAR_RING
+}
+}
+}
+
+object SolisEntrancePrefs {
+private const val PREF_NAME = "solis_v2_entrance_prefs"
+private const val KEY_STYLE = "style"
+private const val KEY_DURATION_MS = "duration_ms"
+
+var version by mutableStateOf(0)
+private set
+
+fun getStyle(context: Context): SolisPosterEntranceStyle {
+val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+return SolisPosterEntranceStyle.fromId(sp.getString(KEY_STYLE, SolisPosterEntranceStyle.STAR_RING.id))
+}
+
+fun setStyle(context: Context, style: SolisPosterEntranceStyle) {
+context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+.edit()
+.putString(KEY_STYLE, style.id)
+.apply()
+version += 1
+}
+
+fun getDurationMs(context: Context): Int {
+val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+return sp.getInt(KEY_DURATION_MS, 600).coerceIn(300, 1000)
+}
+
+fun setDurationMs(context: Context, durationMs: Int) {
+context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+.edit()
+.putInt(KEY_DURATION_MS, durationMs.coerceIn(300, 1000))
+.apply()
+version += 1
+}
+}
+
+fun Modifier.solisPosterEntrance(
+index: Int,
+columns: Int = 3,
+triggerKey: Any = Unit,
+overrideStyle: SolisPosterEntranceStyle? = null,
+overrideDurationMs: Int? = null
+): Modifier = composed {
+val context = LocalContext.current
+val ver = SolisEntrancePrefs.version
+val style = overrideStyle ?: remember(ver) { SolisEntrancePrefs.getStyle(context) }
+val durationMs = (overrideDurationMs ?: remember(ver) { SolisEntrancePrefs.getDurationMs(context) }).coerceIn(300, 1000)
+
+if (style == SolisPosterEntranceStyle.NONE) {
+return@composed this
+}
+
+val progress = remember(triggerKey, style, durationMs, index) { Animatable(0f) }
+LaunchedEffect(triggerKey, style, durationMs, index) {
+progress.snapTo(0f)
+val staggerMs = index.coerceAtMost(14) * 28L
+if (staggerMs > 0L) delay(staggerMs)
+progress.animateTo(
+targetValue = 1f,
+animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+)
+}
+
+val p = progress.value
+val inv = 1f - p
+val safeCols = columns.coerceAtLeast(1)
+val col = index % safeCols
+
+this.graphicsLayer {
+when (style) {
+SolisPosterEntranceStyle.STAR_RING -> {
+val angleRad = Math.toRadians(((index % 12) * 30f).toDouble())
+val radius = 170f * inv
+translationX = (cos(angleRad) * radius).toFloat()
+translationY = (sin(angleRad) * radius).toFloat()
+val s = 0.28f + 0.72f * p
+scaleX = s
+scaleY = s
+rotationZ = -40f * inv
+alpha = (p * 1.15f).coerceIn(0f, 1f)
+}
+SolisPosterEntranceStyle.CARD_DROP -> {
+translationY = -110f * inv
+rotationX = 32f * inv
+val s = 0.86f + 0.14f * p
+scaleX = s
+scaleY = s
+cameraDistance = 12f * density
+alpha = p.coerceIn(0f, 1f)
+}
+SolisPosterEntranceStyle.WAVE_FLIP -> {
+rotationY = 76f * inv
+cameraDistance = 14f * density
+val s = 0.9f + 0.1f * p
+scaleX = s
+scaleY = s
+alpha = (p * 1.1f).coerceIn(0f, 1f)
+}
+SolisPosterEntranceStyle.FAN_SPREAD -> {
+val ratio = if (safeCols <= 1) 0f else (col.toFloat() / (safeCols - 1).toFloat()) * 2f - 1f
+rotationZ = ratio * 22f * inv
+translationX = -ratio * 48f * inv
+translationY = 120f * inv
+val s = 0.84f + 0.16f * p
+scaleX = s
+scaleY = s
+alpha = p.coerceIn(0f, 1f)
+}
+SolisPosterEntranceStyle.DUAL_SLIDE -> {
+val isLeft = col < (safeCols + 1) / 2
+translationX = (if (isLeft) -150f else 150f) * inv
+val s = 0.92f + 0.08f * p
+scaleX = s
+scaleY = s
+alpha = p.coerceIn(0f, 1f)
+}
+SolisPosterEntranceStyle.NONE -> Unit
+}
+}
+}
+
+@Composable
+fun SolisVideoLaunchOverlay(
+title: String,
+subtitle: String = "正在缓冲高清流...",
+modifier: Modifier = Modifier
+) {
+val infiniteTransition = rememberInfiniteTransition(label = "video_launch_overlay")
+val outerRotation by infiniteTransition.animateFloat(
+initialValue = 0f,
+targetValue = 360f,
+animationSpec = infiniteRepeatable(
+animation = tween(durationMillis = 1800, easing = LinearEasing),
+repeatMode = RepeatMode.Restart
+),
+label = "outer_ring_rotation"
+)
+val innerRotation by infiniteTransition.animateFloat(
+initialValue = 360f,
+targetValue = 0f,
+animationSpec = infiniteRepeatable(
+animation = tween(durationMillis = 1300, easing = LinearEasing),
+repeatMode = RepeatMode.Restart
+),
+label = "inner_ring_rotation"
+)
+val pulseScale by infiniteTransition.animateFloat(
+initialValue = 0.78f,
+targetValue = 1.24f,
+animationSpec = infiniteRepeatable(
+animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+repeatMode = RepeatMode.Reverse
+),
+label = "core_pulse_scale"
+)
+
+Box(
+modifier = modifier
+.fillMaxSize()
+.background(Color(0xD605070F)),
+contentAlignment = Alignment.Center
+) {
+Column(
+horizontalAlignment = Alignment.CenterHorizontally,
+verticalArrangement = Arrangement.spacedBy(16.dp),
+modifier = Modifier.padding(horizontal = 32.dp)
+) {
+Box(
+modifier = Modifier.size(92.dp),
+contentAlignment = Alignment.Center
+) {
+Canvas(
+modifier = Modifier
+.fillMaxSize()
+.graphicsLayer { rotationZ = outerRotation }
+) {
+val strokePx = 3.5.dp.toPx()
+val inset = strokePx / 2f
+drawArc(
+brush = Brush.sweepGradient(
+listOf(
+Color(0x0022D3EE),
+Color(0xFF22D3EE),
+Color(0xFF8B5CF6),
+Color(0x008B5CF6)
+)
+),
+startAngle = 0f,
+sweepAngle = 250f,
+useCenter = false,
+topLeft = Offset(inset, inset),
+size = Size(size.width - strokePx, size.height - strokePx),
+style = Stroke(width = strokePx, cap = StrokeCap.Round)
+)
+}
+
+Canvas(
+modifier = Modifier
+.size(64.dp)
+.graphicsLayer { rotationZ = innerRotation }
+) {
+val strokePx = 2.5.dp.toPx()
+val inset = strokePx / 2f
+drawArc(
+brush = Brush.sweepGradient(
+listOf(
+Color(0x00A855F7),
+Color(0xFFA855F7),
+Color(0xFF38BDF8),
+Color(0x0038BDF8)
+)
+),
+startAngle = 45f,
+sweepAngle = 210f,
+useCenter = false,
+topLeft = Offset(inset, inset),
+size = Size(size.width - strokePx, size.height - strokePx),
+style = Stroke(width = strokePx, cap = StrokeCap.Round)
+)
+}
+
+Box(
+modifier = Modifier
+.size(16.dp)
+.graphicsLayer {
+scaleX = pulseScale
+scaleY = pulseScale
+}
+.clip(CircleShape)
+.background(
+Brush.radialGradient(
+listOf(
+Color(0xFFFFFFFF),
+Color(0xFF38BDF8),
+Color(0x008B5CF6)
+)
+)
+)
+)
+}
+
+if (title.isNotBlank()) {
+Text(
+text = title,
+color = Color.White,
+fontSize = 18.sp,
+fontWeight = FontWeight.SemiBold
+)
+}
+Text(
+text = subtitle.ifBlank { "正在缓冲高清流..." },
+color = Color(0xCC94A3B8),
+fontSize = 13.sp,
+fontWeight = FontWeight.Medium
+)
+}
+}
+}
+
+private data class SolisMediaBadgeSpec(
+val text: String,
+val borderColor: Color,
+val textColor: Color,
+val rainbowBar: Boolean = false
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SolisPlayerMediaBadges(
+width: Int,
+height: Int,
+videoMime: String?,
+videoCodecs: String?,
+frameRate: Float,
+audioMime: String?,
+channelCount: Int,
+isHdr: Boolean,
+isDolbyVision: Boolean,
+bitDepth: Int,
+titleHint: String,
+modifier: Modifier = Modifier
+) {
+val hint = titleHint.uppercase()
+val vMime = (videoMime ?: "").uppercase()
+val vCodec = (videoCodecs ?: "").uppercase()
+val aMime = (audioMime ?: "").uppercase()
+
+val badges = remember(width, height, vMime, vCodec, frameRate, aMime, channelCount, isHdr, isDolbyVision, bitDepth, hint) {
+buildList {
+val resolutionLabel = when {
+width >= 3800 || height >= 2000 || hint.contains("4K") || hint.contains("2160P") || hint.contains("UHD") -> "4K UHD"
+width >= 1900 || height >= 1000 || hint.contains("1080P") -> "1080p FULL HD"
+width >= 1200 || height >= 700 || hint.contains("720P") -> "720p HD"
+else -> null
+}
+if (resolutionLabel != null) {
+add(SolisMediaBadgeSpec(resolutionLabel, Color(0xFF38BDF8), Color(0xFFE0F2FE)))
+}
+
+val dvHit = isDolbyVision || vMime.contains("DOLBY-VISION") || vCodec.contains("DVHE") || vCodec.contains("DVH1") || hint.contains("DOLBY VISION") || hint.contains("DOVI") || Regex("\\bDV\\b").containsMatchIn(hint)
+val hdrHit = isHdr || hint.contains("HDR10") || hint.contains("HDR")
+when {
+dvHit -> add(SolisMediaBadgeSpec("DOLBY VISION", Color(0xFFA855F7), Color(0xFFF3E8FF)))
+hdrHit -> add(SolisMediaBadgeSpec("HDR10", Color(0xFFF59E0B), Color(0xFFFEF3C7)))
+else -> add(SolisMediaBadgeSpec("SDR", Color(0xFF64748B), Color(0xFFCBD5E1)))
+}
+
+val videoCodecLabel = when {
+vMime.contains("HEVC") || vCodec.contains("HVC") || vCodec.contains("HEV") || hint.contains("HEVC") || hint.contains("H265") || hint.contains("H.265") || hint.contains("X265") -> "HEVC H.265"
+vMime.contains("AVC") || vCodec.contains("AVC") || hint.contains("H264") || hint.contains("H.264") || hint.contains("X264") -> "AVC H.264"
+vMime.contains("AV01") || vCodec.contains("AV01") || hint.contains("AV1") -> "AV1"
+vMime.contains("VP9") || vCodec.contains("VP09") || hint.contains("VP9") -> "VP9"
+else -> null
+}
+if (videoCodecLabel != null) {
+add(SolisMediaBadgeSpec(videoCodecLabel, Color(0xFF22D3EE), Color(0xFFCFFAFE)))
+}
+
+val audioCodecLabel = when {
+hint.contains("ATMOS") || aMime.contains("JOC") -> "DOLBY ATMOS"
+aMime.contains("EAC3") || aMime.contains("EC-3") || hint.contains("DDP") || hint.contains("EAC3") -> "DOLBY DIGITAL PLUS"
+aMime.contains("DTS") || hint.contains("DTS") -> "DTS"
+aMime.contains("FLAC") || hint.contains("FLAC") -> "FLAC"
+aMime.contains("AAC") || aMime.contains("MP4A") || hint.contains("AAC") -> "AAC"
+else -> null
+}
+if (audioCodecLabel != null) {
+add(SolisMediaBadgeSpec(audioCodecLabel, Color(0xFF818CF8), Color(0xFFE0E7FF)))
+}
+
+val bitDepthLabel = when {
+bitDepth >= 10 || hint.contains("10BIT") || hint.contains("10-BIT") || hint.contains("10 BIT") -> "10 BIT"
+bitDepth in 1..9 || hint.contains("8BIT") || hint.contains("8-BIT") -> "8 BIT"
+else -> null
+}
+if (bitDepthLabel != null) {
+add(SolisMediaBadgeSpec(bitDepthLabel, Color(0xFF34D399), Color(0xFFD1FAE5), rainbowBar = true))
+}
+
+val fpsLabel = when {
+frameRate >= 55f || hint.contains("60FPS") || hint.contains("60 FPS") -> "60 FPS"
+frameRate >= 29f || hint.contains("30FPS") || hint.contains("30 FPS") -> "30 FPS"
+frameRate >= 24.5f || hint.contains("25FPS") || hint.contains("25 FPS") -> "25 FPS"
+frameRate > 0f || hint.contains("24FPS") || hint.contains("24 FPS") -> "24 FPS"
+else -> null
+}
+if (fpsLabel != null) {
+add(SolisMediaBadgeSpec(fpsLabel, Color(0xFFF472B6), Color(0xFFFCE7F3)))
+}
+
+val channelLabel = when {
+channelCount >= 8 -> "7.1 CH"
+channelCount >= 6 -> "5.1 CH"
+channelCount >= 2 -> "2.0 CH"
+else -> null
+}
+if (channelLabel != null) {
+add(SolisMediaBadgeSpec(channelLabel, Color(0xFF94A3B8), Color(0xFFE2E8F0)))
+}
+}
+}
+
+FlowRow(
+modifier = modifier,
+horizontalArrangement = Arrangement.spacedBy(6.dp),
+verticalArrangement = Arrangement.spacedBy(6.dp)
+) {
+badges.forEach { badge ->
+Column(
+modifier = Modifier
+.clip(RoundedCornerShape(6.dp))
+.background(Color(0x990A0F1C))
+.border(0.75.dp, badge.borderColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp)),
+horizontalAlignment = Alignment.CenterHorizontally
+) {
+Text(
+text = badge.text,
+color = badge.textColor,
+fontSize = 10.sp,
+fontWeight = FontWeight.Bold,
+letterSpacing = 0.6.sp,
+modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+)
+if (badge.rainbowBar) {
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.height(2.dp)
+.background(
+Brush.horizontalGradient(
+listOf(
+Color(0xFFEF4444),
+Color(0xFFF59E0B),
+Color(0xFF10B981),
+Color(0xFF3B82F6)
+)
+)
+)
+)
+}
+}
+}
+}
 }
