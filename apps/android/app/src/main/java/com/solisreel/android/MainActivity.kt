@@ -4269,7 +4269,9 @@ fun SettingsScreen(
     customBgPath: String,
     bgScrimAlpha: Float,
     onCustomBgPathChange: (String) -> Unit,
-    onBgScrimAlphaChange: (Float) -> Unit
+    onBgScrimAlphaChange: (Float) -> Unit,
+    forcedSection: Int? = null,
+    onBackFromForcedSection: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -4346,7 +4348,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     var webdavSyncBusy by remember { mutableStateOf(false) }
     var webdavSyncStatus by remember { mutableStateOf<String?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }; val backupFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: "" }.onSuccess { text -> if (text.isNotBlank()) { backupJson = text; Toast.makeText(context, "已读取备份文件", Toast.LENGTH_SHORT).show() } }.onFailure { Toast.makeText(context, "读取备份文件失败: ${it.message}", Toast.LENGTH_SHORT).show() } } }
-    var settingsTab by remember { mutableIntStateOf(0) }
+    var settingsTab by remember(forcedSection) { mutableIntStateOf(forcedSection ?: 0) }
     var driveCookiesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var showManualDriveDialog by remember { mutableStateOf(false) }
     var manualDriveKey by remember { mutableStateOf("quark") }
@@ -4370,7 +4372,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     }
     LaunchedEffect(settingsTab) { if (settingsTab == 2) { val diskCookies = AndroidSpiderBridge.readDriveCookiesFromDisk(context); val merged = driveCookiesMap.toMutableMap(); var hasNew = false; diskCookies.forEach { (k, v) -> if (v.isNotBlank() && merged[k] != v) { merged[k] = v; hasNew = true } }; if (hasNew) { driveCookiesMap = merged; runCatching { SolisNative.call("save_settings", JSONObject().apply { put("drive_cookies", JSONObject().apply { merged.forEach { (k, v) -> put(k, v) } }) }) } } } }
     
-    var nextSettingsSection by rememberSaveable { mutableStateOf<Int?>(null) }
+    var nextSettingsSection by rememberSaveable(forcedSection) { mutableStateOf<Int?>(forcedSection) }
     val flavorTitle = when {
         TvMode.isTv(context) -> "SolisReel 曜影 TV"
         TvMode.isCar(context) -> "SolisReel 曜影 车机"
@@ -4410,7 +4412,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         )
         return
     }
-    BackHandler(enabled = true) { nextSettingsSection = null }
+    BackHandler(enabled = true) { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
 
     Column(
         modifier = Modifier
@@ -4421,7 +4423,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     ) {
         com.solisreel.android.next.NextSettingsSubHeader(
             title = nextTabTitles.getOrElse(settingsTab) { "设置" },
-            onBack = { nextSettingsSection = null }
+            onBack = { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
         )
         Column(
             modifier = Modifier.fillMaxWidth(),
