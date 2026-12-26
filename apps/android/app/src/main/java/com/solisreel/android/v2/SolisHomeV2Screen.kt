@@ -187,8 +187,10 @@ fun SolisHomeV2Screen(
         isLoading = false
     }
 
-    val heroItems = remember(items) {
-        items.filter { it.poster.isNotBlank() }.take(6).ifEmpty { items.take(4) }
+    val heroItems = remember(items, activeSource?.key, refreshNonce) {
+        val withPoster = items.filter { it.poster.isNotBlank() }
+        val tailPool = if (withPoster.size > 16) withPoster.drop(6) else withPoster
+        tailPool.shuffled().take(10).ifEmpty { items.shuffled().take(10) }
     }
 
     // 预加载 Hero 豆瓣高清背景与评分
@@ -587,7 +589,7 @@ private fun SwipeableCinemaHeroCarousel(
                     .clickable { onDetail(vod) }
             ) {
                 AsyncImage(
-                    model = buildPosterRequest(context, imageUrl),
+                    model = buildPosterRequest(context, imageUrl).newBuilder().crossfade(320).build(),
                     contentDescription = vod.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1321,11 +1323,6 @@ private fun SourceGlassGridCard(
             .clip(RoundedCornerShape(16.dp))
             .background(cardBrush)
             .border(if (selected) 1.2.dp else 0.7.dp, borderBrush, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
             .padding(horizontal = 13.dp, vertical = 12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1395,7 +1392,7 @@ private fun ContinueWatchingGlassCard(
                     .height(96.dp)
             ) {
                 AsyncImage(
-                    model = buildPosterRequest(context, item.poster),
+                    model = buildPosterRequest(context, item.poster).newBuilder().crossfade(320).build(),
                     contentDescription = cleanTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1463,12 +1460,31 @@ private fun CinemaPosterCardV2(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "posterScale"
     )
+    var appeared by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(item.id) { appeared = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+        label = "posterEnterScale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "posterEnterAlpha"
+    )
+    val enterShiftY by animateFloatAsState(
+        targetValue = if (appeared) 0f else 22f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "posterEnterY"
+    )
 
     Column(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = enterScale * scale
+                scaleY = enterScale * scale
+                alpha = enterAlpha
+                translationY = enterShiftY
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -1485,7 +1501,7 @@ private fun CinemaPosterCardV2(
                 .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
         ) {
             AsyncImage(
-                model = buildPosterRequest(context, item.poster),
+                model = buildPosterRequest(context, item.poster).newBuilder().crossfade(320).build(),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1532,15 +1548,29 @@ private suspend fun fetchVodSourcesV2(): List<VodSource> {
     val out = mutableListOf<VodSource>()
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
+        if (!o.optBoolean("enabled", true)) continue
         val key = o.optString("key").ifBlank { o.optString("id") }
         val name = o.optString("name").ifBlank { key }
         if (key.isBlank()) continue
+        val explicitGroup = o.optString("group_name").trim()
+        val baseUrl = o.optString("base_url").trim()
+        val inferredGroup = when {
+            explicitGroup.isNotBlank() -> explicitGroup
+            baseUrl.contains("127.0.0.1") || baseUrl.contains("localhost") || baseUrl.startsWith("file:") -> "本地源"
+            baseUrl.contains("王二小") || baseUrl.contains("wex") -> "王二小"
+            baseUrl.contains("饭太硬") || baseUrl.contains("fty") || baseUrl.contains("fantaiying") -> "饭太硬"
+            baseUrl.contains("肥猫") || baseUrl.contains("feimao") -> "肥猫"
+            baseUrl.contains("摸鱼儿") || baseUrl.contains("moyu") -> "摸鱼儿"
+            baseUrl.contains("潇洒") || baseUrl.contains("xiaosa") -> "潇洒"
+            baseUrl.startsWith("http") -> runCatching { android.net.Uri.parse(baseUrl).host.orEmpty() }.getOrDefault("").ifBlank { "默认分组" }
+            else -> o.optString("group").ifBlank { o.optString("sub_name").ifBlank { "默认分组" } }
+        }
         out.add(
             VodSource(
                 key = key,
                 name = name,
                 type = o.optString("type"),
-                group = o.optString("group").ifBlank { o.optString("sub_name").ifBlank { "默认" } }
+                group = inferredGroup
             )
         )
     }
@@ -1555,6 +1585,7 @@ private fun parseVodListV2(arr: JSONArray?, src: VodSource): List<VodItem> {
         val id = o.optString("vod_id").ifBlank { o.optString("id") }
         val title = o.optString("vod_name").ifBlank { o.optString("title").ifBlank { o.optString("name") } }
         if (id.isBlank() || title.isBlank()) continue
+        if (id.trim().startsWith("{") || title.contains("免费分享") || title.contains("切勿上当") || title.contains("更新日期")) continue
         out.add(
             VodItem(
                 id = id,
@@ -1677,7 +1708,7 @@ private suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
         id = item.optString("vod_id").ifBlank { vod.id },
         title = item.optString("vod_name").ifBlank { vod.title },
         poster = item.optString("vod_pic").ifBlank { vod.poster },
-        description = item.optString("vod_content").ifBlank { item.optString("description") },
+        description = item.optString("vod_content").ifBlank { item.optString("description") }.ifBlank { item.optString("vod_blurb") },
         sourceKey = vod.sourceKey,
         routes = routes
     )
