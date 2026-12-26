@@ -1,6 +1,8 @@
 package com.solisreel.android.v2
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -11,7 +13,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,26 +32,34 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -55,9 +68,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -79,957 +93,412 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.solisreel.android.LocalHistoryItem
 import com.solisreel.android.PlayerPrefs
-import com.solisreel.android.PlayerSession
 import com.solisreel.android.VodDetail
 import com.solisreel.android.VodEpisode
 import com.solisreel.android.VodItem
 import com.solisreel.android.VodRoute
+import com.solisreel.android.VodSource
 import com.solisreel.android.buildPosterRequest
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.absoluteValue
 
-private data class HomeSourceEntry(
-    val key: String,
-    val name: String,
-    val group: String = ""
-)
-
-private data class HomeCategoryEntry(
+private data class HomeCategoryV2(
     val id: String,
     val name: String
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SolisHomeV2Screen(
     posterColumns: Int,
-    onPlayVod: (PlayerSession) -> Unit,
+    onPlayVod: (VodItem) -> Unit,
     onNavigateToSearch: (String) -> Unit,
     onOpenDetail: (VodDetail) -> Unit,
     onDetailLoadingChange: (Boolean) -> Unit
 ) {
-    val ctx = LocalContext.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
 
-    var sources by remember { mutableStateOf<List<HomeSourceEntry>>(emptyList()) }
-    var currentSource by remember { mutableStateOf<HomeSourceEntry?>(null) }
-    var categories by remember { mutableStateOf<List<HomeCategoryEntry>>(emptyList()) }
+    var sources by remember { mutableStateOf<List<VodSource>>(emptyList()) }
+    var activeSource by remember { mutableStateOf<VodSource?>(null) }
+    var categories by remember { mutableStateOf<List<HomeCategoryV2>>(emptyList()) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
-    var vodItems by remember { mutableStateOf<List<VodItem>>(emptyList()) }
-    var currentPage by remember { mutableIntStateOf(1) }
+    var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
+    var currentPage by remember { mutableIntStateOf(1) }
+    var hasMore by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var showSourceSheet by remember { mutableStateOf(false) }
-    var sourceFilterQuery by remember { mutableStateOf("") }
-    var selectedSourceGroup by remember { mutableStateOf("全部") }
-    var heroIndex by remember { mutableIntStateOf(0) }
-    var watchHistory by remember { mutableStateOf<List<LocalHistoryItem>>(emptyList()) }
+    var refreshNonce by remember { mutableIntStateOf(0) }
 
-    fun refreshHistory() {
-        watchHistory = runCatching { PlayerPrefs.listWatchHistory(ctx).take(12) }.getOrDefault(emptyList())
+    val historyItems = remember(refreshNonce) {
+        runCatching { PlayerPrefs.listWatchHistory(context).take(10) }.getOrDefault(emptyList())
     }
 
-    fun parseVodClasses(raw: Any?): List<HomeCategoryEntry> {
-        val obj: JSONObject? = when (raw) {
-            is JSONObject -> raw
-            is String -> runCatching { JSONObject(raw) }.getOrNull()
-            else -> null
-        }
-        val arr = obj?.optJSONArray("classes") ?: obj?.optJSONArray("class") ?: obj?.optJSONArray("categories") ?: return emptyList()
-        val list = mutableListOf<HomeCategoryEntry>()
-        for (i in 0 until arr.length()) {
-            val c = arr.optJSONObject(i) ?: continue
-            val cid = c.optString("type_id").ifBlank { c.optString("id") }.trim()
-            val cname = c.optString("type_name").ifBlank { c.optString("name") }.trim()
-            if (cid.isNotBlank() && cname.isNotBlank()) list.add(HomeCategoryEntry(cid, cname))
-        }
-        return list
-    }
+    val heroMetaCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
 
-    fun parseVodList(raw: Any?, sourceKey: String, sourceName: String): List<VodItem> {
-        val arr: JSONArray? = when (raw) {
-            is JSONArray -> raw
-            is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("items")
-            is String -> {
-                val t = raw.trim()
-                if (t.startsWith("[")) runCatching { JSONArray(t) }.getOrNull()
-                else if (t.startsWith("{")) runCatching {
-                    val o = JSONObject(t)
-                    o.optJSONArray("list") ?: o.optJSONArray("items")
-                }.getOrNull()
-                else null
-            }
-            else -> null
+    // 1. 加载片源列表
+    LaunchedEffect(refreshNonce) {
+        val loaded = withContext(Dispatchers.IO) { fetchVodSourcesV2() }
+        sources = loaded
+        val savedKey = PlayerPrefs.getLastSourceKey(context)
+        val picked = loaded.firstOrNull { it.key == savedKey } ?: loaded.firstOrNull()
+        if (activeSource == null || loaded.none { it.key == activeSource?.key }) {
+            activeSource = picked
         }
-        if (arr == null) return emptyList()
-        val list = mutableListOf<VodItem>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val id = o.optString("vod_id").ifBlank { o.optString("id") }.trim()
-            val title = o.optString("vod_name").ifBlank { o.optString("title") }.trim()
-            if (id.isBlank() || title.isBlank()) continue
-            val poster = o.optString("vod_pic").ifBlank { o.optString("poster") }.substringBefore("@").trim()
-            val remarks = o.optString("vod_remarks").ifBlank { o.optString("remarks") }.trim()
-            val tag = o.optString("vod_tag").trim()
-            list.add(VodItem(id, title, poster, remarks, sourceKey, sourceName, tag))
-        }
-        return list
-    }
-
-    fun parseDetailFromJson(raw: Any?, fallback: VodDetail): VodDetail {
-        val obj: JSONObject? = when (raw) {
-            is JSONObject -> raw.optJSONArray("list")?.optJSONObject(0) ?: raw
-            is JSONArray -> raw.optJSONObject(0)
-            is String -> runCatching {
-                val parsed = JSONObject(raw)
-                parsed.optJSONArray("list")?.optJSONObject(0) ?: parsed
-            }.getOrNull()
-            else -> null
-        }
-        if (obj == null) return fallback
-        val title = obj.optString("vod_name").ifBlank { fallback.title }
-        val poster = obj.optString("vod_pic").ifBlank { fallback.poster }.substringBefore("@").trim()
-        val desc = obj.optString("vod_content").ifBlank { obj.optString("vod_blurb", fallback.description) }
-            .replace(Regex("<[^>]*>"), "").trim()
-
-        val routes = mutableListOf<VodRoute>()
-        val routesArr = obj.optJSONArray("routes")
-        if (routesArr != null && routesArr.length() > 0) {
-            for (i in 0 until routesArr.length()) {
-                val r = routesArr.optJSONObject(i) ?: continue
-                val rName = r.optString("name", "线路 ${i + 1}")
-                val epsArr = r.optJSONArray("episodes")
-                val eps = mutableListOf<VodEpisode>()
-                if (epsArr != null) {
-                    for (j in 0 until epsArr.length()) {
-                        val e = epsArr.optJSONObject(j) ?: continue
-                        val eName = e.optString("name", "第 ${j + 1} 集")
-                        val eUrl = e.optString("url", "")
-                        if (eUrl.isNotBlank()) eps.add(VodEpisode(eName, eUrl))
-                    }
-                }
-                if (eps.isNotEmpty()) routes.add(VodRoute(rName, eps))
-            }
-        } else {
-            val playFrom = obj.optString("vod_play_from", "").split("$$$").map { it.trim() }
-            val playUrl = obj.optString("vod_play_url", "").split("$$$")
-            for (i in playUrl.indices) {
-                val rName = playFrom.getOrNull(i)?.ifBlank { "线路 ${i + 1}" } ?: "线路 ${i + 1}"
-                val eps = playUrl[i].split("#").mapNotNull { seg ->
-                    val parts = seg.split("$", limit = 2)
-                    if (parts.size == 2 && parts[1].isNotBlank()) {
-                        VodEpisode(parts[0].trim().ifBlank { "正片" }, parts[1].trim())
-                    } else if (parts.size == 1 && parts[0].startsWith("http")) {
-                        VodEpisode("正片", parts[0].trim())
-                    } else null
-                }
-                if (eps.isNotEmpty()) routes.add(VodRoute(rName, eps))
-            }
-        }
-        return VodDetail(
-            id = fallback.id,
-            title = title,
-            poster = poster,
-            description = desc,
-            sourceKey = fallback.sourceKey,
-            routes = routes
-        )
-    }
-
-    fun openVodDetail(item: VodItem) {
-        val placeholder = VodDetail(
-            id = item.id,
-            title = item.title,
-            poster = item.poster,
-            description = "",
-            sourceKey = item.sourceKey,
-            routes = emptyList()
-        )
-        onOpenDetail(placeholder)
-        onDetailLoadingChange(true)
-        scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val payload = JSONObject().apply {
-                        put("sourceKey", item.sourceKey)
-                        put("source_id", item.sourceKey)
-                        put("source_key", item.sourceKey)
-                        put("id", item.id)
-                        put("vod_id", item.id)
-                    }
-                    val raw = SolisNative.call("cms_detail", payload)
-                    parseDetailFromJson(raw, placeholder)
-                }.getOrDefault(placeholder)
-            }
-            onOpenDetail(loaded)
-            onDetailLoadingChange(false)
-        }
-    }
-
-    fun loadSourceHome(src: HomeSourceEntry) {
-        currentSource = src
-        PlayerPrefs.setLastSourceKey(ctx, src.key)
-        selectedCategoryId = null
-        currentPage = 1
-        isLoading = true
-        vodItems = emptyList()
-        categories = emptyList()
-        heroIndex = 0
-        scope.launch {
-            val (cats, items) = withContext(Dispatchers.IO) {
-                var loadedCats = emptyList<HomeCategoryEntry>()
-                var loadedItems = emptyList<VodItem>()
-
-                // 1. Try cms_home_bundle first (exact MainActivity protocol)
-                val bundleRes = runCatching {
-                    SolisNative.call(
-                        "cms_home_bundle",
-                        JSONObject().apply {
-                            put("source_id", src.key)
-                            put("sourceKey", src.key)
-                            put("page", 1)
-                        }
-                    )
-                }.getOrNull()
-
-                if (bundleRes != null) {
-                    loadedCats = parseVodClasses(bundleRes)
-                    loadedItems = parseVodList(bundleRes, src.key, src.name)
-                }
-
-                // 2. Fallback to cms_home if bundle returned nothing
-                if (loadedItems.isEmpty() && loadedCats.isEmpty()) {
-                    val homeRes = runCatching {
-                        SolisNative.call(
-                            "cms_home",
-                            JSONObject().apply {
-                                put("sourceKey", src.key)
-                                put("source_id", src.key)
-                                put("page", 1)
-                            }
-                        )
-                    }.getOrNull()
-                    if (homeRes != null) {
-                        loadedCats = parseVodClasses(homeRes)
-                        loadedItems = parseVodList(homeRes, src.key, src.name)
-                    }
-                }
-
-                // 3. Auto-fill from first 2 categories if home list is sparse (exact MainActivity behavior)
-                if (loadedItems.size < 12 && loadedCats.isNotEmpty()) {
-                    val extra = runCatching {
-                        coroutineScope {
-                            loadedCats.take(2).map { cls ->
-                                async {
-                                    val catRes = runCatching {
-                                        SolisNative.call(
-                                            "cms_category",
-                                            JSONObject().apply {
-                                                put("sourceKey", src.key)
-                                                put("source_id", src.key)
-                                                put("typeId", cls.id)
-                                                put("type_id", cls.id)
-                                                put("page", 1)
-                                            }
-                                        )
-                                    }.getOrNull()
-                                    parseVodList(catRes, src.key, src.name)
-                                }
-                            }.awaitAll().flatten()
-                        }
-                    }.getOrDefault(emptyList())
-                    loadedItems = (loadedItems + extra).distinctBy { it.id }
-                }
-
-                loadedCats to loadedItems
-            }
-            if (currentSource?.key == src.key) {
-                categories = cats
-                vodItems = items
-                isLoading = false
-            }
-        }
-    }
-
-    fun loadCategory(catId: String?, page: Int = 1) {
-        val src = currentSource ?: return
-        selectedCategoryId = catId
-        if (catId == null) {
-            loadSourceHome(src)
-            return
-        }
-        if (page == 1) {
-            isLoading = true
-            vodItems = emptyList()
-        } else {
-            isLoadingMore = true
-        }
-        scope.launch {
-            val fetched = withContext(Dispatchers.IO) {
-                runCatching {
-                    val payload = JSONObject().apply {
-                        put("sourceKey", src.key)
-                        put("source_id", src.key)
-                        put("typeId", catId)
-                        put("type_id", catId)
-                        put("page", page)
-                    }
-                    val raw = SolisNative.call("cms_category", payload)
-                    parseVodList(raw, src.key, src.name)
-                }.getOrDefault(emptyList())
-            }
-            if (page == 1) {
-                vodItems = fetched
-                isLoading = false
-            } else {
-                vodItems = (vodItems + fetched).distinctBy { it.id }
-                isLoadingMore = false
-            }
-            currentPage = page
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        refreshHistory()
-        val loadedSources = withContext(Dispatchers.IO) {
-            runCatching {
-                val raw = SolisNative.call("list_sources")
-                val arr: JSONArray? = when (raw) {
-                    is JSONArray -> raw
-                    is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("sources")
-                    is String -> runCatching { JSONArray(raw) }.getOrNull()
-                    else -> null
-                }
-                val skipAudio = listOf("听书", "电台", "音乐", "儿歌", "戏曲", "相声", "KTV", "广播", "有声", "音频", "喜马拉雅", "酷狗", "酷我", "网易云", "QQ音乐")
-                val list = mutableListOf<HomeSourceEntry>()
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        if (!o.optBoolean("enabled", true)) continue
-                        val k = o.optString("key").ifBlank { o.optString("id") }.trim()
-                        val n = o.optString("name", k).trim()
-                        val rawGroup = o.optString("group_name").trim()
-                        val baseUrl = o.optString("base_url").trim().lowercase()
-                        val g = rawGroup.ifBlank {
-                            when {
-                                baseUrl.contains("newwex") || baseUrl.contains("wex") -> "王二小"
-                                baseUrl.contains("饭太硬") || baseUrl.contains("fty") -> "饭太硬"
-                                baseUrl.contains("肥猫") -> "肥猫"
-                                baseUrl.contains("fish") -> "摸鱼儿"
-                                baseUrl.contains("xiaosa") || baseUrl.contains("one.json") -> "潇洒"
-                                baseUrl.contains("subhub") -> "subHub"
-                                baseUrl.startsWith("file://") || baseUrl.startsWith("/") -> "本地源"
-                                else -> runCatching { android.net.Uri.parse(baseUrl).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "默认分组"
-                            }
-                        }
-                        if (k.isBlank()) continue
-                        if (skipAudio.any { n.contains(it, ignoreCase = true) || g.contains(it, ignoreCase = true) }) continue
-                        list.add(HomeSourceEntry(k, n, g))
-                    }
-                }
-                list
-            }.getOrDefault(emptyList())
-        }
-        sources = loadedSources
-        val lastKey = PlayerPrefs.getLastSourceKey(ctx)
-        val skipInit = listOf("免费分享", "更新日期", "配置", "中心", "我的", "网盘", "推送", "直播")
-        val initial = loadedSources.firstOrNull { it.key == lastKey }
-            ?: loadedSources.firstOrNull { s -> skipInit.none { s.name.contains(it) } }
-            ?: loadedSources.firstOrNull()
-        if (initial != null) {
-            loadSourceHome(initial)
-        } else {
+        if (loaded.isEmpty()) {
             isLoading = false
+            errorMsg = "暂无可用片源，请在「我的 -> 片源与订阅」中导入订阅"
         }
     }
 
-    val heroItems = remember(vodItems) {
-        vodItems.filter { it.poster.isNotBlank() }.take(6)
+    // 2. 加载当前片源的首页或分类内容
+    LaunchedEffect(activeSource?.key, selectedCategoryId, refreshNonce) {
+        val src = activeSource ?: return@LaunchedEffect
+        isLoading = true
+        errorMsg = null
+        currentPage = 1
+        hasMore = true
+        PlayerPrefs.setLastSourceKey(context, src.key)
+
+        val result = withContext(Dispatchers.IO) {
+            if (selectedCategoryId == null) {
+                fetchHomeBundleV2(src)
+            } else {
+                val catItems = fetchCategoryPageV2(src, selectedCategoryId!!, 1)
+                Triple(categories, catItems, if (catItems.isEmpty()) "该分类暂无内容" else null)
+            }
+        }
+        if (selectedCategoryId == null && result.first.isNotEmpty()) {
+            categories = result.first
+        }
+        items = result.second
+        errorMsg = result.third
+        hasMore = result.second.size >= 8
+        isLoading = false
     }
 
-    LaunchedEffect(heroItems.size) {
-        if (heroItems.size > 1) {
-            while (true) {
-                delay(6500L)
-                heroIndex = (heroIndex + 1) % heroItems.size
+    val heroItems = remember(items) {
+        items.filter { it.poster.isNotBlank() }.take(6).ifEmpty { items.take(4) }
+    }
+
+    // 预加载 Hero 豆瓣高清背景与评分
+    LaunchedEffect(heroItems) {
+        heroItems.take(5).forEach { vod ->
+            if (!heroMetaCache.containsKey(vod.title)) {
+                val enriched = SolisMediaEnricher.enrich(vod.title, vod.poster)
+                heroMetaCache[vod.title] = enriched
             }
         }
     }
 
-    val kenBurnsTransition = rememberInfiniteTransition(label = "hero_ken_burns")
-    val kenBurnsScale by kenBurnsTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ken_burns_scale"
-    )
-
-    val heroParallax by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex == 0) {
-                (listState.firstVisibleItemScrollOffset * 0.42f).coerceIn(0f, 380f)
-            } else 380f
+    fun openVodDetail(vod: VodItem) {
+        scope.launch {
+            onDetailLoadingChange(true)
+            val detail = withContext(Dispatchers.IO) { fetchVodDetailV2(vod) }
+            onDetailLoadingChange(false)
+            if (detail != null) {
+                onOpenDetail(detail)
+            } else {
+                onPlayVod(vod)
+            }
         }
     }
 
-    val safeCols = posterColumns.coerceIn(2, 5)
-    val sourceGroups = remember(sources) {
-        listOf("全部") + sources.map { it.group.ifBlank { "默认分组" } }.distinct()
+    fun loadMoreCategory() {
+        val src = activeSource ?: return
+        val catId = selectedCategoryId ?: return
+        if (isLoadingMore || !hasMore) return
+        scope.launch {
+            isLoadingMore = true
+            val nextPage = currentPage + 1
+            val more = withContext(Dispatchers.IO) { fetchCategoryPageV2(src, catId, nextPage) }
+            if (more.isNotEmpty()) {
+                val existingIds = items.map { it.id }.toSet()
+                val appended = more.filter { it.id !in existingIds }
+                if (appended.isNotEmpty()) {
+                    items = items + appended
+                    currentPage = nextPage
+                } else {
+                    hasMore = false
+                }
+            } else {
+                hasMore = false
+            }
+            isLoadingMore = false
+        }
     }
-    val filteredSources = remember(sources, sourceFilterQuery, selectedSourceGroup) {
-        val byGroup = if (selectedSourceGroup == "全部") sources else sources.filter { it.group.ifBlank { "默认分组" } == selectedSourceGroup }
-        val q = sourceFilterQuery.trim().lowercase()
-        if (q.isBlank()) byGroup
-        else byGroup.filter { it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
-    }
+
+    val cols = posterColumns.coerceIn(2, 4)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SolisV2Colors.PureBlack)
+            .background(Color(0xFF070A12))
     ) {
         LazyColumn(
-            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 116.dp)
+            contentPadding = PaddingValues(bottom = 112.dp)
         ) {
-            item(key = "home_cinema_hero") {
-                if (isLoading && heroItems.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(445.dp)
-                    ) {
-                        SolisShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 0.dp)
+            // 1. 沉浸式可手动左右滑动 Hero 轮播画廊
+            item(key = "hero_section") {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (heroItems.isNotEmpty()) {
+                        SwipeableCinemaHeroCarousel(
+                            heroItems = heroItems,
+                            metaCache = heroMetaCache,
+                            onPlay = { openVodDetail(it) },
+                            onDetail = { openVodDetail(it) }
+                        )
+                    } else {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 42.dp)
-                        ) {
-                            SolisCinemaLoadingPill(text = "正在加载影院片单…")
-                        }
-                    }
-                } else if (heroItems.isNotEmpty()) {
-                    val activeHero = heroItems[heroIndex.coerceIn(0, heroItems.lastIndex)]
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(470.dp)
-                    ) {
-                        Crossfade(
-                            targetState = activeHero,
-                            animationSpec = tween(620),
-                            label = "hero_backdrop_crossfade",
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    translationY = heroParallax
-                                    scaleX = kenBurnsScale
-                                    scaleY = kenBurnsScale
-                                }
-                        ) { item ->
-                            val req = remember(item.poster) { buildPosterRequest(ctx, item.poster) }
-                            AsyncImage(
-                                model = req,
-                                contentDescription = item.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
+                                .height(220.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        0.0f to Color.Black.copy(alpha = 0.56f),
-                                        0.30f to Color.Black.copy(alpha = 0.12f),
-                                        0.68f to Color(0xFF06070B).copy(alpha = 0.80f),
-                                        0.92f to SolisV2Colors.PureBlack.copy(alpha = 0.97f),
-                                        1.0f to SolisV2Colors.PureBlack
+                                        listOf(Color(0xFF10182B), Color(0xFF070A12))
                                     )
-                                )
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ),
+                            contentAlignment = Alignment.BottomCenter
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = SolisV2Colors.AccentCyan.copy(alpha = 0.22f),
-                                    border = BorderStroke(0.8.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.6f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = SolisV2Colors.AccentCyan,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "精选推荐",
-                                            color = SolisV2Colors.AccentCyan,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                if (activeHero.remarks.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color.White.copy(alpha = 0.14f)
-                                    ) {
-                                        Text(
-                                            text = activeHero.remarks,
-                                            color = Color.White.copy(alpha = 0.92f),
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = activeHero.title,
-                                color = Color.White,
-                                fontSize = 27.sp,
-                                lineHeight = 32.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                HomeBounceTile(
-                                    modifier = Modifier
-                                        .weight(1.3f)
-                                        .height(46.dp),
-                                    onClick = { openVodDetail(activeHero) }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(15.dp))
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(SolisV2Colors.AccentCyan, Color(0xFF4F8BFF))
-                                                )
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.PlayArrow,
-                                                contentDescription = null,
-                                                tint = Color(0xFF04101C),
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                            Text(
-                                                text = "立即观看",
-                                                color = Color(0xFF04101C),
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                        }
-                                    }
-                                }
-
-                                HomeBounceTile(
-                                    modifier = Modifier
-                                        .weight(0.9f)
-                                        .height(46.dp),
-                                    onClick = { onNavigateToSearch(activeHero.title) }
-                                ) {
-                                    SolisLiquidGlassSurface(
-                                        modifier = Modifier.fillMaxSize(),
-                                        cornerRadius = 15.dp
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxSize(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Search,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                            Spacer(Modifier.width(5.dp))
-                                            Text(
-                                                text = "全网搜",
-                                                color = Color.White,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (heroItems.size > 1) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    heroItems.indices.forEach { idx ->
-                                        val isCurr = idx == heroIndex.coerceIn(0, heroItems.lastIndex)
-                                        val width by animateDpAsState(
-                                            targetValue = if (isCurr) 24.dp else 6.dp,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                                            label = "hero_dot_w"
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .height(5.dp)
-                                                .width(width)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isCurr) SolisV2Colors.AccentCyan
-                                                    else Color.White.copy(alpha = 0.34f)
-                                                )
-                                                .clickable { heroIndex = idx }
-                                        )
-                                    }
-                                }
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF38BDF8),
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.padding(bottom = 44.dp).size(28.dp)
+                                )
                             }
                         }
                     }
-                } else {
-                    Spacer(Modifier.statusBarsPadding().height(66.dp))
+
+                    // 顶部悬浮流光胶囊栏
+                    FloatingTopSourceBar(
+                        sourceName = activeSource?.name ?: "选择片源",
+                        sourceCount = sources.size,
+                        onOpenSourcePicker = { showSourceSheet = true },
+                        onRefresh = { refreshNonce++ },
+                        onSearch = { onNavigateToSearch("") },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
                 }
             }
 
-            item(key = "source_and_category_ribbon") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            // 2. 动态流光分类胶囊栏
+            if (categories.isNotEmpty()) {
+                item(key = "category_pills") {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        item(key = "source_switcher_chip") {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = SolisV2Colors.AccentCyan.copy(alpha = 0.16f),
-                                border = BorderStroke(0.9.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.55f)),
-                                modifier = Modifier.clickable { showSourceSheet = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = currentSource?.name ?: "选择片源",
-                                        color = SolisV2Colors.AccentCyan,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = "切换片源",
-                                        tint = SolisV2Colors.AccentCyan,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-
                         item(key = "cat_all") {
-                            CategoryGlassPill(
+                            DynamicLiquidCapsule(
                                 label = "推荐",
-                                active = selectedCategoryId == null,
-                                onClick = { loadCategory(null) }
+                                selected = selectedCategoryId == null,
+                                onClick = { selectedCategoryId = null }
                             )
                         }
-
                         items(categories, key = { it.id }) { cat ->
-                            CategoryGlassPill(
+                            DynamicLiquidCapsule(
                                 label = cat.name,
-                                active = selectedCategoryId == cat.id,
-                                onClick = { loadCategory(cat.id, 1) }
+                                selected = selectedCategoryId == cat.id,
+                                onClick = { selectedCategoryId = cat.id }
                             )
                         }
                     }
                 }
             }
 
-            if (watchHistory.isNotEmpty() && selectedCategoryId == null) {
-                item(key = "continue_watching_section") {
+            // 3. 继续观看（仅在推荐首页且有观看记录时展示）
+            if (selectedCategoryId == null && historyItems.isNotEmpty()) {
+                item(key = "continue_watching") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(top = 10.dp, bottom = 6.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(18.dp)
+                            )
                             Text(
                                 text = "继续观看",
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "点击智能续播",
-                                color = SolisV2Colors.TextMuted,
-                                fontSize = 11.5.sp
-                            )
                         }
-
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(watchHistory, key = { "${it.sourceKey}_${it.vodId}" }) { item ->
-                                val cleanTitle = remember(item.title) {
-                                    SolisMediaEnricher.cleanContinueTitle(item.title)
-                                }
-                                val cleanSub = remember(item.episodeName) {
-                                    SolisMediaEnricher.cleanContinueSubtitle(item.episodeName)
-                                }
-                                val progress = if (item.durationMs > 0L) {
-                                    (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0.03f, 1f)
-                                } else 0.15f
-
-                                HomeBounceTile(
-                                    modifier = Modifier
-                                        .width(214.dp)
-                                        .height(122.dp),
+                            items(historyItems, key = { "${it.sourceKey}_${it.vodId}_${it.watchedAt}" }) { hist ->
+                                ContinueWatchingGlassCard(
+                                    item = hist,
                                     onClick = {
                                         openVodDetail(
                                             VodItem(
-                                                id = item.vodId,
-                                                title = cleanTitle,
-                                                poster = item.poster,
-                                                remarks = cleanSub,
-                                                sourceKey = item.sourceKey,
-                                                sourceName = ""
+                                                id = hist.vodId,
+                                                title = hist.title,
+                                                poster = hist.poster,
+                                                remarks = hist.episodeName,
+                                                sourceKey = hist.sourceKey,
+                                                sourceName = activeSource?.name.orEmpty()
                                             )
                                         )
                                     }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .border(0.9.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                                            .background(Color(0xFF141824))
-                                    ) {
-                                        if (item.poster.isNotBlank()) {
-                                            val req = remember(item.poster) { buildPosterRequest(ctx, item.poster) }
-                                            AsyncImage(
-                                                model = req,
-                                                contentDescription = cleanTitle,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0.0f to Color.Transparent,
-                                                        0.45f to Color.Black.copy(alpha = 0.35f),
-                                                        1.0f to Color.Black.copy(alpha = 0.88f)
-                                                    )
-                                                )
-                                        )
-                                        Column(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomStart)
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 11.dp, vertical = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text(
-                                                text = cleanTitle,
-                                                color = Color.White,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = cleanSub,
-                                                color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f),
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(Modifier.height(2.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(3.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.22f))
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth(progress)
-                                                        .height(3.dp)
-                                                        .background(SolisV2Colors.AccentCyan)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            if (isLoading && vodItems.isEmpty()) {
-                items(3, key = { "shimmer_row_$it" }) {
-                    Row(
+            // 4. 列表区标题
+            item(key = "grid_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val sectionTitle = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "精选片库"
+                    Text(
+                        text = sectionTitle,
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (items.isNotEmpty()) {
+                        Text(
+                            text = "${items.size} 部影片",
+                            color = Color.White.copy(alpha = 0.50f),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            // 5. 加载 / 错误 / 海报网格
+            if (isLoading && items.isEmpty()) {
+                item(key = "loading_state") {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .height(240.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        repeat(safeCols) {
-                            SolisShimmerBox(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(2f / 3f),
-                                cornerRadius = 14.dp
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF38BDF8),
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "正在加载片源内容...",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 13.sp
                             )
                         }
                     }
                 }
-            } else if (vodItems.isEmpty()) {
-                item(key = "home_empty_state") {
-                    SolisLiquidGlassSurface(
+            } else if (items.isEmpty()) {
+                item(key = "empty_state") {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 20.dp),
-                        cornerRadius = 20.dp
+                            .padding(horizontal = 24.dp, vertical = 48.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text("当前片源暂无内容", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("可点击上方片源胶囊切换其他线路，或直接全网搜索", color = SolisV2Colors.TextMuted, fontSize = 12.sp)
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = SolisV2Colors.AccentCyan.copy(alpha = 0.2f),
-                                modifier = Modifier.clickable {
-                                    currentSource?.let { loadSourceHome(it) }
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(16.dp))
-                                    Text("重新加载", color = SolisV2Colors.AccentCyan, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = errorMsg ?: "当前片源暂无数据",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 14.sp
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DynamicLiquidCapsule(
+                                    label = "切换片源",
+                                    selected = true,
+                                    onClick = { showSourceSheet = true }
+                                )
+                                DynamicLiquidCapsule(
+                                    label = "重新加载",
+                                    selected = false,
+                                    onClick = { refreshNonce++ }
+                                )
                             }
                         }
                     }
                 }
             } else {
-                val rows = vodItems.chunked(safeCols)
-                itemsIndexed(rows, key = { idx, _ -> "vod_grid_row_${selectedCategoryId}_$idx" }) { _, rowItems ->
+                val rows = items.chunked(cols)
+                items(rows.size, key = { idx -> "row_$idx" }) { rowIdx ->
+                    val rowItems = rows[rowIdx]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        rowItems.forEach { item ->
-                            HomePosterCard(
+                        rowItems.forEach { vod ->
+                            CinemaPosterCardV2(
+                                item = vod,
                                 modifier = Modifier.weight(1f),
-                                item = item,
-                                onClick = { openVodDetail(item) }
+                                onClick = { openVodDetail(vod) }
                             )
                         }
-                        repeat(safeCols - rowItems.size) {
+                        repeat(cols - rowItems.size) {
                             Spacer(Modifier.weight(1f))
                         }
                     }
                 }
 
-                if (selectedCategoryId != null) {
-                    item(key = "load_more_btn") {
+                if (selectedCategoryId != null && hasMore) {
+                    item(key = "load_more") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 16.dp),
+                                .padding(vertical = 18.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isLoadingMore) {
-                                SolisCinemaLoadingPill(text = "正在加载更多…")
+                                CircularProgressIndicator(
+                                    color = Color(0xFF38BDF8),
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(24.dp)
+                                )
                             } else {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.08f),
-                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-                                    modifier = Modifier.clickable {
-                                        loadCategory(selectedCategoryId, currentPage + 1)
-                                    }
-                                ) {
-                                    Text(
-                                        text = "加载更多片单",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
-                                    )
-                                }
+                                DynamicLiquidCapsule(
+                                    label = "加载更多影片",
+                                    selected = false,
+                                    onClick = { loadMoreCategory() }
+                                )
                             }
                         }
                     }
@@ -1037,147 +506,275 @@ fun SolisHomeV2Screen(
             }
         }
 
+        // 全新液态玻璃片源切换抽屉（告别土气平灰条）
         if (showSourceSheet) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
                 onDismissRequest = { showSourceSheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = Color(0xFF0E121C),
-                contentColor = Color.White
+                sheetState = sheetState,
+                containerColor = Color(0xFF090D16),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                dragHandle = {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 12.dp, bottom = 6.dp)
+                            .width(42.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF38BDF8).copy(alpha = 0.55f),
+                                        Color(0xFFA78BFA).copy(alpha = 0.55f)
+                                    )
+                                )
+                            )
+                    )
+                }
             ) {
-                Column(
+                LiquidGlassSourcePickerContent(
+                    sources = sources,
+                    activeSource = activeSource,
+                    onSelect = { chosen ->
+                        activeSource = chosen
+                        selectedCategoryId = null
+                        showSourceSheet = false
+                    },
+                    onDismiss = { showSourceSheet = false }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SwipeableCinemaHeroCarousel(
+    heroItems: List<VodItem>,
+    metaCache: Map<String, EnrichedMediaMeta>,
+    onPlay: (VodItem) -> Unit,
+    onDetail: (VodItem) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { heroItems.size })
+
+    // 自动轮播，手指滑动时自动暂停
+    LaunchedEffect(heroItems.size, pagerState.isScrollInProgress) {
+        if (heroItems.size <= 1 || pagerState.isScrollInProgress) return@LaunchedEffect
+        while (true) {
+            delay(6200L)
+            if (!pagerState.isScrollInProgress && heroItems.size > 1) {
+                val next = (pagerState.currentPage + 1) % heroItems.size
+                pagerState.animateScrollToPage(
+                    page = next,
+                    animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(448.dp)
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondBoundsPageCount = 1
+        ) { page ->
+            val vod = heroItems[page]
+            val meta = metaCache[vod.title]
+            val imageUrl = meta?.backdropUrl?.takeIf { it.isNotBlank() }
+                ?: meta?.posterUrl?.takeIf { it.isNotBlank() }
+                ?: vod.poster
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val scale = 1f + (pageOffset * 0.045f).coerceAtMost(0.06f)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (1f - pageOffset * 0.35f).coerceIn(0.6f, 1f)
+                    }
+                    .clickable { onDetail(vod) }
+            ) {
+                AsyncImage(
+                    model = buildPosterRequest(context, imageUrl),
+                    contentDescription = vod.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // 顶部暗角，衬托悬浮胶囊
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "切换首页片源 (${filteredSources.size})",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    // Search box inside source switcher
-                    SolisLiquidGlassSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp),
-                        cornerRadius = 13.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Rounded.Search, null, tint = SolisV2Colors.TextMuted, modifier = Modifier.size(17.dp))
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (sourceFilterQuery.isEmpty()) {
-                                    Text("筛选片源名称（如 玩偶 / 豆瓣 / 4K）", color = SolisV2Colors.TextMuted, fontSize = 13.sp)
-                                }
-                                BasicTextField(
-                                    value = sourceFilterQuery,
-                                    onValueChange = { sourceFilterQuery = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                                    cursorBrush = SolidColor(SolisV2Colors.AccentCyan),
-                                    modifier = Modifier.fillMaxWidth()
+                        .height(130.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFF070A12).copy(alpha = 0.78f),
+                                    Color.Transparent
                                 )
-                            }
-                            if (sourceFilterQuery.isNotEmpty()) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "清空",
-                                    tint = SolisV2Colors.TextMuted,
-                                    modifier = Modifier
-                                        .size(17.dp)
-                                        .clickable { sourceFilterQuery = "" }
-                                )
-                            }
-                        }
-                    }
+                            )
+                        )
+                )
 
-                    if (sourceGroups.size > 2) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(sourceGroups, key = { it }) { grp ->
-                                val isGrp = grp == selectedSourceGroup
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isGrp) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                                    border = BorderStroke(
-                                        width = if (isGrp) 1.dp else 0.7.dp,
-                                        color = if (isGrp) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.1f)
-                                    ),
-                                    modifier = Modifier.clickable { selectedSourceGroup = grp }
+                // 底部电影级渐变遮罩
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xFF070A12).copy(alpha = 0.72f),
+                                    Color(0xFF070A12)
+                                )
+                            )
+                        )
+                )
+
+                // 底部片名、豆瓣评分、标签与动态操作胶囊
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, bottom = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val rating = meta?.rating?.takeIf { it.isNotBlank() && it != "0.0" }
+                        if (rating != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFF59E0B).copy(alpha = 0.22f),
+                                border = BorderStroke(0.8.dp, Color(0xFFFBBF24).copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
+                                    Icon(
+                                        Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFBBF24),
+                                        modifier = Modifier.size(12.dp)
+                                    )
                                     Text(
-                                        text = grp,
-                                        color = if (isGrp) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isGrp) FontWeight.Bold else FontWeight.Medium,
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                        text = rating,
+                                        color = Color(0xFFFDE68A),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
+                        if (vod.remarks.isNotBlank()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.22f))
+                            ) {
+                                Text(
+                                    text = vod.remarks,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
 
-                    LazyColumn(
-                        modifier = Modifier.height(360.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = vod.title,
+                        color = Color.White,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    val subMeta = listOfNotNull(
+                        meta?.year?.takeIf { it.isNotBlank() },
+                        meta?.genres?.take(2)?.joinToString(" · ")?.takeIf { it.isNotBlank() }
+                    ).joinToString("  ·  ")
+                    if (subMeta.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = subMeta,
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        items(filteredSources, key = { it.key }) { src ->
-                            val selected = currentSource?.key == src.key
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = 0.06f),
-                                border = BorderStroke(
-                                    width = if (selected) 1.1.dp else 0.7.dp,
-                                    color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.75f)
-                                    else Color.White.copy(alpha = 0.1f)
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        showSourceSheet = false
-                                        loadSourceHome(src)
-                                    }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AnimatedHeroActionPill(
+                                label = "立即观看",
+                                icon = Icons.Rounded.PlayArrow,
+                                primary = true,
+                                onClick = { onPlay(vod) }
+                            )
+                            AnimatedHeroActionPill(
+                                label = "详情",
+                                icon = Icons.Rounded.Info,
+                                primary = false,
+                                onClick = { onDetail(vod) }
+                            )
+                        }
+
+                        // 可点击动态指示胶囊
+                        if (heroItems.size > 1) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = src.name,
-                                            color = if (selected) SolisV2Colors.AccentCyan else Color.White,
-                                            fontSize = 14.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (src.group.isNotBlank()) {
-                                            Text(
-                                                text = src.group,
-                                                color = SolisV2Colors.TextMuted,
-                                                fontSize = 11.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                    if (selected) {
-                                        Icon(
-                                            Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = SolisV2Colors.AccentCyan,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                repeat(heroItems.size) { idx ->
+                                    val isCurrent = pagerState.currentPage == idx
+                                    val dotWidth by animateDpAsState(
+                                        targetValue = if (isCurrent) 22.dp else 6.dp,
+                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                                        label = "dotWidth"
+                                    )
+                                    val dotColor by animateColorAsState(
+                                        targetValue = if (isCurrent) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.34f),
+                                        animationSpec = tween(240),
+                                        label = "dotColor"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .width(dotWidth)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                            .clickable {
+                                                scope.launch {
+                                                    pagerState.animateScrollToPage(idx)
+                                                }
+                                            }
+                                    )
                                 }
                             }
                         }
@@ -1189,128 +786,906 @@ fun SolisHomeV2Screen(
 }
 
 @Composable
-private fun HomePosterCard(
-    modifier: Modifier = Modifier,
-    item: VodItem,
+private fun AnimatedHeroActionPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    primary: Boolean,
     onClick: () -> Unit
 ) {
-    val ctx = LocalContext.current
-    HomeBounceTile(modifier = modifier, onClick = onClick) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .background(Color(0xFF141824))
-            ) {
-                if (item.poster.isNotBlank()) {
-                    val req = remember(item.poster) { buildPosterRequest(ctx, item.poster) }
-                    AsyncImage(
-                        model = req,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    SolisShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 14.dp)
-                }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "ctaScale"
+    )
+    val infinite = rememberInfiniteTransition(label = "ctaShimmer")
+    val shimmerX by infinite.animateFloat(
+        initialValue = -120f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerX"
+    )
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.65f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = 0.65f)
-                            )
-                        )
-                )
+    val bgBrush = if (primary) {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF38BDF8), Color(0xFF6366F1)),
+            start = Offset(shimmerX - 120f, 0f),
+            end = Offset(shimmerX + 140f, 80f)
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        )
+    }
 
-                if (item.remarks.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        color = Color.Black.copy(alpha = 0.62f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    ) {
-                        Text(
-                            text = item.remarks,
-                            color = Color.White,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
+    val borderColor = if (primary) {
+        Color(0xFF7DD3FC).copy(alpha = 0.72f)
+    } else {
+        Color.White.copy(alpha = 0.24f)
+    }
+
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-
+            .clip(CircleShape)
+            .background(bgBrush)
+            .border(0.9.dp, borderColor, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = if (primary) 18.dp else 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
             Text(
-                text = item.title,
-                color = Color.White.copy(alpha = 0.94f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp)
+                text = label,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }
 }
 
 @Composable
-private fun CategoryGlassPill(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (active) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
-        border = BorderStroke(
-            width = if (active) 1.dp else 0.7.dp,
-            color = if (active) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f)
-        ),
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            color = if (active) Color.White else SolisV2Colors.TextSecondary,
-            fontSize = 12.5.sp,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
-        )
-    }
-}
-
-@Composable
-private fun HomeBounceTile(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
+private fun FloatingTopSourceBar(
+    sourceName: String,
+    sourceCount: Int,
+    onOpenSourcePicker: () -> Unit,
+    onRefresh: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "home_bounce"
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "sourceCapsuleScale"
+    )
+    val infinite = rememberInfiniteTransition(label = "sourceGlow")
+    val glowAlpha by infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowAlpha"
+    )
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // 动态流光片源胶囊
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF0E1629).copy(alpha = 0.84f),
+                            Color(0xFF14223B).copy(alpha = 0.78f)
+                        )
+                    )
+                )
+                .border(
+                    width = 0.9.dp,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF38BDF8).copy(alpha = 0.55f),
+                            Color.White.copy(alpha = 0.22f),
+                            Color(0xFFA78BFA).copy(alpha = 0.45f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onOpenSourcePicker
+                )
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF38BDF8).copy(alpha = glowAlpha))
+                )
+                Text(
+                    text = sourceName,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(if (sourceName.length > 10) 118.dp else androidx.compose.ui.unit.Dp.Unspecified)
+                )
+                if (sourceCount > 0) {
+                    Text(
+                        text = "$sourceCount",
+                        color = Color(0xFF7DD3FC),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF38BDF8).copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "切换片源",
+                    tint = Color.White.copy(alpha = 0.82f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        // 右侧双流光圆形按键
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassCircleAction(icon = Icons.Rounded.Refresh, contentDescription = "刷新", onClick = onRefresh)
+            GlassCircleAction(icon = Icons.Rounded.Search, contentDescription = "搜索", onClick = onSearch)
+        }
+    }
+}
+
+@Composable
+private fun GlassCircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "orbScale"
     )
     Box(
+        modifier = Modifier
+            .size(38.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(Color(0xFF0E1629).copy(alpha = 0.78f))
+            .border(0.85.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun DynamicLiquidCapsule(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "pillScale"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+        animationSpec = tween(200),
+        label = "pillText"
+    )
+    val borderBrush = if (selected) {
+        Brush.horizontalGradient(
+            listOf(Color(0xFF38BDF8), Color(0xFF818CF8))
+        )
+    } else {
+        Brush.horizontalGradient(
+            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))
+        )
+    }
+    val bgBrush = if (selected) {
+        Brush.horizontalGradient(
+            listOf(
+                Color(0xFF38BDF8).copy(alpha = 0.30f),
+                Color(0xFF6366F1).copy(alpha = 0.28f)
+            )
+        )
+    } else {
+        Brush.horizontalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.07f),
+                Color.White.copy(alpha = 0.04f)
+            )
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(bgBrush)
+            .border(if (selected) 1.1.dp else 0.7.dp, borderBrush, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun LiquidGlassSourcePickerContent(
+    sources: List<VodSource>,
+    activeSource: VodSource?,
+    onSelect: (VodSource) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val groups = remember(sources) {
+        listOf("全部") + sources.map { it.group.ifBlank { "默认" } }.distinct()
+    }
+    var selectedGroup by remember { mutableStateOf("全部") }
+
+    val filtered = remember(sources, query, selectedGroup) {
+        sources.filter { src ->
+            val groupMatch = selectedGroup == "全部" || src.group.ifBlank { "默认" } == selectedGroup
+            val queryMatch = query.isBlank() ||
+                src.name.contains(query.trim(), ignoreCase = true) ||
+                src.group.contains(query.trim(), ignoreCase = true)
+            groupMatch && queryMatch
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF1A2B4C).copy(alpha = 0.45f),
+                        Color(0xFF090D16)
+                    ),
+                    center = Offset(320f, 0f),
+                    radius = 780f
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 26.dp)
+        ) {
+            // 顶部极光标题栏
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF38BDF8).copy(alpha = 0.28f),
+                                        Color(0xFF818CF8).copy(alpha = 0.25f)
+                                    )
+                                )
+                            )
+                            .border(0.8.dp, Color(0xFF7DD3FC).copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.SwapHoriz,
+                            contentDescription = null,
+                            tint = Color(0xFF7DD3FC),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "切换影视片源",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "共 ${sources.size} 个站点 · 点击卡片即刻切换",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                GlassCircleAction(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "关闭",
+                    onClick = onDismiss
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 磨砂玻璃搜索胶囊
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "搜索站点名称或订阅分组...",
+                            color = Color.White.copy(alpha = 0.40f),
+                            fontSize = 13.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                        cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                AnimatedVisibility(visible = query.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "清空",
+                        tint = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { query = "" }
+                    )
+                }
+            }
+
+            // 订阅分组流光胶囊
+            if (groups.size > 2) {
+                Spacer(Modifier.height(12.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(groups, key = { it }) { g ->
+                        DynamicLiquidCapsule(
+                            label = g,
+                            selected = selectedGroup == g,
+                            onClick = { selectedGroup = g }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 双列液态玻璃站点卡片网格
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "未找到匹配的站点",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 14.sp
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filtered, key = { it.key }) { src ->
+                        val isActive = src.key == activeSource?.key
+                        SourceGlassGridCard(
+                            source = src,
+                            selected = isActive,
+                            onClick = { onSelect(src) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceGlassGridCard(
+    source: VodSource,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "sourceCardScale"
+    )
+    val cardBrush = if (selected) {
+        Brush.linearGradient(
+            listOf(
+                Color(0xFF153254).copy(alpha = 0.92f),
+                Color(0xFF1D1F44).copy(alpha = 0.88f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.03f)
+            )
+        )
+    }
+    val borderBrush = if (selected) {
+        Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF818CF8)))
+    } else {
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(cardBrush)
+            .border(if (selected) 1.2.dp else 0.7.dp, borderBrush, RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 13.dp, vertical = 12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = source.group.ifBlank { "默认" },
+                    color = if (selected) Color(0xFF7DD3FC) else Color.White.copy(alpha = 0.45f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) {
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = "当前使用",
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(
+                text = source.name,
+                color = Color.White,
+                fontSize = 13.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 18.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingGlassCard(
+    item: LocalHistoryItem,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val cleanTitle = remember(item.title) { SolisMediaEnricher.cleanContinueTitle(item.title) }
+    val cleanSub = remember(item.routeName, item.episodeName) {
+        SolisMediaEnricher.cleanContinueSubtitle(item.routeName, item.episodeName)
+    }
+    val progress = remember(item.positionMs, item.durationMs) {
+        if (item.durationMs > 0L) (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0.05f, 1f) else 0.25f
+    }
+
+    Box(
+        modifier = Modifier
+            .width(172.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp)
+            ) {
+                AsyncImage(
+                    model = buildPosterRequest(context, item.poster),
+                    contentDescription = cleanTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0xFF070A12).copy(alpha = 0.78f))
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.18f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(Color(0xFF38BDF8))
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (cleanSub.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = cleanSub,
+                        color = Color(0xFF7DD3FC).copy(alpha = 0.85f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinemaPosterCardV2(
+    item: VodItem,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "posterScale"
+    )
+
+    Column(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
     ) {
-        content()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF131929))
+                .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+        ) {
+            AsyncImage(
+                model = buildPosterRequest(context, item.poster),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (item.remarks.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF070A12).copy(alpha = 0.72f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = item.remarks,
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = item.title,
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
+}
+
+private fun fetchVodSourcesV2(): List<VodSource> {
+    val res = runCatching { SolisNative.call("list_sources") }.getOrNull()
+    val arr = when (res) {
+        is JSONArray -> res
+        is JSONObject -> res.optJSONArray("sources") ?: res.optJSONArray("list") ?: res.optJSONArray("items")
+        else -> null
+    } ?: return emptyList()
+    val out = mutableListOf<VodSource>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val key = o.optString("key").ifBlank { o.optString("id") }
+        val name = o.optString("name").ifBlank { key }
+        if (key.isBlank()) continue
+        out.add(
+            VodSource(
+                key = key,
+                name = name,
+                type = o.optString("type"),
+                group = o.optString("group").ifBlank { o.optString("sub_name").ifBlank { "默认" } }
+            )
+        )
+    }
+    return out
+}
+
+private fun parseVodListV2(arr: JSONArray?, src: VodSource): List<VodItem> {
+    if (arr == null) return emptyList()
+    val out = mutableListOf<VodItem>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.optString("vod_id").ifBlank { o.optString("id") }
+        val title = o.optString("vod_name").ifBlank { o.optString("title").ifBlank { o.optString("name") } }
+        if (id.isBlank() || title.isBlank()) continue
+        out.add(
+            VodItem(
+                id = id,
+                title = title,
+                poster = o.optString("vod_pic").ifBlank { o.optString("poster").ifBlank { o.optString("pic") } },
+                remarks = o.optString("vod_remarks").ifBlank { o.optString("remarks") },
+                sourceKey = src.key,
+                sourceName = src.name,
+                vodTag = o.optString("vod_tag")
+            )
+        )
+    }
+    return out
+}
+
+private fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
+    val payload = JSONObject().apply {
+        put("source_id", src.key)
+        put("sourceKey", src.key)
+        put("page", 1)
+    }
+    val raw = runCatching { SolisNative.call("cms_home_bundle", payload) as? JSONObject }.getOrNull()
+        ?: runCatching { SolisNative.call("cms_home", payload) as? JSONObject }.getOrNull()
+        ?: return Triple(emptyList(), emptyList(), "片源连接失败，请切换其他片源")
+
+    val cats = mutableListOf<HomeCategoryV2>()
+    val catArr = raw.optJSONArray("categories") ?: raw.optJSONArray("class") ?: raw.optJSONArray("classes")
+    if (catArr != null) {
+        for (i in 0 until catArr.length()) {
+            val o = catArr.optJSONObject(i) ?: continue
+            val cid = o.optString("type_id").ifBlank { o.optString("id") }
+            val cname = o.optString("type_name").ifBlank { o.optString("name") }
+            if (cid.isNotBlank() && cname.isNotBlank()) {
+                cats.add(HomeCategoryV2(cid, cname))
+            }
+        }
+    }
+
+    var list = parseVodListV2(
+        raw.optJSONArray("items") ?: raw.optJSONArray("list") ?: raw.optJSONArray("vods"),
+        src
+    )
+
+    // 若首页返回过少，自动补齐前两个分类内容
+    if (list.size < 6 && cats.isNotEmpty()) {
+        val merged = LinkedHashMap<String, VodItem>()
+        list.forEach { merged[it.id] = it }
+        cats.take(2).forEach { c ->
+            fetchCategoryPageV2(src, c.id, 1).forEach { vod ->
+                if (!merged.containsKey(vod.id)) merged[vod.id] = vod
+            }
+        }
+        list = merged.values.toList()
+    }
+
+    val err = if (list.isEmpty()) "该片源首页暂无推荐，请尝试切换分类或站点" else null
+    return Triple(cats, list, err)
+}
+
+private fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List<VodItem> {
+    val payload = JSONObject().apply {
+        put("sourceKey", src.key)
+        put("source_id", src.key)
+        put("typeId", typeId)
+        put("type_id", typeId)
+        put("page", page)
+    }
+    val raw = runCatching { SolisNative.call("cms_category", payload) as? JSONObject }.getOrNull()
+        ?: return emptyList()
+    return parseVodListV2(
+        raw.optJSONArray("items") ?: raw.optJSONArray("list") ?: raw.optJSONArray("vods"),
+        src
+    )
+}
+
+private fun fetchVodDetailV2(vod: VodItem): VodDetail? {
+    val payload = JSONObject().apply {
+        put("sourceKey", vod.sourceKey)
+        put("source_id", vod.sourceKey)
+        put("id", vod.id)
+        put("vod_id", vod.id)
+    }
+    val raw = runCatching { SolisNative.call("cms_detail", payload) as? JSONObject }.getOrNull()
+        ?: return null
+    val item = raw.optJSONObject("item") ?: raw.optJSONObject("detail") ?: raw
+    val routes = mutableListOf<VodRoute>()
+    val routesArr = item.optJSONArray("routes")
+    if (routesArr != null) {
+        for (i in 0 until routesArr.length()) {
+            val r = routesArr.optJSONObject(i) ?: continue
+            val rName = r.optString("name").ifBlank { "线路 ${i + 1}" }
+            val epsArr = r.optJSONArray("episodes") ?: continue
+            val eps = mutableListOf<VodEpisode>()
+            for (j in 0 until epsArr.length()) {
+                val e = epsArr.optJSONObject(j) ?: continue
+                val eName = e.optString("name").ifBlank { "第${j + 1}集" }
+                val eUrl = e.optString("url")
+                if (eUrl.isNotBlank()) eps.add(VodEpisode(eName, eUrl))
+            }
+            if (eps.isNotEmpty()) routes.add(VodRoute(rName, eps))
+        }
+    } else {
+        val playFrom = item.optString("vod_play_from").split("$$$").filter { it.isNotBlank() }
+        val playUrl = item.optString("vod_play_url").split("$$$")
+        playFrom.forEachIndexed { idx, rName ->
+            val rawEps = playUrl.getOrNull(idx).orEmpty()
+            val eps = rawEps.split("#").mapNotNull { seg ->
+                val parts = seg.split("$")
+                if (parts.size >= 2 && parts[1].isNotBlank()) {
+                    VodEpisode(parts[0].ifBlank { "播放" }, parts[1])
+                } else if (seg.startsWith("http")) {
+                    VodEpisode("正片", seg)
+                } else null
+            }
+            if (eps.isNotEmpty()) routes.add(VodRoute(rName, eps))
+        }
+    }
+
+    return VodDetail(
+        id = item.optString("vod_id").ifBlank { vod.id },
+        title = item.optString("vod_name").ifBlank { vod.title },
+        poster = item.optString("vod_pic").ifBlank { vod.poster },
+        description = item.optString("vod_content").ifBlank { item.optString("description") },
+        sourceKey = vod.sourceKey,
+        routes = routes
+    )
 }
