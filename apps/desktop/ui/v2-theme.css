@@ -1,0 +1,185 @@
+/* SolisReel 2.0 桌面端液态玻璃与 OLED 纯黑视觉升级 */
+:root {
+  --v2-glass-bg: rgba(16, 20, 32, 0.72);
+  --v2-glass-border: rgba(255, 255, 255, 0.16);
+  --v2-glass-accent: rgba(99, 102, 241, 0.35);
+  --v2-blur: 18px;
+}
+
+body.solis-v2-oled {
+  --bg: #000000 !important;
+  --surface: #07080c !important;
+  background: #000000 !important;
+}
+
+body.solis-v2-glass #sidebar.sidebar {
+  background: var(--v2-glass-bg) !important;
+  backdrop-filter: blur(var(--v2-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--v2-blur)) saturate(150%);
+  border-right: 1px solid var(--v2-glass-border) !important;
+  box-shadow: 4px 0 28px rgba(0, 0, 0, 0.35);
+}
+
+body.solis-v2-glass .poster-card,
+body.solis-v2-glass .vod-card,
+body.solis-v2-glass .card {
+  border-radius: 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease !important;
+}
+
+body.solis-v2-glass .poster-card:hover,
+body.solis-v2-glass .vod-card:hover {
+  transform: translateY(-5px) scale(1.02) !important;
+  border-color: rgba(129, 140, 248, 0.6) !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(129, 140, 248, 0.28) !important;
+}
+
+/* 曜影 2.0 发现中心弹窗/抽屉 */
+#solis-v2-discover-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  background: rgba(4, 6, 12, 0.72);
+  backdrop-filter: blur(18px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+#solis-v2-discover-modal.open {
+  display: flex;
+  animation: v2FadeIn 0.22s ease;
+}
+
+@keyframes v2FadeIn {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.v2-discover-panel {
+  width: min(1060px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  border-radius: 26px;
+  background: linear-gradient(160deg, rgba(18, 22, 36, 0.94), rgba(10, 12, 20, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  padding: 24px 28px;
+  color: #f8fafc;
+}
+
+.v2-discover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  gap: 12px;
+}
+
+.v2-discover-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.v2-pill-btn {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.v2-pill-btn:hover,
+.v2-pill-btn.active {
+  background: rgba(99, 102, 241, 0.85);
+  border-color: rgba(165, 180, 252, 0.7);
+}
+
+.v2-hot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.v2-hot-card {
+  border-radius: 20px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.v2-hot-card h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.v2-hot-card p {
+  margin: 0 0 10px;
+  font-size: 11px;
+  opacity: 0.82;
+}
+
+.v2-hot-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.v2-hot-item:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: translateX(3px);
+}
+
+.v2-studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.v2-studio-card {
+  border-radius: 18px;
+  padding: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.v2-studio-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+}
+
+.v2-studio-eng {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.72;
+  letter-spacing: 0.6px;
+}
+
+.v2-studio-name {
+  font-size: 16px;
+  font-weight: 800;
+  margin: 4px 0 3px;
+}
+
+.v2-studio-tag {
+  font-size: 11px;
+  opacity: 0.85;
+}
