@@ -362,7 +362,7 @@ fun CinemaShimmerBox(
         initialValue = -0.6f,
         targetValue = 1.6f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1350, easing = LinearEasing),
+            animation = tween(1500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmerProgress"
@@ -370,9 +370,9 @@ fun CinemaShimmerBox(
 
     val brush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.045f),
-            theme.accentPrimary.copy(alpha = 0.14f),
-            Color.White.copy(alpha = 0.045f)
+            Color.White.copy(alpha = 0.035f),
+            Color.White.copy(alpha = 0.105f),
+            Color.White.copy(alpha = 0.035f)
         ),
         start = Offset(progress * 600f - 220f, 0f),
         end = Offset(progress * 600f + 220f, 360f)
@@ -382,7 +382,6 @@ fun CinemaShimmerBox(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
             .background(brush)
-            .border(0.6.dp, theme.borderColor.copy(alpha = 0.55f), RoundedCornerShape(cornerRadius))
     )
 }
 
