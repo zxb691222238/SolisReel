@@ -264,11 +264,19 @@ fun SolisV2App(
             },
             bottomBar = {
                 if (!isTvLayout) {
-                    SolisV2FloatingDock(
-                        selectedTab = selectedTab,
-                        onSelectTab = { selectedTab = it },
-                        onOpenSearch = { selectedTab = 1 }
-                    )
+                    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                            density = baseDensity.density,
+                            fontScale = baseDensity.fontScale.coerceAtMost(1.06f)
+                        )
+                    ) {
+                        SolisV2FloatingDock(
+                            selectedTab = selectedTab,
+                            onSelectTab = { selectedTab = it },
+                            onOpenSearch = { selectedTab = 1 }
+                        )
+                    }
                 }
             }
         ) { innerPadding ->
