@@ -113,6 +113,7 @@ fun SolisV2SettingsHub(
     settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     val scope = rememberCoroutineScope()
 
     var activePanel by remember { mutableIntStateOf(0) } // 0:外观手感 1:播放引擎 2:片源网盘 3:同步系统
