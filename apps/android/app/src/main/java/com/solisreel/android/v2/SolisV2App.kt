@@ -529,7 +529,7 @@ fun SolisV2App(
         activeDetail?.let { detail ->
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
-                VodDetailFullScreen(
+                SolisDetailV2Screen(
                     detail = detail,
                     isLoadingRoutes = activeDetailLoadingRoutes,
                     onBack = { activeDetail = null; activeDetailLoadingRoutes = false },
