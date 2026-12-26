@@ -101,7 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject; private fun extractEpisodeBadge(rawName: String, fallbackIndex: Int): String { val num = Regex("(?:[Ee][Pp]?|第)\s*0*(\d+)").find(rawName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: fallbackIndex; return if (num < 100) "EP ${String.format("%02d", num)}" else "EP $num" }
+import org.json.JSONObject; private fun extractEpisodeBadge(rawName: String, fallbackIndex: Int): String { val num = Regex("(?:[Ee][Pp]?|第)\\s*0*(\\d+)").find(rawName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: fallbackIndex; return if (num < 100) "EP ${String.format("%02d", num)}" else "EP $num" }
 
 @Composable
 fun SolisDetailV2Screen(
