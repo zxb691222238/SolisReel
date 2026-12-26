@@ -577,13 +577,16 @@ fun SolisCinemaLaunchOverlay(
         }
     
 
-enum class SolisPosterEntranceStyle(val id: String, val label: String) {
-STAR_RING("star_ring", "星环汇聚"),
-CARD_DROP("card_drop", "落卡展开"),
-WAVE_FLIP("wave_flip", "波浪翻牌"),
-FAN_SPREAD("fan_spread", "扇形展开"),
-DUAL_SLIDE("dual_slide", "两侧滑入"),
-NONE("none", "关闭")
+data class SolisPosterEntranceStyle(val id: String, val label: String) {
+    companion object {
+        val STAR_RING = SolisPosterEntranceStyle("star_ring", "星环汇聚")
+        val CARD_DROP = SolisPosterEntranceStyle("card_drop", "落卡展开")
+val WAVE_FLIP = SolisPosterEntranceStyle("wave_flip", "波浪翻牌")
+val FAN_SPREAD = SolisPosterEntranceStyle("fan_spread", "扇形展开")
+val DUAL_SLIDE = SolisPosterEntranceStyle("dual_slide", "两侧滑入")
+val NONE = SolisPosterEntranceStyle("none", "关闭")
+val entries = listOf(STAR_RING, CARD_DROP, WAVE_FLIP, FAN_SPREAD, DUAL_SLIDE, NONE)
+    }
 }
 
 object SolisEntrancePrefs {
@@ -714,6 +717,7 @@ scaleY = s
 alpha = p.coerceIn(0f, 1f)
 }
 SolisPosterEntranceStyle.NONE -> Unit
+else -> Unit
 }
 }
 }
