@@ -722,3 +722,33 @@ fun SolisCinemaLoadingPill(
         }
     }
 }
+object SolisV2Colors {
+    val PureBlack = Color(0xFF05070C)
+    val AccentCyan = Color(0xFF38BDF8)
+    val TextSecondary = Color(0xFFB8C2D4)
+    val TextMuted = Color(0xFF7D89A0)
+}
+
+@Composable
+fun SolisLiquidGlassSurface(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    SolisLiquidGlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(cornerRadius),
+        content = content
+    )
+}
+
+@Composable
+fun SolisShimmerBox(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp
+) {
+    SolisShimmerBox(
+        modifier = modifier,
+        shape = RoundedCornerShape(cornerRadius)
+    )
+}
