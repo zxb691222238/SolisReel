@@ -101,7 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import org.json.JSONObject; private fun extractEpisodeBadge(rawName: String, fallbackIndex: Int): String { val num = Regex("(?:[Ee][Pp]?|第)\s*0*(\d+)").find(rawName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: fallbackIndex; return if (num < 100) "EP ${String.format("%02d", num)}" else "EP $num" }
 
 @Composable
 fun SolisDetailV2Screen(
@@ -159,7 +159,7 @@ fun SolisDetailV2Screen(
     }
     val effectivePoster = detail.poster.ifBlank { enriched?.posterUrl.orEmpty() }
     val effectivePlot = remember(enriched?.summary, detail.description) { val raw = enriched?.summary.orEmpty().ifBlank { detail.description }; raw.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace(Regex("\\s+"), " ").trim() }
-    val stills = enriched?.stills.orEmpty()
+    val stills = enriched?.stills.orEmpty(); var episodePage by remember(selectedRouteIndex, reverseOrder) { mutableIntStateOf(0) }; val pageSize = 50; val pageCount = (displayEpisodes.size + pageSize - 1) / pageSize; val safePage = episodePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)); val pageEpisodes = displayEpisodes.drop(safePage * pageSize).take(pageSize)
 
     val heroParallax by remember {
         derivedStateOf {
@@ -312,7 +312,7 @@ fun SolisDetailV2Screen(
                         .fillMaxWidth()
                         .height(430.dp)
                 ) {
-                    Crossfade(
+                    if (isInlinePreviewActive) { Box(modifier = Modifier.fillMaxSize().background(Color.Black)) { if (previewUseMpv && previewUrl.isNotBlank()) { AndroidView(factory = { context -> SolisMpvView(context).apply { initializeSafe(); setResizeMode(0) } }, update = { view -> view.setVolumePercent(if (previewMuted) 0f else 100f); view.loadMediaIfChanged(nonce = previewNonce, url = previewUrl, userAgent = previewHeaders["User-Agent"], headers = previewHeaders, preferDvMapping = false, preferSwDecode = false, startPositionMs = 0L) }, onRelease = { it.destroySafe() }, modifier = Modifier.fillMaxSize()) } else { AndroidView(factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = exoPlayer } }, modifier = Modifier.fillMaxSize()) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.65f), modifier = Modifier.align(Alignment.TopStart).padding(16.dp)) { Text("● 正在预览", color = SolisV2Colors.AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }; Row(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Surface(shape = RoundedCornerShape(999.dp), color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); currentRoute?.let { r -> onPlayEpisode(r.name, r.episodes, activeEpisodeIdx) } }) { Text("全屏观看", color = Color(0xFF04101C), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.3f)), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() }) { Text("停止预览", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }; if (previewLoading) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SolisCinemaLoadingPill(text = "正在缓冲预览…") } } } } else Crossfade(
                         targetState = effectiveBackdrop,
                         animationSpec = tween(520),
                         label = "detail_backdrop_fade",
@@ -590,10 +590,10 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                 }
             }
 
-            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(ctx, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); Text(text = member.role, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } 
+            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(ctx, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); val cleanRole = remember(member.role) { val r = member.role.replace(Regex("\b(Director|Actor|Actress|Voice|Writer|Producer)\b", RegexOption.IGNORE_CASE), "").replace(Regex("[()（）/·,，]+"), " ").trim(); if (r.isBlank()) member.role.trim() else if (r in listOf("导演", "配音", "编剧", "主演", "制片", "制片人", "监制", "原创")) r else if (r.startsWith("饰")) r else "饰 $r" }; Text(text = cleanRole, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } 
 item(key = "inline_preview_card") {
                 AnimatedVisibility(
-                    visible = isInlinePreviewActive,
+                    visible = false,
                     enter = expandVertically(tween(300)) + fadeIn(tween(240)),
                     exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
                 ) {
@@ -947,8 +947,8 @@ item(key = "inline_preview_card") {
                     }
                 }
 
-                if (isThumbMode) {
-                    val thumbRows = displayEpisodes.chunked(2)
+                if (displayEpisodes.size > 50) { item(key = "ep_page_bar_$safeRouteIndex-$reverseOrder") { LazyRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(pageCount) { pIdx -> val start = pIdx * pageSize + 1; val end = ((pIdx + 1) * pageSize).coerceAtMost(displayEpisodes.size); val selected = pIdx == safePage; Surface(shape = RoundedCornerShape(999.dp), color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f), border = BorderStroke(0.8.dp, if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.14f)), modifier = Modifier.clickable { episodePage = pIdx }) { Text(text = "$start-$end", color = if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) } } } } }; if (isThumbMode) {
+                    val thumbRows = pageEpisodes.chunked(2)
                     itemsIndexed(thumbRows, key = { rIdx, _ -> "ep_thumb_row_$safeRouteIndex-$reverseOrder-$rIdx" }) { rIdx, pair ->
                         Row(
                             modifier = Modifier
@@ -957,7 +957,7 @@ item(key = "inline_preview_card") {
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             pair.forEachIndexed { cIdx, ep ->
-                                val dispIdx = rIdx * 2 + cIdx
+                                val dispIdx = safePage * pageSize + rIdx * 2 + cIdx
                                 val origIdx = if (reverseOrder) (rawEpisodes.size - 1 - dispIdx) else dispIdx
                                 val cleaned = remember(ep.name, origIdx) {
                                     SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
@@ -969,8 +969,8 @@ item(key = "inline_preview_card") {
                                 val isWatched = historyItem?.episodeName == ep.name
 
                                 EpisodeThumbCard(
-                                    modifier = Modifier.weight(1f),
-                                    epNumber = "EP ${String.format("%02d", origIdx + 1)}",
+                                    modifier = Modifier.weight(1f.solisPosterEntrance(index = rIdx * 2 + cIdx, columns = 2, triggerKey = "${selectedRouteIndex}_${safePage}_$reverseOrder")),
+                                    epNumber = extractEpisodeBadge(ep.name, origIdx + 1),
                                     title = cleaned.title,
                                     badge = cleaned.badge,
                                     thumbUrl = thumbUrl,
@@ -986,7 +986,7 @@ item(key = "inline_preview_card") {
                         }
                     }
                 } else {
-                    val gridRows = displayEpisodes.chunked(3)
+                    val gridRows = pageEpisodes.chunked(3)
                     itemsIndexed(gridRows, key = { rIdx, _ -> "ep_grid_row_$safeRouteIndex-$reverseOrder-$rIdx" }) { rIdx, row ->
                         Row(
                             modifier = Modifier
@@ -995,7 +995,7 @@ item(key = "inline_preview_card") {
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             row.forEachIndexed { cIdx, ep ->
-                                val dispIdx = rIdx * 3 + cIdx
+                                val dispIdx = safePage * pageSize + rIdx * 3 + cIdx
                                 val origIdx = if (reverseOrder) (rawEpisodes.size - 1 - dispIdx) else dispIdx
                                 val cleaned = remember(ep.name, origIdx) {
                                     SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
