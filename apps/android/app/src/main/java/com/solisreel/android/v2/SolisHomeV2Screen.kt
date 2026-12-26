@@ -287,7 +287,7 @@ fun SolisHomeV2Screen(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(top = 56.dp, start = 16.dp, end = 16.dp)
                     )
                 }
             }
@@ -518,6 +518,10 @@ fun SolisHomeV2Screen(
                     onSelect = { chosen ->
                         activeSource = chosen
                         selectedCategoryId = null
+                            categories = emptyList()
+                            items = emptyList()
+                            isLoading = true
+                            android.widget.Toast.makeText(context, "已切换：${chosen.name}", android.widget.Toast.LENGTH_SHORT).show()
                         showSourceSheet = false
                     },
                     onDismiss = { showSourceSheet = false }
@@ -1294,13 +1298,20 @@ private fun SourceGlassGridCard(
             )
         )
     }
+    val v2Theme = LocalSolisV2Theme.current
     val borderBrush = if (selected) {
         Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF818CF8)))
     } else {
         Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)))
     }
 
-    Box(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(v2Theme.cardRadius),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -1349,6 +1360,7 @@ private fun SourceGlassGridCard(
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 18.sp
             )
+        }
         }
     }
 }
@@ -1627,7 +1639,7 @@ private suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
     }
     val raw = runCatching { SolisNative.call("cms_detail", payload) as? JSONObject }.getOrNull()
         ?: return null
-    val item = raw.optJSONObject("item") ?: raw.optJSONObject("detail") ?: raw
+    val item = raw.optJSONArray("list")?.optJSONObject(0) ?: raw.optJSONObject("item") ?: raw.optJSONObject("detail") ?: raw
     val routes = mutableListOf<VodRoute>()
     val routesArr = item.optJSONArray("routes")
     if (routesArr != null) {
