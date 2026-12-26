@@ -7429,7 +7429,7 @@ fun Media3PlayerOverlay(
             }
 
             // 2.5 画面中央缓冲与错误提示浮层
-            if ((resolving || isBuffering) && playErrorMsg == null) { com.solisreel.android.v2.SolisVideoLaunchOverlay(title = mainTitle, subtitle = if (resolving) "正在解析高清片源..." else "正在缓冲高清流...", modifier = Modifier.align(Alignment.Center)) }; if (false) {
+            if ((resolving || isBuffering) && playErrorMsg == null) { com.solisreel.android.v2.SolisVideoLaunchOverlay(title = session.title, subtitle = if (resolving) "正在解析高清片源..." else "正在缓冲高清流...", modifier = Modifier.align(Alignment.Center)) }; if (false) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(12.dp),
