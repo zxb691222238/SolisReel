@@ -534,7 +534,7 @@ class MainActivity : AppCompatActivity() {
             var initError by remember { mutableStateOf<String?>(null) }
 val mobilePrefs = remember { getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE) }
 var themeName by remember { mutableStateOf(mobilePrefs.getString("theme_name", "dark") ?: "dark") }
-var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.4f)) }
+var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.8f)) }
 val defaultCols = if (TvMode.isCarFlavor) 5 else 3
             var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_columns", defaultCols).coerceIn(2, 6)) }
             var showSafeRecovery by remember { mutableStateOf(solisSafeBootMode) }; LaunchedEffect(showSafeRecovery) { if (showSafeRecovery || initialized) return@LaunchedEffect
@@ -580,7 +580,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                     }.getOrNull()
                     if (settingsObj != null) {
                         if (!mobilePrefs.contains("theme_name")) themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
-                        if (!mobilePrefs.contains("font_scale")) fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.4f)
+                        if (!mobilePrefs.contains("font_scale")) fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.8f)
                         if (!mobilePrefs.contains("poster_columns") && !TvMode.isCarFlavor && !TvMode.isTvFlavor) posterColumns = settingsObj.optInt("posterColumns", defaultCols).coerceIn(2, 6)
                     }
                     initialized = true
@@ -626,7 +626,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                                 fontScale = fontScale,
                                 posterColumns = posterColumns,
 onThemeChange = { themeName = it; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putString("theme_name", it).apply() },
-onFontScaleChange = { val v = it.coerceIn(0.85f, 1.4f); fontScale = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putFloat("font_scale", v).apply() },
+onFontScaleChange = { val v = it.coerceIn(0.85f, 1.8f); fontScale = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putFloat("font_scale", v).apply() },
 onPosterColumnsChange = { val v = it.coerceIn(2, 6); posterColumns = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putInt("poster_columns", v).apply() }
                             )
                         }
@@ -654,10 +654,11 @@ fun SolisTheme(
     val currentDensity = LocalDensity.current
     val themeContext = LocalContext.current
     val isTvTheme = remember(themeContext) { TvMode.isTv(themeContext) }
+    val tvFontBoost = if (isTvTheme) 1.25f else 1.0f
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = currentDensity.density,
-            fontScale = fontScale.coerceIn(0.85f, 1.4f)
+            fontScale = (fontScale.coerceIn(0.85f, 1.8f) * tvFontBoost).coerceIn(0.85f, 2.25f)
         )
     ) {
         MaterialTheme(
@@ -4444,7 +4445,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         Text("全局字体缩放：${"%.2f".format(fontScale)}x", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SolisUniformChipGrid(
             columns = 4,
-            items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f).map { scale ->
+            items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.65f, 1.80f).map { scale ->
                 SolisUniformChipItem(
                     label = "${"%.2f".format(scale)}x",
                     selected = kotlin.math.abs(fontScale - scale) < 0.01f,
