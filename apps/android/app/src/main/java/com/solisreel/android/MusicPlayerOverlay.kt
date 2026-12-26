@@ -2,6 +2,8 @@
 package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.rounded.Movie
+import com.solisreel.android.v2.solisPosterEntrance
 import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -2742,7 +2744,8 @@ fun MusicHubScreen(
     refreshKey: Int = 0,
     isFullPlayerOpen: Boolean = false
 ) {
-    val mt = rememberMusicThemePalette()
+    val v2Theme = com.solisreel.android.v2.LocalSolisV2Theme.current
+    val mt = rememberMusicThemePalette().copy(accent = v2Theme.accentPrimary, accentSoft = v2Theme.accentPrimary.copy(alpha = 0.22f), borderSubtle = v2Theme.borderColor, surfaceCard = v2Theme.cardBg)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hubPrefs = remember(context) { context.getSharedPreferences("solis_music_hub_prefs", Context.MODE_PRIVATE) }
@@ -3249,6 +3252,7 @@ fun MusicHubScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modifier.fillMaxSize())
         val isTvHubGlobal = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
         val frHubSource = remember { FocusRequester() }
         val frHubLine = remember { FocusRequester() }
@@ -5668,6 +5672,7 @@ fun MusicHubScreen(
                                 ) {
                                     rowItems.forEach { card ->
                                         val busy = openingTrackId == card.id
+val idx = tracks.indexOf(card).coerceAtLeast(0)
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
                                             color = mt.surfaceSubtle,
@@ -5675,6 +5680,7 @@ fun MusicHubScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(if (isCompactLandscape) 108.dp else 148.dp)
+.solisPosterEntrance(index = idx, columns = 2, triggerKey = activeHubTab)
                                                 .musicTvFocusable { openTrackDetail(card) }
                                         ) {
                                             Box(modifier = Modifier.fillMaxSize()) {
@@ -5814,15 +5820,16 @@ fun MusicHubScreen(
             }
             if (detailCard == null) {
                 Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = Color(0xE81C1611),
+                   shape = RoundedCornerShape(v2Theme.heroRadius), //  shape = RoundedCornerShape(30.dp),
+                   color = v2Theme.bgElevated.copy(alpha = 0.92f), //  color = Color(0xE81C1611),
                     shadowElevation = 14.dp,
-                    border = BorderStroke(1.dp, mt.accent.copy(alpha = 0.30f)),
+                   border = BorderStroke(v2Theme.activeBorderWidth, v2Theme.activeBorderBrush), //  border = BorderStroke(1.dp, mt.accent.copy(alpha = 0.30f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     val musicNavItems = listOf(
+Triple(-1, "影视", Icons.Rounded.Movie),
                         Triple(0, "发现", Icons.Rounded.GraphicEq),
                         Triple(1, "搜索", Icons.Rounded.Search),
                         Triple(2, "我的", Icons.Rounded.Favorite),
@@ -5854,9 +5861,10 @@ fun MusicHubScreen(
                                         .background(if (selected) mt.accentSoft else Color.Transparent)
                                         .then(navFocusMod)
                                         .musicTvFocusable(cornerRadius = 20.dp) {
+if (idx == -1) onBack() else {
                                             activeHubTab = idx
                                             if (idx != 2) selectedPlaylistId = null
-                                        }
+                                        }}
                                         .padding(vertical = 6.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
@@ -5883,9 +5891,10 @@ fun MusicHubScreen(
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(if (selected) mt.accentSoft else Color.Transparent)
                                         .musicTvFocusable {
+if (idx == -1) onBack() else {
                                             activeHubTab = idx
                                             if (idx != 2) selectedPlaylistId = null
-                                        }
+                                        }}
                                         .padding(vertical = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
