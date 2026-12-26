@@ -76,9 +76,11 @@ object SolisMediaEnricher {
 
     fun cleanContinueTitle(rawTitle: String): String {
         var t = rawTitle.trim()
-        t = SIZE_TAG_REGEX.replace(t, "").trim()
+        t = t.substringBefore(" · [").substringBefore("·[").substringBefore(" · 4K").substringBefore(" · 1080")
+        t = INLINE_SIZE_REGEX.replace(t, " ").trim()
         t = EXT_REGEX.replace(t, "").trim()
         t = TRAILING_BRACKET_NOISE.replace(t, "").trim()
+        t = t.replace(Regex("""[\s·\-]+$"""), "").trim()
         return t.ifBlank { rawTitle.trim() }
     }
 
