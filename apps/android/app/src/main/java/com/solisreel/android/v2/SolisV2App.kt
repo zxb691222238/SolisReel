@@ -143,6 +143,7 @@ fun SolisV2App(
     }
 
     val activeTheme = remember(themeName) { resolveSolisTheme(themeName) }
+    val visualTheme = remember(themeName) { resolveSolisV2VisualTheme(themeName) }
     var customBgPath by remember { mutableStateOf(SolisBgPrefs.getCustomBgPath(context)) }
     var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
     val scope = rememberCoroutineScope()
@@ -179,9 +180,10 @@ fun SolisV2App(
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("2.0")
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalSolisV2Theme provides visualTheme) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (SolisV2Prefs.oledPureBlack || customBgPath.isBlank()) {
-            SolisV2AmbientBackdrop(modifier = Modifier.fillMaxSize())
+            SolisV2DynamicBackdrop(theme = visualTheme, modifier = Modifier.fillMaxSize())
         } else {
             SolisAmbientBackdrop(
                 theme = activeTheme,
@@ -570,6 +572,12 @@ fun SolisV2App(
             }
         } }
 
+        SolisDynamicIslandLoader(
+            visible = activeDetailLoadingRoutes && activeDetail == null,
+            text = "正在解析高清片源...",
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
         AnimatedContent(
             targetState = activePlayer,
             contentKey = { it != null },
@@ -644,10 +652,7 @@ fun SolisV2App(
                             showMusicPlayer = true
                         }
                     )
-                    SolisLaunchTransitionOverlay(
-                        triggerKey = "${session.vodId}_${session.currentIndex}_${session.directUrl}",
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    SolisCinemaLaunchOverlay(theme = visualTheme)
                 }
             }
         }
@@ -763,5 +768,6 @@ fun SolisV2App(
                 musicOverlayBody()
             }
         }
+    }
     }
 }
