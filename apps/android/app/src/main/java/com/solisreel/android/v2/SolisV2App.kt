@@ -447,7 +447,7 @@ fun SolisV2App(
                                 onThemeChange = onThemeChange,
                                 onFontScaleChange = onFontScaleChange,
                                 onPosterColumnsChange = onPosterColumnsChange,
-                                legacySettingsContent = {
+                                settingsSectionContent = { section, onBack ->
                                     SettingsScreen(
                                         themeName = themeName,
                                         fontScale = fontScale,
@@ -459,7 +459,9 @@ fun SolisV2App(
                                         bgScrimAlpha = bgScrimAlpha,
                                         onCustomBgPathChange = { customBgPath = it },
                                         onBgScrimAlphaChange = { bgScrimAlpha = it },
-                                        onSourcesUpdated = { homeRefreshTick++ }
+                                        onSourcesUpdated = { homeRefreshTick++ },
+                                        forcedSection = section,
+                                        onBackFromForcedSection = onBack
                                     )
                                 }
                             )
