@@ -1,11 +1,23 @@
 package com.solisreel.android.v2
 
 import android.widget.Toast
-import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,30 +36,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,19 +68,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
-import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -77,354 +92,615 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.solisreel.android.FavoriteVod
 import com.solisreel.android.PlayerPrefs
+import com.solisreel.android.SolisMpvView
 import com.solisreel.android.VodDetail
 import com.solisreel.android.VodEpisode
+import com.solisreel.android.buildPosterRequest
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private val sizeOrQualityRegex = Regex("(\\d+(?:\\.\\d+)?\\s*(?:GB|MB)|4K|8K|2160P|1080P|HDR|DV|杜比|蓝光|原画)", RegexOption.IGNORE_CASE)
-
-private fun extractEpTag(name: String): String? =
-    sizeOrQualityRegex.find(name)?.value?.uppercase()
-
-/**
- * SolisReel 2.0 沉浸影院详情页：
- * - 模糊海报环境光头图 + 一键「小窗预览 / 封面模式」切换（使用预热 ExoPlayer 内联直播）
- * - 多线路胶囊 + 200+ 剧集分段分页（1-50, 51-100...）+ 正序/倒序 + 快速跳集 + 体积/画质标签识别
- * - 一键收藏 + 换源全网聚搜 + 展开简介
- */
-@OptIn(UnstableApi::class)
 @Composable
 fun SolisDetailV2Screen(
     detail: VodDetail,
     isLoadingRoutes: Boolean,
     onBack: () -> Unit,
-    onPlayEpisode: (String, List<VodEpisode>, Int) -> Unit,
-    onQuickSearch: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onPlayEpisode: (routeName: String, episodes: List<VodEpisode>, episodeIndex: Int) -> Unit,
+    onQuickSearch: (String) -> Unit
 ) {
-    val context = LocalContext.current
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cs = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
 
-    var selectedRouteIdx by remember(detail.id, detail.routes.size) { mutableIntStateOf(0) }
-    var reverseOrder by remember { mutableStateOf(false) }
-    var selectedChunkIdx by remember(selectedRouteIdx, reverseOrder) { mutableIntStateOf(0) }
-    var expandDesc by remember { mutableStateOf(false) }
-    var isFav by remember(detail.sourceKey, detail.id) {
-        mutableStateOf(PlayerPrefs.isFavorite(context, detail.sourceKey, detail.id))
+    var enriched by remember(detail.id, detail.title) { mutableStateOf<EnrichedMediaMeta?>(null) }
+    var selectedRouteIndex by remember(detail.id) { mutableIntStateOf(0) }
+    var isThumbMode by remember(detail.id) { mutableStateOf(true) }
+    var reverseOrder by remember(detail.id) { mutableStateOf(false) }
+    var plotExpanded by remember(detail.id) { mutableStateOf(false) }
+    var isFav by remember(detail.id, detail.sourceKey) {
+        mutableStateOf(PlayerPrefs.isFavorite(ctx, detail.sourceKey, detail.id))
     }
-    var showJumpDialog by remember { mutableStateOf(false) }
-    var jumpInput by remember { mutableStateOf("") }
 
-    // 封面 <-> 内联小窗预览切换
-    var inlinePreviewMode by remember { mutableStateOf(false) }
-    var inlineResolving by remember { mutableStateOf(false) }
-    var inlinePlayer by remember { mutableStateOf<ExoPlayer?>(null) }
-    var inlineEpIndex by remember { mutableIntStateOf(0) }
+    val historyItem = remember(detail.id, detail.sourceKey) {
+        runCatching {
+            PlayerPrefs.listWatchHistory(ctx).firstOrNull {
+                it.vodId == detail.id && it.sourceKey == detail.sourceKey
+            }
+        }.getOrNull()
+    }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { inlinePlayer?.stop(); inlinePlayer?.release() }
-            inlinePlayer = null
+    var showPreview by remember(detail.id) { mutableStateOf(false) }
+    var previewLoading by remember(detail.id) { mutableStateOf(false) }
+    var previewUrl by remember(detail.id) { mutableStateOf("") }
+    var previewHeaders by remember(detail.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var previewMuted by remember(detail.id) { mutableStateOf(false) }
+    var previewUseMpv by remember(detail.id) { mutableStateOf(false) }
+    var previewNonce by remember(detail.id) { mutableIntStateOf(0) }
+    var activeEpisodeIdx by remember(detail.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(detail.title) {
+        enriched = withContext(Dispatchers.IO) {
+            runCatching { SolisMediaEnricher.enrich(detail.title) }.getOrNull()
         }
     }
 
-    val safeRouteIdx = selectedRouteIdx.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
-    val currentRoute = detail.routes.getOrNull(safeRouteIdx)
+    val safeRouteIndex = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
+    val currentRoute = detail.routes.getOrNull(safeRouteIndex)
     val rawEpisodes = currentRoute?.episodes.orEmpty()
     val displayEpisodes = remember(rawEpisodes, reverseOrder) {
         if (reverseOrder) rawEpisodes.reversed() else rawEpisodes
     }
 
-    fun startInlinePreview(epIdx: Int) {
+    val effectiveBackdrop = enriched?.backdropUrl.orEmpty().ifBlank {
+        enriched?.posterUrl.orEmpty().ifBlank { detail.poster }
+    }
+    val effectivePoster = detail.poster.ifBlank { enriched?.posterUrl.orEmpty() }
+    val effectivePlot = detail.description.ifBlank { enriched?.summary.orEmpty() }
+    val stills = enriched?.stills.orEmpty()
+
+    val heroParallax by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                (listState.firstVisibleItemScrollOffset * 0.42f).coerceIn(0f, 360f)
+            } else 360f
+        }
+    }
+
+    val exoPlayer = remember(ctx) {
+        ExoPlayer.Builder(ctx).build().apply {
+            playWhenReady = true
+            repeatMode = Player.REPEAT_MODE_OFF
+        }
+    }
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (previewUrl.isNotBlank() && !previewUseMpv) {
+                    previewUseMpv = true
+                    previewNonce += 1
+                    exoPlayer.stop()
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            runCatching { exoPlayer.release() }
+        }
+    }
+
+    LaunchedEffect(showPreview, previewUrl, previewHeaders, previewUseMpv) {
+        if (!showPreview || previewUrl.isBlank()) {
+            exoPlayer.stop()
+            return@LaunchedEffect
+        }
+        if (previewUseMpv) {
+            exoPlayer.stop()
+            return@LaunchedEffect
+        }
+        runCatching {
+            val ua = previewHeaders["User-Agent"] ?: previewHeaders["user-agent"]
+                ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(ua)
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(previewHeaders)
+            val mediaSource = DefaultMediaSourceFactory(httpFactory)
+                .createMediaSource(MediaItem.fromUri(previewUrl))
+            exoPlayer.setMediaSource(mediaSource)
+            exoPlayer.volume = if (previewMuted) 0f else 1f
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }.onFailure {
+            previewUseMpv = true
+            previewNonce += 1
+        }
+        delay(3200L)
+        if (showPreview && !previewUseMpv && exoPlayer.videoSize.width == 0 && previewUrl.isNotBlank()) {
+            previewUseMpv = true
+            previewNonce += 1
+            exoPlayer.stop()
+        }
+    }
+
+    LaunchedEffect(previewMuted, previewUseMpv) {
+        if (!previewUseMpv) exoPlayer.volume = if (previewMuted) 0f else 1f
+    }
+
+    fun startInlinePreview(epIndex: Int) {
         val route = currentRoute ?: return
-        val ep = route.episodes.getOrNull(epIdx) ?: return
-        inlineEpIndex = epIdx
-        inlinePreviewMode = true
-        inlineResolving = true
+        val ep = route.episodes.getOrNull(epIndex) ?: return
+        activeEpisodeIdx = epIndex
+        showPreview = true
+        previewLoading = true
+        previewUseMpv = false
         scope.launch {
             val resolved = withContext(Dispatchers.IO) {
                 runCatching {
-                    val res = SolisNative.call("cms_play", JSONObject().apply {
-                        put("source_id", detail.sourceKey)
-                        put("sourceKey", detail.sourceKey)
+                    val payload = JSONObject().apply {
+                        put("source_key", detail.sourceKey)
                         put("flag", route.name)
                         put("id", ep.url)
-                        put("url", ep.url)
-                    }) as? JSONObject
-                    res?.optString("url").orEmpty().ifBlank { ep.url }
-                }.getOrDefault(ep.url)
+                    }
+                    val raw = SolisNative.call("cms_play", payload)
+                    val obj: JSONObject? = when (raw) {
+                        is JSONObject -> raw
+                        is String -> {
+                            val trimmed = raw.trim()
+                            if (trimmed.startsWith("{")) runCatching { JSONObject(trimmed) }.getOrNull()
+                            else if (trimmed.startsWith("http")) JSONObject().put("url", trimmed)
+                            else null
+                        }
+                        else -> null
+                    }
+                    val url = obj?.optString("url").orEmpty().ifBlank {
+                        if (ep.url.startsWith("http")) ep.url else ""
+                    }
+                    val headers = mutableMapOf<String, String>()
+                    val hObj = obj?.optJSONObject("header") ?: obj?.optJSONObject("headers")
+                    if (hObj != null) {
+                        val keys = hObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = hObj.optString(k, "")
+                            if (v.isNotBlank()) headers[k] = v
+                        }
+                    }
+                    val ua = obj?.optString("ua", "").orEmpty()
+                    if (ua.isNotBlank() && !headers.containsKey("User-Agent")) {
+                        headers["User-Agent"] = ua
+                    }
+                    url to headers.toMap()
+                }.getOrNull()
             }
-            inlineResolving = false
-            if (resolved.startsWith("http", ignoreCase = true)) {
-                val player = inlinePlayer ?: SolisEnginePrewarm.acquire(context, isLive = false).also { inlinePlayer = it }
-                val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-                val src = DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(resolved))
-                player.setMediaSource(src)
-                player.prepare()
-                player.playWhenReady = true
+            previewLoading = false
+            val u = resolved?.first.orEmpty()
+            if (u.isNotBlank()) {
+                previewUrl = u
+                previewHeaders = resolved?.second.orEmpty()
+                previewNonce += 1
             } else {
-                Toast.makeText(context, "该线路需全屏解码，已为你直接全屏起播", Toast.LENGTH_SHORT).show()
-                inlinePreviewMode = false
-                onPlayEpisode(route.name, route.episodes, epIdx)
+                showPreview = false
+                Toast.makeText(ctx, "正在为你直接全屏起播", Toast.LENGTH_SHORT).show()
+                onPlayEpisode(route.name, route.episodes, epIndex)
             }
         }
     }
 
-    if (showJumpDialog && rawEpisodes.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { showJumpDialog = false },
-            title = { Text("快速跳集（共 ${rawEpisodes.size} 集）", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = jumpInput,
-                    onValueChange = { jumpInput = it.filter { c -> c.isDigit() } },
-                    label = { Text("输入集数序号（1 ~ ${rawEpisodes.size}）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val n = jumpInput.toIntOrNull()
-                        if (n != null && n in 1..rawEpisodes.size && currentRoute != null) {
-                            showJumpDialog = false
-                            jumpInput = ""
-                            onPlayEpisode(currentRoute.name, rawEpisodes, n - 1)
+    val favScale by animateFloatAsState(
+        targetValue = if (isFav) 1.16f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "fav_bounce"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SolisV2Colors.PureBlack)
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 48.dp)
+        ) {
+            item(key = "cinema_hero_header") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(430.dp)
+                ) {
+                    Crossfade(
+                        targetState = effectiveBackdrop,
+                        animationSpec = tween(520),
+                        label = "detail_backdrop_fade",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationY = heroParallax
+                                val s = 1f + (heroParallax / 2400f)
+                                scaleX = s
+                                scaleY = s
+                            }
+                    ) { bgUrl ->
+                        if (bgUrl.isNotBlank()) {
+                            val req = remember(bgUrl) { buildPosterRequest(ctx, bgUrl) }
+                            AsyncImage(
+                                model = req,
+                                contentDescription = detail.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         } else {
-                            Toast.makeText(context, "请输入 1 ~ ${rawEpisodes.size} 之间的数字", Toast.LENGTH_SHORT).show()
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF1D2436), Color(0xFF0A0D14))
+                                        )
+                                    )
+                            )
                         }
                     }
-                ) { Text("立即跳转播放") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showJumpDialog = false }) { Text("取消") }
-            }
-        )
-    }
 
-    val cleanPoster = detail.poster.substringBefore("@").trim()
-    val chunkSize = 50
-    val chunks = remember(displayEpisodes) { displayEpisodes.chunked(chunkSize) }
-    val safeChunkIdx = selectedChunkIdx.coerceIn(0, (chunks.size - 1).coerceAtLeast(0))
-    val visibleEpisodes = chunks.getOrNull(safeChunkIdx).orEmpty()
-
-    Box(modifier = modifier.fillMaxSize().background(if (SolisV2Prefs.oledPureBlack) Color.Black else cs.background)) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // 1. 顶部沉浸头图 / 内联小窗切换区
-            item(key = "detail_hero") {
-                if (inlinePreviewMode && inlinePlayer != null) {
                     Box(
                         modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Black.copy(alpha = 0.45f),
+                                    0.28f to Color.Black.copy(alpha = 0.14f),
+                                    0.64f to Color(0xFF06070B).copy(alpha = 0.78f),
+                                    0.88f to SolisV2Colors.PureBlack.copy(alpha = 0.96f),
+                                    1.0f to SolisV2Colors.PureBlack
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        SolisV2Colors.AccentCyan.copy(alpha = 0.16f),
+                                        Color.Transparent
+                                    ),
+                                    radius = 700f
+                                )
+                            )
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black)
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = inlinePlayer
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    keepScreenOn = true
-                                }
-                            },
-                            update = { it.player = inlinePlayer },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (inlineResolving) {
-                            CircularProgressIndicator(color = cs.primary, modifier = Modifier.align(Alignment.Center))
-                        }
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .width(108.dp)
+                                .height(156.dp)
+                                .shadow(18.dp, RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    1.dp,
+                                    Brush.verticalGradient(
+                                        listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f))
+                                    ),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .background(Color(0xFF161A24))
+                        ) {
+                            if (effectivePoster.isNotBlank()) {
+                                val posterReq = remember(effectivePoster) { buildPosterRequest(ctx, effectivePoster) }
+                                AsyncImage(
+                                    model = posterReq,
+                                    contentDescription = detail.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                SolisShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 14.dp)
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = rawEpisodes.getOrNull(inlineEpIndex)?.name ?: detail.title,
+                                text = detail.title,
                                 color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
+                                fontSize = 22.sp,
+                                lineHeight = 27.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            TextButton(onClick = {
-                                runCatching { inlinePlayer?.pause() }
-                                inlinePreviewMode = false
-                            }) {
-                                Icon(Icons.Filled.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("回封面", color = Color.White, fontSize = 12.sp)
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val rating = enriched?.rating.orEmpty()
+                                if (rating.isNotBlank() && rating != "0" && rating != "0.0") {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFFFC107).copy(alpha = 0.22f),
+                                        border = BorderStroke(0.8.dp, Color(0xFFFFD54F).copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            text = "★ $rating",
+                                            color = Color(0xFFFFDF7E),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                enriched?.year?.takeIf { it.isNotBlank() }?.let { y ->
+                                    DetailMetaChip(y)
+                                }
+                                enriched?.area?.takeIf { it.isNotBlank() }?.let { a ->
+                                    DetailMetaChip(a)
+                                }
                             }
-                            IconButton(onClick = {
-                                runCatching { inlinePlayer?.pause() }
-                                inlinePreviewMode = false
-                                currentRoute?.let { onPlayEpisode(it.name, rawEpisodes, inlineEpIndex) }
-                            }) {
-                                Icon(Icons.Filled.Fullscreen, contentDescription = "全屏", tint = Color.White)
+
+                            val genres = enriched?.genres.orEmpty().take(3)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                genres.forEach { g -> DetailMetaChip(g) }
+                                if (genres.isEmpty() && !isLoadingRoutes) {
+                                    DetailMetaChip("${detail.routes.size} 条线路 · 共 ${rawEpisodes.size} 集")
+                                }
                             }
                         }
                     }
-                } else {
-                    Box(
+                }
+            }
+
+            item(key = "cinema_action_bar") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val hasPlayable = currentRoute != null && currentRoute.episodes.isNotEmpty()
+                    val resumeLabel = if (historyItem != null) {
+                        "继续 · ${SolisMediaEnricher.cleanContinueSubtitle(historyItem.episodeName)}"
+                    } else {
+                        "立即播放"
+                    }
+
+                    CinemaBounceButton(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(295.dp)
+                            .weight(1.45f)
+                            .height(48.dp),
+                        enabled = hasPlayable || !isLoadingRoutes,
+                        onClick = {
+                            if (hasPlayable && currentRoute != null) {
+                                val targetIdx = if (historyItem != null) {
+                                    currentRoute.episodes.indexOfFirst { it.name == historyItem.episodeName }.takeIf { it >= 0 } ?: 0
+                                } else 0
+                                onPlayEpisode(currentRoute.name, currentRoute.episodes, targetIdx)
+                            } else {
+                                onQuickSearch(detail.title)
+                            }
+                        }
                     ) {
-                        AsyncImage(
-                            model = cleanPoster,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().blur(22.dp)
-                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.Black.copy(alpha = 0.42f),
-                                            Color.Black.copy(alpha = 0.65f),
-                                            if (SolisV2Prefs.oledPureBlack) Color.Black else cs.background
-                                        )
+                                    Brush.horizontalGradient(
+                                        listOf(SolisV2Colors.AccentCyan, Color(0xFF4F8BFF))
                                     )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (hasPlayable) Icons.Rounded.PlayArrow else Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = Color(0xFF04101C),
+                                    modifier = Modifier.size(22.dp)
                                 )
-                        )
+                                Text(
+                                    text = if (hasPlayable) resumeLabel else "全网聚搜",
+                                    color = Color(0xFF04101C),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
 
-                        // 顶部返回与小窗切换按钮
-                        Row(
+                    if (hasPlayable) {
+                        CinemaBounceButton(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .weight(0.95f)
+                                .height(48.dp),
+                            onClick = {
+                                if (showPreview) showPreview = false
+                                else startInlinePreview(activeEpisodeIdx)
+                            }
                         ) {
                             SolisLiquidGlassSurface(
-                                shape = CircleShape,
-                                elevation = 4.dp,
-                                modifier = Modifier.size(40.dp).clickable { onBack() }
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 16.dp
                             ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.ArrowBack, contentDescription = "返回", tint = cs.onSurface, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            if (rawEpisodes.isNotEmpty()) {
-                                SolisLiquidGlassSurface(
-                                    shape = CircleShape,
-                                    elevation = 4.dp,
-                                    modifier = Modifier.clickable { startInlinePreview(0) }
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
-                                        Text("小窗预览", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.primary)
-                                    }
+                                    Icon(
+                                        imageVector = if (showPreview) Icons.Rounded.Close else Icons.Rounded.VideoLibrary,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (showPreview) "收起" else "预览",
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
+                    }
 
-                        // 封面海报 + 片名信息
+                    CinemaBounceButton(
+                        modifier = Modifier.size(48.dp),
+                        onClick = { onQuickSearch(detail.title) }
+                    ) {
+                        SolisLiquidGlassSurface(
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 16.dp
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "全网聚搜",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "inline_preview_card") {
+                AnimatedVisibility(
+                    visible = showPreview,
+                    enter = expandVertically(tween(300)) + fadeIn(tween(240)),
+                    exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                            .background(Color.Black)
+                    ) {
+                        if (previewUseMpv && previewUrl.isNotBlank()) {
+                            AndroidView(
+                                factory = { context ->
+                                    SolisMpvView(context).apply {
+                                        initializeSafe()
+                                        setResizeMode(0)
+                                    }
+                                },
+                                update = { view ->
+                                    view.setVolumePercent(if (previewMuted) 0f else 100f)
+                                    view.loadMediaIfChanged(
+                                        nonce = previewNonce,
+                                        url = previewUrl,
+                                        userAgent = previewHeaders["User-Agent"],
+                                        headers = previewHeaders,
+                                        preferDvMapping = false,
+                                        preferSwDecode = false,
+                                        startPositionMs = 0L
+                                    )
+                                },
+                                onRelease = { it.destroySafe() },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AndroidView(
+                                factory = { context ->
+                                    PlayerView(context).apply {
+                                        useController = false
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        player = exoPlayer
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        if (previewLoading) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                SolisCinemaLoadingPill(text = "正在缓冲预览…")
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.Bottom
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AsyncImage(
-                                model = cleanPoster,
-                                contentDescription = detail.title,
-                                contentScale = ContentScale.Crop,
+                            if (previewUseMpv) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.Black.copy(alpha = 0.6f)
+                                ) {
+                                    Text(
+                                        "MPV",
+                                        color = SolisV2Colors.AccentCyan,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.6f),
                                 modifier = Modifier
-                                    .width(106.dp)
-                                    .height(152.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .size(32.dp)
+                                    .clickable { previewMuted = !previewMuted }
                             ) {
-                                Text(
-                                    text = detail.title,
-                                    color = Color.White,
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isLoadingRoutes) "正在解析多线路片源..." else "${detail.routes.size} 条线路 · 共 ${rawEpisodes.size} 集",
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    fontSize = 12.sp
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = cs.primary,
-                                        modifier = Modifier.clickable(enabled = rawEpisodes.isNotEmpty()) {
-                                            currentRoute?.let { onPlayEpisode(it.name, rawEpisodes, 0) }
-                                        }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("立即播放", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (previewMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                        contentDescription = "静音切换",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.6f),
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clickable {
+                                        showPreview = false
+                                        currentRoute?.let { r ->
+                                            onPlayEpisode(r.name, r.episodes, activeEpisodeIdx)
                                         }
                                     }
-                                    SolisLiquidGlassSurface(
-                                        shape = CircleShape,
-                                        elevation = 4.dp,
-                                        modifier = Modifier.size(36.dp).clickable {
-                                            isFav = PlayerPrefs.toggleFavorite(
-                                                context,
-                                                FavoriteVod(detail.id, detail.sourceKey, detail.title, detail.poster, System.currentTimeMillis())
-                                            )
-                                            Toast.makeText(context, if (isFav) "已加入收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
-                                        }
-                                    ) {
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                                contentDescription = "收藏",
-                                                tint = if (isFav) Color(0xFFEF4444) else cs.onSurface,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    SolisLiquidGlassSurface(
-                                        shape = CircleShape,
-                                        elevation = 4.dp,
-                                        modifier = Modifier.size(36.dp).clickable { onQuickSearch(detail.title) }
-                                    ) {
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Filled.Search, contentDescription = "换源聚搜", tint = cs.onSurface, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Fullscreen,
+                                        contentDescription = "全屏播放",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -432,24 +708,384 @@ fun SolisDetailV2Screen(
                 }
             }
 
-            // 2. 剧情简介（可折叠展开）
-            if (detail.description.isNotBlank()) {
-                item(key = "detail_desc") {
-                    SolisLiquidGlassSurface(
-                        shape = RoundedCornerShape(18.dp),
-                        elevation = 4.dp,
+            if (isLoadingRoutes) {
+                item(key = "routes_shimmer_loading") {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clickable { expandDesc = !expandDesc }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("剧情简介", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = cs.primary)
+                        SolisCinemaLoadingPill(text = "正在解析线路与剧集…")
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            repeat(3) {
+                                SolisShimmerBox(
+                                    modifier = Modifier
+                                        .width(88.dp)
+                                        .height(34.dp),
+                                    cornerRadius = 12.dp
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            repeat(2) {
+                                SolisShimmerBox(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(16f / 9f),
+                                    cornerRadius = 14.dp
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (detail.routes.isEmpty()) {
+                item(key = "zero_route_smart_fallback") {
+                    SolisLiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        cornerRadius = 20.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
-                                text = detail.description.replace(Regex("<[^>]*>"), "").trim(),
+                                text = "当前推荐源暂无可播直链",
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "豆瓣推荐或分享类片单通常仅提供影片信息，点击下方一键聚搜全网 4K / 网盘 / 高清直链",
+                                color = SolisV2Colors.TextSecondary,
+                                fontSize = 12.5.sp,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 18.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            CinemaBounceButton(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp),
+                                onClick = { onQuickSearch(detail.title) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(SolisV2Colors.AccentCyan, Color(0xFF4F8BFF))
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = Color(0xFF04101C),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "一键全网聚搜可播片源",
+                                            color = Color(0xFF04101C),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                item(key = "route_selector_strip") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "播放线路 (${detail.routes.size})",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "共 ${rawEpisodes.size} 集",
+                                color = SolisV2Colors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(detail.routes) { idx, route ->
+                                val selected = idx == safeRouteIndex
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.2f)
+                                    else Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.78f)
+                                        else Color.White.copy(alpha = 0.1f)
+                                    ),
+                                    modifier = Modifier.clickable { selectedRouteIndex = idx }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = route.name,
+                                            color = if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.86f),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "${route.episodes.size}",
+                                            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else SolisV2Colors.TextMuted,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "episode_section_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "选集",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier.clickable { isThumbMode = !isThumbMode }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isThumbMode) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
+                                        contentDescription = null,
+                                        tint = SolisV2Colors.AccentCyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isThumbMode) "缩略图" else "网格",
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier.clickable { reverseOrder = !reverseOrder }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapVert,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (reverseOrder) "倒序" else "正序",
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isThumbMode) {
+                    val thumbRows = displayEpisodes.chunked(2)
+                    itemsIndexed(thumbRows, key = { rIdx, _ -> "ep_thumb_row_$safeRouteIndex-$reverseOrder-$rIdx" }) { rIdx, pair ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEachIndexed { cIdx, ep ->
+                                val dispIdx = rIdx * 2 + cIdx
+                                val origIdx = if (reverseOrder) (rawEpisodes.size - 1 - dispIdx) else dispIdx
+                                val cleaned = remember(ep.name, origIdx) {
+                                    SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
+                                }
+                                val thumbUrl = remember(stills, effectiveBackdrop, effectivePoster, origIdx) {
+                                    if (stills.isNotEmpty()) stills[origIdx % stills.size]
+                                    else effectiveBackdrop.ifBlank { effectivePoster }
+                                }
+                                val isWatched = historyItem?.episodeName == ep.name
+
+                                EpisodeThumbCard(
+                                    modifier = Modifier.weight(1f),
+                                    epNumber = "EP ${String.format("%02d", origIdx + 1)}",
+                                    title = cleaned.title,
+                                    badge = cleaned.badge,
+                                    thumbUrl = thumbUrl,
+                                    isActive = isWatched || (showPreview && activeEpisodeIdx == origIdx),
+                                    onClick = {
+                                        currentRoute?.let { r ->
+                                            onPlayEpisode(r.name, r.episodes, origIdx)
+                                        }
+                                    }
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    val gridRows = displayEpisodes.chunked(3)
+                    itemsIndexed(gridRows, key = { rIdx, _ -> "ep_grid_row_$safeRouteIndex-$reverseOrder-$rIdx" }) { rIdx, row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            row.forEachIndexed { cIdx, ep ->
+                                val dispIdx = rIdx * 3 + cIdx
+                                val origIdx = if (reverseOrder) (rawEpisodes.size - 1 - dispIdx) else dispIdx
+                                val cleaned = remember(ep.name, origIdx) {
+                                    SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
+                                }
+                                val isWatched = historyItem?.episodeName == ep.name
+
+                                Surface(
+                                    shape = RoundedCornerShape(13.dp),
+                                    color = if (isWatched) SolisV2Colors.AccentCyan.copy(alpha = 0.18f)
+                                    else Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isWatched) SolisV2Colors.AccentCyan.copy(alpha = 0.72f)
+                                        else Color.White.copy(alpha = 0.1f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            currentRoute?.let { r ->
+                                                onPlayEpisode(r.name, r.episodes, origIdx)
+                                            }
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = cleaned.title,
+                                            color = if (isWatched) SolisV2Colors.AccentCyan else Color.White,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (cleaned.badge.isNotBlank()) {
+                                            Text(
+                                                text = cleaned.badge,
+                                                color = SolisV2Colors.AccentCyan.copy(alpha = 0.85f),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+
+            if (effectivePlot.isNotBlank()) {
+                item(key = "plot_summary") {
+                    SolisLiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                            .animateContentSize(animationSpec = tween(260))
+                            .clickable { plotExpanded = !plotExpanded },
+                        cornerRadius = 18.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "剧情简介",
+                                    color = Color.White,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (plotExpanded) "收起" else "展开",
+                                    color = SolisV2Colors.AccentCyan,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Text(
+                                text = effectivePlot,
+                                color = SolisV2Colors.TextSecondary,
                                 fontSize = 13.sp,
-                                color = cs.onSurfaceVariant,
-                                maxLines = if (expandDesc) 20 else 3,
+                                lineHeight = 20.sp,
+                                maxLines = if (plotExpanded) 24 else 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -457,162 +1093,352 @@ fun SolisDetailV2Screen(
                 }
             }
 
-            // 3. 多线路选择条
-            if (detail.routes.isNotEmpty()) {
-                item(key = "detail_routes") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val castList = enriched?.cast.orEmpty()
+            if (castList.isNotEmpty()) {
+                item(key = "cast_avatar_strip") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("播放线路 (${detail.routes.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (rawEpisodes.size > 12) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = cs.primary.copy(alpha = 0.14f),
-                                        modifier = Modifier.clickable { showJumpDialog = true }
-                                    ) {
-                                        Text(
-                                            text = "跳集",
-                                            color = cs.primary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = cs.surfaceVariant.copy(alpha = 0.6f),
-                                    modifier = Modifier.clickable { reverseOrder = !reverseOrder }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(Icons.Filled.SwapVert, contentDescription = null, modifier = Modifier.size(13.dp))
-                                        Text(if (reverseOrder) "倒序" else "正序", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
+                            Text(
+                                text = "演职员",
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "点击搜同演员作品",
+                                color = SolisV2Colors.TextMuted,
+                                fontSize = 11.sp
+                            )
                         }
-
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            itemsIndexed(detail.routes) { idx, route ->
-                                val active = idx == safeRouteIdx
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (active) cs.primary else cs.surfaceVariant.copy(alpha = 0.55f),
-                                    modifier = Modifier.clickable { selectedRouteIdx = idx }
+                            items(castList.take(12)) { member ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(68.dp)
+                                        .clickable { onQuickSearch(member.name) }
                                 ) {
-                                    Text(
-                                        text = "${route.name} (${route.episodes.size})",
-                                        color = if (active) cs.onPrimary else cs.onSurface,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. 超过 50 集时自动展示分段胶囊（1-50, 51-100...）
-            if (chunks.size > 1) {
-                item(key = "detail_ep_chunks") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(chunks) { cIdx, list ->
-                            val start = cIdx * chunkSize + 1
-                            val end = start + list.size - 1
-                            val active = cIdx == safeChunkIdx
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (active) cs.tertiary else cs.surfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.clickable { selectedChunkIdx = cIdx }
-                            ) {
-                                Text(
-                                    text = "$start-$end",
-                                    color = if (active) Color.White else cs.onSurface,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. 选集网格（自动高亮 4K / HDR / 杜比 / 文件大小徽标）
-            if (isLoadingRoutes && rawEpisodes.isEmpty()) {
-                item {
-                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = cs.primary)
-                    }
-                }
-            } else if (visibleEpisodes.isNotEmpty() && currentRoute != null) {
-                val epRows = visibleEpisodes.chunked(3)
-                itemsIndexed(epRows) { rIdx, rowEps ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowEps.forEachIndexed { cIdx, ep ->
-                            val displayPos = safeChunkIdx * chunkSize + rIdx * 3 + cIdx
-                            val originalIdx = if (reverseOrder) (rawEpisodes.size - 1 - displayPos).coerceAtLeast(0) else displayPos
-                            val tag = remember(ep.name) { extractEpTag(ep.name) }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = cs.surfaceVariant.copy(alpha = 0.52f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        if (inlinePreviewMode) {
-                                            startInlinePreview(originalIdx)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(62.dp)
+                                            .clip(CircleShape)
+                                            .border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                            .background(Color(0xFF1A202E)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (member.avatarUrl.isNotBlank()) {
+                                            val req = remember(member.avatarUrl) {
+                                                buildPosterRequest(ctx, member.avatarUrl)
+                                            }
+                                            AsyncImage(
+                                                model = req,
+                                                contentDescription = member.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
                                         } else {
-                                            onPlayEpisode(currentRoute.name, rawEpisodes, originalIdx)
+                                            Text(
+                                                text = member.name.take(1),
+                                                color = SolisV2Colors.AccentCyan,
+                                                fontSize = 20.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = ep.name,
-                                        fontSize = 12.sp,
+                                        text = member.name,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
                                     )
-                                    if (tag != null) {
-                                        Text(
-                                            text = tag,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = cs.primary
-                                        )
-                                    }
+                                    Text(
+                                        text = member.role,
+                                        color = SolisV2Colors.TextMuted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
-                        repeat(3 - rowEps.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.48f),
+                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f)),
+                modifier = Modifier
+                    .size(40.dp)
+                    .clickable { onBack() }
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.48f),
+                border = BorderStroke(
+                    0.9.dp,
+                    if (isFav) Color(0xFFFF5E7E).copy(alpha = 0.7f) else Color.White.copy(alpha = 0.22f)
+                ),
+                modifier = Modifier
+                    .size(40.dp)
+                    .graphicsLayer {
+                        scaleX = favScale
+                        scaleY = favScale
+                    }
+                    .clickable {
+                        val nowFav = PlayerPrefs.toggleFavorite(
+                            ctx,
+                            FavoriteVod(
+                                id = detail.id,
+                                sourceKey = detail.sourceKey,
+                                title = detail.title,
+                                poster = effectivePoster,
+                                savedAt = System.currentTimeMillis()
+                            )
+                        )
+                        isFav = nowFav
+                        Toast.makeText(ctx, if (nowFav) "已加入收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
+                    }
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "收藏",
+                        tint = if (isFav) Color(0xFFFF5E7E) else Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeThumbCard(
+    modifier: Modifier = Modifier,
+    epNumber: String,
+    title: String,
+    badge: String,
+    thumbUrl: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "ep_thumb_scale"
+    )
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .border(
+                    width = if (isActive) 1.6.dp else 0.9.dp,
+                    color = if (isActive) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .background(Color(0xFF141822))
+        ) {
+            if (thumbUrl.isNotBlank()) {
+                val req = remember(thumbUrl) { buildPosterRequest(ctx, thumbUrl) }
+                AsyncImage(
+                    model = req,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                SolisShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 14.dp)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.25f),
+                            0.45f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.72f)
+                        )
+                    )
+            )
+
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = if (isActive) SolisV2Colors.AccentCyan.copy(alpha = 0.9f)
+                else Color.Black.copy(alpha = 0.58f),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+            ) {
+                Text(
+                    text = epNumber,
+                    color = if (isActive) Color(0xFF04101C) else Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            if (badge.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color.Black.copy(alpha = 0.58f),
+                    border = BorderStroke(0.6.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        color = SolisV2Colors.AccentCyan,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.45f),
+                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(30.dp)
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(SolisV2Colors.AccentCyan)
+                )
+            }
+        }
+
+        Text(
+            text = title,
+            color = if (isActive) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.92f),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun DetailMetaChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White.copy(alpha = 0.12f),
+        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f))
+    ) {
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = 0.9f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun CinemaBounceButton(
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "cinema_btn_bounce"
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        content()
     }
 }
