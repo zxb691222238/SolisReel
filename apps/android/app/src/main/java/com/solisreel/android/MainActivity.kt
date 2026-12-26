@@ -655,6 +655,23 @@ fun SolisTheme(
     val themeContext = LocalContext.current
     val isTvTheme = remember(themeContext) { TvMode.isTv(themeContext) }
     val tvFontBoost = if (isTvTheme) 1.25f else 1.0f
+    val tvTypography = remember(isTvTheme) {
+        val base = androidx.compose.material3.Typography()
+        if (isTvTheme) {
+            base.copy(
+                labelSmall = base.labelSmall.copy(fontSize = 13.sp),
+                labelMedium = base.labelMedium.copy(fontSize = 14.sp),
+                labelLarge = base.labelLarge.copy(fontSize = 15.sp),
+                bodySmall = base.bodySmall.copy(fontSize = 14.sp),
+                bodyMedium = base.bodyMedium.copy(fontSize = 15.5.sp),
+                bodyLarge = base.bodyLarge.copy(fontSize = 17.sp),
+                titleSmall = base.titleSmall.copy(fontSize = 15.sp),
+                titleMedium = base.titleMedium.copy(fontSize = 17.sp)
+            )
+        } else {
+            base
+        }
+    }
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = currentDensity.density,
@@ -662,7 +679,8 @@ fun SolisTheme(
         )
     ) {
         MaterialTheme(
-            colorScheme = activeTheme.scheme
+            colorScheme = activeTheme.scheme,
+            typography = tvTypography
         ) {
             if (isTvTheme) {
                 @Suppress("DEPRECATION")
