@@ -1,8 +1,12 @@
 package com.solisreel.android.v2
 
 import android.content.Context
-import android.widget.Toast
-import androidx.annotation.OptIn
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,33 +18,36 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,482 +59,692 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.solisreel.android.LiveChannel
 import com.solisreel.android.LiveSource
+import com.solisreel.android.SolisMpvView
+import com.solisreel.android.buildPosterRequest
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun v2ParseLiveSources(raw: Any?): List<LiveSource> {
-    val array = when (raw) {
-        is JSONArray -> raw
-        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("lives") ?: JSONArray()
-        else -> JSONArray()
-    }
-    return buildList {
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val key = obj.optString("key").ifBlank { obj.optString("name") }
-            val name = obj.optString("name", key)
-            val url = obj.optString("url")
-            if (key.isNotBlank()) add(LiveSource(key, name, url))
-        }
-    }
-}
-
-private fun v2ParseLiveChannels(raw: Any?): List<LiveChannel> {
-    val array = when (raw) {
-        is JSONArray -> raw
-        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("channels") ?: JSONArray()
-        else -> JSONArray()
-    }
-    return buildList {
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val name = obj.optString("name")
-            val url = obj.optString("url")
-            val ua = obj.optString("ua").ifBlank { obj.optString("user_agent") }
-            if (name.isNotBlank() && url.isNotBlank()) {
-                add(LiveChannel(name, url, obj.optString("group"), obj.optString("logo"), ua))
-            }
-        }
-    }
-}
-
-/**
- * SolisReel 2.0 直播分屏秒切中心：
- * 上屏 16:9 预热内嵌小窗（点击频道 <1s 瞬切，带实时画质徽标与一键全屏）+ 下屏双列（左分组 / 右频道列表）
- */
-@OptIn(UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SolisLiveV2Screen(
-    onPlayChannelFullscreen: (LiveChannel, List<LiveChannel>, String, List<LiveChannel>) -> Unit,
-    modifier: Modifier = Modifier
+    onPlayChannelFullscreen: (
+        channel: LiveChannel,
+        backupChannels: List<LiveChannel>,
+        globalLiveUa: String,
+        allChannels: List<LiveChannel>
+    ) -> Unit
 ) {
-    val context = LocalContext.current
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cs = MaterialTheme.colorScheme
-    val livePrefs = remember(context) { context.getSharedPreferences("solis_live_prefs", Context.MODE_PRIVATE) }
+    val livePrefs = remember(ctx) { ctx.getSharedPreferences("solis_live_prefs", Context.MODE_PRIVATE) }
 
-    var liveSources by remember { mutableStateOf<List<LiveSource>>(emptyList()) }
-    var selectedSourceKey by remember { mutableStateOf("") }
-    var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
+    var sources by remember { mutableStateOf<List<LiveSource>>(emptyList()) }
+    var activeSource by remember { mutableStateOf<LiveSource?>(null) }
     var globalLiveUa by remember { mutableStateOf("") }
+    var allChannels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var selectedGroup by remember { mutableStateOf<String?>(null) }
-    var activeChannel by remember { mutableStateOf<LiveChannel?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var showSourcePicker by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(true) }
+    var showSourceSheet by remember { mutableStateOf(false) }
 
-    // 预热内嵌小窗 ExoPlayer
-    val previewPlayer = remember { SolisEnginePrewarm.acquire(context, isLive = true) }
-    var isMuted by remember { mutableStateOf(false) }
-    var videoW by remember { mutableIntStateOf(0) }
-    var videoH by remember { mutableIntStateOf(0) }
+    var previewChannel by remember { mutableStateOf<LiveChannel?>(null) }
+    var previewMuted by remember { mutableStateOf(false) }
+    var previewUseMpv by remember { mutableStateOf(false) }
+    var previewNonce by remember { mutableIntStateOf(0) }
     var previewBuffering by remember { mutableStateOf(false) }
 
-    DisposableEffect(previewPlayer) {
-        val listener = object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                videoW = videoSize.width
-                videoH = videoSize.height
-            }
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                previewBuffering = (playbackState == Player.STATE_BUFFERING)
+    fun parseSources(raw: Any?): List<LiveSource> {
+        val arr: JSONArray? = when (raw) {
+            is JSONArray -> raw
+            is JSONObject -> raw.optJSONArray("lives") ?: raw.optJSONArray("list")
+            is String -> runCatching { JSONArray(raw) }.getOrNull()
+            else -> null
+        }
+        val result = mutableListOf<LiveSource>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val key = o.optString("key", o.optString("id", "")).trim()
+                val name = o.optString("name", key).trim()
+                val url = o.optString("url", "").trim()
+                if (key.isNotBlank()) result.add(LiveSource(key, name, url))
             }
         }
-        previewPlayer.addListener(listener)
-        onDispose {
-            previewPlayer.removeListener(listener)
-            runCatching { previewPlayer.stop(); previewPlayer.release() }
+        return result
+    }
+
+    fun parseChannels(raw: Any?): List<LiveChannel> {
+        val arr: JSONArray? = when (raw) {
+            is JSONArray -> raw
+            is JSONObject -> raw.optJSONArray("channels") ?: raw.optJSONArray("list")
+            is String -> runCatching { JSONArray(raw) }.getOrNull()
+            else -> null
         }
+        val result = mutableListOf<LiveChannel>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name", "").trim()
+                val url = o.optString("url", "").trim()
+                if (name.isBlank() || url.isBlank()) continue
+                val group = o.optString("group", "默认分组").trim().ifBlank { "默认分组" }
+                val logo = o.optString("logo", "").trim()
+                val ua = o.optString("ua", "").trim()
+                result.add(LiveChannel(name, url, group, logo, ua))
+            }
+        }
+        return result
     }
 
-    fun zapToChannel(ch: LiveChannel) {
-        activeChannel = ch
-        videoW = 0
-        videoH = 0
-        previewBuffering = true
-        val ua = ch.ua.ifBlank { globalLiveUa }.ifBlank { "okhttp/4.12.0" }
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(ua)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(6_000)
-            .setReadTimeoutMs(8_000)
-        val mediaSource = DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(ch.url))
-        previewPlayer.setMediaSource(mediaSource)
-        previewPlayer.volume = if (isMuted) 0f else 1f
-        previewPlayer.prepare()
-        previewPlayer.playWhenReady = true
-    }
-
-    fun loadLiveSource(src: LiveSource) {
-        selectedSourceKey = src.key
+    fun loadSourceChannels(src: LiveSource) {
+        activeSource = src
         livePrefs.edit().putString("last_live_key", src.key).apply()
+        isLoading = true
+        allChannels = emptyList()
+        selectedGroup = null
         scope.launch {
-            loading = true
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val chRes = SolisNative.call("live_fetch_channels", JSONObject().apply {
-                        put("key", src.key)
-                        put("url", src.url)
-                        put("live_id", src.key)
-                    })
-                    v2ParseLiveChannels(chRes)
+                    val res = SolisNative.call(
+                        "live_fetch_channels",
+                        JSONObject().apply {
+                            put("key", src.key)
+                            put("url", src.url)
+                            put("live_id", src.key)
+                        }
+                    )
+                    parseChannels(res)
                 }.getOrDefault(emptyList())
             }
-            channels = loaded
-            selectedGroup = null
-            loading = false
-            loaded.firstOrNull()?.let { zapToChannel(it) }
+            allChannels = loaded
+            if (previewChannel == null || loaded.none { it.url == previewChannel?.url }) {
+                previewChannel = loaded.firstOrNull()
+                previewUseMpv = false
+                previewNonce += 1
+            }
+            isLoading = false
         }
     }
 
     LaunchedEffect(Unit) {
-        loading = true
-        runCatching {
-            val (ua, list) = withContext(Dispatchers.IO) {
-                val settingsObj = SolisNative.call("get_settings") as? JSONObject
-                val gUa = settingsObj?.optString("live_user_agent").orEmpty().trim()
-                val res = SolisNative.call("list_lives")
-                gUa to v2ParseLiveSources(res)
-            }
-            globalLiveUa = ua
-            liveSources = list
-            if (list.isNotEmpty()) {
-                val saved = livePrefs.getString("last_live_key", "").orEmpty()
-                val chosen = list.firstOrNull { it.key == saved } ?: list.first()
-                loadLiveSource(chosen)
-            } else {
-                loading = false
-            }
-        }.onFailure {
-            Toast.makeText(context, "加载直播源失败: ${it.message}", Toast.LENGTH_SHORT).show()
-            loading = false
+        val (ua, srcs) = withContext(Dispatchers.IO) {
+            val sObj = runCatching { SolisNative.call("get_settings") as? JSONObject }.getOrNull()
+            val liveUa = sObj?.optString("live_user_agent").orEmpty().trim()
+            val list = runCatching { parseSources(SolisNative.call("list_lives")) }.getOrDefault(emptyList())
+            liveUa to list
+        }
+        globalLiveUa = ua
+        sources = srcs
+        val savedKey = livePrefs.getString("last_live_key", "").orEmpty()
+        val chosen = srcs.firstOrNull { it.key == savedKey } ?: srcs.firstOrNull()
+        if (chosen != null) {
+            loadSourceChannels(chosen)
+        } else {
+            isLoading = false
         }
     }
 
-    if (showSourcePicker) {
-        AlertDialog(
-            onDismissRequest = { showSourcePicker = false },
-            title = { Text("切换直播源 (${liveSources.size})", fontWeight = FontWeight.Bold) },
-            text = {
-                LazyColumn(modifier = Modifier.height(280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(liveSources, key = { it.key }) { src ->
-                        val active = src.key == selectedSourceKey
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) cs.primary.copy(alpha = 0.2f) else cs.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                showSourcePicker = false
-                                loadLiveSource(src)
-                            }
-                        ) {
-                            Text(
-                                text = src.name,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) cs.primary else cs.onSurface,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                            )
-                        }
-                    }
+    val groups = remember(allChannels) {
+        allChannels.map { it.group.ifBlank { "默认分组" } }.distinct()
+    }
+
+    // Deduplicate channels by name while keeping backup URLs
+    val groupedByName = remember(allChannels) {
+        allChannels.groupBy { it.name.trim() }
+    }
+
+    val filteredUniqueChannels = remember(allChannels, selectedGroup, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        allChannels
+            .asSequence()
+            .filter { ch ->
+                val groupOk = selectedGroup == null || ch.group.ifBlank { "默认分组" } == selectedGroup
+                val searchOk = q.isBlank() || ch.name.lowercase().contains(q) || ch.group.lowercase().contains(q)
+                groupOk && searchOk
+            }
+            .distinctBy { it.name.trim() }
+            .toList()
+    }
+
+    // ExoPlayer for top 16:9 preview (with automatic MPV fallback!)
+    val exoPlayer = remember(ctx) {
+        ExoPlayer.Builder(ctx).build().apply {
+            playWhenReady = true
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                previewBuffering = playbackState == Player.STATE_BUFFERING
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (previewChannel != null && !previewUseMpv) {
+                    previewUseMpv = true
+                    previewNonce += 1
+                    previewBuffering = false
+                    exoPlayer.stop()
                 }
-            },
-            confirmButton = { TextButton(onClick = { showSourcePicker = false }) { Text("关闭") } }
-        )
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            runCatching { exoPlayer.release() }
+        }
     }
 
-    val routeSuffixRegex = remember { Regex("\\s*[\\(（]线路\\d+[\\)）]$") }
-    fun normName(raw: String): String = raw.trim().replace(routeSuffixRegex, "").trim().ifBlank { raw.trim() }
+    LaunchedEffect(previewChannel?.url, previewUseMpv, previewNonce) {
+        val ch = previewChannel
+        if (ch == null || ch.url.isBlank()) {
+            exoPlayer.stop()
+            return@LaunchedEffect
+        }
+        if (previewUseMpv) {
+            exoPlayer.stop()
+            previewBuffering = false
+            return@LaunchedEffect
+        }
+        previewBuffering = true
+        runCatching {
+            val ua = ch.ua.ifBlank { globalLiveUa.ifBlank { "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36" } }
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(ua)
+                .setAllowCrossProtocolRedirects(true)
+            val mediaSource = DefaultMediaSourceFactory(httpFactory)
+                .createMediaSource(MediaItem.fromUri(ch.url))
+            exoPlayer.setMediaSource(mediaSource)
+            exoPlayer.volume = if (previewMuted) 0f else 1f
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }.onFailure {
+            previewUseMpv = true
+            previewNonce += 1
+            previewBuffering = false
+        }
 
-    val uniqueAll = remember(channels) { channels.distinctBy { normName(it.name) } }
-    val routeCounts = remember(channels) { channels.groupingBy { normName(it.name) }.eachCount() }
-    val groups = remember(channels) {
-        channels.map { it.group.ifBlank { "默认分组" } }.distinct()
+        // Auto-fallback to MPV if ExoPlayer produces no video frame within 2.6s (fixes CCTV1-5 black screen!)
+        delay(2600L)
+        if (!previewUseMpv && previewChannel?.url == ch.url && exoPlayer.videoSize.width == 0) {
+            previewUseMpv = true
+            previewNonce += 1
+            previewBuffering = false
+            exoPlayer.stop()
+        }
     }
-    val filteredChannels = remember(channels, uniqueAll, selectedGroup, query) {
-        val base = if (selectedGroup == null) uniqueAll else channels.filter { it.group.ifBlank { "默认分组" } == selectedGroup }.distinctBy { normName(it.name) }
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) }
+
+    LaunchedEffect(previewMuted, previewUseMpv) {
+        if (!previewUseMpv) exoPlayer.volume = if (previewMuted) 0f else 1f
     }
-    val activeSourceName = liveSources.firstOrNull { it.key == selectedSourceKey }?.name ?: "选择直播源"
+
+    val pulseTransition = rememberInfiniteTransition(label = "live_dot_pulse")
+    val liveDotAlpha by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "live_dot_alpha"
+    )
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .padding(top = 56.dp, bottom = 84.dp)
+            .background(SolisV2Colors.PureBlack)
+            .statusBarsPadding()
     ) {
-        // 1. 顶部 16:9 实时直播预览小窗
-        Box(
+        // 1. TOP BROADCAST HEADER
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black)
-                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = previewPlayer
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        keepScreenOn = true
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            if (previewBuffering) {
-                CircularProgressIndicator(
-                    color = cs.primary,
-                    modifier = Modifier.size(32.dp).align(Alignment.Center)
-                )
-            }
-
-            // 顶部画质徽标
-            val badges = remember(videoW, videoH, activeChannel?.name) {
-                if (SolisV2Prefs.showMediaBadges) {
-                    SolisMediaBadgeExtractor.extract(previewPlayer.currentTracks, videoW, videoH, activeChannel?.name.orEmpty())
-                } else emptyList()
-            }
-            if (badges.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    badges.forEach { b ->
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (b.highlight) cs.primary.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = b.label,
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 底部控制渐变条
             Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFEF4444)))
-                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.LiveTv, null, tint = Color(0xFFFF4D6D), modifier = Modifier.size(22.dp))
                 Text(
-                    text = activeChannel?.name ?: "点击下方频道秒开直播",
+                    text = "直播演播厅",
                     color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
-                IconButton(
-                    onClick = {
-                        isMuted = !isMuted
-                        previewPlayer.volume = if (isMuted) 0f else 1f
-                    },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                        contentDescription = "静音",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        val ch = activeChannel ?: return@IconButton
-                        previewPlayer.pause()
-                        val targetNorm = normName(ch.name)
-                        val backups = channels.filter { it !== ch && normName(it.name) == targetNorm }
-                        onPlayChannelFullscreen(ch, backups, globalLiveUa, channels)
-                    },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Fullscreen,
-                        contentDescription = "全屏播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
             }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // 2. 直播源切换 + 频道快搜条
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SolisLiquidGlassSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevation = 4.dp,
-                modifier = Modifier.clickable { showSourcePicker = true }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White.copy(alpha = 0.08f),
+                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                modifier = Modifier.clickable { showSourceSheet = true }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
-                    Text(activeSourceName, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = activeSource?.name ?: "选择直播源",
+                        color = SolisV2Colors.AccentCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Icon(Icons.Rounded.ExpandMore, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(16.dp))
                 }
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("搜频道（CCTV / 卫视）", fontSize = 12.sp) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.weight(1f).height(46.dp)
-            )
         }
 
-        Spacer(Modifier.height(10.dp))
+        // 2. 16:9 LIVE PREVIEW STAGE (ExoPlayer + Automatic MPV Fallback)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(20.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                .background(Color.Black)
+        ) {
+            val activeCh = previewChannel
+            if (activeCh != null) {
+                if (previewUseMpv) {
+                    val effectiveUa = activeCh.ua.ifBlank { globalLiveUa.ifBlank { null } }
+                    AndroidView(
+                        factory = { context ->
+                            SolisMpvView(context).apply {
+                                initializeSafe()
+                                setResizeMode(0)
+                            }
+                        },
+                        update = { view ->
+                            view.setVolumePercent(if (previewMuted) 0f else 100f)
+                            view.loadMediaIfChanged(
+                                nonce = previewNonce,
+                                url = activeCh.url,
+                                userAgent = effectiveUa,
+                                headers = emptyMap(),
+                                preferDvMapping = false,
+                                preferSwDecode = false,
+                                startPositionMs = 0L
+                            )
+                        },
+                        onRelease = { it.destroySafe() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AndroidView(
+                        factory = { context ->
+                            PlayerView(context).apply {
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                player = exoPlayer
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
-        // 3. 下屏双列：左侧分组栏 + 右侧频道列表
-        if (loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = cs.primary)
-            }
-        } else if (channels.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("暂无直播频道，请先导入含直播源的订阅", color = cs.onSurfaceVariant, fontSize = 13.sp)
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // 左分组
-                LazyColumn(
-                    modifier = Modifier.width(104.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                // Bottom scrim for channel title
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                            )
+                        )
+                )
+
+                // Top-left pulsing LIVE + Decoder Pill
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    item {
-                        val active = selectedGroup == null
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) cs.primary else cs.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth().clickable { selectedGroup = null }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.62f),
+                        border = BorderStroke(0.7.dp, Color(0xFFFF4D6D).copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(
-                                text = "全部 (${uniqueAll.size})",
-                                color = if (active) cs.onPrimary else cs.onSurface,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .alpha(liveDotAlpha)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF4D6D))
+                            )
+                            Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.62f),
+                        modifier = Modifier.clickable {
+                            previewUseMpv = !previewUseMpv
+                            previewNonce += 1
+                        }
+                    ) {
+                        Text(
+                            text = if (previewUseMpv) "MPV 解码" else "EXO 解码",
+                            color = SolisV2Colors.AccentCyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                // Top-right Mute + Fullscreen controls
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable { previewMuted = !previewMuted }
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (previewMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "静音",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                    items(groups, key = { it }) { g ->
-                        val active = selectedGroup == g
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) cs.primary else cs.surfaceVariant.copy(alpha = 0.45f),
-                            modifier = Modifier.fillMaxWidth().clickable { selectedGroup = g }
-                        ) {
-                            Text(
-                                text = g,
-                                color = if (active) cs.onPrimary else cs.onSurface,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f),
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable {
+                                val backups = groupedByName[activeCh.name.trim()].orEmpty()
+                                onPlayChannelFullscreen(activeCh, backups, globalLiveUa, allChannels)
+                            }
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = "全屏播放",
+                                tint = Color(0xFF04101C),
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
                 }
 
-                // 右频道列表
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                // Bottom-left active channel name + tap for fullscreen hint
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .clickable {
+                            val backups = groupedByName[activeCh.name.trim()].orEmpty()
+                            onPlayChannelFullscreen(activeCh, backups, globalLiveUa, allChannels)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(filteredChannels, key = { "${it.group}_${it.name}_${it.url}" }) { ch ->
-                        val isPlayingCh = activeChannel?.url == ch.url
-                        val routesNum = routeCounts[normName(ch.name)] ?: 1
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isPlayingCh) cs.primary.copy(alpha = 0.2f) else cs.surfaceVariant.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, if (isPlayingCh) cs.primary else Color.White.copy(alpha = 0.1f)),
+                    Text(
+                        text = activeCh.name,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "点击全屏播放",
+                        color = SolisV2Colors.AccentCyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (previewBuffering) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        SolisCinemaLoadingPill(text = "正在连接直播流…")
+                    }
+                }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (isLoading) {
+                        SolisCinemaLoadingPill(text = "正在加载频道列表…")
+                    } else {
+                        Text("暂无可预览频道", color = SolisV2Colors.TextMuted, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // 3. CLEAN NON-CLIPPED LIQUID GLASS SEARCH BAR (BasicTextField)
+        SolisLiquidGlassSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(44.dp),
+            cornerRadius = 14.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = SolisV2Colors.TextMuted, modifier = Modifier.size(18.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "搜频道（CCTV / 卫视 / 4K）",
+                            color = SolisV2Colors.TextMuted,
+                            fontSize = 13.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.5.sp),
+                        cursorBrush = SolidColor(SolisV2Colors.AccentCyan),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "清空",
+                        tint = SolisV2Colors.TextMuted,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { searchQuery = "" }
+                    )
+                }
+            }
+        }
+
+        // 4. GROUP FILTER PILLS
+        if (groups.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "grp_all") {
+                    LiveGroupChip("全部 (${groupedByName.size})", selectedGroup == null) { selectedGroup = null }
+                }
+                items(groups, key = { it }) { grp ->
+                    LiveGroupChip(grp, selectedGroup == grp) { selectedGroup = grp }
+                }
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // 5. CHANNEL LIST (OR SHIMMER SKELETON)
+        if (isLoading && filteredUniqueChannels.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                repeat(5) {
+                    SolisShimmerBox(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(58.dp),
+                        cornerRadius = 15.dp
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 114.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(filteredUniqueChannels, key = { "${it.group}_${it.name}_${it.url}" }) { ch ->
+                    val isSelected = previewChannel?.name == ch.name
+                    val backupCount = groupedByName[ch.name.trim()]?.size ?: 1
+                    Surface(
+                        shape = RoundedCornerShape(15.dp),
+                        color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.16f)
+                        else Color.White.copy(alpha = 0.055f),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.1.dp else 0.7.dp,
+                            color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.75f)
+                            else Color.White.copy(alpha = 0.1f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (isSelected) {
+                                    val backups = groupedByName[ch.name.trim()].orEmpty()
+                                    onPlayChannelFullscreen(ch, backups, globalLiveUa, allChannels)
+                                } else {
+                                    previewChannel = ch
+                                    previewUseMpv = false
+                                    previewNonce += 1
+                                }
+                            }
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { zapToChannel(ch) }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            // Channel Logo or Monogram
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color.White.copy(alpha = 0.08f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.LiveTv,
-                                    contentDescription = null,
-                                    tint = if (isPlayingCh) cs.primary else cs.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
+                                if (ch.logo.isNotBlank()) {
+                                    val req = remember(ch.logo) { buildPosterRequest(ctx, ch.logo) }
+                                    AsyncImage(
+                                        model = req,
+                                        contentDescription = ch.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(4.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = ch.name.take(2),
+                                        color = if (isSelected) SolisV2Colors.AccentCyan else Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = ch.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isPlayingCh) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isPlayingCh) cs.primary else cs.onSurface,
+                                    color = if (isSelected) SolisV2Colors.AccentCyan else Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                if (routesNum > 1) {
-                                    Surface(shape = CircleShape, color = cs.primary.copy(alpha = 0.16f)) {
-                                        Text(
-                                            text = "${routesNum}源",
-                                            color = cs.primary,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
+                                Text(
+                                    text = if (backupCount > 1) "${ch.group} · $backupCount 路信号" else ch.group,
+                                    color = SolisV2Colors.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isSelected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.1f),
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clickable {
+                                        val backups = groupedByName[ch.name.trim()].orEmpty()
+                                        onPlayChannelFullscreen(ch, backups, globalLiveUa, allChannels)
                                     }
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "全屏播放",
+                                        tint = if (isSelected) Color(0xFF04101C) else Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -535,5 +752,85 @@ fun SolisLiveV2Screen(
                 }
             }
         }
+    }
+
+    if (showSourceSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSourceSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF0E121C),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("切换直播源 (${sources.size})", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                LazyColumn(
+                    modifier = Modifier.height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    items(sources, key = { it.key }) { src ->
+                        val selected = activeSource?.key == src.key
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                            border = BorderStroke(
+                                if (selected) 1.dp else 0.7.dp,
+                                if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.1f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showSourceSheet = false
+                                    loadSourceChannels(src)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = src.name,
+                                    color = if (selected) SolisV2Colors.AccentCyan else Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveGroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(11.dp),
+        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+        border = BorderStroke(
+            if (selected) 1.dp else 0.7.dp,
+            if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.1f)
+        ),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
     }
 }
