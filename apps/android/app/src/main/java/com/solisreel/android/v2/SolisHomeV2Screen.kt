@@ -287,9 +287,9 @@ fun SolisHomeV2Screen(
                         onRefresh = { refreshNonce++ },
                         onSearch = { onNavigateToSearch("") },
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
+                            .align(Alignment.TopStart)
                             .statusBarsPadding()
-                            .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+                            .padding(top = 10.dp, start = 16.dp, end = 165.dp)
                     )
                 }
             }
@@ -447,10 +447,11 @@ fun SolisHomeV2Screen(
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        rowItems.forEach { vod ->
+                        rowItems.forEachIndexed { colIdx, vod ->
+                        val itemIndex = rowIdx * cols + colIdx
                             CinemaPosterCardV2(
                                 item = vod,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).solisPosterEntrance(index = itemIndex, columns = cols, triggerKey = "${activeSource?.key}_${selectedCategoryId}_$refreshNonce"),
                                 onClick = { openVodDetail(vod) }
                             )
                         }
@@ -958,11 +959,7 @@ private fun FloatingTopSourceBar(
             }
         }
 
-        // 右侧双流光圆形按键
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassCircleAction(icon = Icons.Rounded.Refresh, contentDescription = "刷新", onClick = onRefresh)
-            GlassCircleAction(icon = Icons.Rounded.Search, contentDescription = "搜索", onClick = onSearch)
-        }
+        
     }
 }
 
@@ -1460,31 +1457,13 @@ private fun CinemaPosterCardV2(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "posterScale"
     )
-    var appeared by remember(item.id) { mutableStateOf(false) }
-    LaunchedEffect(item.id) { appeared = true }
-    val enterScale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.92f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
-        label = "posterEnterScale"
-    )
-    val enterAlpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
-        label = "posterEnterAlpha"
-    )
-    val enterShiftY by animateFloatAsState(
-        targetValue = if (appeared) 0f else 22f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-        label = "posterEnterY"
-    )
+    
 
     Column(
         modifier = modifier
             .graphicsLayer {
-                scaleX = enterScale * scale
-                scaleY = enterScale * scale
-                alpha = enterAlpha
-                translationY = enterShiftY
+                scaleX = scale
+                scaleY = scale
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -1653,12 +1632,14 @@ private suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: In
         put("type_id", typeId)
         put("page", page)
     }
-    val raw = runCatching { SolisNative.call("cms_category", payload) as? JSONObject }.getOrNull()
+    val raw = runCatching { SolisNative.call("cms_category", payload) }.getOrNull()
         ?: return emptyList()
-    return parseVodListV2(
-        raw.optJSONArray("items") ?: raw.optJSONArray("list") ?: raw.optJSONArray("vods"),
-        src
-    )
+    val arr = when (raw) {
+        is JSONArray -> raw
+        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("items") ?: raw.optJSONArray("vods")
+        else -> null
+    }
+    return parseVodListV2(arr, src)
 }
 
 private suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
