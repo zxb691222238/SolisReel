@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.solisreel.android.LocalHistoryItem
 import com.solisreel.android.PlayerPrefs
+import com.solisreel.android.PlayerSession
 import com.solisreel.android.VodDetail
 import com.solisreel.android.VodEpisode
 import com.solisreel.android.VodItem
@@ -117,12 +118,13 @@ private data class HomeCategoryV2(
 @Composable
 fun SolisHomeV2Screen(
     posterColumns: Int,
-    onPlayVod: (VodItem) -> Unit,
+    onPlayVod: (PlayerSession) -> Unit,
     onNavigateToSearch: (String) -> Unit,
     onOpenDetail: (VodDetail) -> Unit,
     onDetailLoadingChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     val scope = rememberCoroutineScope()
 
     var sources by remember { mutableStateOf<List<VodSource>>(emptyList()) }
@@ -207,7 +209,7 @@ fun SolisHomeV2Screen(
             if (detail != null) {
                 onOpenDetail(detail)
             } else {
-                onPlayVod(vod)
+                onOpenDetail(VodDetail(id = vod.id, title = vod.title, poster = vod.poster, description = "", sourceKey = vod.sourceKey, routes = emptyList()))
             }
         }
     }
@@ -241,7 +243,7 @@ fun SolisHomeV2Screen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070A12))
+            .background(Color.Transparent)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -264,17 +266,13 @@ fun SolisHomeV2Screen(
                                 .height(220.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xFF10182B), Color(0xFF070A12))
+                                        listOf(v2Theme.bgElevated, v2Theme.bgBase)
                                     )
                                 ),
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             if (isLoading) {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF38BDF8),
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.padding(bottom = 44.dp).size(28.dp)
-                                )
+                                CinemaShimmerBox(modifier = Modifier.fillMaxWidth().height(420.dp), cornerRadius = 0.dp)
                             }
                         }
                     }
@@ -405,26 +403,7 @@ fun SolisHomeV2Screen(
             // 5. 加载 / 错误 / 海报网格
             if (isLoading && items.isEmpty()) {
                 item(key = "loading_state") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(240.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                color = Color(0xFF38BDF8),
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(30.dp)
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = "正在加载片源内容...",
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
+                    CinemaShimmerPosterGrid(columns = cols, rows = 3, modifier = Modifier.padding(top = 8.dp))
                 }
             } else if (items.isEmpty()) {
                 item(key = "empty_state") {
@@ -512,7 +491,7 @@ fun SolisHomeV2Screen(
             ModalBottomSheet(
                 onDismissRequest = { showSourceSheet = false },
                 sheetState = sheetState,
-                containerColor = Color(0xFF090D16),
+                containerColor = v2Theme.bgElevated,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 dragHandle = {
@@ -557,6 +536,7 @@ private fun SwipeableCinemaHeroCarousel(
     onDetail: (VodItem) -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { heroItems.size })
 
@@ -618,7 +598,7 @@ private fun SwipeableCinemaHeroCarousel(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0xFF070A12).copy(alpha = 0.78f),
+                                    v2Theme.bgBase.copy(alpha = 0.78f),
                                     Color.Transparent
                                 )
                             )
@@ -635,8 +615,8 @@ private fun SwipeableCinemaHeroCarousel(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color(0xFF070A12).copy(alpha = 0.72f),
-                                    Color(0xFF070A12)
+                                    v2Theme.bgBase.copy(alpha = 0.72f),
+                                    v2Theme.bgBase
                                 )
                             )
                         )
@@ -1380,6 +1360,7 @@ private fun ContinueWatchingGlassCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     val cleanTitle = remember(item.title) { SolisMediaEnricher.cleanContinueTitle(item.title) }
     val cleanSub = remember(item.routeName, item.episodeName) {
         SolisMediaEnricher.cleanContinueSubtitle(item.routeName, item.episodeName)
@@ -1391,9 +1372,9 @@ private fun ContinueWatchingGlassCard(
     Box(
         modifier = Modifier
             .width(172.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .background(Color.White.copy(alpha = 0.06f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .border(LocalSolisV2Theme.current.borderWidth, LocalSolisV2Theme.current.borderColor, RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .clickable(onClick = onClick)
     ) {
         Column {
@@ -1413,7 +1394,7 @@ private fun ContinueWatchingGlassCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0xFF070A12).copy(alpha = 0.78f))
+                                listOf(Color.Transparent, v2Theme.bgBase.copy(alpha = 0.78f))
                             )
                         )
                 )
@@ -1463,6 +1444,7 @@ private fun CinemaPosterCardV2(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1487,7 +1469,7 @@ private fun CinemaPosterCardV2(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
                 .background(Color(0xFF131929))
                 .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
         ) {
@@ -1503,7 +1485,7 @@ private fun CinemaPosterCardV2(
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF070A12).copy(alpha = 0.72f))
+                        .background(v2Theme.bgBase.copy(alpha = 0.72f))
                         .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
