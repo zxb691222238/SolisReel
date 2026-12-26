@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -64,7 +64,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -75,16 +74,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
 import com.solisreel.android.LiveChannel
 import com.solisreel.android.LiveSource
 import com.solisreel.android.SolisMpvView
-import com.solisreel.android.buildPosterRequest
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -121,6 +119,8 @@ fun SolisLiveV2Screen(
     var previewUseMpv by remember { mutableStateOf(false) }
     var previewNonce by remember { mutableIntStateOf(0) }
     var previewBuffering by remember { mutableStateOf(false) }
+    var previewResolution by remember { mutableStateOf("") }
+    var previewPausedForFullscreen by remember { mutableStateOf(false) }
 
     fun parseSources(raw: Any?): List<LiveSource> {
         val arr: JSONArray? = when (raw) {
@@ -189,6 +189,8 @@ fun SolisLiveV2Screen(
             if (previewChannel == null || loaded.none { it.url == previewChannel?.url }) {
                 previewChannel = loaded.firstOrNull()
                 previewUseMpv = false
+                previewPausedForFullscreen = false
+                previewResolution = ""
                 previewNonce += 1
             }
             isLoading = false
@@ -217,7 +219,6 @@ fun SolisLiveV2Screen(
         allChannels.map { it.group.ifBlank { "默认分组" } }.distinct()
     }
 
-    // Deduplicate channels by name while keeping backup URLs
     val groupedByName = remember(allChannels) {
         allChannels.groupBy { it.name.trim() }
     }
@@ -235,11 +236,18 @@ fun SolisLiveV2Screen(
             .toList()
     }
 
-    // ExoPlayer for top 16:9 preview (with automatic MPV fallback!)
     val exoPlayer = remember(ctx) {
         ExoPlayer.Builder(ctx).build().apply {
             playWhenReady = true
         }
+    }
+
+    fun launchFullscreenCleanly(ch: LiveChannel) {
+        // Immediately stop both ExoPlayer & MPV preview so ZERO dual-audio conflict occurs!
+        previewPausedForFullscreen = true
+        runCatching { exoPlayer.stop() }
+        val backups = groupedByName[ch.name.trim()].orEmpty()
+        onPlayChannelFullscreen(ch, backups, globalLiveUa, allChannels)
     }
 
     DisposableEffect(exoPlayer) {
@@ -248,8 +256,14 @@ fun SolisLiveV2Screen(
                 previewBuffering = playbackState == Player.STATE_BUFFERING
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    previewResolution = "${videoSize.width} × ${videoSize.height}"
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
-                if (previewChannel != null && !previewUseMpv) {
+                if (!previewPausedForFullscreen && previewChannel != null && !previewUseMpv) {
                     previewUseMpv = true
                     previewNonce += 1
                     previewBuffering = false
@@ -264,10 +278,11 @@ fun SolisLiveV2Screen(
         }
     }
 
-    LaunchedEffect(previewChannel?.url, previewUseMpv, previewNonce) {
+    LaunchedEffect(previewChannel?.url, previewUseMpv, previewNonce, previewPausedForFullscreen) {
         val ch = previewChannel
-        if (ch == null || ch.url.isBlank()) {
+        if (previewPausedForFullscreen || ch == null || ch.url.isBlank()) {
             exoPlayer.stop()
+            previewBuffering = false
             return@LaunchedEffect
         }
         if (previewUseMpv) {
@@ -276,6 +291,7 @@ fun SolisLiveV2Screen(
             return@LaunchedEffect
         }
         previewBuffering = true
+        previewResolution = ""
         runCatching {
             val ua = ch.ua.ifBlank { globalLiveUa.ifBlank { "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36" } }
             val httpFactory = DefaultHttpDataSource.Factory()
@@ -293,9 +309,8 @@ fun SolisLiveV2Screen(
             previewBuffering = false
         }
 
-        // Auto-fallback to MPV if ExoPlayer produces no video frame within 2.6s (fixes CCTV1-5 black screen!)
-        delay(2600L)
-        if (!previewUseMpv && previewChannel?.url == ch.url && exoPlayer.videoSize.width == 0) {
+        delay(2400L)
+        if (!previewPausedForFullscreen && !previewUseMpv && previewChannel?.url == ch.url && exoPlayer.videoSize.width == 0) {
             previewUseMpv = true
             previewNonce += 1
             previewBuffering = false
@@ -325,7 +340,7 @@ fun SolisLiveV2Screen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -333,13 +348,8 @@ fun SolisLiveV2Screen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.LiveTv, null, tint = Color(0xFFFF4D6D), modifier = Modifier.size(22.dp))
-                Text(
-                    text = "直播演播厅",
-                    color = Color.White,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Icon(Icons.Rounded.LiveTv, null, tint = Color(0xFFFF4D6D), modifier = Modifier.size(21.dp))
+                Text("直播演播厅", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -364,19 +374,46 @@ fun SolisLiveV2Screen(
             }
         }
 
-        // 2. 16:9 LIVE PREVIEW STAGE (ExoPlayer + Automatic MPV Fallback)
+        // 2. 16:9 LIVE PLAYER (Auto MPV fallback + Clean Fullscreen Audio Stop)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 14.dp)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
                 .background(Color.Black)
         ) {
             val activeCh = previewChannel
             if (activeCh != null) {
-                if (previewUseMpv) {
+                if (previewPausedForFullscreen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable {
+                                previewPausedForFullscreen = false
+                                previewNonce += 1
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = SolisV2Colors.AccentCyan.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, SolisV2Colors.AccentCyan),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(28.dp))
+                                }
+                            }
+                            Text("点击恢复小窗播放 · ${activeCh.name}", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                } else if (previewUseMpv) {
                     val effectiveUa = activeCh.ua.ifBlank { globalLiveUa.ifBlank { null } }
                     AndroidView(
                         factory = { context ->
@@ -413,20 +450,14 @@ fun SolisLiveV2Screen(
                     )
                 }
 
-                // Bottom scrim for channel title
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(64.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                            )
-                        )
+                        .height(58.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
                 )
 
-                // Top-left pulsing LIVE + Decoder Pill
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -458,21 +489,35 @@ fun SolisLiveV2Screen(
                         shape = RoundedCornerShape(999.dp),
                         color = Color.Black.copy(alpha = 0.62f),
                         modifier = Modifier.clickable {
+                            previewPausedForFullscreen = false
                             previewUseMpv = !previewUseMpv
                             previewNonce += 1
                         }
                     ) {
                         Text(
-                            text = if (previewUseMpv) "MPV 解码" else "EXO 解码",
+                            text = if (previewUseMpv) "MPV" else "EXO",
                             color = SolisV2Colors.AccentCyan,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                    if (previewResolution.isNotBlank() && !previewPausedForFullscreen) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Black.copy(alpha = 0.56f)
+                        ) {
+                            Text(
+                                text = previewResolution,
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
 
-                // Top-right Mute + Fullscreen controls
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -497,13 +542,10 @@ fun SolisLiveV2Screen(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f),
+                        color = SolisV2Colors.AccentCyan.copy(alpha = 0.92f),
                         modifier = Modifier
                             .size(32.dp)
-                            .clickable {
-                                val backups = groupedByName[activeCh.name.trim()].orEmpty()
-                                onPlayChannelFullscreen(activeCh, backups, globalLiveUa, allChannels)
-                            }
+                            .clickable { launchFullscreenCleanly(activeCh) }
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
@@ -516,84 +558,72 @@ fun SolisLiveV2Screen(
                     }
                 }
 
-                // Bottom-left active channel name + tap for fullscreen hint
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .clickable {
-                            val backups = groupedByName[activeCh.name.trim()].orEmpty()
-                            onPlayChannelFullscreen(activeCh, backups, globalLiveUa, allChannels)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .clickable { launchFullscreenCleanly(activeCh) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = activeCh.name,
                         color = Color.White,
-                        fontSize = 15.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "点击全屏播放",
+                        text = "全屏播放",
                         color = SolisV2Colors.AccentCyan,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                if (previewBuffering) {
+                if (previewBuffering && !previewPausedForFullscreen) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         SolisCinemaLoadingPill(text = "正在连接直播流…")
                     }
                 }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (isLoading) {
-                        SolisCinemaLoadingPill(text = "正在加载频道列表…")
-                    } else {
-                        Text("暂无可预览频道", color = SolisV2Colors.TextMuted, fontSize = 13.sp)
-                    }
+                    if (isLoading) SolisCinemaLoadingPill(text = "正在加载频道列表…")
+                    else Text("暂无可预览频道", color = SolisV2Colors.TextMuted, fontSize = 13.sp)
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // 3. CLEAN NON-CLIPPED LIQUID GLASS SEARCH BAR (BasicTextField)
+        // 3. COMPACT GLASS SEARCH BAR
         SolisLiquidGlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(44.dp),
-            cornerRadius = 14.dp
+                .padding(horizontal = 14.dp)
+                .height(40.dp),
+            cornerRadius = 13.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 13.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Search, null, tint = SolisV2Colors.TextMuted, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Search, null, tint = SolisV2Colors.TextMuted, modifier = Modifier.size(17.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "搜频道（CCTV / 卫视 / 4K）",
-                            color = SolisV2Colors.TextMuted,
-                            fontSize = 13.5.sp,
-                            maxLines = 1
-                        )
+                        Text("搜频道（CCTV / 卫视 / 4K）", color = SolisV2Colors.TextMuted, fontSize = 13.sp, maxLines = 1)
                     }
                     BasicTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 13.5.sp),
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
                         cursorBrush = SolidColor(SolisV2Colors.AccentCyan),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -603,149 +633,128 @@ fun SolisLiveV2Screen(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "清空",
                         tint = SolisV2Colors.TextMuted,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { searchQuery = "" }
+                        modifier = Modifier.size(17.dp).clickable { searchQuery = "" }
                     )
                 }
             }
         }
 
-        // 4. GROUP FILTER PILLS
-        if (groups.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "grp_all") {
-                    LiveGroupChip("全部 (${groupedByName.size})", selectedGroup == null) { selectedGroup = null }
-                }
-                items(groups, key = { it }) { grp ->
-                    LiveGroupChip(grp, selectedGroup == grp) { selectedGroup = grp }
-                }
-            }
-        } else {
-            Spacer(Modifier.height(8.dp))
-        }
+        Spacer(Modifier.height(10.dp))
 
-        // 5. CHANNEL LIST (OR SHIMMER SKELETON)
-        if (isLoading && filteredUniqueChannels.isEmpty()) {
+        // 4. 2-COLUMN SPLIT GROUP + NUMBERED CHANNEL LIST (CatTV-style ultra-fast zapping!)
+        if (isLoading && allChannels.isEmpty()) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 repeat(5) {
-                    SolisShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp),
-                        cornerRadius = 15.dp
-                    )
+                    SolisShimmerBox(modifier = Modifier.fillMaxWidth().height(50.dp), cornerRadius = 13.dp)
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 114.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filteredUniqueChannels, key = { "${it.group}_${it.name}_${it.url}" }) { ch ->
-                    val isSelected = previewChannel?.name == ch.name
-                    val backupCount = groupedByName[ch.name.trim()]?.size ?: 1
-                    Surface(
-                        shape = RoundedCornerShape(15.dp),
-                        color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.16f)
-                        else Color.White.copy(alpha = 0.055f),
-                        border = BorderStroke(
-                            width = if (isSelected) 1.1.dp else 0.7.dp,
-                            color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.75f)
-                            else Color.White.copy(alpha = 0.1f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (isSelected) {
-                                    val backups = groupedByName[ch.name.trim()].orEmpty()
-                                    onPlayChannelFullscreen(ch, backups, globalLiveUa, allChannels)
-                                } else {
-                                    previewChannel = ch
-                                    previewUseMpv = false
-                                    previewNonce += 1
-                                }
-                            }
-                    ) {
-                        Row(
+                // LEFT COLUMN: GROUPS (32%)
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.34f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item(key = "grp_all") {
+                        LiveLeftGroupTile(
+                            label = "全部 (${groupedByName.size})",
+                            selected = selectedGroup == null,
+                            onClick = { selectedGroup = null }
+                        )
+                    }
+                    items(groups, key = { it }) { grp ->
+                        LiveLeftGroupTile(
+                            label = grp,
+                            selected = selectedGroup == grp,
+                            onClick = { selectedGroup = grp }
+                        )
+                    }
+                }
+
+                // RIGHT COLUMN: NUMBERED CHANNELS (66%)
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.66f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    itemsIndexed(filteredUniqueChannels, key = { _, ch -> "${ch.group}_${ch.name}_${ch.url}" }) { idx, ch ->
+                        val isSelected = previewChannel?.name == ch.name
+                        val backupCount = groupedByName[ch.name.trim()]?.size ?: 1
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.18f)
+                            else Color.White.copy(alpha = 0.055f),
+                            border = BorderStroke(
+                                width = if (isSelected) 1.1.dp else 0.7.dp,
+                                color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.78f)
+                                else Color.White.copy(alpha = 0.09f)
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            // Channel Logo or Monogram
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(Color.White.copy(alpha = 0.08f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (ch.logo.isNotBlank()) {
-                                    val req = remember(ch.logo) { buildPosterRequest(ctx, ch.logo) }
-                                    AsyncImage(
-                                        model = req,
-                                        contentDescription = ch.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(4.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = ch.name.take(2),
-                                        color = if (isSelected) SolisV2Colors.AccentCyan else Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = ch.name,
-                                    color = if (isSelected) SolisV2Colors.AccentCyan else Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (backupCount > 1) "${ch.group} · $backupCount 路信号" else ch.group,
-                                    color = SolisV2Colors.TextMuted,
-                                    fontSize = 11.sp,
-                                    maxLines = 1
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isSelected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.1f),
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clickable {
-                                        val backups = groupedByName[ch.name.trim()].orEmpty()
-                                        onPlayChannelFullscreen(ch, backups, globalLiveUa, allChannels)
+                                .clickable {
+                                    if (isSelected && !previewPausedForFullscreen) {
+                                        launchFullscreenCleanly(ch)
+                                    } else {
+                                        previewChannel = ch
+                                        previewPausedForFullscreen = false
+                                        previewUseMpv = false
+                                        previewResolution = ""
+                                        previewNonce += 1
                                     }
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "全屏播放",
-                                        tint = if (isSelected) Color(0xFF04101C) else Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
                                 }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 11.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    color = if (isSelected) SolisV2Colors.AccentCyan else SolisV2Colors.TextMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(24.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ch.name,
+                                        color = if (isSelected) SolisV2Colors.AccentCyan else Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (backupCount > 1) {
+                                        Text(
+                                            text = "$backupCount 路信号",
+                                            color = SolisV2Colors.TextMuted,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Fullscreen,
+                                    contentDescription = "全屏",
+                                    tint = if (isSelected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .size(19.dp)
+                                        .clickable { launchFullscreenCleanly(ch) }
+                                )
                             }
                         }
                     }
@@ -790,9 +799,7 @@ fun SolisLiveV2Screen(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -815,22 +822,26 @@ fun SolisLiveV2Screen(
 }
 
 @Composable
-private fun LiveGroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun LiveLeftGroupTile(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
         border = BorderStroke(
-            if (selected) 1.dp else 0.7.dp,
-            if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.1f)
+            width = if (selected) 1.dp else 0.6.dp,
+            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.08f)
         ),
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
     ) {
         Text(
             text = label,
             color = if (selected) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp)
         )
     }
 }
