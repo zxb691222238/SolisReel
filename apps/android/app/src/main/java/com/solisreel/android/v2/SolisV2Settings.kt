@@ -1,5 +1,9 @@
 package com.solisreel.android.v2
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -603,6 +607,155 @@ private fun AppearanceStudioPanel(
                             onClick = { onMotionModeChange(id) }
                         )
                     }
+                }
+            }
+        }
+
+        val entranceCtx = LocalContext.current
+        var entranceStyle by remember { mutableStateOf(SolisEntrancePrefs.getStyle(entranceCtx)) }
+        var entranceDurationMs by remember { mutableIntStateOf(SolisEntrancePrefs.getDurationMs(entranceCtx)) }
+        var previewNonce by remember { mutableIntStateOf(0) }
+        val previewGradients = remember {
+            listOf(
+                listOf(Color(0xFF0EA5E9), Color(0xFF1E3A8A)),
+                listOf(Color(0xFF8B5CF6), Color(0xFF3B0764)),
+                listOf(Color(0xFF10B981), Color(0xFF064E3B)),
+                listOf(Color(0xFFF59E0B), Color(0xFF78350F)),
+                listOf(Color(0xFFEC4899), Color(0xFF831843)),
+                listOf(Color(0xFF6366F1), Color(0xFF1E1B4B))
+            )
+        }
+
+        SettingsGlassCard(title = "海报入场特效", subtitle = "CatTV 同款 6 模式海报网格动画，修改后即时生效") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF070B14).copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "实时预览 · ${entranceStyle.label}",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "重播",
+                                color = LocalSolisV2Theme.current.accentPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(LocalSolisV2Theme.current.accentPrimary.copy(alpha = 0.16f))
+                                    .border(
+                                        1.dp,
+                                        LocalSolisV2Theme.current.accentPrimary.copy(alpha = 0.45f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable { previewNonce += 1 }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (row in 0..1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    for (col in 0..2) {
+                                        val idx = row * 3 + col
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1.45f)
+                                                .solisPosterEntrance(
+                                                    index = idx,
+                                                    columns = 3,
+                                                    triggerKey = previewNonce,
+                                                    overrideStyle = entranceStyle,
+                                                    overrideDurationMs = entranceDurationMs
+                                                )
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Brush.linearGradient(previewGradients[idx]))
+                                                .border(
+                                                    0.75.dp,
+                                                    Color.White.copy(alpha = 0.22f),
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SolisPosterEntranceStyle.entries.chunked(3).forEach { rowStyles ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowStyles.forEach { styleItem ->
+                                SettingsOptionPill(
+                                    label = styleItem.label,
+                                    selected = entranceStyle == styleItem,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        entranceStyle = styleItem
+                                        SolisEntrancePrefs.setStyle(entranceCtx, styleItem)
+                                        previewNonce += 1
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "动画时长",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp
+                    )
+                    Slider(
+                        value = entranceDurationMs.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 50f).toInt() * 50).coerceIn(300, 1000)
+                            if (snapped != entranceDurationMs) {
+                                entranceDurationMs = snapped
+                                SolisEntrancePrefs.setDurationMs(entranceCtx, snapped)
+                            }
+                        },
+                        valueRange = 300f..1000f,
+                        steps = 13,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LocalSolisV2Theme.current.accentPrimary,
+                            activeTrackColor = LocalSolisV2Theme.current.accentPrimary,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "$entranceDurationMs ms",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.width(54.dp)
+                    )
                 }
             }
         }
