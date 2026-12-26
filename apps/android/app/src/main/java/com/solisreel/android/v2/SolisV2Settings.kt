@@ -2,7 +2,10 @@ package com.solisreel.android.v2
 
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -12,10 +15,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,22 +32,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.RssFeed
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -62,573 +71,311 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.solisreel.android.PlayerPrefs
+import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
-private data class V2ThemeOrb(
-    val key: String,
-    val label: String,
+private data class CinemaThemeOrbSpec(
+    val id: String,
+    val name: String,
     val primary: Color,
     val secondary: Color
 )
 
+private val DARK_THEME_ORBS = listOf(
+    CinemaThemeOrbSpec("obsidian", "曜石黑", Color(0xFF38BDF8), Color(0xFF0F172A)),
+    CinemaThemeOrbSpec("abyss", "深海渊", Color(0xFF22D3EE), Color(0xFF0B253B)),
+    CinemaThemeOrbSpec("neon_cyber", "赛博霓虹", Color(0xFF06B6D4), Color(0xFFEC4899)),
+    CinemaThemeOrbSpec("neon_violet", "极光紫", Color(0xFFA78BFA), Color(0xFF312E81)),
+    CinemaThemeOrbSpec("emerald_night", "翡翠夜", Color(0xFF34D399), Color(0xFF064E3B)),
+    CinemaThemeOrbSpec("crimson_noir", "绯红影院", Color(0xFFFB7185), Color(0xFF4C0519)),
+    CinemaThemeOrbSpec("amoled_void", "纯黑视界", Color(0xFFE2E8F0), Color(0xFF020408))
+)
+
 @Composable
 fun SolisV2SettingsHub(
-    themeName: String = "obsidian",
-    fontScale: Float = 1.0f,
-    posterColumns: Int = 3,
-    onThemeChange: (String) -> Unit = {},
-    onFontScaleChange: (Float) -> Unit = {},
-    onPosterColumnsChange: (Int) -> Unit = {},
-    legacySettingsContent: @Composable () -> Unit
+    themeName: String,
+    fontScale: Float,
+    posterColumns: Int,
+    onThemeChange: (String) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onPosterColumnsChange: (Int) -> Unit,
+    settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
 ) {
-    val ctx = LocalContext.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val motionPrefs = remember(ctx) { ctx.getSharedPreferences("solis_v2_motion", Context.MODE_PRIVATE) }
 
-    var showAdvancedManager by remember { mutableStateOf(false) }
-    var cacheSizeText by remember { mutableStateOf("计算中…") }
-    var playerEngine by remember { mutableStateOf(PlayerPrefs.getPlayerEngine(ctx)) }
-    var defaultSpeed by remember { mutableFloatStateOf(PlayerPrefs.getDefaultSpeed(ctx)) }
-    var skipIntroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipIntroSec(ctx)) }
-    var skipOutroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipOutroSec(ctx)) }
-    var autoNext by remember { mutableStateOf(PlayerPrefs.getAutoNext(ctx)) }
-    var gesturesEnabled by remember { mutableStateOf(PlayerPrefs.getGesturesEnabled(ctx)) }
-    var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(ctx)) }
-    var selectedPosterAnim by remember { mutableIntStateOf(motionPrefs.getInt("poster_anim", 0)) }
-    var selectedLaunchAnim by remember { mutableIntStateOf(motionPrefs.getInt("launch_anim", 0)) }
-    var animPreviewPulse by remember { mutableStateOf(false) }
+    var activePanel by remember { mutableIntStateOf(0) } // 0:外观手感 1:播放引擎 2:片源网盘 3:同步系统
+    var directSection by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(Unit) {
-        cacheSizeText = withContext(Dispatchers.IO) {
-            runCatching { PlayerPrefs.computeCacheSizeMb(ctx) }.getOrDefault("0 MB")
+    // 实时状态遥测
+    var sourceCount by remember { mutableIntStateOf(0) }
+    var driveLoggedMap by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var cacheSizeLabel by remember { mutableStateOf("计算中...") }
+    val appVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("2.0")
+    }
+
+    // 播放引擎与动效本地实时状态
+    var playerEngine by remember { mutableStateOf(PlayerPrefs.getPlayerEngine(context)) }
+    var defaultSpeed by remember { mutableFloatStateOf(PlayerPrefs.getDefaultSpeed(context)) }
+    var skipIntroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipIntroSec(context)) }
+    var autoNext by remember { mutableStateOf(PlayerPrefs.getAutoNext(context)) }
+    var gesturesEnabled by remember { mutableStateOf(PlayerPrefs.getGesturesEnabled(context)) }
+    var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(context)) }
+
+    val motionPrefs = remember { context.getSharedPreferences("solis_v2_motion_prefs", Context.MODE_PRIVATE) }
+    var motionMode by remember { mutableStateOf(motionPrefs.getString("motion_mode", "fluid") ?: "fluid") }
+
+    LaunchedEffect(directSection) {
+        withContext(Dispatchers.IO) {
+            val res = runCatching { SolisNative.call("list_sources") }.getOrNull()
+            val arr = when (res) {
+                is JSONArray -> res
+                is JSONObject -> res.optJSONArray("sources") ?: res.optJSONArray("list")
+                else -> null
+            }
+            val count = arr?.length() ?: 0
+
+            val cookiesRes = runCatching { SolisNative.call("get_drive_cookies") }.getOrNull()
+            val cObj = (cookiesRes as? JSONObject)?.optJSONObject("cookies") ?: (cookiesRes as? JSONObject)
+            val dMap = linkedMapOf(
+                "夸克" to !cObj?.optString("quark", "").isNullOrBlank(),
+                "UC" to (!cObj?.optString("uc", "").isNullOrBlank() || !cObj?.optString("uc_tv", "").isNullOrBlank()),
+                "百度" to !cObj?.optString("baidu", "").isNullOrBlank(),
+                "阿里" to !cObj?.optString("aliyun", "").isNullOrBlank(),
+                "115" to !cObj?.optString("115", "").isNullOrBlank()
+            )
+            val cacheMb = runCatching { PlayerPrefs.computeCacheSizeMb(context) }.getOrDefault("0 MB")
+            withContext(Dispatchers.Main) {
+                sourceCount = count
+                driveLoggedMap = dMap
+                cacheSizeLabel = cacheMb
+            }
         }
     }
 
-    // Verified dark cinema theme IDs from SolisTheme.kt (zero white flash!)
-    val themeOrbs = remember {
-        listOf(
-            V2ThemeOrb("obsidian", "曜影黑", Color(0xFF38BDF8), Color(0xFF0F172A)),
-            V2ThemeOrb("abyss", "深渊蓝", Color(0xFF60A5FA), Color(0xFF08142B)),
-            V2ThemeOrb("neon_cyber", "赛博青", Color(0xFF22D3EE), Color(0xFF091B26)),
-            V2ThemeOrb("neon_violet", "霓虹紫", Color(0xFFC084FC), Color(0xFF1E1035)),
-            V2ThemeOrb("emerald_night", "暗夜翠", Color(0xFF34D399), Color(0xFF08221A)),
-            V2ThemeOrb("crimson_noir", "绯红影院", Color(0xFFF43F5E), Color(0xFF2B0B14)),
-            V2ThemeOrb("amoled_void", "纯黑OLED", Color(0xFF94A3B8), Color(0xFF000000))
-        )
+    BackHandler(enabled = directSection != null) {
+        directSection = null
     }
 
-    val posterAnimNames = remember { listOf("浮光跃升", "胶片缩放", "液态滑入", "丝滑淡现", "视差层叠", "极简直出") }
-    val launchAnimNames = remember { listOf("影院幕布", "中心缩放", "径向光晕", "暗场渐入", "滑动展开", "极速直达") }
-
-    AnimatedContent(
-        targetState = showAdvancedManager,
-        transitionSpec = {
-            if (targetState) {
-                (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(200)) { -it / 8 } + fadeOut(tween(160)))
-            } else {
-                (slideInHorizontally(tween(240)) { -it / 5 } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(160)))
-            }
-        },
-        label = "settings_manager_transition"
-    ) { inManager ->
-        if (inManager) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(SolisV2Colors.PureBlack)
-                    .statusBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.09f),
-                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clickable { showAdvancedManager = false }
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "返回控制台",
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "片源、网盘、同步与更新管理",
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "订阅接口 · 五大网盘 · Emby/Jellyfin · WebDAV · 在线更新",
-                            color = SolisV2Colors.TextMuted,
-                            fontSize = 11.sp
-                        )
-                    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF070A12))
+    ) {
+        AnimatedContent(
+            targetState = directSection,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))) togetherWith
+                        (slideOutHorizontally(tween(240)) { -it / 6 } + fadeOut(tween(180)))
+                } else {
+                    (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)))
                 }
+            },
+            label = "settingsDirectJump"
+        ) { openedSection ->
+            if (openedSection != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(Color(0xFF070A12))
+                        .statusBarsPadding()
                         .padding(bottom = 86.dp)
                 ) {
-                    legacySettingsContent()
+                    settingsSectionContent(openedSection) {
+                        directSection = null
+                    }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(SolisV2Colors.PureBlack)
-                    .statusBarsPadding(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 118.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // 1. HEADER + LIVE TELEMETRY
-                item(key = "settings_hero") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "曜影控制台",
-                                    color = Color.White,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "SolisReel 2.0 · Liquid Cinema Engine",
-                                    color = SolisV2Colors.AccentCyan.copy(alpha = 0.85f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.White.copy(alpha = 0.08f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
-                                modifier = Modifier.clickable {
-                                    scope.launch {
-                                        val ok = withContext(Dispatchers.IO) { PlayerPrefs.clearAppCache(ctx) }
-                                        cacheSizeText = withContext(Dispatchers.IO) { PlayerPrefs.computeCacheSizeMb(ctx) }
-                                        Toast.makeText(ctx, if (ok) "缓存已清空" else "缓存清理完成", Toast.LENGTH_SHORT).show()
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 114.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // 1. 顶部极光影院控制台卡片
+                    item(key = "hero_control_deck") {
+                        CinemaControlDeckHero(
+                            appVersion = appVersion,
+                            engineLabel = when (playerEngine) {
+                                "exo" -> "EXO 硬解"
+                                "mpv" -> "MPV 全能"
+                                else -> "智能双核"
+                            },
+                            sourceCount = sourceCount,
+                            loggedDriveCount = driveLoggedMap.values.count { it },
+                            cacheSize = cacheSizeLabel,
+                            onQuickCleanCache = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { PlayerPrefs.clearAppCache(context) }
+                                    cacheSizeLabel = withContext(Dispatchers.IO) {
+                                        runCatching { PlayerPrefs.computeCacheSizeMb(context) }.getOrDefault("0 MB")
                                     }
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "清理缓存",
-                                        tint = SolisV2Colors.AccentCyan,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = cacheSizeText,
-                                        color = Color.White,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Toast.makeText(context, "缓存已清理", Toast.LENGTH_SHORT).show()
                                 }
                             }
-                        }
+                        )
+                    }
 
-                        Box(
+                    // 2. 四合一液态玻璃分段切换器（彻底告别老设置菜单）
+                    item(key = "segmented_switcher") {
+                        val tabs = listOf(
+                            Pair("外观手感", Icons.Rounded.Palette),
+                            Pair("播放引擎", Icons.Rounded.PlayCircle),
+                            Pair("片源网盘", Icons.Rounded.RssFeed),
+                            Pair("同步系统", Icons.Rounded.CloudSync)
+                        )
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF132238), Color(0xFF1A1432), Color(0xFF0B111E))
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
-                                .padding(16.dp)
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                StatusMetricCell(
-                                    label = "解码内核",
-                                    value = when (playerEngine.lowercase()) {
-                                        "mpv" -> "MPV 专业"
-                                        "exo" -> "Exo 极速"
-                                        else -> "智能双核"
-                                    }
+                            tabs.forEachIndexed { idx, (label, icon) ->
+                                val selected = activePanel == idx
+                                val bg by animateColorAsState(
+                                    targetValue = if (selected) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.Transparent,
+                                    animationSpec = tween(220),
+                                    label = "tabBg"
                                 )
-                                StatusMetricCell(label = "海报密度", value = "${posterColumns} 列")
-                                StatusMetricCell(label = "默认倍速", value = "${defaultSpeed}x")
-                                StatusMetricCell(label = "弹幕状态", value = if (danmakuEnabled) "已开启" else "已关闭")
-                            }
-                        }
-                    }
-                }
-
-                // 2. HONEST SINGLE ENTRY FOR SOURCES / NETDISKS / WEBDAV / UPDATER
-                item(key = "settings_sources_entry") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(SolisV2Colors.AccentCyan.copy(alpha = 0.18f), Color(0xFF15192B))
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                                    animationSpec = tween(220),
+                                    label = "tabColor"
                                 )
-                            )
-                            .border(1.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
-                            .clickable { showAdvancedManager = true }
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(SolisV2Colors.AccentCyan.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.Extension, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(22.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "订阅源、网盘、WebDAV 与在线更新",
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "TVBox/CatVod 订阅 · 五大网盘登录 · Emby · 四端同步 · 国内高速更新",
-                                    color = SolisV2Colors.TextSecondary,
-                                    fontSize = 11.5.sp
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = SolisV2Colors.AccentCyan,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-
-                // 3. VISUAL THEME & LAYOUT STUDIO (VERIFIED DARK THEMES ONLY)
-                item(key = "settings_appearance_studio") {
-                    SolisLiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Rounded.Palette, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(19.dp))
-                                Text("暗夜影院配色与排版", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(themeOrbs) { orb ->
-                                    val selected = themeName.equals(orb.key, ignoreCase = true) ||
-                                        (orb.key == "obsidian" && themeName.equals("dark", ignoreCase = true))
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(bg)
+                                        .then(
+                                            if (selected) Modifier.border(
+                                                0.9.dp,
+                                                Color(0xFF38BDF8).copy(alpha = 0.55f),
+                                                RoundedCornerShape(16.dp)
+                                            ) else Modifier
+                                        )
+                                        .clickable { activePanel = idx }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.clickable { onThemeChange(orb.key) }
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(Brush.linearGradient(listOf(orb.primary, orb.secondary)))
-                                                .border(
-                                                    width = if (selected) 2.2.dp else 1.dp,
-                                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
-                                                    shape = CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (selected) {
-                                                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(5.dp))
+                                        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
                                         Text(
-                                            text = orb.label,
-                                            color = if (selected) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
+                                            text = label,
+                                            color = contentColor,
                                             fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("首页海报墙列数", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(2, 3, 4, 5).forEach { cols ->
-                                        SettingsOptionPill(
-                                            label = "${cols} 列",
-                                            selected = posterColumns == cols,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { onPosterColumnsChange(cols) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("全局字体缩放", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(0.9f to "紧凑", 1.0f to "标准", 1.1f to "舒适", 1.2f to "大字").forEach { (sc, name) ->
-                                        SettingsOptionPill(
-                                            label = name,
-                                            selected = kotlin.math.abs(fontScale - sc) < 0.05f,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { onFontScaleChange(sc) }
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // 4. PLAYBACK & DECODING ENGINE (NATIVE PLAYERPREFS CONTROLS)
-                item(key = "settings_playback_engine") {
-                    SolisLiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Rounded.PlayCircleOutline, null, tint = Color(0xFF34D399), modifier = Modifier.size(19.dp))
-                                Text("播放与解码引擎", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("默认播放内核", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("auto" to "智能双核", "exo" to "Exo 极速", "mpv" to "MPV 杜比").forEach { (k, label) ->
-                                        SettingsOptionPill(
-                                            label = label,
-                                            selected = playerEngine.equals(k, ignoreCase = true) || (k == "auto" && playerEngine.isBlank()),
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                playerEngine = k
-                                                PlayerPrefs.setPlayerEngine(ctx, k)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("默认播放倍速", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
-                                        SettingsOptionPill(
-                                            label = "${spd}x",
-                                            selected = kotlin.math.abs(defaultSpeed - spd) < 0.05f,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                defaultSpeed = spd
-                                                PlayerPrefs.setDefaultSpeed(ctx, spd)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("全局跳过片头", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(0 to "关", 30 to "30s", 60 to "60s", 90 to "90s", 120 to "120s").forEach { (sec, label) ->
-                                        SettingsOptionPill(
-                                            label = label,
-                                            selected = skipIntroSec == sec,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                skipIntroSec = sec
-                                                PlayerPrefs.setSkipIntroSec(ctx, sec)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("全局跳过片尾", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(0 to "关", 30 to "30s", 60 to "60s", 90 to "90s").forEach { (sec, label) ->
-                                        SettingsOptionPill(
-                                            label = label,
-                                            selected = skipOutroSec == sec,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                skipOutroSec = sec
-                                                PlayerPrefs.setSkipOutroSec(ctx, sec)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            SettingsToggleRow(
-                                title = "自动连播下一集",
-                                subtitle = "剧集播放结束自动无缝切入下集",
-                                checked = autoNext,
-                                onCheckedChange = {
-                                    autoNext = it
-                                    PlayerPrefs.setAutoNext(ctx, it)
-                                }
-                            )
-                            SettingsToggleRow(
-                                title = "手势调节亮度、音量与进度",
-                                subtitle = "播放器左右滑动快进、上下滑动调光与音量",
-                                checked = gesturesEnabled,
-                                onCheckedChange = {
-                                    gesturesEnabled = it
-                                    PlayerPrefs.setGesturesEnabled(ctx, it)
-                                }
-                            )
-                            SettingsToggleRow(
-                                title = "弹幕引擎",
-                                subtitle = "自动匹配并渲染全网云端弹幕",
-                                checked = danmakuEnabled,
-                                onCheckedChange = {
-                                    danmakuEnabled = it
-                                    PlayerPrefs.setDanmakuEnabled(ctx, it)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // 5. PERSISTED MOTION & TRANSITION STUDIO
-                item(key = "settings_motion_studio") {
-                    val previewScale by animateFloatAsState(
-                        targetValue = if (animPreviewPulse) 1.04f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                        label = "motion_preview_pulse"
-                    )
-                    SolisLiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFC084FC), modifier = Modifier.size(19.dp))
-                                Text("动效与转场偏好（自动保存）", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .graphicsLayer {
-                                        scaleX = previewScale
-                                        scaleY = previewScale
-                                    }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(SolisV2Colors.AccentCyan.copy(alpha = 0.2f), Color(0xFFA855F7).copy(alpha = 0.2f))
-                                        )
-                                    )
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(
-                                    text = "已保存：${posterAnimNames[selectedPosterAnim.coerceIn(0, 5)]} · ${launchAnimNames[selectedLaunchAnim.coerceIn(0, 5)]}",
-                                    color = Color.White,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                    // 3. 当前面板的原生液态玻璃设置模块
+                    item(key = "active_panel_content") {
+                        AnimatedContent(
+                            targetState = activePanel,
+                            transitionSpec = {
+                                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                            },
+                            label = "settingsTabSwitch"
+                        ) { panel ->
+                            when (panel) {
+                                0 -> AppearanceStudioPanel(
+                                    themeName = themeName,
+                                    posterColumns = posterColumns,
+                                    fontScale = fontScale,
+                                    motionMode = motionMode,
+                                    onThemeChange = onThemeChange,
+                                    onPosterColumnsChange = onPosterColumnsChange,
+                                    onFontScaleChange = onFontScaleChange,
+                                    onMotionModeChange = { mode ->
+                                        motionMode = mode
+                                        motionPrefs.edit().putString("motion_mode", mode).apply()
+                                    },
+                                    onOpenWallpaper = { directSection = 0 }
                                 )
-                            }
 
-                            Text("海报入场动效", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(posterAnimNames.indices.toList()) { idx ->
-                                    SettingsOptionPill(
-                                        label = posterAnimNames[idx],
-                                        selected = selectedPosterAnim == idx,
-                                        onClick = {
-                                            selectedPosterAnim = idx
-                                            motionPrefs.edit().putInt("poster_anim", idx).apply()
-                                            scope.launch {
-                                                animPreviewPulse = true
-                                                delay(220)
-                                                animPreviewPulse = false
-                                            }
-                                        }
-                                    )
-                                }
-                            }
+                                1 -> PlaybackEnginePanel(
+                                    engine = playerEngine,
+                                    speed = defaultSpeed,
+                                    skipIntroSec = skipIntroSec,
+                                    autoNext = autoNext,
+                                    gesturesEnabled = gesturesEnabled,
+                                    danmakuEnabled = danmakuEnabled,
+                                    onEngineChange = {
+                                        playerEngine = it
+                                        PlayerPrefs.setPlayerEngine(context, it)
+                                    },
+                                    onSpeedChange = {
+                                        defaultSpeed = it
+                                        PlayerPrefs.setDefaultSpeed(context, it)
+                                    },
+                                    onSkipIntroChange = {
+                                        skipIntroSec = it
+                                        PlayerPrefs.setSkipIntroSec(context, it)
+                                    },
+                                    onAutoNextChange = {
+                                        autoNext = it
+                                        PlayerPrefs.setAutoNext(context, it)
+                                    },
+                                    onGesturesChange = {
+                                        gesturesEnabled = it
+                                        PlayerPrefs.setGesturesEnabled(context, it)
+                                    },
+                                    onDanmakuChange = {
+                                        danmakuEnabled = it
+                                        PlayerPrefs.setDanmakuEnabled(context, it)
+                                    }
+                                )
 
-                            Text("起播转场特效", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(launchAnimNames.indices.toList()) { idx ->
-                                    SettingsOptionPill(
-                                        label = launchAnimNames[idx],
-                                        selected = selectedLaunchAnim == idx,
-                                        onClick = {
-                                            selectedLaunchAnim = idx
-                                            motionPrefs.edit().putInt("launch_anim", idx).apply()
-                                            scope.launch {
-                                                animPreviewPulse = true
-                                                delay(220)
-                                                animPreviewPulse = false
+                                2 -> SourcesAndDrivesPanel(
+                                    sourceCount = sourceCount,
+                                    driveLoggedMap = driveLoggedMap,
+                                    onOpenSourcesManager = { directSection = 1 },
+                                    onOpenDrivesManager = { directSection = 2 }
+                                )
+
+                                else -> SyncAndSystemPanel(
+                                    cacheSize = cacheSizeLabel,
+                                    appVersion = appVersion,
+                                    onCleanCache = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) { PlayerPrefs.clearAppCache(context) }
+                                            cacheSizeLabel = withContext(Dispatchers.IO) {
+                                                runCatching { PlayerPrefs.computeCacheSizeMb(context) }.getOrDefault("0 MB")
                                             }
+                                            Toast.makeText(context, "缓存已清理", Toast.LENGTH_SHORT).show()
                                         }
-                                    )
-                                }
+                                    },
+                                    onOpenBackupSync = { directSection = 3 },
+                                    onOpenAboutUpdate = { directSection = 4 }
+                                )
                             }
                         }
                     }
@@ -639,11 +386,429 @@ fun SolisV2SettingsHub(
 }
 
 @Composable
-private fun StatusMetricCell(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(2.dp))
-        Text(text = label, color = SolisV2Colors.TextMuted, fontSize = 10.5.sp)
+private fun CinemaControlDeckHero(
+    appVersion: String,
+    engineLabel: String,
+    sourceCount: Int,
+    loggedDriveCount: Int,
+    cacheSize: String,
+    onQuickCleanCache: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFF132744).copy(alpha = 0.92f),
+                        Color(0xFF171635).copy(alpha = 0.90f),
+                        Color(0xFF0C101C)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        Color(0xFF38BDF8).copy(alpha = 0.55f),
+                        Color(0xFFA78BFA).copy(alpha = 0.35f),
+                        Color.White.copy(alpha = 0.10f)
+                    )
+                ),
+                shape = RoundedCornerShape(26.dp)
+            )
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "SolisReel 曜影",
+                            color = Color.White,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF38BDF8).copy(alpha = 0.22f))
+                                .border(0.7.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "v$appVersion",
+                                color = Color(0xFF7DD3FC),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = "全原生液态玻璃控制台 · 本地优先隐私安全",
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 12.sp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                        .clickable(onClick = onQuickCleanCache),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.CleaningServices,
+                        contentDescription = "清理缓存",
+                        tint = Color(0xFF7DD3FC),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            // 实时遥测状态条
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TelemetryChip("解码引擎", engineLabel, Color(0xFF38BDF8), Modifier.weight(1f))
+                TelemetryChip("影视片源", "$sourceCount 站", Color(0xFFA78BFA), Modifier.weight(1f))
+                TelemetryChip("已绑网盘", "$loggedDriveCount/5", Color(0xFF34D399), Modifier.weight(1f))
+                TelemetryChip("本地缓存", cacheSize, Color(0xFFFBBF24), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryChip(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(0.7.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.50f),
+            fontSize = 10.sp,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun AppearanceStudioPanel(
+    themeName: String,
+    posterColumns: Int,
+    fontScale: Float,
+    motionMode: String,
+    onThemeChange: (String) -> Unit,
+    onPosterColumnsChange: (Int) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onMotionModeChange: (String) -> Unit,
+    onOpenWallpaper: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsGlassCard(title = "影院极光主题", subtitle = "精选深色视效，切换瞬间生效不刺眼") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(DARK_THEME_ORBS, key = { it.id }) { orb ->
+                    val active = themeName == orb.id
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.clickable { onThemeChange(orb.id) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(orb.primary, orb.secondary)))
+                                .border(
+                                    width = if (active) 2.2.dp else 0.9.dp,
+                                    color = if (active) Color.White else Color.White.copy(alpha = 0.20f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (active) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        Text(
+                            text = orb.name,
+                            color = if (active) Color.White else Color.White.copy(alpha = 0.62f),
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        }
+
+        SettingsGlassCard(title = "海报网格密度", subtitle = "自由调整首页与分类页每行显示列数") {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(2 to "2 列大海报", 3 to "3 列经典", 4 to "4 列高密").forEach { (col, label) ->
+                    SettingsOptionPill(
+                        label = label,
+                        selected = posterColumns == col,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onPosterColumnsChange(col) }
+                    )
+                }
+            }
+        }
+
+        SettingsGlassCard(title = "字体缩放与动效手感", subtitle = "微调视觉字号与弹簧阻尼曲线") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.9f to "紧凑", 1.0f to "标准", 1.12f to "舒适", 1.25f to "大号").forEach { (sc, label) ->
+                        SettingsOptionPill(
+                            label = label,
+                            selected = kotlin.math.abs(fontScale - sc) < 0.05f,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onFontScaleChange(sc) }
+                        )
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("fluid" to "灵动弹簧", "standard" to "均衡过渡", "minimal" to "极简省电").forEach { (id, label) ->
+                        SettingsOptionPill(
+                            label = label,
+                            selected = motionMode == id,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onMotionModeChange(id) }
+                        )
+                    }
+                }
+            }
+        }
+
+        DirectActionGlassRow(
+            icon = Icons.Rounded.Wallpaper,
+            accent = Color(0xFFA78BFA),
+            title = "自定义相册壁纸与背景通透度",
+            subtitle = "挑选本地壁纸或微调动态极光蒙版浓度",
+            onClick = onOpenWallpaper
+        )
+    }
+}
+
+@Composable
+private fun PlaybackEnginePanel(
+    engine: String,
+    speed: Float,
+    skipIntroSec: Int,
+    autoNext: Boolean,
+    gesturesEnabled: Boolean,
+    danmakuEnabled: Boolean,
+    onEngineChange: (String) -> Unit,
+    onSpeedChange: (Float) -> Unit,
+    onSkipIntroChange: (Int) -> Unit,
+    onAutoNextChange: (Boolean) -> Unit,
+    onGesturesChange: (Boolean) -> Unit,
+    onDanmakuChange: (Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsGlassCard(title = "核心解码引擎", subtitle = "智能切换优先 EXO 硬解，遇复杂编码自动接管 MPV") {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "智能双核", "exo" to "EXO 硬解", "mpv" to "MPV 全能").forEach { (id, label) ->
+                    SettingsOptionPill(
+                        label = label,
+                        selected = engine == id,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onEngineChange(id) }
+                    )
+                }
+            }
+        }
+
+        SettingsGlassCard(title = "默认倍速与跳过片头", subtitle = "全局生效，播放器内随时可微调") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x", 2.0f to "2.0x").forEach { (sp, label) ->
+                        SettingsOptionPill(
+                            label = label,
+                            selected = kotlin.math.abs(speed - sp) < 0.05f,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSpeedChange(sp) }
+                        )
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "不跳过", 60 to "跳 60s", 90 to "跳 90s", 120 to "跳 120s").forEach { (sec, label) ->
+                        SettingsOptionPill(
+                            label = label,
+                            selected = skipIntroSec == sec,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSkipIntroChange(sec) }
+                        )
+                    }
+                }
+            }
+        }
+
+        SettingsGlassCard(title = "播放体验开关", subtitle = "实时写入播放偏好配置") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsGlassSwitchRow("自动连播下一集", "当前剧集播放完毕无缝衔接下一集", autoNext, onAutoNextChange)
+                SettingsGlassSwitchRow("手势快进与亮度音量调节", "全屏滑动即可精准控制进度、亮度与音量", gesturesEnabled, onGesturesChange)
+                SettingsGlassSwitchRow("开启实时弹幕渲染", "播放时自动拉取匹配剧集弹幕", danmakuEnabled, onDanmakuChange)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourcesAndDrivesPanel(
+    sourceCount: Int,
+    driveLoggedMap: Map<String, Boolean>,
+    onOpenSourcesManager: () -> Unit,
+    onOpenDrivesManager: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        DirectActionGlassRow(
+            icon = Icons.Rounded.RssFeed,
+            accent = Color(0xFF38BDF8),
+            title = "订阅导入与影视片源管理",
+            subtitle = "已载入 $sourceCount 个站点 · 支持 TVBox / CatVod / JS / PY / Emby / Jellyfin",
+            onClick = onOpenSourcesManager
+        )
+
+        SettingsGlassCard(title = "五大网盘直连状态", subtitle = "点击下方入口直接管理扫码登录与 Cookie 授权") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val entries = if (driveLoggedMap.isEmpty()) {
+                    listOf("夸克" to false, "UC" to false, "百度" to false, "阿里" to false, "115" to false)
+                } else {
+                    driveLoggedMap.entries.map { it.key to it.value }
+                }
+                entries.forEach { (name, ok) ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (ok) Color(0xFF34D399).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)
+                            )
+                            .border(
+                                0.8.dp,
+                                if (ok) Color(0xFF34D399).copy(alpha = 0.50f) else Color.White.copy(alpha = 0.10f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable(onClick = onOpenDrivesManager)
+                            .padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (ok) Color(0xFF34D399) else Color.White.copy(alpha = 0.28f))
+                        )
+                        Text(
+                            text = name,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (ok) "已连接" else "未绑定",
+                            color = if (ok) Color(0xFF6EE7B7) else Color.White.copy(alpha = 0.45f),
+                            fontSize = 9.5.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        DirectActionGlassRow(
+            icon = Icons.Rounded.Cloud,
+            accent = Color(0xFFA78BFA),
+            title = "管理网盘账户与扫码授权",
+            subtitle = "夸克 / UC / UC TV 扫码 / 百度 / 阿里云盘 / 115 一键接入",
+            onClick = onOpenDrivesManager
+        )
+    }
+}
+
+@Composable
+private fun SyncAndSystemPanel(
+    cacheSize: String,
+    appVersion: String,
+    onCleanCache: () -> Unit,
+    onOpenBackupSync: () -> Unit,
+    onOpenAboutUpdate: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        DirectActionGlassRow(
+            icon = Icons.Rounded.CleaningServices,
+            accent = Color(0xFF34D399),
+            title = "清理图片与临时缓存",
+            subtitle = "当前占用 $cacheSize · 清理不会删除片源与观看记录",
+            onClick = onCleanCache
+        )
+        DirectActionGlassRow(
+            icon = Icons.Rounded.CloudSync,
+            accent = Color(0xFF38BDF8),
+            title = "WebDAV 四端同步、备份与日志",
+            subtitle = "Windows / Android / TV / 车机跨端同步进度与配置",
+            onClick = onOpenBackupSync
+        )
+        DirectActionGlassRow(
+            icon = Icons.Rounded.Info,
+            accent = Color(0xFFFBBF24),
+            title = "关于 SolisReel 曜影与检查更新",
+            subtitle = "当前版本 v$appVersion · 内置国内高速镜像直连更新",
+            onClick = onOpenAboutUpdate
+        )
+    }
+}
+
+@Composable
+private fun SettingsGlassCard(
+    title: String,
+    subtitle: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.055f))
+            .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(text = title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+            Text(text = subtitle, color = Color.White.copy(alpha = 0.52f), fontSize = 11.5.sp)
+        }
+        content()
     }
 }
 
@@ -654,32 +819,49 @@ private fun SettingsOptionPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-        border = BorderStroke(
-            width = if (selected) 1.1.dp else 0.7.dp,
-            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.12f)
-        ),
-        modifier = modifier.clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                color = if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.85f),
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "optPillScale"
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) Brush.horizontalGradient(
+                    listOf(Color(0xFF38BDF8).copy(alpha = 0.30f), Color(0xFF6366F1).copy(alpha = 0.28f))
+                ) else Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.04f))
+                )
             )
-        }
+            .border(
+                width = if (selected) 1.dp else 0.7.dp,
+                color = if (selected) Color(0xFF38BDF8).copy(alpha = 0.75f) else Color.White.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun SettingsToggleRow(
+private fun SettingsGlassSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -689,23 +871,89 @@ private fun SettingsToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = SolisV2Colors.TextMuted, fontSize = 11.sp)
+            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(text = subtitle, color = Color.White.copy(alpha = 0.50f), fontSize = 11.sp)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF04101C),
-                checkedTrackColor = SolisV2Colors.AccentCyan,
-                uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF38BDF8),
+                uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
                 uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
             )
+        )
+    }
+}
+
+@Composable
+private fun DirectActionGlassRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "actionRowScale"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                )
+            )
+            .border(0.85.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(accent.copy(alpha = 0.20f))
+                .border(0.8.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(text = title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.56f),
+                fontSize = 11.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.45f),
+            modifier = Modifier.size(20.dp)
         )
     }
 }
