@@ -195,8 +195,8 @@ fun SolisHomeV2Screen(
     LaunchedEffect(heroItems) {
         heroItems.take(5).forEach { vod ->
             if (!heroMetaCache.containsKey(vod.title)) {
-                val enriched = SolisMediaEnricher.enrich(vod.title, vod.poster)
-                heroMetaCache[vod.title] = enriched
+                val enriched = SolisMediaEnricher.enrich(vod.title)
+                if (enriched != null) heroMetaCache[vod.title] = enriched
             }
         }
     }
@@ -563,7 +563,6 @@ private fun SwipeableCinemaHeroCarousel(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
-            beyondBoundsPageCount = 1
         ) { page ->
             val vod = heroItems[page]
             val meta = metaCache[vod.title]
@@ -1363,7 +1362,7 @@ private fun ContinueWatchingGlassCard(
     val v2Theme = LocalSolisV2Theme.current
     val cleanTitle = remember(item.title) { SolisMediaEnricher.cleanContinueTitle(item.title) }
     val cleanSub = remember(item.routeName, item.episodeName) {
-        SolisMediaEnricher.cleanContinueSubtitle(item.routeName, item.episodeName)
+        SolisMediaEnricher.cleanContinueSubtitle(item.episodeName)
     }
     val progress = remember(item.positionMs, item.durationMs) {
         if (item.durationMs > 0L) (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0.05f, 1f) else 0.25f
@@ -1511,7 +1510,7 @@ private fun CinemaPosterCardV2(
     }
 }
 
-private fun fetchVodSourcesV2(): List<VodSource> {
+private suspend fun fetchVodSourcesV2(): List<VodSource> {
     val res = runCatching { SolisNative.call("list_sources") }.getOrNull()
     val arr = when (res) {
         is JSONArray -> res
@@ -1559,7 +1558,7 @@ private fun parseVodListV2(arr: JSONArray?, src: VodSource): List<VodItem> {
     return out
 }
 
-private fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
+private suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
     val payload = JSONObject().apply {
         put("source_id", src.key)
         put("sourceKey", src.key)
@@ -1603,7 +1602,7 @@ private fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List
     return Triple(cats, list, err)
 }
 
-private fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List<VodItem> {
+private suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List<VodItem> {
     val payload = JSONObject().apply {
         put("sourceKey", src.key)
         put("source_id", src.key)
@@ -1619,7 +1618,7 @@ private fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List
     )
 }
 
-private fun fetchVodDetailV2(vod: VodItem): VodDetail? {
+private suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
     val payload = JSONObject().apply {
         put("sourceKey", vod.sourceKey)
         put("source_id", vod.sourceKey)
