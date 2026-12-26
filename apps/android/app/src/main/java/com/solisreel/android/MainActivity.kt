@@ -654,7 +654,7 @@ fun SolisTheme(
     val currentDensity = LocalDensity.current
     val themeContext = LocalContext.current
     val isTvTheme = remember(themeContext) { TvMode.isTv(themeContext) }
-    val tvFontBoost = if (isTvTheme) 1.25f else 1.0f
+    val tvFontBoost = if (isTvTheme) 1.5f else 1.0f
     val tvTypography = remember(isTvTheme) {
         val base = androidx.compose.material3.Typography()
         if (isTvTheme) {
@@ -675,7 +675,7 @@ fun SolisTheme(
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = currentDensity.density,
-            fontScale = (fontScale.coerceIn(0.85f, 1.8f) * tvFontBoost).coerceIn(0.85f, 2.25f)
+            fontScale = (fontScale.coerceIn(0.85f, 1.8f) * tvFontBoost).coerceIn(0.85f, 2.4f)
         )
     ) {
         MaterialTheme(
@@ -2353,7 +2353,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 // 3. 类型筛选胶囊条（紧凑单行）
-                                LazyRow(
+                                LazyRow(contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -2501,7 +2501,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                     } else if (isCurGroup) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(38.dp)
+                                                        .heightIn(min = if (com.solisreel.android.tv.TvMode.isTv(context)) 44.dp else 38.dp)
                                                         .zIndex(if (isDragging) 10f else 0f)
                                                         .graphicsLayer {
                                                             if (isDragging) {
@@ -2660,7 +2660,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                 border = if (isSelected) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(42.dp).tvFocusHighlight()
+                                                    .heightIn(min = if (com.solisreel.android.tv.TvMode.isTv(context)) 48.dp else 42.dp).tvFocusHighlight()
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -3010,10 +3010,10 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                             if (hItem.remarks.isNotBlank()) {
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
-                                                    color = Color.White.copy(alpha = 0.16f)
+                                                    modifier = Modifier.weight(1f, fill = false), color = Color.White.copy(alpha = 0.16f)
                                                 ) {
                                                     Text(
-                                                        text = hItem.remarks,
+                                                        text = hItem.remarks, overflow = TextOverflow.Ellipsis,
                                                         color = Color.White.copy(alpha = 0.92f),
                                                         fontSize = 11.sp,
                                                         maxLines = 1,
@@ -3677,7 +3677,7 @@ fun LiveScreen(
                             expanded = showLiveSourceMenu,
                             onDismissRequest = { showLiveSourceMenu = false },
                             modifier = Modifier
-                                .heightIn(max = 360.dp)
+                                .widthIn(max = 360.dp).heightIn(max = 360.dp)
                                 .background(MaterialTheme.colorScheme.surface)
                         ) {
                             sourceItems.forEach { (src, displayName) ->
@@ -3833,7 +3833,7 @@ fun LiveScreen(
                             expanded = showLiveGroupMenu,
                             onDismissRequest = { showLiveGroupMenu = false },
                             modifier = Modifier
-                                .heightIn(max = 360.dp)
+                                .widthIn(max = 360.dp).heightIn(max = 360.dp)
                                 .background(MaterialTheme.colorScheme.surface)
                         ) {
                             groupItems.forEach { (grpKey, grpLabel) ->
@@ -4962,7 +4962,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                                     fontWeight = if (rowHasFocus) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
-                            Row(
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -7837,7 +7837,7 @@ if (showDownloaderPickerDialog) {
                                 }
                                 "skip_intro" -> {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -7855,9 +7855,9 @@ if (showDownloaderPickerDialog) {
                                         }
                                     }
                                 }
-                                "aspect" -> { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("画面比例：", color = Color.White, style = MaterialTheme.typography.bodySmall); listOf(0 to "适应", 1 to "铺满", 2 to "拉伸").forEach { (idx, label) -> FilterChip(selected = resizeModeIndex == idx, onClick = { resizeModeIndex = idx; PlayerPrefs.setResizeMode(context, idx) }, label = { Text(label) }) } } }; "audio" -> { if (useMpv) { LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; item { FilterChip(selected = selectedAudioTrackKey == "__default__", onClick = { selectedAudioTrackKey = "__default__"; mpvViewRef?.selectAudioTrack(null); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() }, label = { Text("默认音轨") }) }; items(mpvAudioTracks) { tr -> val key = "mpv_audio_${tr.id}"; FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; mpvViewRef?.selectAudioTrack(tr.id); Toast.makeText(context, "已切换音轨：${tr.displayLabel}", Toast.LENGTH_SHORT).show() }, label = { Text(tr.displayLabel) }) } } } else { val audioTracks = remember(activeBottomPanel, exoPlayer.currentTracks) { val list = mutableListOf<Triple<String, String, androidx.media3.common.TrackGroup?>>(); list.add(Triple("__default__", "默认音轨", null)); var idx = 1; for (group in exoPlayer.currentTracks.groups) { if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) { val fmt = group.getTrackFormat(0); val label = listOfNotNull(fmt.label, fmt.language).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "音轨 #$idx" }; list.add(Triple("audio_${idx}_${fmt.id.orEmpty()}", label, group.mediaTrackGroup)); idx++ } }; list }; LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; items(audioTracks) { (key, label, tg) -> FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; if (tg == null) { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build(); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() } else { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(androidx.media3.common.TrackSelectionOverride(tg, 0)).build(); Toast.makeText(context, "已切换音轨：$label", Toast.LENGTH_SHORT).show() } }, label = { Text(label) }) } } } }; "skip_outro" -> {
+                                "aspect" -> { Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("画面比例：", color = Color.White, style = MaterialTheme.typography.bodySmall); listOf(0 to "适应", 1 to "铺满", 2 to "拉伸").forEach { (idx, label) -> FilterChip(selected = resizeModeIndex == idx, onClick = { resizeModeIndex = idx; PlayerPrefs.setResizeMode(context, idx) }, label = { Text(label) }) } } }; "audio" -> { if (useMpv) { LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; item { FilterChip(selected = selectedAudioTrackKey == "__default__", onClick = { selectedAudioTrackKey = "__default__"; mpvViewRef?.selectAudioTrack(null); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() }, label = { Text("默认音轨") }) }; items(mpvAudioTracks) { tr -> val key = "mpv_audio_${tr.id}"; FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; mpvViewRef?.selectAudioTrack(tr.id); Toast.makeText(context, "已切换音轨：${tr.displayLabel}", Toast.LENGTH_SHORT).show() }, label = { Text(tr.displayLabel) }) } } } else { val audioTracks = remember(activeBottomPanel, exoPlayer.currentTracks) { val list = mutableListOf<Triple<String, String, androidx.media3.common.TrackGroup?>>(); list.add(Triple("__default__", "默认音轨", null)); var idx = 1; for (group in exoPlayer.currentTracks.groups) { if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) { val fmt = group.getTrackFormat(0); val label = listOfNotNull(fmt.label, fmt.language).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "音轨 #$idx" }; list.add(Triple("audio_${idx}_${fmt.id.orEmpty()}", label, group.mediaTrackGroup)); idx++ } }; list }; LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; items(audioTracks) { (key, label, tg) -> FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; if (tg == null) { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build(); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() } else { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(androidx.media3.common.TrackSelectionOverride(tg, 0)).build(); Toast.makeText(context, "已切换音轨：$label", Toast.LENGTH_SHORT).show() } }, label = { Text(label) }) } } } }; "skip_outro" -> {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -8410,7 +8410,7 @@ if (showDownloaderPickerDialog) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -8418,7 +8418,7 @@ if (showDownloaderPickerDialog) {
                                 val isSelected = route.name == selectedRoute.name
                                 var rFocused by remember { mutableStateOf(false) }
                                 val rScale by animateFloatAsState(
-                                    targetValue = if (rFocused) 1.07f else 1f,
+                                    targetValue = if (rFocused) 1.04f else 1f,
                                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
                                     label = "ep_route_bounce"
                                 )
@@ -8435,7 +8435,7 @@ if (showDownloaderPickerDialog) {
                                         else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                     },
                                     modifier = Modifier
-                                        .scale(rScale)
+                                        .scale(rScale).widthIn(max = 220.dp)
                                         .clip(RoundedCornerShape(50))
                                         .onFocusChanged { rFocused = it.isFocused || it.hasFocus }
                                         .clickable { pickerRouteName = route.name }
@@ -9655,11 +9655,11 @@ private fun SolisUpdateDialog(
                 ) {
                     Text("发现新版本", fontWeight = FontWeight.Bold)
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f, fill = false), shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = "v${currentVersion.removePrefix("v")} → v${latestVersion.removePrefix("v")}",
+                            text = "v${currentVersion.removePrefix("v")} → v${latestVersion.removePrefix("v")}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
