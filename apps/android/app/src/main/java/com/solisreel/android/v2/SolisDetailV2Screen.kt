@@ -132,7 +132,7 @@ fun SolisDetailV2Screen(
         }.getOrNull()
     }
 
-    var showPreview by remember(detail.id) { mutableStateOf(false) }
+    var isInlinePreviewActive by remember(detail.id) { mutableStateOf(false) }
     var previewLoading by remember(detail.id) { mutableStateOf(false) }
     var previewUrl by remember(detail.id) { mutableStateOf("") }
     var previewHeaders by remember(detail.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -158,7 +158,7 @@ fun SolisDetailV2Screen(
         enriched?.posterUrl.orEmpty().ifBlank { detail.poster }
     }
     val effectivePoster = detail.poster.ifBlank { enriched?.posterUrl.orEmpty() }
-    val effectivePlot = detail.description.ifBlank { enriched?.summary.orEmpty() }
+    val effectivePlot = remember(enriched?.summary, detail.description) { val raw = enriched?.summary.orEmpty().ifBlank { detail.description }; raw.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace(Regex("\s+"), " ").trim() }
     val stills = enriched?.stills.orEmpty()
 
     val heroParallax by remember {
@@ -192,8 +192,8 @@ fun SolisDetailV2Screen(
         }
     }
 
-    LaunchedEffect(showPreview, previewUrl, previewHeaders, previewUseMpv) {
-        if (!showPreview || previewUrl.isBlank()) {
+    LaunchedEffect(isInlinePreviewActive, previewUrl, previewHeaders, previewUseMpv) {
+        if (!isInlinePreviewActive || previewUrl.isBlank()) {
             exoPlayer.stop()
             return@LaunchedEffect
         }
@@ -219,7 +219,7 @@ fun SolisDetailV2Screen(
             previewNonce += 1
         }
         delay(3200L)
-        if (showPreview && !previewUseMpv && exoPlayer.videoSize.width == 0 && previewUrl.isNotBlank()) {
+        if (isInlinePreviewActive && !previewUseMpv && exoPlayer.videoSize.width == 0 && previewUrl.isNotBlank()) {
             previewUseMpv = true
             previewNonce += 1
             exoPlayer.stop()
@@ -234,7 +234,7 @@ fun SolisDetailV2Screen(
         val route = currentRoute ?: return
         val ep = route.episodes.getOrNull(epIndex) ?: return
         activeEpisodeIdx = epIndex
-        showPreview = true
+        isInlinePreviewActive = true
         previewLoading = true
         previewUseMpv = false
         scope.launch {
@@ -283,7 +283,7 @@ fun SolisDetailV2Screen(
                 previewHeaders = resolved?.second.orEmpty()
                 previewNonce += 1
             } else {
-                showPreview = false
+                isInlinePreviewActive = false
                 Toast.makeText(ctx, "正在为你直接全屏起播", Toast.LENGTH_SHORT).show()
                 onPlayEpisode(route.name, route.episodes, epIndex)
             }
@@ -460,7 +460,7 @@ fun SolisDetailV2Screen(
                                 if (genres.isEmpty() && !isLoadingRoutes) {
                                     DetailMetaChip("${detail.routes.size} 条线路 · 共 ${rawEpisodes.size} 集")
                                 }
-                            }
+                            } if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(220)).clickable { plotExpanded = !plotExpanded }, verticalArrangement = Arrangement.spacedBy(2.dp)) { Text(text = effectivePlot, color = SolisV2Colors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp, maxLines = if (plotExpanded) 12 else 3, overflow = TextOverflow.Ellipsis); Text(text = if (plotExpanded) "收起" else "展开", color = SolisV2Colors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.End)) } }
                         }
                     }
                 }
@@ -491,7 +491,7 @@ fun SolisDetailV2Screen(
                                 val targetIdx = if (historyItem != null) {
                                     currentRoute.episodes.indexOfFirst { it.name == historyItem.episodeName }.takeIf { it >= 0 } ?: 0
                                 } else 0
-                                onPlayEpisode(currentRoute.name, currentRoute.episodes, targetIdx)
+                                isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); onPlayEpisode(currentRoute.name, currentRoute.episodes, targetIdx)
                             } else {
                                 onQuickSearch(detail.title)
                             }
@@ -537,7 +537,7 @@ fun SolisDetailV2Screen(
                                 .weight(0.95f)
                                 .height(48.dp),
                             onClick = {
-                                if (showPreview) showPreview = false
+                                if (isInlinePreviewActive) isInlinePreviewActive = false
                                 else startInlinePreview(activeEpisodeIdx)
                             }
                         ) {
@@ -551,14 +551,14 @@ fun SolisDetailV2Screen(
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (showPreview) Icons.Rounded.Close else Icons.Rounded.VideoLibrary,
+                                        imageVector = if (isInlinePreviewActive) Icons.Rounded.Close else Icons.Rounded.VideoLibrary,
                                         contentDescription = null,
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = if (showPreview) "收起" else "预览",
+                                        text = if (isInlinePreviewActive) "停止预览" else "预览",
                                         color = Color.White,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -589,9 +589,9 @@ fun SolisDetailV2Screen(
                 }
             }
 
-            item(key = "inline_preview_card") {
+            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(ctx, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); Text(text = member.role, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } item(key = "inline_preview_card") {
                 AnimatedVisibility(
-                    visible = showPreview,
+                    visible = isInlinePreviewActive,
                     enter = expandVertically(tween(300)) + fadeIn(tween(240)),
                     exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
                 ) {
@@ -640,7 +640,7 @@ fun SolisDetailV2Screen(
                             )
                         }
 
-                        if (previewLoading) {
+                        Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.65f), modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { Text("● 正在预览", color = SolisV2Colors.AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }; Row(modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Surface(shape = RoundedCornerShape(999.dp), color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); currentRoute?.let { r -> onPlayEpisode(r.name, r.episodes, activeEpisodeIdx) } }) { Text("全屏观看", color = Color(0xFF04101C), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.3f)), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() }) { Text("停止预览", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }; if (previewLoading) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 SolisCinemaLoadingPill(text = "正在缓冲预览…")
                             }
@@ -688,7 +688,7 @@ fun SolisDetailV2Screen(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clickable {
-                                        showPreview = false
+                                        isInlinePreviewActive = false
                                         currentRoute?.let { r ->
                                             onPlayEpisode(r.name, r.episodes, activeEpisodeIdx)
                                         }
@@ -972,7 +972,7 @@ fun SolisDetailV2Screen(
                                     title = cleaned.title,
                                     badge = cleaned.badge,
                                     thumbUrl = thumbUrl,
-                                    isActive = isWatched || (showPreview && activeEpisodeIdx == origIdx),
+                                    isActive = isWatched || (isInlinePreviewActive && activeEpisodeIdx == origIdx),
                                     onClick = {
                                         currentRoute?.let { r ->
                                             onPlayEpisode(r.name, r.episodes, origIdx)
@@ -1048,141 +1048,9 @@ fun SolisDetailV2Screen(
                 }
             }
 
-            if (effectivePlot.isNotBlank()) {
-                item(key = "plot_summary") {
-                    SolisLiquidGlassSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
-                            .animateContentSize(animationSpec = tween(260))
-                            .clickable { plotExpanded = !plotExpanded },
-                        cornerRadius = 18.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "剧情简介",
-                                    color = Color.White,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (plotExpanded) "收起" else "展开",
-                                    color = SolisV2Colors.AccentCyan,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            Text(
-                                text = effectivePlot,
-                                color = SolisV2Colors.TextSecondary,
-                                fontSize = 13.sp,
-                                lineHeight = 20.sp,
-                                maxLines = if (plotExpanded) 24 else 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+            
 
-            val castList = enriched?.cast.orEmpty()
-            if (castList.isNotEmpty()) {
-                item(key = "cast_avatar_strip") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "演职员",
-                                color = Color.White,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "点击搜同演员作品",
-                                color = SolisV2Colors.TextMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(castList.take(12)) { member ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .width(68.dp)
-                                        .clickable { onQuickSearch(member.name) }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(62.dp)
-                                            .clip(CircleShape)
-                                            .border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                                            .background(Color(0xFF1A202E)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (member.avatarUrl.isNotBlank()) {
-                                            val req = remember(member.avatarUrl) {
-                                                buildPosterRequest(ctx, member.avatarUrl)
-                                            }
-                                            AsyncImage(
-                                                model = req,
-                                                contentDescription = member.name,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Text(
-                                                text = member.name.take(1),
-                                                color = SolisV2Colors.AccentCyan,
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = member.name,
-                                        color = Color.White,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = member.role,
-                                        color = SolisV2Colors.TextMuted,
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            
         }
 
         Row(
