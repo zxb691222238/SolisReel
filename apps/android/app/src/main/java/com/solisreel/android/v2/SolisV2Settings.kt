@@ -1,5 +1,6 @@
 package com.solisreel.android.v2
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -15,8 +16,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,17 +35,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,10 +62,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.solisreel.android.PlayerPrefs
@@ -87,17 +79,9 @@ private data class V2ThemeOrb(
     val secondary: Color
 )
 
-private data class V2BentoModule(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val accent: Color
-)
-
 @Composable
 fun SolisV2SettingsHub(
-    themeName: String = "dark",
+    themeName: String = "obsidian",
     fontScale: Float = 1.0f,
     posterColumns: Int = 3,
     onThemeChange: (String) -> Unit = {},
@@ -107,8 +91,9 @@ fun SolisV2SettingsHub(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val motionPrefs = remember(ctx) { ctx.getSharedPreferences("solis_v2_motion", Context.MODE_PRIVATE) }
 
-    var activeSubSheetTitle by remember { mutableStateOf<String?>(null) }
+    var showAdvancedManager by remember { mutableStateOf(false) }
     var cacheSizeText by remember { mutableStateOf("计算中…") }
     var playerEngine by remember { mutableStateOf(PlayerPrefs.getPlayerEngine(ctx)) }
     var defaultSpeed by remember { mutableFloatStateOf(PlayerPrefs.getDefaultSpeed(ctx)) }
@@ -117,8 +102,8 @@ fun SolisV2SettingsHub(
     var autoNext by remember { mutableStateOf(PlayerPrefs.getAutoNext(ctx)) }
     var gesturesEnabled by remember { mutableStateOf(PlayerPrefs.getGesturesEnabled(ctx)) }
     var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(ctx)) }
-    var selectedPosterAnim by remember { mutableIntStateOf(0) }
-    var selectedLaunchAnim by remember { mutableIntStateOf(0) }
+    var selectedPosterAnim by remember { mutableIntStateOf(motionPrefs.getInt("poster_anim", 0)) }
+    var selectedLaunchAnim by remember { mutableIntStateOf(motionPrefs.getInt("launch_anim", 0)) }
     var animPreviewPulse by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -127,26 +112,16 @@ fun SolisV2SettingsHub(
         }
     }
 
+    // Verified dark cinema theme IDs from SolisTheme.kt (zero white flash!)
     val themeOrbs = remember {
         listOf(
-            V2ThemeOrb("dark", "曜影黑", Color(0xFF38BDF8), Color(0xFF0F172A)),
-            V2ThemeOrb("midnight", "午夜蓝", Color(0xFF6366F1), Color(0xFF0B1026)),
-            V2ThemeOrb("twilight", "暮光紫", Color(0xFFA855F7), Color(0xFF1A0F2E)),
-            V2ThemeOrb("emerald", "深林翠", Color(0xFF10B981), Color(0xFF081F1A)),
-            V2ThemeOrb("sakura", "樱雾粉", Color(0xFFF472B6), Color(0xFF2D1524)),
-            V2ThemeOrb("light", "晴空瓷", Color(0xFF0EA5E9), Color(0xFFE2E8F0)),
-            V2ThemeOrb("paper", "暖纸墨", Color(0xFFD97706), Color(0xFFF5EFE6))
-        )
-    }
-
-    val bentoModules = remember {
-        listOf(
-            V2BentoModule("sources", "片源与订阅", "TVBox · CatVod · JS/PY", Icons.Rounded.Extension, Color(0xFF38BDF8)),
-            V2BentoModule("netdisk", "网盘挂载中心", "夸克 · UC · 阿里 · 115 · 百度", Icons.Rounded.CloudQueue, Color(0xFF818CF8)),
-            V2BentoModule("media_server", "私有媒体库", "Emby · Jellyfin · Plex", Icons.Rounded.Dns, Color(0xFF34D399)),
-            V2BentoModule("webdav", "多端云同步", "WebDAV 四端备份与恢复", Icons.Rounded.Sync, Color(0xFFFBBF24)),
-            V2BentoModule("advanced", "背景与高级项", "自定义背景 · 弹幕源 · 嗅探", Icons.Rounded.Tune, Color(0xFFF472B6)),
-            V2BentoModule("updater", "高速更新检测", "国内极速加速下载通道", Icons.Rounded.SystemUpdateAlt, Color(0xFF60A5FA))
+            V2ThemeOrb("obsidian", "曜影黑", Color(0xFF38BDF8), Color(0xFF0F172A)),
+            V2ThemeOrb("abyss", "深渊蓝", Color(0xFF60A5FA), Color(0xFF08142B)),
+            V2ThemeOrb("neon_cyber", "赛博青", Color(0xFF22D3EE), Color(0xFF091B26)),
+            V2ThemeOrb("neon_violet", "霓虹紫", Color(0xFFC084FC), Color(0xFF1E1035)),
+            V2ThemeOrb("emerald_night", "暗夜翠", Color(0xFF34D399), Color(0xFF08221A)),
+            V2ThemeOrb("crimson_noir", "绯红影院", Color(0xFFF43F5E), Color(0xFF2B0B14)),
+            V2ThemeOrb("amoled_void", "纯黑OLED", Color(0xFF94A3B8), Color(0xFF000000))
         )
     }
 
@@ -154,19 +129,19 @@ fun SolisV2SettingsHub(
     val launchAnimNames = remember { listOf("影院幕布", "中心缩放", "径向光晕", "暗场渐入", "滑动展开", "极速直达") }
 
     AnimatedContent(
-        targetState = activeSubSheetTitle,
+        targetState = showAdvancedManager,
         transitionSpec = {
-            if (targetState != null) {
-                (slideInHorizontally(tween(280)) { it / 5 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(220)) { -it / 8 } + fadeOut(tween(180)))
+            if (targetState) {
+                (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(200)) { -it / 8 } + fadeOut(tween(160)))
             } else {
-                (slideInHorizontally(tween(260)) { -it / 5 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(220)) { it / 6 } + fadeOut(tween(180)))
+                (slideInHorizontally(tween(240)) { -it / 5 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(160)))
             }
         },
-        label = "settings_subsheet_transition"
-    ) { subTitle ->
-        if (subTitle != null) {
+        label = "settings_manager_transition"
+    ) { inManager ->
+        if (inManager) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -186,7 +161,7 @@ fun SolisV2SettingsHub(
                         border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
                         modifier = Modifier
                             .size(38.dp)
-                            .clickable { activeSubSheetTitle = null }
+                            .clickable { showAdvancedManager = false }
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
@@ -199,15 +174,15 @@ fun SolisV2SettingsHub(
                     }
                     Column {
                         Text(
-                            text = subTitle,
+                            text = "片源、网盘、同步与更新管理",
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "完整高级配置面板 · 所有功能实时生效",
+                            text = "订阅接口 · 五大网盘 · Emby/Jellyfin · WebDAV · 在线更新",
                             color = SolisV2Colors.TextMuted,
-                            fontSize = 11.5.sp
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -228,7 +203,7 @@ fun SolisV2SettingsHub(
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 118.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // 1. CINEMA CONTROL CENTER HEADER + TELEMETRY HERO
+                // 1. HEADER + LIVE TELEMETRY
                 item(key = "settings_hero") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
@@ -283,21 +258,16 @@ fun SolisV2SettingsHub(
                             }
                         }
 
-                        // Live Status Glass Banner
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(
-                                            Color(0xFF132238),
-                                            Color(0xFF1A1432),
-                                            Color(0xFF0B111E)
-                                        )
+                                        listOf(Color(0xFF132238), Color(0xFF1A1432), Color(0xFF0B111E))
                                     )
                                 )
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                                 .padding(16.dp)
                         ) {
                             Row(
@@ -313,50 +283,67 @@ fun SolisV2SettingsHub(
                                         else -> "智能双核"
                                     }
                                 )
-                                StatusMetricCell(
-                                    label = "海报密度",
-                                    value = "${posterColumns} 列"
-                                )
-                                StatusMetricCell(
-                                    label = "默认倍速",
-                                    value = "${defaultSpeed}x"
-                                )
-                                StatusMetricCell(
-                                    label = "弹幕状态",
-                                    value = if (danmakuEnabled) "已开启" else "已关闭"
-                                )
+                                StatusMetricCell(label = "海报密度", value = "${posterColumns} 列")
+                                StatusMetricCell(label = "默认倍速", value = "${defaultSpeed}x")
+                                StatusMetricCell(label = "弹幕状态", value = if (danmakuEnabled) "已开启" else "已关闭")
                             }
                         }
                     }
                 }
 
-                // 2. BENTO CONTROL CENTER (6 CORE SOLISREEL ENGINES)
-                item(key = "settings_bento_grid") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "核心扩展与云端服务",
-                            color = Color.White,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        bentoModules.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // 2. HONEST SINGLE ENTRY FOR SOURCES / NETDISKS / WEBDAV / UPDATER
+                item(key = "settings_sources_entry") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(SolisV2Colors.AccentCyan.copy(alpha = 0.18f), Color(0xFF15192B))
+                                )
+                            )
+                            .border(1.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
+                            .clickable { showAdvancedManager = true }
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(SolisV2Colors.AccentCyan.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                pair.forEach { mod ->
-                                    BentoEngineCard(
-                                        modifier = Modifier.weight(1f),
-                                        module = mod,
-                                        onClick = { activeSubSheetTitle = mod.title }
-                                    )
-                                }
+                                Icon(Icons.Rounded.Extension, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(22.dp))
                             }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "订阅源、网盘、WebDAV 与在线更新",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "TVBox/CatVod 订阅 · 五大网盘登录 · Emby · 四端同步 · 国内高速更新",
+                                    color = SolisV2Colors.TextSecondary,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = SolisV2Colors.AccentCyan,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }
 
-                // 3. VISUAL THEME & LAYOUT STUDIO
+                // 3. VISUAL THEME & LAYOUT STUDIO (VERIFIED DARK THEMES ONLY)
                 item(key = "settings_appearance_studio") {
                     SolisLiquidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
@@ -371,12 +358,13 @@ fun SolisV2SettingsHub(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(Icons.Rounded.Palette, null, tint = SolisV2Colors.AccentCyan, modifier = Modifier.size(19.dp))
-                                Text("视觉主题与排版工坊", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                Text("暗夜影院配色与排版", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
                             }
 
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(themeOrbs) { orb ->
-                                    val selected = themeName.equals(orb.key, ignoreCase = true)
+                                    val selected = themeName.equals(orb.key, ignoreCase = true) ||
+                                        (orb.key == "obsidian" && themeName.equals("dark", ignoreCase = true))
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier.clickable { onThemeChange(orb.key) }
@@ -385,9 +373,7 @@ fun SolisV2SettingsHub(
                                             modifier = Modifier
                                                 .size(48.dp)
                                                 .clip(CircleShape)
-                                                .background(
-                                                    Brush.linearGradient(listOf(orb.primary, orb.secondary))
-                                                )
+                                                .background(Brush.linearGradient(listOf(orb.primary, orb.secondary)))
                                                 .border(
                                                     width = if (selected) 2.2.dp else 1.dp,
                                                     color = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
@@ -396,12 +382,7 @@ fun SolisV2SettingsHub(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (selected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
+                                                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
                                             }
                                         }
                                         Spacer(Modifier.height(5.dp))
@@ -415,7 +396,6 @@ fun SolisV2SettingsHub(
                                 }
                             }
 
-                            // Poster Columns Live Picker
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("首页海报墙列数", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -430,7 +410,6 @@ fun SolisV2SettingsHub(
                                 }
                             }
 
-                            // Font Scale Live Picker
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("全局字体缩放", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -448,123 +427,7 @@ fun SolisV2SettingsHub(
                     }
                 }
 
-                // 4. MOTION & TRANSITION STUDIO
-                item(key = "settings_motion_studio") {
-                    val previewScale by animateFloatAsState(
-                        targetValue = if (animPreviewPulse) 1.05f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                        label = "motion_preview_pulse"
-                    )
-                    SolisLiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFC084FC), modifier = Modifier.size(19.dp))
-                                    Text("动效与转场实验室", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color(0xFFC084FC).copy(alpha = 0.2f),
-                                    modifier = Modifier.clickable {
-                                        scope.launch {
-                                            animPreviewPulse = true
-                                            delay(280)
-                                            animPreviewPulse = false
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        text = "实时预览",
-                                        color = Color(0xFFE9D5FF),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .graphicsLayer {
-                                        scaleX = previewScale
-                                        scaleY = previewScale
-                                    }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                SolisV2Colors.AccentCyan.copy(alpha = 0.22f),
-                                                Color(0xFFA855F7).copy(alpha = 0.22f)
-                                            )
-                                        )
-                                    )
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(
-                                    text = "当前效果：${posterAnimNames[selectedPosterAnim]} · ${launchAnimNames[selectedLaunchAnim]}",
-                                    color = Color.White,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            Text("海报入场动效", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(posterAnimNames.indices.toList()) { idx ->
-                                    SettingsOptionPill(
-                                        label = posterAnimNames[idx],
-                                        selected = selectedPosterAnim == idx,
-                                        onClick = {
-                                            selectedPosterAnim = idx
-                                            scope.launch {
-                                                animPreviewPulse = true
-                                                delay(240)
-                                                animPreviewPulse = false
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-
-                            Text("起播转场特效", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(launchAnimNames.indices.toList()) { idx ->
-                                    SettingsOptionPill(
-                                        label = launchAnimNames[idx],
-                                        selected = selectedLaunchAnim == idx,
-                                        onClick = {
-                                            selectedLaunchAnim = idx
-                                            scope.launch {
-                                                animPreviewPulse = true
-                                                delay(240)
-                                                animPreviewPulse = false
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 5. PLAYBACK & DECODING ENGINE (NATIVE PLAYERPREFS CONTROLS)
+                // 4. PLAYBACK & DECODING ENGINE (NATIVE PLAYERPREFS CONTROLS)
                 item(key = "settings_playback_engine") {
                     SolisLiquidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
@@ -680,6 +543,96 @@ fun SolisV2SettingsHub(
                         }
                     }
                 }
+
+                // 5. PERSISTED MOTION & TRANSITION STUDIO
+                item(key = "settings_motion_studio") {
+                    val previewScale by animateFloatAsState(
+                        targetValue = if (animPreviewPulse) 1.04f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "motion_preview_pulse"
+                    )
+                    SolisLiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 22.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFC084FC), modifier = Modifier.size(19.dp))
+                                Text("动效与转场偏好（自动保存）", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .graphicsLayer {
+                                        scaleX = previewScale
+                                        scaleY = previewScale
+                                    }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(SolisV2Colors.AccentCyan.copy(alpha = 0.2f), Color(0xFFA855F7).copy(alpha = 0.2f))
+                                        )
+                                    )
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = "已保存：${posterAnimNames[selectedPosterAnim.coerceIn(0, 5)]} · ${launchAnimNames[selectedLaunchAnim.coerceIn(0, 5)]}",
+                                    color = Color.White,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Text("海报入场动效", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(posterAnimNames.indices.toList()) { idx ->
+                                    SettingsOptionPill(
+                                        label = posterAnimNames[idx],
+                                        selected = selectedPosterAnim == idx,
+                                        onClick = {
+                                            selectedPosterAnim = idx
+                                            motionPrefs.edit().putInt("poster_anim", idx).apply()
+                                            scope.launch {
+                                                animPreviewPulse = true
+                                                delay(220)
+                                                animPreviewPulse = false
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            Text("起播转场特效", color = SolisV2Colors.TextSecondary, fontSize = 12.sp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(launchAnimNames.indices.toList()) { idx ->
+                                    SettingsOptionPill(
+                                        label = launchAnimNames[idx],
+                                        selected = selectedLaunchAnim == idx,
+                                        onClick = {
+                                            selectedLaunchAnim = idx
+                                            motionPrefs.edit().putInt("launch_anim", idx).apply()
+                                            scope.launch {
+                                                animPreviewPulse = true
+                                                delay(220)
+                                                animPreviewPulse = false
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -688,87 +641,9 @@ fun SolisV2SettingsHub(
 @Composable
 private fun StatusMetricCell(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
+        Text(text = value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = SolisV2Colors.TextMuted,
-            fontSize = 10.5.sp
-        )
-    }
-}
-
-@Composable
-private fun BentoEngineCard(
-    modifier: Modifier = Modifier,
-    module: V2BentoModule,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "bento_scale"
-    )
-
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        module.accent.copy(alpha = 0.16f),
-                        Color(0xFF10131C)
-                    )
-                )
-            )
-            .border(0.9.dp, module.accent.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(14.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(module.accent.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = module.icon,
-                    contentDescription = module.title,
-                    tint = module.accent,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = module.title,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = module.subtitle,
-                    color = SolisV2Colors.TextMuted,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        Text(text = label, color = SolisV2Colors.TextMuted, fontSize = 10.5.sp)
     }
 }
 
