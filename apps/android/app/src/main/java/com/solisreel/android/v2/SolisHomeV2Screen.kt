@@ -1,6 +1,5 @@
 package com.solisreel.android.v2
 
-import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -39,11 +38,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -67,9 +67,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,6 +87,9 @@ import com.solisreel.android.VodRoute
 import com.solisreel.android.buildPosterRequest
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,7 +98,8 @@ import org.json.JSONObject
 
 private data class HomeSourceEntry(
     val key: String,
-    val name: String
+    val name: String,
+    val group: String = ""
 )
 
 private data class HomeCategoryEntry(
@@ -123,6 +129,7 @@ fun SolisHomeV2Screen(
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var showSourceSheet by remember { mutableStateOf(false) }
+    var sourceFilterQuery by remember { mutableStateOf("") }
     var heroIndex by remember { mutableIntStateOf(0) }
     var watchHistory by remember { mutableStateOf<List<LocalHistoryItem>>(emptyList()) }
 
@@ -130,17 +137,48 @@ fun SolisHomeV2Screen(
         watchHistory = runCatching { PlayerPrefs.listWatchHistory(ctx).take(12) }.getOrDefault(emptyList())
     }
 
-    fun parseVodList(arr: JSONArray?, sourceKey: String, sourceName: String): List<VodItem> {
+    fun parseVodClasses(raw: Any?): List<HomeCategoryEntry> {
+        val obj: JSONObject? = when (raw) {
+            is JSONObject -> raw
+            is String -> runCatching { JSONObject(raw) }.getOrNull()
+            else -> null
+        }
+        val arr = obj?.optJSONArray("classes") ?: obj?.optJSONArray("class") ?: obj?.optJSONArray("categories") ?: return emptyList()
+        val list = mutableListOf<HomeCategoryEntry>()
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            val cid = c.optString("type_id").ifBlank { c.optString("id") }.trim()
+            val cname = c.optString("type_name").ifBlank { c.optString("name") }.trim()
+            if (cid.isNotBlank() && cname.isNotBlank()) list.add(HomeCategoryEntry(cid, cname))
+        }
+        return list
+    }
+
+    fun parseVodList(raw: Any?, sourceKey: String, sourceName: String): List<VodItem> {
+        val arr: JSONArray? = when (raw) {
+            is JSONArray -> raw
+            is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("items")
+            is String -> {
+                val t = raw.trim()
+                if (t.startsWith("[")) runCatching { JSONArray(t) }.getOrNull()
+                else if (t.startsWith("{")) runCatching {
+                    val o = JSONObject(t)
+                    o.optJSONArray("list") ?: o.optJSONArray("items")
+                }.getOrNull()
+                else null
+            }
+            else -> null
+        }
         if (arr == null) return emptyList()
         val list = mutableListOf<VodItem>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val id = o.optString("vod_id", o.optString("id", "")).trim()
-            val title = o.optString("vod_name", o.optString("title", "")).trim()
+            val id = o.optString("vod_id").ifBlank { o.optString("id") }.trim()
+            val title = o.optString("vod_name").ifBlank { o.optString("title") }.trim()
             if (id.isBlank() || title.isBlank()) continue
-            val poster = o.optString("vod_pic", o.optString("poster", "")).trim()
-            val remarks = o.optString("vod_remarks", o.optString("remarks", "")).trim()
-            val tag = o.optString("vod_tag", "").trim()
+            val poster = o.optString("vod_pic").ifBlank { o.optString("poster") }.substringBefore("@").trim()
+            val remarks = o.optString("vod_remarks").ifBlank { o.optString("remarks") }.trim()
+            val tag = o.optString("vod_tag").trim()
             list.add(VodItem(id, title, poster, remarks, sourceKey, sourceName, tag))
         }
         return list
@@ -148,18 +186,22 @@ fun SolisHomeV2Screen(
 
     fun parseDetailFromJson(raw: Any?, fallback: VodDetail): VodDetail {
         val obj: JSONObject? = when (raw) {
-            is JSONObject -> raw
-            is String -> runCatching { JSONObject(raw) }.getOrNull()
+            is JSONObject -> raw.optJSONArray("list")?.optJSONObject(0) ?: raw
+            is JSONArray -> raw.optJSONObject(0)
+            is String -> runCatching {
+                val parsed = JSONObject(raw)
+                parsed.optJSONArray("list")?.optJSONObject(0) ?: parsed
+            }.getOrNull()
             else -> null
         }
-        val itemObj = obj?.optJSONArray("list")?.optJSONObject(0) ?: obj ?: return fallback
-        val title = itemObj.optString("vod_name", fallback.title).ifBlank { fallback.title }
-        val poster = itemObj.optString("vod_pic", fallback.poster).ifBlank { fallback.poster }
-        val desc = itemObj.optString("vod_content", itemObj.optString("vod_blurb", fallback.description))
+        if (obj == null) return fallback
+        val title = obj.optString("vod_name").ifBlank { fallback.title }
+        val poster = obj.optString("vod_pic").ifBlank { fallback.poster }.substringBefore("@").trim()
+        val desc = obj.optString("vod_content").ifBlank { obj.optString("vod_blurb", fallback.description) }
             .replace(Regex("<[^>]*>"), "").trim()
 
         val routes = mutableListOf<VodRoute>()
-        val routesArr = itemObj.optJSONArray("routes")
+        val routesArr = obj.optJSONArray("routes")
         if (routesArr != null && routesArr.length() > 0) {
             for (i in 0 until routesArr.length()) {
                 val r = routesArr.optJSONObject(i) ?: continue
@@ -177,8 +219,8 @@ fun SolisHomeV2Screen(
                 if (eps.isNotEmpty()) routes.add(VodRoute(rName, eps))
             }
         } else {
-            val playFrom = itemObj.optString("vod_play_from", "").split("$$$").map { it.trim() }
-            val playUrl = itemObj.optString("vod_play_url", "").split("$$$")
+            val playFrom = obj.optString("vod_play_from", "").split("$$$").map { it.trim() }
+            val playUrl = obj.optString("vod_play_url", "").split("$$$")
             for (i in playUrl.indices) {
                 val rName = playFrom.getOrNull(i)?.ifBlank { "线路 ${i + 1}" } ?: "线路 ${i + 1}"
                 val eps = playUrl[i].split("#").mapNotNull { seg ->
@@ -217,7 +259,10 @@ fun SolisHomeV2Screen(
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     val payload = JSONObject().apply {
+                        put("sourceKey", item.sourceKey)
+                        put("source_id", item.sourceKey)
                         put("source_key", item.sourceKey)
+                        put("id", item.id)
                         put("vod_id", item.id)
                     }
                     val raw = SolisNative.call("cms_detail", payload)
@@ -239,32 +284,78 @@ fun SolisHomeV2Screen(
         categories = emptyList()
         heroIndex = 0
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val raw = SolisNative.call("cms_home", JSONObject().put("source_key", src.key))
-                    val obj = when (raw) {
-                        is JSONObject -> raw
-                        is String -> runCatching { JSONObject(raw) }.getOrNull()
-                        else -> null
-                    }
-                    val cats = mutableListOf<HomeCategoryEntry>()
-                    val catArr = obj?.optJSONArray("class") ?: obj?.optJSONArray("categories")
-                    if (catArr != null) {
-                        for (i in 0 until catArr.length()) {
-                            val c = catArr.optJSONObject(i) ?: continue
-                            val cid = c.optString("type_id", c.optString("id", "")).trim()
-                            val cname = c.optString("type_name", c.optString("name", "")).trim()
-                            if (cid.isNotBlank() && cname.isNotBlank()) cats.add(HomeCategoryEntry(cid, cname))
+            val (cats, items) = withContext(Dispatchers.IO) {
+                var loadedCats = emptyList<HomeCategoryEntry>()
+                var loadedItems = emptyList<VodItem>()
+
+                // 1. Try cms_home_bundle first (exact MainActivity protocol)
+                val bundleRes = runCatching {
+                    SolisNative.call(
+                        "cms_home_bundle",
+                        JSONObject().apply {
+                            put("source_id", src.key)
+                            put("sourceKey", src.key)
+                            put("page", 1)
                         }
-                    }
-                    val listArr = obj?.optJSONArray("list") ?: obj?.optJSONArray("items")
-                    val items = parseVodList(listArr, src.key, src.name)
-                    cats to items
+                    )
                 }.getOrNull()
+
+                if (bundleRes != null) {
+                    loadedCats = parseVodClasses(bundleRes)
+                    loadedItems = parseVodList(bundleRes, src.key, src.name)
+                }
+
+                // 2. Fallback to cms_home if bundle returned nothing
+                if (loadedItems.isEmpty() && loadedCats.isEmpty()) {
+                    val homeRes = runCatching {
+                        SolisNative.call(
+                            "cms_home",
+                            JSONObject().apply {
+                                put("sourceKey", src.key)
+                                put("source_id", src.key)
+                                put("page", 1)
+                            }
+                        )
+                    }.getOrNull()
+                    if (homeRes != null) {
+                        loadedCats = parseVodClasses(homeRes)
+                        loadedItems = parseVodList(homeRes, src.key, src.name)
+                    }
+                }
+
+                // 3. Auto-fill from first 2 categories if home list is sparse (exact MainActivity behavior)
+                if (loadedItems.size < 12 && loadedCats.isNotEmpty()) {
+                    val extra = runCatching {
+                        coroutineScope {
+                            loadedCats.take(2).map { cls ->
+                                async {
+                                    val catRes = runCatching {
+                                        SolisNative.call(
+                                            "cms_category",
+                                            JSONObject().apply {
+                                                put("sourceKey", src.key)
+                                                put("source_id", src.key)
+                                                put("typeId", cls.id)
+                                                put("type_id", cls.id)
+                                                put("page", 1)
+                                            }
+                                        )
+                                    }.getOrNull()
+                                    parseVodList(catRes, src.key, src.name)
+                                }
+                            }.awaitAll().flatten()
+                        }
+                    }.getOrDefault(emptyList())
+                    loadedItems = (loadedItems + extra).distinctBy { it.id }
+                }
+
+                loadedCats to loadedItems
             }
-            categories = result?.first.orEmpty()
-            vodItems = result?.second.orEmpty()
-            isLoading = false
+            if (currentSource?.key == src.key) {
+                categories = cats
+                vodItems = items
+                isLoading = false
+            }
         }
     }
 
@@ -285,17 +376,14 @@ fun SolisHomeV2Screen(
             val fetched = withContext(Dispatchers.IO) {
                 runCatching {
                     val payload = JSONObject().apply {
-                        put("source_key", src.key)
+                        put("sourceKey", src.key)
+                        put("source_id", src.key)
+                        put("typeId", catId)
                         put("type_id", catId)
                         put("page", page)
                     }
                     val raw = SolisNative.call("cms_category", payload)
-                    val obj = when (raw) {
-                        is JSONObject -> raw
-                        is String -> runCatching { JSONObject(raw) }.getOrNull()
-                        else -> null
-                    }
-                    parseVodList(obj?.optJSONArray("list") ?: obj?.optJSONArray("items"), src.key, src.name)
+                    parseVodList(raw, src.key, src.name)
                 }.getOrDefault(emptyList())
             }
             if (page == 1) {
@@ -316,18 +404,22 @@ fun SolisHomeV2Screen(
                 val raw = SolisNative.call("list_sources")
                 val arr: JSONArray? = when (raw) {
                     is JSONArray -> raw
-                    is JSONObject -> raw.optJSONArray("sources") ?: raw.optJSONArray("list")
+                    is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("sources")
                     is String -> runCatching { JSONArray(raw) }.getOrNull()
                     else -> null
                 }
+                val skipAudio = listOf("听书", "电台", "音乐", "儿歌", "戏曲", "相声", "KTV", "广播", "有声", "音频", "喜马拉雅", "酷狗", "酷我", "网易云", "QQ音乐")
                 val list = mutableListOf<HomeSourceEntry>()
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue
-                        val k = o.optString("key", o.optString("id", "")).trim()
+                        if (!o.optBoolean("enabled", true)) continue
+                        val k = o.optString("key").ifBlank { o.optString("id") }.trim()
                         val n = o.optString("name", k).trim()
-                        val enabled = o.optBoolean("enabled", true)
-                        if (k.isNotBlank() && enabled) list.add(HomeSourceEntry(k, n))
+                        val g = o.optString("group_name").trim()
+                        if (k.isBlank()) continue
+                        if (skipAudio.any { n.contains(it, ignoreCase = true) || g.contains(it, ignoreCase = true) }) continue
+                        list.add(HomeSourceEntry(k, n, g))
                     }
                 }
                 list
@@ -335,7 +427,10 @@ fun SolisHomeV2Screen(
         }
         sources = loadedSources
         val lastKey = PlayerPrefs.getLastSourceKey(ctx)
-        val initial = loadedSources.firstOrNull { it.key == lastKey } ?: loadedSources.firstOrNull()
+        val skipInit = listOf("免费分享", "更新日期", "配置", "中心", "我的", "网盘", "推送", "直播")
+        val initial = loadedSources.firstOrNull { it.key == lastKey }
+            ?: loadedSources.firstOrNull { s -> skipInit.none { s.name.contains(it) } }
+            ?: loadedSources.firstOrNull()
         if (initial != null) {
             loadSourceHome(initial)
         } else {
@@ -347,7 +442,6 @@ fun SolisHomeV2Screen(
         vodItems.filter { it.poster.isNotBlank() }.take(6)
     }
 
-    // Auto-rotate Hero banner
     LaunchedEffect(heroItems.size) {
         if (heroItems.size > 1) {
             while (true) {
@@ -357,7 +451,6 @@ fun SolisHomeV2Screen(
         }
     }
 
-    // Ken Burns breathing animation
     val kenBurnsTransition = rememberInfiniteTransition(label = "hero_ken_burns")
     val kenBurnsScale by kenBurnsTransition.animateFloat(
         initialValue = 1.0f,
@@ -378,6 +471,11 @@ fun SolisHomeV2Screen(
     }
 
     val safeCols = posterColumns.coerceIn(2, 5)
+    val filteredSources = remember(sources, sourceFilterQuery) {
+        val q = sourceFilterQuery.trim().lowercase()
+        if (q.isBlank()) sources
+        else sources.filter { it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
+    }
 
     Box(
         modifier = Modifier
@@ -389,13 +487,12 @@ fun SolisHomeV2Screen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 116.dp)
         ) {
-            // 1. CINEMA HERO STAGE (OR SHIMMER SKELETON)
             item(key = "home_cinema_hero") {
                 if (isLoading && heroItems.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(455.dp)
+                            .height(445.dp)
                     ) {
                         SolisShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 0.dp)
                         Box(
@@ -434,7 +531,6 @@ fun SolisHomeV2Screen(
                             )
                         }
 
-                        // 4-stop Cinema Vignette + Ambient Glow
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -449,7 +545,6 @@ fun SolisHomeV2Screen(
                                 )
                         )
 
-                        // Bottom Hero Content Overlay
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
@@ -512,7 +607,6 @@ fun SolisHomeV2Screen(
                                 overflow = TextOverflow.Ellipsis
                             )
 
-                            // Hero CTA Row
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -587,7 +681,6 @@ fun SolisHomeV2Screen(
                                 }
                             }
 
-                            // Animated Indicator Dots
                             if (heroItems.size > 1) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -618,11 +711,10 @@ fun SolisHomeV2Screen(
                         }
                     }
                 } else {
-                    Spacer(Modifier.statusBarsPadding().height(64.dp))
+                    Spacer(Modifier.statusBarsPadding().height(66.dp))
                 }
             }
 
-            // 2. FLOATING SOURCE SWITCHER + CATEGORY RIBBON (NO CLUNKY MID-PAGE BAR)
             item(key = "source_and_category_ribbon") {
                 Column(
                     modifier = Modifier
@@ -635,7 +727,6 @@ fun SolisHomeV2Screen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Compact Liquid Glass Source Switcher Pill
                         item(key = "source_switcher_chip") {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -666,12 +757,10 @@ fun SolisHomeV2Screen(
                             }
                         }
 
-                        // Recommended chip
                         item(key = "cat_all") {
-                            val active = selectedCategoryId == null
                             CategoryGlassPill(
                                 label = "推荐",
-                                active = active,
+                                active = selectedCategoryId == null,
                                 onClick = { loadCategory(null) }
                             )
                         }
@@ -687,7 +776,6 @@ fun SolisHomeV2Screen(
                 }
             }
 
-            // 3. CONTINUE WATCHING (16:9 CINEMA CARDS, CLEAN TITLES, RE-RESOLVES FRESH URLS)
             if (watchHistory.isNotEmpty() && selectedCategoryId == null) {
                 item(key = "continue_watching_section") {
                     Column(
@@ -821,7 +909,6 @@ fun SolisHomeV2Screen(
                 }
             }
 
-            // 4. POSTER GRID SECTION (OR SHIMMER SKELETON)
             if (isLoading && vodItems.isEmpty()) {
                 items(3, key = { "shimmer_row_$it" }) {
                     Row(
@@ -932,7 +1019,6 @@ fun SolisHomeV2Screen(
             }
         }
 
-        // Source Switcher Bottom Sheet
         if (showSourceSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showSourceSheet = false },
@@ -947,17 +1033,58 @@ fun SolisHomeV2Screen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "切换首页片源 (${sources.size})",
+                        text = "切换首页片源 (${filteredSources.size})",
                         color = Color.White,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
+                    // Search box inside source switcher
+                    SolisLiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                        cornerRadius = 13.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, null, tint = SolisV2Colors.TextMuted, modifier = Modifier.size(17.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (sourceFilterQuery.isEmpty()) {
+                                    Text("筛选片源名称（如 玩偶 / 豆瓣 / 4K）", color = SolisV2Colors.TextMuted, fontSize = 13.sp)
+                                }
+                                BasicTextField(
+                                    value = sourceFilterQuery,
+                                    onValueChange = { sourceFilterQuery = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                                    cursorBrush = SolidColor(SolisV2Colors.AccentCyan),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (sourceFilterQuery.isNotEmpty()) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "清空",
+                                    tint = SolisV2Colors.TextMuted,
+                                    modifier = Modifier
+                                        .size(17.dp)
+                                        .clickable { sourceFilterQuery = "" }
+                                )
+                            }
+                        }
+                    }
+
                     LazyColumn(
                         modifier = Modifier.height(360.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        items(sources, key = { it.key }) { src ->
+                        items(filteredSources, key = { it.key }) { src ->
                             val selected = currentSource?.key == src.key
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -982,12 +1109,24 @@ fun SolisHomeV2Screen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = src.name,
-                                        color = if (selected) SolisV2Colors.AccentCyan else Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = src.name,
+                                            color = if (selected) SolisV2Colors.AccentCyan else Color.White,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (src.group.isNotBlank()) {
+                                            Text(
+                                                text = src.group,
+                                                color = SolisV2Colors.TextMuted,
+                                                fontSize = 11.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     if (selected) {
                                         Icon(
                                             Icons.Rounded.Check,
