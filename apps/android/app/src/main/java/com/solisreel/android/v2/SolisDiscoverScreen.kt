@@ -276,7 +276,7 @@ fun SolisDiscoverScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070A12))
+            .background(Color.Transparent)
     ) {
         AnimatedContent(
             targetState = activeCollection,
@@ -450,7 +450,7 @@ private fun DiscoverEditorialHeroCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(LocalSolisV2Theme.current.heroRadius))
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -461,14 +461,14 @@ private fun DiscoverEditorialHeroCard(
                 )
             )
             .border(
-                width = 1.dp,
+                width = LocalSolisV2Theme.current.activeBorderWidth,
                 brush = Brush.linearGradient(
                     listOf(
                         spec.accent.copy(alpha = 0.55f),
                         Color.White.copy(alpha = 0.14f)
                     )
                 ),
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(LocalSolisV2Theme.current.heroRadius)
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -551,7 +551,7 @@ private fun DiscoverEditorialHeroCard(
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = "进入影单",
-                        tint = Color(0xFF070A12),
+                        tint = LocalSolisV2Theme.current.bgBase,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -582,7 +582,7 @@ private fun DiscoverRankingBentoCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -592,14 +592,14 @@ private fun DiscoverRankingBentoCard(
                 )
             )
             .border(
-                width = 1.dp,
+                width = LocalSolisV2Theme.current.activeBorderWidth,
                 brush = Brush.linearGradient(
                     listOf(
                         accent.copy(alpha = 0.50f),
                         accent.copy(alpha = 0.14f)
                     )
                 ),
-                shape = RoundedCornerShape(22.dp)
+                shape = RoundedCornerShape(LocalSolisV2Theme.current.cardRadius)
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -668,7 +668,7 @@ private fun DiscoverStudioGlassTile(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -677,7 +677,7 @@ private fun DiscoverStudioGlassTile(
                     )
                 )
             )
-            .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+            .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -740,8 +740,8 @@ private fun DiscoverCollectionPosterPage(
                 Brush.verticalGradient(
                     listOf(
                         spec.accent.copy(alpha = 0.16f),
-                        Color(0xFF070A12),
-                        Color(0xFF070A12)
+                        LocalSolisV2Theme.current.bgBase,
+                        LocalSolisV2Theme.current.bgBase
                     )
                 )
             )
@@ -813,24 +813,7 @@ private fun DiscoverCollectionPosterPage(
         }
 
         if (loading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(
-                        color = spec.accent,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(30.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "正在获取豆瓣实时影单...",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 13.sp
-                    )
-                }
-            }
+            CinemaShimmerPosterGrid(columns = 3, rows = 4, modifier = Modifier.padding(top = 8.dp))
         } else if (posters.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -887,7 +870,7 @@ private fun DiscoverCollectionPosterPage(
                                         .align(Alignment.TopEnd)
                                         .padding(5.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF070A12).copy(alpha = 0.78f))
+                                        .background(LocalSolisV2Theme.current.bgBase.copy(alpha = 0.78f))
                                         .border(0.6.dp, Color(0xFFFBBF24).copy(alpha = 0.50f), RoundedCornerShape(8.dp))
                                         .padding(horizontal = 5.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
