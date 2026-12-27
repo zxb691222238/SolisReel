@@ -480,8 +480,8 @@ fun SolisHomeV2Screen(
             ModalBottomSheet(
                 onDismissRequest = { showSourceSheet = false },
                 sheetState = sheetState,
-                containerColor = v2Theme.bgElevated,
-                contentColor = Color.White,
+                containerColor = v2Theme.bgBase.copy(alpha = 0.96f),
+                contentColor = v2Theme.textPrimary,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 dragHandle = {
                     Box(
@@ -493,15 +493,15 @@ fun SolisHomeV2Screen(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        Color(0xFF38BDF8).copy(alpha = 0.55f),
-                                        Color(0xFFA78BFA).copy(alpha = 0.55f)
+                                        v2Theme.accentPrimary,
+                                        v2Theme.accentSecondary
                                     )
                                 )
                             )
                     )
                 }
             ) {
-                LiquidGlassSourcePickerContent(
+                SolisSourceDrawerV2(
                     sources = sources,
                     activeSource = activeSource,
                     onSelect = { chosen ->
