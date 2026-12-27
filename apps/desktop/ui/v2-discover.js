@@ -1,12 +1,14 @@
-// SolisReel 曜影 2.0 桌面端视觉引擎、发现厂牌全页视图、继续观看横带、动效工坊与播放器双栏画质面板
+// SolisReel 曜影 2.0 桌面端总控引擎（1:1 对齐手机端 2.0 动态背景、转场动画、4分区设置中心与全页布局）
 (function () {
   const LS = {
     theme: 'solis_v2_theme',
     glass: 'solis_v2_glass',
     blur: 'solis_v2_blur',
+    oled: 'solis_v2_oled',
     entrance: 'solis_v2_entrance',
     entranceMs: 'solis_v2_entrance_ms',
     trendingMode: 'solis_v2_trending_mode',
+    settingsTab: 'solis_v2_settings_tab',
   };
 
   const tauriInvoke = (cmd, args = {}) => {
@@ -23,36 +25,206 @@
       .replace(/"/g, '&quot;');
 
   function getCatalog() {
-    return window.SOLIS_V2_CATALOG || { themes: [], entranceStyles: [], platforms: [], rankings: [], studios: [] };
+    return (
+      window.SOLIS_V2_CATALOG || {
+        themes: [],
+        entranceStyles: [],
+        hotKeywords: [],
+        platforms: [],
+        rankings: [],
+        studios: [],
+      }
+    );
   }
 
-  /* ==================== 1. 10 款多维主题 + 液态玻璃 + 6 模式入场动画引擎 ==================== */
-  function applyV2VisualPrefs() {
+  function getCurrentThemeObj() {
     const cat = getCatalog();
-    const themeId = localStorage.getItem(LS.theme) || '';
-    const themeObj = cat.themes.find((t) => t.id === themeId);
-    const glassOn = localStorage.getItem(LS.glass) !== '0';
-    const blurPx = Math.max(8, Math.min(32, Number(localStorage.getItem(LS.blur) || 20)));
-    const entrance = localStorage.getItem(LS.entrance) || 'star_ring';
-    const entranceMs = Math.max(260, Math.min(1000, Number(localStorage.getItem(LS.entranceMs) || 520)));
-    const trendingMode = localStorage.getItem(LS.trendingMode) || '3d';
+    const saved = localStorage.getItem(LS.theme) || 'obsidian';
+    return cat.themes.find((t) => t.id === saved) || cat.themes[0] || {
+      id: 'obsidian',
+      name: '曜石黑',
+      light: false,
+      accent1: '#38bdf8',
+      accent2: '#818cf8',
+      backdrop: 'aurora_dual',
+      pageTransition: 'slide_fade',
+      launchLabel: '极光星环',
+      defaultEntrance: 'star_ring',
+    };
+  }
 
-    if (themeObj) {
-      document.documentElement.dataset.v2Theme = themeObj.id;
-      document.documentElement.dataset.v2Light = themeObj.light ? '1' : '0';
-      document.documentElement.dataset.theme = themeObj.light ? 'light' : 'dark';
-      document.body.classList.toggle('solis-v2-oled', themeObj.id === 'amoled_void');
-    } else {
-      delete document.documentElement.dataset.v2Theme;
-      delete document.documentElement.dataset.v2Light;
-      document.body.classList.toggle('solis-v2-oled', false);
+  /* ==================== 1. 10 套多维度动态背景引擎（对齐 SolisV2DynamicBackdrop） ==================== */
+  const BackdropEngine = (() => {
+    let canvas = null;
+    let ctx = null;
+    let rafId = 0;
+    let effect = 'aurora_dual';
+    let accent1 = '#38bdf8';
+    let accent2 = '#818cf8';
+    let isLight = false;
+    let petals = [];
+
+    function init() {
+      if (document.getElementById('v2-dynamic-backdrop')) return;
+      const wrap = document.createElement('div');
+      wrap.id = 'v2-dynamic-backdrop';
+      canvas = document.createElement('canvas');
+      wrap.appendChild(canvas);
+      document.body.prepend(wrap);
+      ctx = canvas.getContext('2d');
+      resize();
+      window.addEventListener('resize', resize);
+      petals = Array.from({ length: 24 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: 4 + Math.random() * 6,
+        vy: 0.00025 + Math.random() * 0.00045,
+        vx: -0.00018 + Math.random() * 0.00036,
+        rot: Math.random() * Math.PI * 2,
+      }));
+      loop(0);
     }
 
-    document.body.classList.toggle('solis-v2-glass', glassOn);
-    document.documentElement.style.setProperty('--v2-blur', `${blurPx}px`);
+    function resize() {
+      if (!canvas) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.max(320, Math.floor(window.innerWidth * dpr * 0.6));
+      canvas.height = Math.max(200, Math.floor(window.innerHeight * dpr * 0.6));
+    }
+
+    function configure(themeObj) {
+      effect = themeObj.backdrop || 'aurora_dual';
+      accent1 = themeObj.accent1 || '#38bdf8';
+      accent2 = themeObj.accent2 || '#818cf8';
+      isLight = !!themeObj.light;
+    }
+
+    function hexToRgba(hex, alpha) {
+      const clean = String(hex || '#38bdf8').replace('#', '');
+      const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+      const r = (n >> 16) & 255;
+      const g = (n >> 8) & 255;
+      const b = n & 255;
+      return `rgba(${r},${g},${b},${alpha})`;
+    }
+
+    function drawOrb(w, h, cx, cy, rad, color, alpha) {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      g.addColorStop(0, hexToRgba(color, alpha));
+      g.addColorStop(1, hexToRgba(color, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    function loop(ts) {
+      rafId = requestAnimationFrame(loop);
+      if (!ctx || !canvas || document.hidden) return;
+      const playerView = document.getElementById('view-player');
+      if (playerView && playerView.classList.contains('active')) return;
+      if (document.body.classList.contains('solis-v2-oled') || effect === 'oled_pure') return;
+
+      const w = canvas.width;
+      const h = canvas.height;
+      const t = ts * 0.00045;
+      ctx.clearRect(0, 0, w, h);
+
+      const baseAlpha = isLight ? 0.20 : 0.24;
+
+      if (effect === 'aurora_dual' || effect === 'nebula_prism' || effect === 'sunlight_mist') {
+        drawOrb(w, h, w * (0.22 + 0.14 * Math.sin(t)), h * (0.26 + 0.12 * Math.cos(t * 0.8)), Math.max(w, h) * 0.55, accent1, baseAlpha);
+        drawOrb(w, h, w * (0.78 + 0.12 * Math.cos(t * 0.9)), h * (0.72 + 0.14 * Math.sin(t * 0.7)), Math.max(w, h) * 0.52, accent2, baseAlpha * 0.9);
+      } else if (effect === 'deep_ocean' || effect === 'mint_ripple') {
+        drawOrb(w, h, w * 0.5, h * 0.18, w * 0.6, accent1, baseAlpha * 0.9);
+        ctx.strokeStyle = hexToRgba(accent1, isLight ? 0.16 : 0.14);
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          const yBase = h * (0.45 + i * 0.13);
+          for (let x = 0; x <= w; x += 24) {
+            const y = yBase + Math.sin(x * 0.008 + t * (1.4 + i * 0.25) + i) * (14 + i * 4);
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      } else if (effect === 'cyber_grid') {
+        drawOrb(w, h, w * 0.2, h * 0.2, w * 0.48, accent1, 0.22);
+        drawOrb(w, h, w * 0.82, h * 0.8, w * 0.5, accent2, 0.22);
+        ctx.strokeStyle = hexToRgba(accent1, 0.11);
+        ctx.lineWidth = 1;
+        const step = 44;
+        const offset = (ts * 0.025) % step;
+        for (let x = 0; x < w; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        for (let y = offset; y < h; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+      } else if (effect === 'cinema_spotlight') {
+        drawOrb(w, h, w * (0.3 + 0.2 * Math.sin(t * 0.8)), 0, Math.max(w, h) * 0.65, accent1, 0.25);
+        drawOrb(w, h, w * (0.7 - 0.2 * Math.cos(t * 0.7)), h, Math.max(w, h) * 0.55, accent2, 0.20);
+      } else if (effect === 'sakura_petals') {
+        drawOrb(w, h, w * 0.25, h * 0.2, w * 0.5, accent1, 0.14);
+        drawOrb(w, h, w * 0.8, h * 0.8, w * 0.5, accent2, 0.14);
+        for (const p of petals) {
+          p.y += p.vy;
+          p.x += p.vx + Math.sin(t * 2 + p.rot) * 0.00018;
+          p.rot += 0.012;
+          if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
+          if (p.x < -0.05) p.x = 1.05;
+          if (p.x > 1.05) p.x = -0.05;
+          ctx.save();
+          ctx.translate(p.x * w, p.y * h);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = hexToRgba(accent1, 0.28);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r, p.r * 0.52, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      } else {
+        drawOrb(w, h, w * (0.32 + 0.1 * Math.sin(t)), h * 0.28, w * 0.55, accent1, baseAlpha);
+        drawOrb(w, h, w * 0.76, h * 0.76, w * 0.5, accent2, baseAlpha * 0.85);
+      }
+    }
+
+    return { init, configure };
+  })();
+
+  /* ==================== 2. 全局视觉偏好应用（默认启用 V2 曜石黑，即开即变） ==================== */
+  function applyV2VisualPrefs() {
+    const themeObj = getCurrentThemeObj();
+    if (!localStorage.getItem(LS.theme)) {
+      localStorage.setItem(LS.theme, themeObj.id);
+    }
+    const glassOn = localStorage.getItem(LS.glass) !== '0';
+    const blurPx = Math.max(8, Math.min(34, Number(localStorage.getItem(LS.blur) || 22)));
+    const oledOn = localStorage.getItem(LS.oled) === '1' || themeObj.id === 'amoled_void';
+    const entrance = localStorage.getItem(LS.entrance) || themeObj.defaultEntrance || 'star_ring';
+    const entranceMs = Math.max(240, Math.min(960, Number(localStorage.getItem(LS.entranceMs) || 520)));
+    const trendingMode = localStorage.getItem(LS.trendingMode) || '3d';
+
+    document.documentElement.dataset.v2Theme = themeObj.id;
+    document.documentElement.dataset.v2Light = themeObj.light ? '1' : '0';
+    document.documentElement.dataset.theme = themeObj.light ? 'light' : 'dark';
+    document.documentElement.dataset.v2Transition = themeObj.pageTransition || 'slide_fade';
     document.documentElement.dataset.v2Entrance = entrance;
-    document.documentElement.style.setProperty('--v2-entrance-ms', `${entranceMs}ms`);
     document.documentElement.dataset.v2TrendingMode = trendingMode;
+
+    document.body.classList.toggle('solis-v2-glass', glassOn);
+    document.body.classList.toggle('solis-v2-oled', oledOn);
+    document.documentElement.style.setProperty('--v2-blur', `${blurPx}px`);
+    document.documentElement.style.setProperty('--v2-entrance-ms', `${entranceMs}ms`);
+
+    BackdropEngine.init();
+    BackdropEngine.configure(themeObj);
+    updateSettingsTelemetry();
   }
 
   function triggerDesktopSearch(keyword) {
@@ -73,7 +245,311 @@
     }, 90);
   }
 
-  /* ==================== 2. 原生独立全页面「发现 · 厂牌」（对标超越 CatTV 厂牌页） ==================== */
+  /* ==================== 3. 页面切换转场动效 + 起播光环过渡 ==================== */
+  let lastActiveViewId = '';
+
+  function showLaunchOverlayIfNeeded() {
+    const themeObj = getCurrentThemeObj();
+    let overlay = document.getElementById('v2-launch-overlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'v2-launch-overlay';
+      overlay.className = 'v2-launch-overlay';
+      overlay.innerHTML = `<div class="v2-launch-ring"></div><div id="v2-launch-text" style="font-size:14px;font-weight:800;letter-spacing:1.4px;color:#fff;"></div>`;
+      document.body.appendChild(overlay);
+    }
+    const label = overlay.querySelector('#v2-launch-text');
+    if (label) label.textContent = `${themeObj.launchLabel || '极光星环'} · 正在进入影院`;
+    overlay.classList.add('show');
+    clearTimeout(overlay._timer);
+    overlay._timer = setTimeout(() => overlay.classList.remove('show'), 520);
+  }
+
+  function handleViewActivation(activeEl) {
+    if (!activeEl || activeEl.id === lastActiveViewId) return;
+    lastActiveViewId = activeEl.id;
+    const tx = document.documentElement.dataset.v2Transition || 'slide_fade';
+    activeEl.classList.remove('v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve');
+    void activeEl.offsetWidth;
+    activeEl.classList.add(`v2-tx-${tx}`);
+
+    if (activeEl.id === 'view-player') {
+      showLaunchOverlayIfNeeded();
+      mountPlayerDrawerButton();
+    } else if (activeEl.id === 'view-settings') {
+      mountV2SettingsHub();
+      updateSettingsTelemetry();
+    } else if (activeEl.id === 'view-home') {
+      renderContinueWatchingShelf();
+      animatePosterCards(document.getElementById('home-poster-grid'));
+    } else if (activeEl.id === 'view-search') {
+      mountSearchHotBar();
+    } else if (activeEl.id === 'view-discover') {
+      renderDiscoverView();
+    }
+  }
+
+  function observeViews() {
+    const stage = document.getElementById('main-stage');
+    if (!stage) return;
+    const mo = new MutationObserver(() => {
+      const active = stage.querySelector(':scope > .view.active');
+      if (active) handleViewActivation(active);
+    });
+    mo.observe(stage, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    const initial = stage.querySelector(':scope > .view.active');
+    if (initial) handleViewActivation(initial);
+  }
+
+  /* ==================== 4. 手机端 1:1 复刻：4 分区液态玻璃设置中心 (SolisV2SettingsHub) ==================== */
+  const SETTINGS_TABS = [
+    { id: 'appearance', icon: '🎨', label: '外观与手感', panes: ['appearance', 'layout'] },
+    { id: 'playback', icon: '🎬', label: '播放引擎', panes: ['playback', 'runtimes'] },
+    { id: 'sources', icon: '📡', label: '片源与网盘', panes: ['sources'] },
+    { id: 'system', icon: '⚙️', label: '同步与系统', panes: ['tools', 'about'] },
+  ];
+
+  function updateSettingsTelemetry() {
+    const themeObj = getCurrentThemeObj();
+    const elTheme = document.getElementById('v2-tel-theme');
+    if (elTheme) elTheme.textContent = themeObj.name;
+    const elEngine = document.getElementById('v2-tel-engine');
+    const pillText = document.getElementById('engine-pill-text');
+    if (elEngine && pillText) elEngine.textContent = pillText.textContent.trim() || 'libmpv 就绪';
+    const elVer = document.getElementById('v2-tel-ver');
+    const verSpan = document.querySelector('.solis-version-text');
+    if (elVer && verSpan) elVer.textContent = verSpan.textContent.trim() || 'v2.0';
+  }
+
+  function switchSettingsTab(tabId) {
+    const target = SETTINGS_TABS.find((t) => t.id === tabId) || SETTINGS_TABS[0];
+    localStorage.setItem(LS.settingsTab, target.id);
+    document.body.classList.add('solis-v2-settings-active');
+
+    document.querySelectorAll('.v2-settings-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.v2SettingsTab === target.id);
+    });
+
+    const studioBox = document.getElementById('v2-appearance-studio-box');
+    if (studioBox) studioBox.style.display = target.id === 'appearance' ? 'flex' : 'none';
+
+    const playQuickBox = document.getElementById('v2-playback-quick-box');
+    if (playQuickBox) playQuickBox.style.display = target.id === 'playback' ? 'flex' : 'none';
+
+    document.querySelectorAll('#view-settings .settings-pane').forEach((pane) => {
+      const name = pane.getAttribute('data-settings-pane');
+      const show = target.panes.includes(name);
+      pane.classList.toggle('v2-pane-shown', show);
+      pane.classList.toggle('active', show);
+    });
+  }
+
+  function renderAppearanceStudioInner() {
+    const box = document.getElementById('v2-appearance-studio-box');
+    if (!box) return;
+    const cat = getCatalog();
+    const curTheme = getCurrentThemeObj().id;
+    const glassOn = localStorage.getItem(LS.glass) !== '0';
+    const blurPx = Number(localStorage.getItem(LS.blur) || 22);
+    const oledOn = localStorage.getItem(LS.oled) === '1';
+    const curEntrance = localStorage.getItem(LS.entrance) || 'star_ring';
+    const entranceMs = Number(localStorage.getItem(LS.entranceMs) || 520);
+    const trendingMode = localStorage.getItem(LS.trendingMode) || '3d';
+
+    box.innerHTML = `
+      <div class="v2-studio-sec-title">
+        <span>✨ 全维度动态影院主题（6 深色 + 4 浅色 · 即时联动动态背景与转场）</span>
+        <span class="v2-studio-sec-sub">点击色卡立即切换</span>
+      </div>
+      <div class="v2-theme-grid">
+        ${cat.themes
+          .map(
+            (t) => `
+          <button type="button" class="v2-theme-orb-card ${t.id === curTheme ? 'active' : ''}" data-pick-theme="${esc(t.id)}">
+            <div class="v2-theme-orb-top">
+              <span class="v2-theme-orb-ball" style="background:${t.swatch}"></span>
+              <span class="v2-theme-orb-badge">${t.light ? '浅色' : '深色'}</span>
+            </div>
+            <div class="v2-theme-orb-name">${esc(t.name)}</div>
+            <div class="v2-theme-orb-tag">${esc(t.tag)}</div>
+          </button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="v2-control-grid">
+        <div class="v2-control-box">
+          <div>
+            <strong>液态玻璃折射材质</strong>
+            <small>开启悬浮侧栏、卡片与抽屉的镜面高光通透效果</small>
+          </div>
+          <button type="button" class="v2-pill-btn ${glassOn ? 'active' : ''}" id="v2-toggle-glass">${glassOn ? '已开启' : '已关闭'}</button>
+        </div>
+
+        <div class="v2-control-box">
+          <div>
+            <strong>OLED 纯黑视界模式</strong>
+            <small>关闭动态极光粒子，呈现极致深黑高对比观感</small>
+          </div>
+          <button type="button" class="v2-pill-btn ${oledOn ? 'active' : ''}" id="v2-toggle-oled">${oledOn ? '已开启' : '已关闭'}</button>
+        </div>
+
+        <div class="v2-control-box">
+          <div style="flex:1;">
+            <strong>玻璃磨砂强度：<span id="v2-blur-val">${blurPx}px</span></strong>
+            <input type="range" min="8" max="34" value="${blurPx}" id="v2-blur-slider" style="width:100%;margin-top:6px;accent-color:var(--v2-accent-1);" />
+          </div>
+        </div>
+
+        <div class="v2-control-box">
+          <div>
+            <strong>首页热播货架形态</strong>
+            <small>自由切换 3D 立体旋转木马或横向影院货架</small>
+          </div>
+          <div class="v2-chip-row">
+            <button type="button" class="v2-pill-btn ${trendingMode === '3d' ? 'active' : ''}" data-trend-mode="3d">3D 影院</button>
+            <button type="button" class="v2-pill-btn ${trendingMode === 'shelf' ? 'active' : ''}" data-trend-mode="shelf">横排货架</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="v2-studio-sec-title">
+        <span>🎞️ 海报错峰入场动效（6 种风格 · 动效时长 <span id="v2-ems-val">${entranceMs}ms</span>）</span>
+      </div>
+      <div class="v2-chip-row">
+        ${cat.entranceStyles
+          .map(
+            (st) => `
+          <button type="button" class="v2-pill-btn ${st.id === curEntrance ? 'active' : ''}" data-pick-entrance="${esc(st.id)}" title="${esc(st.desc)}">${esc(st.label)}</button>`
+          )
+          .join('')}
+      </div>
+      <input type="range" min="240" max="960" step="20" value="${entranceMs}" id="v2-ems-slider" style="width:100%;accent-color:var(--v2-accent-1);" />
+    `;
+
+    box.querySelectorAll('[data-pick-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pickTheme;
+        localStorage.setItem(LS.theme, id);
+        if (id !== 'amoled_void') localStorage.setItem(LS.oled, '0');
+        applyV2VisualPrefs();
+        renderAppearanceStudioInner();
+      });
+    });
+
+    box.querySelector('#v2-toggle-glass')?.addEventListener('click', () => {
+      const next = localStorage.getItem(LS.glass) === '0' ? '1' : '0';
+      localStorage.setItem(LS.glass, next);
+      applyV2VisualPrefs();
+      renderAppearanceStudioInner();
+    });
+
+    box.querySelector('#v2-toggle-oled')?.addEventListener('click', () => {
+      const next = localStorage.getItem(LS.oled) === '1' ? '0' : '1';
+      localStorage.setItem(LS.oled, next);
+      applyV2VisualPrefs();
+      renderAppearanceStudioInner();
+    });
+
+    box.querySelector('#v2-blur-slider')?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      localStorage.setItem(LS.blur, String(v));
+      const lbl = box.querySelector('#v2-blur-val');
+      if (lbl) lbl.textContent = `${v}px`;
+      applyV2VisualPrefs();
+    });
+
+    box.querySelectorAll('[data-trend-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        localStorage.setItem(LS.trendingMode, btn.dataset.trendMode);
+        applyV2VisualPrefs();
+        renderAppearanceStudioInner();
+      });
+    });
+
+    box.querySelectorAll('[data-pick-entrance]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        localStorage.setItem(LS.entrance, btn.dataset.pickEntrance);
+        applyV2VisualPrefs();
+        renderAppearanceStudioInner();
+      });
+    });
+
+    box.querySelector('#v2-ems-slider')?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      localStorage.setItem(LS.entranceMs, String(v));
+      const lbl = box.querySelector('#v2-ems-val');
+      if (lbl) lbl.textContent = `${v}ms`;
+      applyV2VisualPrefs();
+    });
+  }
+
+  function mountV2SettingsHub() {
+    const view = document.getElementById('view-settings');
+    if (!view) return;
+    document.body.classList.add('solis-v2-settings-active');
+
+    if (!document.getElementById('v2-settings-shell')) {
+      const shell = document.createElement('div');
+      shell.id = 'v2-settings-shell';
+      shell.className = 'v2-settings-shell';
+      shell.innerHTML = `
+        <div class="v2-settings-hero">
+          <div>
+            <h2 class="v2-settings-hero-title">SolisReel 曜影 2.0 设置中心</h2>
+            <p class="v2-settings-hero-sub">与手机端 2.0 完全一致的 4 分区液态玻璃工作台 · 所有更改实时生效</p>
+          </div>
+          <div class="v2-telemetry-row">
+            <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>主题：<span id="v2-tel-theme">曜石黑</span></span>
+            <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>引擎：<span id="v2-tel-engine">libmpv</span></span>
+            <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>版本：<span id="v2-tel-ver">v2.0</span></span>
+          </div>
+        </div>
+
+        <div class="v2-settings-tabs" role="tablist">
+          ${SETTINGS_TABS.map(
+            (t) => `<button type="button" class="v2-settings-tab" data-v2-settings-tab="${t.id}"><span>${t.icon}</span><span>${t.label}</span></button>`
+          ).join('')}
+        </div>
+
+        <div id="v2-appearance-studio-box" class="v2-studio-card"></div>
+        <div id="v2-playback-quick-box" class="v2-studio-card" style="display:none;">
+          <div class="v2-studio-sec-title">
+            <span>🚀 Anime4K / FSRCNNX 实时超分着色器预设</span>
+            <span class="v2-studio-sec-sub">需要已安装 GLSL 超分插件</span>
+          </div>
+          <div class="v2-chip-row">
+            <button type="button" class="v2-pill-btn" data-shader="off">关闭超分</button>
+            <button type="button" class="v2-pill-btn" data-shader="anime4k_a">Anime4K Mode A (锐利动漫)</button>
+            <button type="button" class="v2-pill-btn" data-shader="anime4k_b">Anime4K Mode B (柔化降噪)</button>
+            <button type="button" class="v2-pill-btn" data-shader="fsrcnnx">FSRCNNX x2 (电影写实)</button>
+          </div>
+        </div>
+      `;
+      view.prepend(shell);
+
+      shell.querySelectorAll('.v2-settings-tab').forEach((btn) => {
+        btn.addEventListener('click', () => switchSettingsTab(btn.dataset.v2SettingsTab));
+      });
+      shell.querySelectorAll('[data-shader]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = btn.dataset.shader;
+          tauriInvoke('player_set_shader_preset', { preset })
+            .then(() => {
+              shell.querySelectorAll('[data-shader]').forEach((b) => b.classList.toggle('active', b === btn));
+            })
+            .catch(() => {});
+        });
+      });
+    }
+
+    renderAppearanceStudioInner();
+    updateSettingsTelemetry();
+    const savedTab = localStorage.getItem(LS.settingsTab) || 'appearance';
+    switchSettingsTab(savedTab);
+  }
+
+  /* ==================== 5. 独立全页面「发现 · 全球厂牌与热榜」 ==================== */
   let activeStudioCat = '全部';
 
   function openDrillModal(title, subtitle, works) {
@@ -92,7 +568,7 @@
       <div class="v2-drill-panel">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <h2 style="margin:0;font-size:22px;font-weight:800;">${esc(title)}</h2>
+            <h2 style="margin:0;font-size:22px;font-weight:900;">${esc(title)}</h2>
             <div style="font-size:12.5px;opacity:0.74;margin-top:4px;">${esc(subtitle)} · 点击任意影片立即全网多源并发搜片</div>
           </div>
           <button type="button" class="v2-pill-btn" id="v2-drill-close">关闭</button>
@@ -129,20 +605,19 @@
     if (!view) return;
     const cat = getCatalog();
     const studioCats = ['全部', '影视', '动画', '流媒体', '华语', '日韩'];
+    const filteredStudios = activeStudioCat === '全部' ? cat.studios : cat.studios.filter((s) => s.cat === activeStudioCat);
 
     view.innerHTML = `
       <div class="v2-disc-hero">
         <div>
-          <h2>发现 · 全球厂牌与热榜</h2>
-          <p>精选流媒体平台、实时热门榜单与 24+ 顶尖影视厂牌，点击直达全网高码率多源聚搜</p>
+          <h2>发现 · 全球厂牌与流媒体热榜</h2>
+          <p>1:1 对齐手机端 2.0 发现页：6 大流媒体倾斜拼贴、豆瓣高分斜切三联榜与 24 家传奇片厂</p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="v2-pill-btn" id="v2-disc-go-theme">🎨 切换主题与动效</button>
-        </div>
+        <button type="button" class="v2-pill-btn active" id="v2-disc-go-theme">🎨 外观与主题工坊</button>
       </div>
 
       <div class="v2-disc-sec-head">
-        <div class="v2-disc-sec-title"><span class="v2-disc-sec-bar"></span><span>播出平台</span></div>
+        <div class="v2-disc-sec-title"><span class="v2-disc-sec-bar"></span><span>全球流媒体殿堂</span></div>
       </div>
       <div class="v2-platforms-row">
         ${cat.platforms
@@ -154,10 +629,7 @@
               <div class="v2-platform-sub">${esc(p.sub)}</div>
             </div>
             <div class="v2-platform-collage">
-              ${p.works
-                .slice(0, 4)
-                .map((w) => `<img src="${esc(w.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`)
-                .join('')}
+              ${p.works.slice(0, 4).map((w) => `<img src="${esc(w.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`).join('')}
             </div>
           </button>`
           )
@@ -165,640 +637,274 @@
       </div>
 
       <div class="v2-disc-sec-head">
-        <div class="v2-disc-sec-title"><span class="v2-disc-sec-bar"></span><span>热门榜单</span></div>
+        <div class="v2-disc-sec-title"><span class="v2-disc-sec-bar"></span><span>豆瓣高分与热门榜单</span></div>
       </div>
       <div class="v2-rankings-grid">
         ${cat.rankings
           .map(
             (r) => `
-          <div class="v2-ranking-card" data-rank-id="${esc(r.id)}">
-            <div class="v2-ranking-head">
-              <span>${r.icon} ${esc(r.title)}</span>
-              <span style="font-size:12px;opacity:0.65;">全部 ›</span>
+          <button type="button" class="v2-rank-card" data-rank-id="${esc(r.id)}">
+            <div class="v2-rank-info">
+              <div class="v2-rank-title"><span>${r.icon}</span><span>${esc(r.title)}</span></div>
+              <div class="v2-rank-sub">${esc(r.sub)}</div>
             </div>
-            <div class="v2-ranking-triptych">
-              ${r.works
-                .slice(0, 3)
-                .map(
-                  (w) => `
-                <div class="v2-triptych-pane">
-                  <img src="${esc(w.poster)}" alt="${esc(w.title)}" loading="lazy" referrerpolicy="no-referrer" />
-                </div>`
-                )
-                .join('')}
+            <div class="v2-rank-triptych">
+              ${r.works.slice(0, 3).map((w) => `<img src="${esc(w.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`).join('')}
             </div>
-            <div class="v2-ranking-list">
-              ${r.works
-                .slice(0, 3)
-                .map(
-                  (w, idx) => `
-                <div class="v2-ranking-row" data-rank-kw="${esc(w.title)}">
-                  <span class="v2-rank-num top${idx + 1}">${idx + 1}</span>
-                  <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">${esc(w.title)}</span>
-                  <span style="font-size:11.5px;opacity:0.72;">★ ${esc(w.score)}</span>
-                </div>`
-                )
-                .join('')}
-            </div>
-          </div>`
+          </button>`
           )
           .join('')}
       </div>
 
       <div class="v2-disc-sec-head">
-        <div class="v2-disc-sec-title"><span class="v2-disc-sec-bar"></span><span>全球精选影视厂牌 (${cat.studios.length})</span></div>
-        <div class="v2-studio-cats" id="v2-disc-studio-cats">
-          ${studioCats
-            .map((c) => `<button type="button" class="v2-pill-btn${c === activeStudioCat ? ' active' : ''}" data-studio-cat="${esc(c)}">${esc(c)}</button>`)
-            .join('')}
+        <div class="v2-disc-sec-title"><span class="v2-disc-sec-bar"></span><span>全球 24 大传奇影业片厂</span></div>
+        <div class="v2-chip-row">
+          ${studioCats.map((c) => `<button type="button" class="v2-pill-btn ${c === activeStudioCat ? 'active' : ''}" data-studio-cat="${esc(c)}">${esc(c)}</button>`).join('')}
         </div>
       </div>
-      <div class="v2-studios-grid" id="v2-disc-studios-grid"></div>
+      <div class="v2-studios-grid">
+        ${filteredStudios
+          .map(
+            (s) => `
+          <button type="button" class="v2-studio-card" data-studio-id="${esc(s.id)}">
+            <img src="${esc(s.backdrop)}" alt="${esc(s.name)}" loading="lazy" referrerpolicy="no-referrer" />
+            <div class="v2-studio-tint"></div>
+            <div class="v2-studio-meta">
+              <div class="v2-studio-eng">${esc(s.eng)}</div>
+              <div class="v2-studio-name">${esc(s.name)}</div>
+              <div class="v2-studio-desc">${esc(s.desc)}</div>
+            </div>
+          </button>`
+          )
+          .join('')}
+      </div>
     `;
 
-    const renderStudios = () => {
-      const grid = view.querySelector('#v2-disc-studios-grid');
-      if (!grid) return;
-      const list = cat.studios.filter((s) => activeStudioCat === '全部' || s.cat === activeStudioCat);
-      grid.innerHTML = list
-        .map(
-          (s) => `
-        <div class="v2-studio-art-card" data-studio-id="${esc(s.id)}" style="--studio-tint:${s.tint}">
-          <img class="v2-studio-art-bg" src="${esc(s.backdrop)}" alt="" loading="lazy" referrerpolicy="no-referrer" />
-          <div class="v2-studio-art-scrim"></div>
-          <div class="v2-studio-art-wordmark">${esc(s.eng)}</div>
-          <div class="v2-studio-art-footer">
-            <div class="v2-studio-art-name">${esc(s.name)}</div>
-            <div class="v2-studio-art-desc">${esc(s.desc)} · 精选 ${s.works.length} 部</div>
-          </div>
-        </div>`
-        )
-        .join('');
-      grid.querySelectorAll('[data-studio-id]').forEach((el) => {
-        el.addEventListener('click', () => {
-          const st = cat.studios.find((x) => x.id === el.dataset.studioId);
-          if (st) openDrillModal(`${st.name} (${st.eng})`, st.desc, st.works);
-        });
-      });
-    };
-
-    renderStudios();
-
     view.querySelector('#v2-disc-go-theme')?.addEventListener('click', () => {
+      localStorage.setItem(LS.settingsTab, 'appearance');
       document.querySelector('.nav-item[data-view="settings"]')?.click();
-      setTimeout(() => {
-        document.querySelector('[data-next-settings-target="appearance"]')?.click();
-      }, 120);
     });
     view.querySelectorAll('[data-plat-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const p = cat.platforms.find((x) => x.id === btn.dataset.platId);
-        if (p) openDrillModal(`${p.logo} 精选片单`, p.sub, p.works);
+        if (p) openDrillModal(p.logo, p.sub, p.works);
       });
     });
-    view.querySelectorAll('[data-rank-id]').forEach((card) => {
-      card.addEventListener('click', (ev) => {
-        const row = ev.target.closest('[data-rank-kw]');
-        if (row) {
-          ev.stopPropagation();
-          triggerDesktopSearch(row.dataset.rankKw);
-          return;
-        }
-        const r = cat.rankings.find((x) => x.id === card.dataset.rankId);
-        if (r) openDrillModal(`${r.icon} ${r.title}`, r.sub, r.works);
+    view.querySelectorAll('[data-rank-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const r = cat.rankings.find((x) => x.id === btn.dataset.rankId);
+        if (r) openDrillModal(r.title, r.sub, r.works);
       });
     });
-    view.querySelectorAll('[data-studio-cat]').forEach((b) => {
-      b.addEventListener('click', () => {
-        activeStudioCat = b.dataset.studioCat;
-        view.querySelectorAll('[data-studio-cat]').forEach((x) => x.classList.toggle('active', x === b));
-        renderStudios();
+    view.querySelectorAll('[data-studio-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeStudioCat = btn.dataset.studioCat;
+        renderDiscoverView();
+      });
+    });
+    view.querySelectorAll('[data-studio-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = cat.studios.find((x) => x.id === btn.dataset.studioId);
+        if (s) openDrillModal(s.name, s.desc, s.works);
       });
     });
   }
 
   function mountDiscoverNavAndView() {
-    const navList = document.querySelector('#sidebar .nav-list');
-    const mainStage = document.getElementById('main-stage');
-    if (!navList || !mainStage) return;
-
-    if (!document.getElementById('view-discover')) {
+    const stage = document.getElementById('main-stage');
+    if (stage && !document.getElementById('view-discover')) {
       const sec = document.createElement('section');
       sec.id = 'view-discover';
       sec.className = 'view';
-      const homeView = document.getElementById('view-home');
-      if (homeView && homeView.nextSibling) {
-        mainStage.insertBefore(sec, homeView.nextSibling);
-      } else {
-        mainStage.appendChild(sec);
-      }
-      renderDiscoverView();
+      stage.appendChild(sec);
     }
-
-    if (!document.getElementById('btn-v2-discover')) {
+    const navList = document.querySelector('#sidebar .nav-list');
+    if (navList && !navList.querySelector('[data-view="discover"]')) {
       const btn = document.createElement('button');
-      btn.id = 'btn-v2-discover';
       btn.className = 'nav-item';
       btn.dataset.view = 'discover';
-      btn.type = 'button';
-      btn.title = '发现 · 曜影 2.0 厂牌与榜单';
+      btn.title = '发现 · 全球厂牌与热榜';
       btn.innerHTML = `
         <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
           <circle cx="12" cy="12" r="9"/>
-          <polygon points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5" fill="currentColor" stroke="none"/>
+          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
         </svg>
-        <span>发现</span>
-      `;
-      navList.insertBefore(btn, navList.children[1] || null);
+        <span>发现</span>`;
+      const homeNav = navList.querySelector('[data-view="home"]');
+      if (homeNav && homeNav.nextSibling) navList.insertBefore(btn, homeNav.nextSibling);
+      else navList.appendChild(btn);
+
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.view.active').forEach((v) => v.classList.remove('active'));
-        document.querySelectorAll('.nav-item.active').forEach((n) => n.classList.remove('active'));
+        document.querySelectorAll('#sidebar .nav-item').forEach((n) => n.classList.remove('active'));
         btn.classList.add('active');
-        const dv = document.getElementById('view-discover');
-        if (dv) {
-          dv.classList.add('active', 'view-fx-fade-up');
+        document.querySelectorAll('#main-stage > .view').forEach((v) => v.classList.remove('active'));
+        const view = document.getElementById('view-discover');
+        if (view) {
+          view.classList.add('active');
+          renderDiscoverView();
         }
       });
     }
   }
 
-  /* ==================== 3. 首页 16:9 继续观看横带 + 3D/横排一键切换 ==================== */
-  function fmtSec(sec) {
-    const s = Math.max(0, Math.floor(Number(sec) || 0));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const r = s % 60;
-    const pad = (n) => String(n).padStart(2, '0');
-    return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${m}:${pad(r)}`;
-  }
-
-  async function refreshHomeContinueShelf() {
-    const homeView = document.getElementById('view-home');
-    const heroHost = document.getElementById('home-hero-carousel');
-    if (!homeView || !heroHost) return;
-
-    let shelf = document.getElementById('v2-continue-shelf');
-    if (!shelf) {
-      shelf = document.createElement('div');
-      shelf.id = 'v2-continue-shelf';
-      shelf.className = 'v2-continue-shelf hidden';
-      heroHost.parentNode.insertBefore(shelf, heroHost);
-    }
-
-    let items = [];
-    try {
-      const res = await tauriInvoke('get_history');
-      items = Array.isArray(res) ? res : [];
-    } catch {
-      return;
-    }
-
-    const recent = items
-      .filter((it) => it && it.vod_name && !String(it.source_id || '').startsWith('lx_'))
-      .slice(0, 10);
-
-    if (recent.length === 0) {
-      shelf.classList.add('hidden');
-      return;
-    }
-
-    shelf.classList.remove('hidden');
-    shelf.innerHTML = `
-      <div class="v2-continue-head">
-        <div class="home-section-header" style="margin:0;">
-          <span class="home-section-bar"></span>
-          <span class="home-section-title">继续观看</span>
-        </div>
-        <button type="button" class="v2-trending-mode-btn" id="v2-continue-all">全部历史 ›</button>
-      </div>
-      <div class="v2-continue-row">
-        ${recent
-          .map((it, idx) => {
-            const pos = Number(it.position_secs || it.progress || 0);
-            const dur = Number(it.duration_secs || it.duration || 0);
-            const pct = dur > 0 ? Math.min(100, Math.max(4, Math.round((pos / dur) * 100))) : 18;
-            const rem = dur > pos && dur > 0 ? `剩余 ${fmtSec(dur - pos)}` : pos > 0 ? `已看 ${fmtSec(pos)}` : '上次观看';
-            const ep = it.episode_name ? `${it.episode_name} · ` : '';
-            const pic = it.vod_pic || '';
-            return `
-            <button type="button" class="v2-continue-card" data-cont-idx="${idx}" title="继续观看 ${esc(it.vod_name)}">
-              <div class="v2-continue-thumb-wrap">
-                ${pic ? `<img class="v2-continue-thumb" src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : ''}
-                <div class="v2-continue-scrim"></div>
-                <span class="v2-continue-play-badge">▶</span>
-                <div class="v2-continue-progress-track"><div class="v2-continue-progress-fill" style="width:${pct}%"></div></div>
-              </div>
-              <div class="v2-continue-meta">
-                <div class="v2-continue-title">${esc(it.vod_name)}</div>
-                <div class="v2-continue-sub">${esc(ep + rem)}</div>
-              </div>
-            </button>`;
-          })
-          .join('')}
-      </div>
+  /* ==================== 6. 搜索页 V2 热门胶囊 + 首页 16:9 继续观看 + 错峰入场 ==================== */
+  function mountSearchHotBar() {
+    const view = document.getElementById('view-search');
+    if (!view || document.getElementById('v2-search-hot-bar')) return;
+    const cat = getCatalog();
+    const bar = document.createElement('div');
+    bar.id = 'v2-search-hot-bar';
+    bar.className = 'v2-search-hot-bar';
+    bar.innerHTML = `
+      <span class="v2-search-hot-label">🔥 热门影单：</span>
+      ${(cat.hotKeywords || []).map((kw) => `<button type="button" class="v2-pill-btn" data-hot-kw="${esc(kw)}">${esc(kw)}</button>`).join('')}
     `;
-
-    shelf.querySelector('#v2-continue-all')?.addEventListener('click', () => {
-      document.querySelector('.nav-item[data-view="history"]')?.click();
-    });
-    shelf.querySelectorAll('[data-cont-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const it = recent[Number(btn.dataset.contIdx)];
-        if (!it) return;
-        triggerDesktopSearch(it.vod_name);
-      });
+    const header = view.querySelector('.search-page-header');
+    if (header && header.nextSibling) view.insertBefore(bar, header.nextSibling);
+    else view.prepend(bar);
+    bar.querySelectorAll('[data-hot-kw]').forEach((btn) => {
+      btn.addEventListener('click', () => triggerDesktopSearch(btn.dataset.hotKw));
     });
   }
 
-  function injectTrendingModeSwitch() {
-    const heroHost = document.getElementById('home-hero-carousel');
-    if (!heroHost) return;
-    const headers = heroHost.querySelectorAll('.home-section-header');
-    headers.forEach((hdr) => {
-      const title = hdr.querySelector('.home-section-title')?.textContent?.trim();
-      if (title === '热播推荐' && !hdr.querySelector('.v2-trending-mode-btn')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'v2-trending-mode-btn';
-        const syncLabel = () => {
-          const isShelf = (localStorage.getItem(LS.trendingMode) || '3d') === 'shelf';
-          btn.textContent = isShelf ? '切换 3D 立体舞台' : '切换极简横排';
-        };
-        syncLabel();
-        btn.addEventListener('click', () => {
-          const next = (localStorage.getItem(LS.trendingMode) || '3d') === 'shelf' ? '3d' : 'shelf';
-          localStorage.setItem(LS.trendingMode, next);
-          applyV2VisualPrefs();
-          syncLabel();
-        });
-        hdr.appendChild(btn);
-      }
-    });
-  }
+  function renderContinueWatchingShelf() {
+    const viewHome = document.getElementById('view-home');
+    const posterGrid = document.getElementById('home-poster-grid');
+    if (!viewHome || !posterGrid) return;
 
-  /* ==================== 4. 设置页 2.0：全局设置搜索 + 10 款主题球 + 6 模式海报入场工坊 ==================== */
-  function mountSettingsV2Studio() {
-    const hub = document.getElementById('settings-next-hub');
-    if (hub && !document.getElementById('v2-settings-search-wrap')) {
-      const wrap = document.createElement('div');
-      wrap.id = 'v2-settings-search-wrap';
-      wrap.className = 'v2-settings-search-wrap';
-      wrap.innerHTML = `
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" style="opacity:0.7">
-          <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
-        </svg>
-        <input id="v2-settings-search-input" type="text" placeholder="搜索任意设置项（如：主题、动画、Anime4K、硬件解码、弹幕、网盘、缓存）..." autocomplete="off" />
-      `;
-      const resultBox = document.createElement('div');
-      resultBox.id = 'v2-settings-search-results';
-      resultBox.style.cssText = 'display:none;flex-direction:column;gap:8px;margin-bottom:14px;';
-      hub.insertBefore(resultBox, hub.firstChild);
-      hub.insertBefore(wrap, resultBox);
-
-      const input = wrap.querySelector('#v2-settings-search-input');
-      input.addEventListener('input', () => {
-        const q = input.value.trim().toLowerCase();
-        if (!q) {
-          resultBox.style.display = 'none';
-          resultBox.innerHTML = '';
+    tauriInvoke('list_history', { limit: 10 })
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.items || res?.history || [];
+        let wrap = document.getElementById('v2-continue-wrap');
+        if (!list.length) {
+          if (wrap) wrap.remove();
           return;
         }
-        const hits = [];
-        document.querySelectorAll('#view-settings [data-settings-pane]').forEach((pane) => {
-          const paneId = pane.dataset.settingsPane;
-          pane.querySelectorAll('.setting-row, h3, h4').forEach((row) => {
-            const txt = (row.textContent || '').replace(/\s+/g, ' ').trim();
-            if (txt && txt.toLowerCase().includes(q) && hits.length < 12) {
-              const title = row.querySelector('strong')?.textContent?.trim() || txt.slice(0, 40);
-              hits.push({ paneId, title, desc: txt.slice(0, 80) });
-            }
-          });
+        if (!wrap) {
+          wrap = document.createElement('div');
+          wrap.id = 'v2-continue-wrap';
+          wrap.className = 'v2-continue-wrap';
+          viewHome.insertBefore(wrap, posterGrid);
+        }
+        wrap.innerHTML = `
+          <div class="v2-continue-head">
+            <div class="v2-continue-title"><span class="v2-continue-bar"></span><span>继续观看</span></div>
+          </div>
+          <div class="v2-continue-row">
+            ${list
+              .slice(0, 8)
+              .map((h) => {
+                const dur = Number(h.duration_secs || h.duration || 0);
+                const pos = Number(h.position_secs || h.position || 0);
+                const pct = dur > 0 ? Math.min(100, Math.max(6, Math.round((pos / dur) * 100))) : 28;
+                const title = h.vod_name || h.title || '继续观看';
+                const ep = h.episode_name || h.remarks || '上次观看到这里';
+                const pic = h.vod_pic || h.poster || '';
+                return `
+                  <button type="button" class="v2-continue-card" data-cw-title="${esc(title)}">
+                    ${pic ? `<img src="${esc(pic)}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" />` : ''}
+                    <div class="v2-continue-grad"></div>
+                    <div class="v2-continue-meta">
+                      <div class="v2-continue-name">${esc(title)}</div>
+                      <div class="v2-continue-ep">${esc(ep)} · ${pct}%</div>
+                      <div class="v2-continue-track"><div class="v2-continue-fill" style="width:${pct}%"></div></div>
+                    </div>
+                  </button>`;
+              })
+              .join('')}
+          </div>
+        `;
+        wrap.querySelectorAll('[data-cw-title]').forEach((btn) => {
+          btn.addEventListener('click', () => triggerDesktopSearch(btn.dataset.cwTitle));
         });
-        resultBox.style.display = 'flex';
-        resultBox.innerHTML = hits.length
-          ? hits
-              .map(
-                (h) => `
-              <button type="button" class="settings-next-row" data-jump-pane="${esc(h.paneId)}" style="border-radius:14px;border:1px solid var(--border-subtle);background:var(--bg-card);padding:12px 16px;">
-                <span class="settings-next-row-body"><strong>${esc(h.title)}</strong><small>${esc(h.desc)}</small></span>
-                <span class="settings-next-row-arrow">前往 ›</span>
-              </button>`
-              )
-              .join('')
-          : `<div style="padding:10px 14px;font-size:13px;opacity:0.7;">未找到与「${esc(q)}」匹配的设置项</div>`;
-        resultBox.querySelectorAll('[data-jump-pane]').forEach((b) => {
-          b.addEventListener('click', () => {
-            document.querySelector(`[data-next-settings-target="${b.dataset.jumpPane}"]`)?.click();
-          });
-        });
-      });
-    }
-
-    const appearancePane = document.querySelector('#view-settings .settings-pane[data-settings-pane="appearance"]');
-    if (!appearancePane || document.getElementById('v2-settings-studio-card')) return;
-
-    const cat = getCatalog();
-    const curTheme = localStorage.getItem(LS.theme) || 'obsidian';
-    const curEnt = localStorage.getItem(LS.entrance) || 'star_ring';
-    const curMs = Number(localStorage.getItem(LS.entranceMs) || 520);
-    const curBlur = Number(localStorage.getItem(LS.blur) || 20);
-    const curGlass = localStorage.getItem(LS.glass) !== '0';
-    const curTrend = localStorage.getItem(LS.trendingMode) || '3d';
-
-    const card = document.createElement('div');
-    card.id = 'v2-settings-studio-card';
-    card.className = 'v2-settings-studio-card';
-    card.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-        <div>
-          <h3 style="margin:0;">曜影 2.0 · 多维主题与动效工坊</h3>
-          <p class="section-sub" style="margin:3px 0 0;">同步安卓 2.0 全部 10 款深浅影院主题、液态玻璃折射与 CatTV 同款 6 模式海报入场动画</p>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="v2-pill-btn${curGlass ? ' active' : ''}" id="v2-set-glass">悬浮液态玻璃侧栏</button>
-          <button type="button" class="v2-pill-btn${curTrend === '3d' ? ' active' : ''}" id="v2-set-trend-3d">热播 3D 舞台</button>
-          <button type="button" class="v2-pill-btn${curTrend === 'shelf' ? ' active' : ''}" id="v2-set-trend-shelf">热播极简横排</button>
-        </div>
-      </div>
-
-      <div>
-        <div style="font-size:12.5px;font-weight:700;opacity:0.8;margin-bottom:8px;">🌙 深色影院 6 款 & ☀️ 浅色雅致 4 款</div>
-        <div class="v2-theme-orbs-grid">
-          ${cat.themes
-            .map(
-              (t) => `
-            <button type="button" class="v2-theme-orb-card${t.id === curTheme ? ' active' : ''}" data-v2-pick-theme="${esc(t.id)}">
-              <div class="v2-theme-swatch" style="background:${t.swatch}"></div>
-              <div class="v2-theme-orb-name">${esc(t.name)}</div>
-              <div class="v2-theme-orb-tag">${esc(t.tag)}</div>
-            </button>`
-            )
-            .join('')}
-        </div>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;">
-        <div class="v2-pp-slider-row">
-          <header style="color:var(--text-primary);"><span>液态玻璃模糊度</span><b id="v2-blur-val">${curBlur}px</b></header>
-          <input id="v2-blur-slider" type="range" min="8" max="32" step="2" value="${curBlur}" />
-        </div>
-        <div class="v2-pp-slider-row">
-          <header style="color:var(--text-primary);"><span>海报入场时长</span><b id="v2-ent-ms-val">${curMs}ms</b></header>
-          <input id="v2-ent-ms-slider" type="range" min="300" max="1000" step="20" value="${curMs}" />
-        </div>
-      </div>
-
-      <div>
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-          <span style="font-size:13px;font-weight:700;">海报入场动画（6 模式实时预览）</span>
-          <button type="button" class="v2-pill-btn" id="v2-replay-ent">↻ 重播预览</button>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;" id="v2-ent-pills">
-          ${cat.entranceStyles
-            .map(
-              (e) => `<button type="button" class="v2-pill-btn${e.id === curEnt ? ' active' : ''}" data-v2-ent="${esc(e.id)}">${esc(e.label)}</button>`
-            )
-            .join('')}
-        </div>
-        <div class="v2-entrance-preview-stage" id="v2-ent-preview-stage">
-          <div class="v2-preview-demo-card poster-card" style="--card-idx:0;--demo-grad:linear-gradient(135deg,#0ea5e9,#6366f1)">沙丘 2</div>
-          <div class="v2-preview-demo-card poster-card" style="--card-idx:1;--demo-grad:linear-gradient(135deg,#a855f7,#ec4899)">星际穿越</div>
-          <div class="v2-preview-demo-card poster-card" style="--card-idx:2;--demo-grad:linear-gradient(135deg,#10b981,#0ea5e9)">葬送的芙莉莲</div>
-          <div class="v2-preview-demo-card poster-card" style="--card-idx:3;--demo-grad:linear-gradient(135deg,#f59e0b,#ef4444)">头脑特工队 2</div>
-        </div>
-      </div>
-    `;
-
-    appearancePane.insertBefore(card, appearancePane.firstChild);
-
-    const replayPreview = () => {
-      const stage = card.querySelector('#v2-ent-preview-stage');
-      if (!stage) return;
-      const html = stage.innerHTML;
-      stage.innerHTML = '';
-      void stage.offsetWidth;
-      stage.innerHTML = html;
-    };
-
-    card.querySelectorAll('[data-v2-pick-theme]').forEach((b) => {
-      b.addEventListener('click', () => {
-        localStorage.setItem(LS.theme, b.dataset.v2PickTheme);
-        applyV2VisualPrefs();
-        card.querySelectorAll('[data-v2-pick-theme]').forEach((x) => x.classList.toggle('active', x === b));
-      });
-    });
-
-    card.querySelector('#v2-set-glass')?.addEventListener('click', (ev) => {
-      const next = localStorage.getItem(LS.glass) === '0' ? '1' : '0';
-      localStorage.setItem(LS.glass, next);
-      ev.currentTarget.classList.toggle('active', next !== '0');
-      applyV2VisualPrefs();
-    });
-
-    const syncTrendBtns = () => {
-      const m = localStorage.getItem(LS.trendingMode) || '3d';
-      card.querySelector('#v2-set-trend-3d')?.classList.toggle('active', m === '3d');
-      card.querySelector('#v2-set-trend-shelf')?.classList.toggle('active', m === 'shelf');
-    };
-    card.querySelector('#v2-set-trend-3d')?.addEventListener('click', () => {
-      localStorage.setItem(LS.trendingMode, '3d');
-      applyV2VisualPrefs();
-      syncTrendBtns();
-    });
-    card.querySelector('#v2-set-trend-shelf')?.addEventListener('click', () => {
-      localStorage.setItem(LS.trendingMode, 'shelf');
-      applyV2VisualPrefs();
-      syncTrendBtns();
-    });
-
-    card.querySelector('#v2-blur-slider')?.addEventListener('input', (e) => {
-      localStorage.setItem(LS.blur, e.target.value);
-      const lbl = card.querySelector('#v2-blur-val');
-      if (lbl) lbl.textContent = `${e.target.value}px`;
-      applyV2VisualPrefs();
-    });
-
-    card.querySelector('#v2-ent-ms-slider')?.addEventListener('input', (e) => {
-      localStorage.setItem(LS.entranceMs, e.target.value);
-      const lbl = card.querySelector('#v2-ent-ms-val');
-      if (lbl) lbl.textContent = `${e.target.value}ms`;
-      applyV2VisualPrefs();
-      replayPreview();
-    });
-
-    card.querySelectorAll('[data-v2-ent]').forEach((b) => {
-      b.addEventListener('click', () => {
-        localStorage.setItem(LS.entrance, b.dataset.v2Ent);
-        applyV2VisualPrefs();
-        card.querySelectorAll('[data-v2-ent]').forEach((x) => x.classList.toggle('active', x === b));
-        replayPreview();
-      });
-    });
-
-    card.querySelector('#v2-replay-ent')?.addEventListener('click', replayPreview);
+      })
+      .catch(() => {});
   }
 
-  /* ==================== 5. 播放器右侧双栏液态玻璃面板（播放参数 | 画面调节 Anime4K & 色彩） ==================== */
-  const eqState = { brightness: 0, contrast: 0, saturation: 0, hue: 0, hflip: false, vflip: false, shader: 'off' };
+  function animatePosterCards(grid) {
+    if (!grid) return;
+    const cards = grid.querySelectorAll('.poster-card');
+    cards.forEach((card, idx) => {
+      if (card.dataset.v2AnimDone === '1') return;
+      card.dataset.v2AnimDone = '1';
+      card.style.setProperty('--v2-delay', `${Math.min(idx, 18) * 32}ms`);
+      card.style.setProperty('--v2-dir', idx % 2 === 0 ? '-1' : '1');
+      card.classList.add('v2-enter-card');
+    });
+  }
+
+  /* ==================== 7. 播放器右侧液态玻璃双栏画质抽屉 ([播放参数 | 画面与 Anime4K]) ==================== */
+  const eqState = { brightness: 0, contrast: 0, saturation: 0, hue: 0, hflip: false, vflip: false };
 
   function pushVideoEq() {
     tauriInvoke('player_set_video_eq', eqState).catch(() => {});
   }
 
-  function mountPlayerParamsDrawer() {
-    if (document.getElementById('v2-player-params-drawer')) return;
-
-    const drawer = document.createElement('aside');
-    drawer.id = 'v2-player-params-drawer';
+  function ensurePlayerDrawer() {
+    let drawer = document.getElementById('v2-player-drawer');
+    if (drawer) return drawer;
+    drawer = document.createElement('aside');
+    drawer.id = 'v2-player-drawer';
+    drawer.className = 'v2-player-drawer';
     drawer.innerHTML = `
-      <div class="v2-pp-head">
-        <strong style="font-size:15px;">播控参数与画质增强</strong>
-        <button type="button" class="v2-pill-btn" id="v2-pp-close" style="padding:4px 10px;">✕</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <strong style="font-size:15px;">🎬 影院画质与超分工坊</strong>
+        <button type="button" class="v2-pill-btn" id="v2-drawer-close" style="padding:4px 10px;font-size:12px;">收起</button>
       </div>
-      <div class="v2-pp-tabs">
-        <button type="button" class="v2-pp-tab active" data-pp-tab="playback">播放参数</button>
-        <button type="button" class="v2-pp-tab" data-pp-tab="picture">画面与 Anime4K</button>
+      <div class="v2-drawer-tabs">
+        <button type="button" class="v2-drawer-tab active" data-dtab="eq">画面调色 & 翻转</button>
+        <button type="button" class="v2-drawer-tab" data-dtab="shader">Anime4K 超分</button>
       </div>
-      <div class="v2-pp-body" id="v2-pp-pane-playback">
-        <div>
-          <div class="v2-pp-group-title">硬件解码 (libmpv hwdec)</div>
-          <div class="v2-pp-chips">
-            <button type="button" class="v2-pp-chip active" data-pp-hw="auto-copy">auto-copy</button>
-            <button type="button" class="v2-pp-chip" data-pp-hw="auto-safe">auto-safe</button>
-            <button type="button" class="v2-pp-chip" data-pp-hw="d3d11va">d3d11va</button>
-            <button type="button" class="v2-pp-chip" data-pp-hw="no">软解</button>
-          </div>
-        </div>
-        <div>
-          <div class="v2-pp-group-title">画面比例</div>
-          <div class="v2-pp-chips">
-            <button type="button" class="v2-pp-chip active" data-pp-asp="auto">原始</button>
-            <button type="button" class="v2-pp-chip" data-pp-asp="fill">裁切铺满</button>
-            <button type="button" class="v2-pp-chip" data-pp-asp="stretch">拉伸</button>
-            <button type="button" class="v2-pp-chip" data-pp-asp="16:9">16:9</button>
-            <button type="button" class="v2-pp-chip" data-pp-asp="2.35:1">2.35:1</button>
-          </div>
-        </div>
-        <div>
-          <div class="v2-pp-group-title">播放倍速</div>
-          <div class="v2-pp-chips">
-            ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
-              .map((v) => `<button type="button" class="v2-pp-chip${v === 1 ? ' active' : ''}" data-pp-spd="${v}">${v}x</button>`)
-              .join('')}
-          </div>
-        </div>
-        <div>
-          <div class="v2-pp-group-title">音画 / 字幕同步偏移</div>
-          <div class="v2-pp-chips">
-            <button type="button" class="v2-pp-chip" data-pp-adelay="-0.25">音频 -0.25s</button>
-            <button type="button" class="v2-pp-chip" data-pp-adelay="0">音频同步</button>
-            <button type="button" class="v2-pp-chip" data-pp-adelay="0.25">音频 +0.25s</button>
-            <button type="button" class="v2-pp-chip" data-pp-sdelay="-0.5">字幕 -0.5s</button>
-            <button type="button" class="v2-pp-chip" data-pp-sdelay="0">字幕同步</button>
-            <button type="button" class="v2-pp-chip" data-pp-sdelay="0.5">字幕 +0.5s</button>
-          </div>
+      <div class="v2-drawer-body" id="v2-drawer-eq">
+        ${[
+          ['brightness', '亮度'],
+          ['contrast', '对比度'],
+          ['saturation', '饱和度'],
+          ['hue', '色相'],
+        ]
+          .map(
+            ([k, lbl]) => `
+          <div class="v2-eq-row">
+            <div class="v2-eq-row-head"><span>${lbl}</span><span id="v2-eq-v-${k}">0</span></div>
+            <input type="range" min="-50" max="50" value="0" data-eq-key="${k}" />
+          </div>`
+          )
+          .join('')}
+        <div class="v2-chip-row" style="margin-top:6px;">
+          <button type="button" class="v2-pill-btn" id="v2-eq-hflip">水平镜像</button>
+          <button type="button" class="v2-pill-btn" id="v2-eq-vflip">垂直翻转</button>
+          <button type="button" class="v2-pill-btn" id="v2-eq-reset">重置画质</button>
         </div>
       </div>
-      <div class="v2-pp-body" id="v2-pp-pane-picture" style="display:none;">
-        <div>
-          <div class="v2-pp-group-title">Anime4K / FSRCNNX 实时超分着色器</div>
-          <div class="v2-pp-chips">
-            <button type="button" class="v2-pp-chip active" data-pp-shader="off">关闭</button>
-            <button type="button" class="v2-pp-chip" data-pp-shader="anime4k_a">Anime4K 锐化 A</button>
-            <button type="button" class="v2-pp-chip" data-pp-shader="anime4k_b">Anime4K 柔和 B</button>
-            <button type="button" class="v2-pp-chip" data-pp-shader="fsrcnnx">FSRCNNX 超分</button>
-          </div>
-        </div>
-        <div class="v2-pp-slider-row">
-          <header><span>亮度</span><b id="v2-eq-br-val">0</b></header>
-          <input id="v2-eq-br" type="range" min="-50" max="50" step="1" value="0" />
-        </div>
-        <div class="v2-pp-slider-row">
-          <header><span>对比度</span><b id="v2-eq-ct-val">0</b></header>
-          <input id="v2-eq-ct" type="range" min="-50" max="50" step="1" value="0" />
-        </div>
-        <div class="v2-pp-slider-row">
-          <header><span>饱和度</span><b id="v2-eq-st-val">0</b></header>
-          <input id="v2-eq-st" type="range" min="-50" max="50" step="1" value="0" />
-        </div>
-        <div class="v2-pp-slider-row">
-          <header><span>色相</span><b id="v2-eq-hu-val">0</b></header>
-          <input id="v2-eq-hu" type="range" min="-50" max="50" step="1" value="0" />
-        </div>
-        <div>
-          <div class="v2-pp-group-title">画面变换</div>
-          <div class="v2-pp-chips">
-            <button type="button" class="v2-pp-chip" id="v2-eq-hflip">水平镜像</button>
-            <button type="button" class="v2-pp-chip" id="v2-eq-vflip">垂直翻转</button>
-            <button type="button" class="v2-pp-chip" id="v2-eq-reset">重置全部画面参数</button>
-          </div>
-        </div>
+      <div class="v2-drawer-body" id="v2-drawer-shader" style="display:none;">
+        <div style="font-size:12px;color:rgba(255,255,255,0.72);">实时调用 libmpv GLSL 着色器管线，显著提升动漫与老片清晰度：</div>
+        <button type="button" class="v2-pill-btn" data-p-shader="off">关闭超分（原画直出）</button>
+        <button type="button" class="v2-pill-btn" data-p-shader="anime4k_a">Anime4K Mode A（锐利动漫）</button>
+        <button type="button" class="v2-pill-btn" data-p-shader="anime4k_b">Anime4K Mode B（柔化降噪）</button>
+        <button type="button" class="v2-pill-btn" data-p-shader="fsrcnnx">FSRCNNX x2（写实电影）</button>
       </div>
     `;
     document.body.appendChild(drawer);
 
-    drawer.querySelector('#v2-pp-close')?.addEventListener('click', () => drawer.classList.remove('open'));
-    drawer.querySelectorAll('[data-pp-tab]').forEach((tab) => {
+    drawer.querySelector('#v2-drawer-close')?.addEventListener('click', () => drawer.classList.remove('open'));
+    drawer.querySelectorAll('.v2-drawer-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        const t = tab.dataset.ppTab;
-        drawer.querySelectorAll('[data-pp-tab]').forEach((x) => x.classList.toggle('active', x === tab));
-        drawer.querySelector('#v2-pp-pane-playback').style.display = t === 'playback' ? 'flex' : 'none';
-        drawer.querySelector('#v2-pp-pane-picture').style.display = t === 'picture' ? 'flex' : 'none';
+        drawer.querySelectorAll('.v2-drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        const isEq = tab.dataset.dtab === 'eq';
+        drawer.querySelector('#v2-drawer-eq').style.display = isEq ? 'flex' : 'none';
+        drawer.querySelector('#v2-drawer-shader').style.display = isEq ? 'none' : 'flex';
       });
     });
-
-    drawer.querySelectorAll('[data-pp-hw]').forEach((b) => {
-      b.addEventListener('click', () => {
-        drawer.querySelectorAll('[data-pp-hw]').forEach((x) => x.classList.toggle('active', x === b));
-        tauriInvoke('player_set_hwdec', { hwdec: b.dataset.ppHw }).catch(() => {});
-      });
-    });
-    drawer.querySelectorAll('[data-pp-asp]').forEach((b) => {
-      b.addEventListener('click', () => {
-        drawer.querySelectorAll('[data-pp-asp]').forEach((x) => x.classList.toggle('active', x === b));
-        tauriInvoke('player_set_aspect_mode', { mode: b.dataset.ppAsp }).catch(() => {});
-      });
-    });
-    drawer.querySelectorAll('[data-pp-spd]').forEach((b) => {
-      b.addEventListener('click', () => {
-        drawer.querySelectorAll('[data-pp-spd]').forEach((x) => x.classList.toggle('active', x === b));
-        tauriInvoke('player_set_speed', { speed: Number(b.dataset.ppSpd) }).catch(() => {});
-      });
-    });
-    drawer.querySelectorAll('[data-pp-adelay]').forEach((b) => {
-      b.addEventListener('click', () => {
-        tauriInvoke('player_set_audio_delay', { delay: Number(b.dataset.ppAdelay) }).catch(() => {});
-      });
-    });
-    drawer.querySelectorAll('[data-pp-sdelay]').forEach((b) => {
-      b.addEventListener('click', () => {
-        tauriInvoke('player_set_sub_delay', { delay: Number(b.dataset.ppSdelay) }).catch(() => {});
-      });
-    });
-    drawer.querySelectorAll('[data-pp-shader]').forEach((b) => {
-      b.addEventListener('click', () => {
-        eqState.shader = b.dataset.ppShader;
-        drawer.querySelectorAll('[data-pp-shader]').forEach((x) => x.classList.toggle('active', x === b));
-        tauriInvoke('player_set_shader_preset', { preset: eqState.shader }).catch((err) => {
-          if (typeof window.showToast === 'function') window.showToast(String(err), 2400);
-        });
-      });
-    });
-
-    const bindEq = (id, key, valId) => {
-      const el = drawer.querySelector(id);
-      const lbl = drawer.querySelector(valId);
-      el?.addEventListener('input', () => {
-        eqState[key] = Number(el.value);
-        if (lbl) lbl.textContent = String(eqState[key]);
+    drawer.querySelectorAll('[data-eq-key]').forEach((inp) => {
+      inp.addEventListener('input', (e) => {
+        const k = inp.dataset.eqKey;
+        const v = Number(e.target.value);
+        eqState[k] = v;
+        const lbl = drawer.querySelector(`#v2-eq-v-${k}`);
+        if (lbl) lbl.textContent = String(v);
         pushVideoEq();
       });
-    };
-    bindEq('#v2-eq-br', 'brightness', '#v2-eq-br-val');
-    bindEq('#v2-eq-ct', 'contrast', '#v2-eq-ct-val');
-    bindEq('#v2-eq-st', 'saturation', '#v2-eq-st-val');
-    bindEq('#v2-eq-hu', 'hue', '#v2-eq-hu-val');
-
+    });
     drawer.querySelector('#v2-eq-hflip')?.addEventListener('click', (e) => {
       eqState.hflip = !eqState.hflip;
       e.currentTarget.classList.toggle('active', eqState.hflip);
@@ -810,61 +916,84 @@
       pushVideoEq();
     });
     drawer.querySelector('#v2-eq-reset')?.addEventListener('click', () => {
-      eqState.brightness = 0; eqState.contrast = 0; eqState.saturation = 0; eqState.hue = 0;
-      eqState.hflip = false; eqState.vflip = false;
-      ['#v2-eq-br', '#v2-eq-ct', '#v2-eq-st', '#v2-eq-hu'].forEach((s) => { const el = drawer.querySelector(s); if (el) el.value = '0'; });
-      ['#v2-eq-br-val', '#v2-eq-ct-val', '#v2-eq-st-val', '#v2-eq-hu-val'].forEach((s) => { const el = drawer.querySelector(s); if (el) el.textContent = '0'; });
+      Object.assign(eqState, { brightness: 0, contrast: 0, saturation: 0, hue: 0, hflip: false, vflip: false });
+      drawer.querySelectorAll('[data-eq-key]').forEach((inp) => { inp.value = 0; });
+      ['brightness', 'contrast', 'saturation', 'hue'].forEach((k) => {
+        const lbl = drawer.querySelector(`#v2-eq-v-${k}`);
+        if (lbl) lbl.textContent = '0';
+      });
       drawer.querySelector('#v2-eq-hflip')?.classList.remove('active');
       drawer.querySelector('#v2-eq-vflip')?.classList.remove('active');
       pushVideoEq();
     });
-
-    // 在播放器顶部右侧注入「画质/参数」快捷胶囊按钮
-    const topRight = document.querySelector('#view-player .player-top-right') || document.querySelector('#view-player .player-top-hud');
-    if (topRight && !document.getElementById('btn-v2-player-params')) {
-      const btn = document.createElement('button');
-      btn.id = 'btn-v2-player-params';
-      btn.type = 'button';
-      btn.className = 'v2-pill-btn';
-      btn.style.cssText = 'height:34px;padding:0 14px;background:rgba(15,23,42,0.68);border-color:rgba(56,189,248,0.45);color:#f8fafc;margin-right:6px;';
-      btn.textContent = '🎛 画质与参数';
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        drawer.classList.toggle('open');
-      });
-      topRight.insertBefore(btn, topRight.firstChild);
-    }
-  }
-
-  /* ==================== 6. 启动挂载与轻量观察器 ==================== */
-  function mountDesktopErgonomics(){const nav=document.querySelector('#sidebar .nav-list');if(nav){const order=['首页','发现','直播','音乐','搜索','历史','片库','设置'];const btns=Array.from(nav.children);order.forEach(lbl=>{const match=btns.find(b=>(b.textContent||'').includes(lbl));if(match)nav.appendChild(match);});}if(!window.__solisV2Keys){window.__solisV2Keys=true;document.addEventListener('keydown',e=>{const tag=(e.target&&e.target.tagName||'').toLowerCase();const isInput=tag==='input'||tag==='textarea'||e.target&&e.target.isContentEditable;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const sBtn=Array.from(document.querySelectorAll('#sidebar .nav-list button,#sidebar .nav-list a')).find(b=>(b.textContent||'').includes('搜索'));if(sBtn)sBtn.click();setTimeout(()=>{const inp=document.querySelector('#view-search input[type="search"],#view-search input[type="text"]');if(inp)inp.focus();},120);return;}if(isInput)return;const stageOpen=!!document.querySelector('#music-disc-wrap')&&document.querySelector('#music-disc-wrap').offsetParent!==null;if(stageOpen&&e.key.toLowerCase()==='v'){document.getElementById('btn-music-viz-toggle')?.click();}if(stageOpen&&e.key.toLowerCase()==='c'){document.getElementById('btn-music-cover-style')?.click();}});}} function mountMusicCoverStyles(){const styles=[{id:'vinyl',label:'封面·黑胶',cls:'v2-cover-vinyl'},{id:'glass',label:'封面·玻璃',cls:'v2-cover-glass'},{id:'cd',label:'封面·光盘',cls:'v2-cover-cd'},{id:'halo',label:'封面·呼吸',cls:'v2-cover-halo'},{id:'poster',label:'封面·海报',cls:'v2-cover-poster'}];const applyStyle=id=>{const wrap=document.getElementById('music-disc-wrap');const btn=document.getElementById('btn-music-cover-style');const cur=styles.find(s=>s.id===id)||styles[0];if(wrap){styles.forEach(s=>wrap.classList.remove(s.cls));wrap.classList.add(cur.cls);}if(btn)btn.textContent=cur.label;localStorage.setItem('solis_music_cover_style',cur.id);};const tryInject=()=>{const pills=document.querySelector('.music-mode-pills');const vizBtn=document.getElementById('btn-music-viz-toggle');if(pills&&!document.getElementById('btn-music-cover-style')){const btn=document.createElement('button');btn.id='btn-music-cover-style';btn.type='button';btn.className='v2-pill-btn';btn.addEventListener('click',()=>{const curId=localStorage.getItem('solis_music_cover_style')||'vinyl';const idx=styles.findIndex(s=>s.id===curId);applyStyle(styles[(idx+1)%styles.length].id);});if(vizBtn&&vizBtn.nextSibling)pills.insertBefore(btn,vizBtn.nextSibling);else pills.appendChild(btn);}applyStyle(localStorage.getItem('solis_music_cover_style')||'vinyl');};tryInject();setInterval(tryInject,1800);} function mountSearchV2Enhancements(){const grid=document.getElementById('search-results-grid');if(!grid||document.getElementById('v2-search-toolbar'))return;const toolbar=document.createElement('div');toolbar.id='v2-search-toolbar';toolbar.className='v2-search-toolbar';toolbar.innerHTML='<button type="button" class="v2-quality-pill active" data-f="all">全部</button><button type="button" class="v2-quality-pill" data-f="4k">4K 超清</button><button type="button" class="v2-quality-pill" data-f="fast">秒播直连</button>';const track=document.createElement('div');track.className='v2-search-progress-track';track.innerHTML='<div class="v2-search-progress-bar"></div>';grid.parentNode.insertBefore(toolbar,grid);grid.parentNode.insertBefore(track,grid);let activeF='all';const applyFilter=()=>{Array.from(grid.children).forEach(card=>{const txt=(card.textContent||'').toUpperCase();let show=true;if(activeF==='4k')show=/4K|2160P|HDR|蓝光/.test(txt);else if(activeF==='fast')show=/秒播|极速|高速|直连/.test(txt);card.style.display=show?'':'none';});};toolbar.querySelectorAll('.v2-quality-pill').forEach(p=>p.addEventListener('click',()=>{toolbar.querySelectorAll('.v2-quality-pill').forEach(x=>x.classList.remove('active'));p.classList.add('active');activeF=p.dataset.f||'all';applyFilter();}));new MutationObserver(applyFilter).observe(grid,{childList:true});} function mountSettingsV2Extras(){const savedAlpha=localStorage.getItem('solis_v2_scrim_alpha')||'0.76';document.documentElement.style.setProperty('--v2-scrim-alpha',savedAlpha);const tryInject=()=>{const host=document.querySelector('#view-settings .v2-settings-studio,#view-settings .settings-container,#view-settings');if(!host||document.getElementById('v2-settings-extras'))return;const box=document.createElement('div');box.id='v2-settings-extras';box.style.cssText='margin:14px 0;padding:16px;border-radius:16px;background:rgba(18,25,43,0.72);border:1px solid rgba(255,255,255,0.12);';box.innerHTML='<div style="font-size:14px;font-weight:700;margin-bottom:4px;">动态极光背景通透度</div><div class="v2-scrim-btns"><button type="button" class="v2-scrim-btn" data-a="0.58">58% 极致通透</button><button type="button" class="v2-scrim-btn" data-a="0.76">76% 均衡磨砂</button><button type="button" class="v2-scrim-btn" data-a="0.88">88% 深邃沉浸</button></div><div style="font-size:14px;font-weight:700;margin:16px 0 4px;">私有媒体库快捷连接</div><div class="v2-media-server-grid"><button type="button" class="v2-media-server-card" data-server="emby"><span class="title">Emby</span><span class="sub">翠绿直连 · 海报墙同步</span></button><button type="button" class="v2-media-server-card" data-server="jellyfin"><span class="title">Jellyfin</span><span class="sub">极光紫 · 开源媒体中心</span></button><button type="button" class="v2-media-server-card" data-server="plex"><span class="title">Plex</span><span class="sub">琥珀金 · 云端个人片库</span></button><button type="button" class="v2-media-server-card" data-server="webdav"><span class="title">WebDAV</span><span class="sub">冰川蓝 · 网盘原盘挂载</span></button></div>';const updateScrimBtns=a=>box.querySelectorAll('.v2-scrim-btn').forEach(b=>b.classList.toggle('active',b.dataset.a===a));box.querySelectorAll('.v2-scrim-btn').forEach(b=>b.addEventListener('click',()=>{const a=b.dataset.a;localStorage.setItem('solis_v2_scrim_alpha',a);document.documentElement.style.setProperty('--v2-scrim-alpha',a);updateScrimBtns(a);}));updateScrimBtns(localStorage.getItem('solis_v2_scrim_alpha')||'0.76');box.querySelectorAll('.v2-media-server-card').forEach(c=>c.addEventListener('click',()=>{const srv=c.dataset.server;const sel=document.querySelector('#view-settings select');if(sel){const opt=Array.from(sel.options).find(o=>(o.value+o.text).toLowerCase().includes(srv));if(opt){sel.value=opt.value;sel.dispatchEvent(new Event('change',{bubbles:true}));}}const target=Array.from(document.querySelectorAll('#view-settings button,#view-settings a,#view-settings h3')).find(el=>(el.textContent||'').toLowerCase().includes(srv==='webdav'?'webdav':'媒体'));if(target)target.scrollIntoView({behavior:'smooth',block:'center'});}));host.insertBefore(box,host.firstChild);};tryInject();setInterval(tryInject,2000);} function bootV2Desktop() { try{mountDesktopErgonomics();mountMusicCoverStyles();mountSearchV2Enhancements();mountSettingsV2Extras();}catch(_){}
-    applyV2VisualPrefs();
-    mountDiscoverNavAndView();
-    mountSettingsV2Studio();
-    mountPlayerParamsDrawer();
-    refreshHomeContinueShelf();
-    injectTrendingModeSwitch();
-
-    const heroHost = document.getElementById('home-hero-carousel');
-    if (heroHost && !heroHost.dataset.v2Observed) {
-      heroHost.dataset.v2Observed = '1';
-      new MutationObserver(() => injectTrendingModeSwitch()).observe(heroHost, { childList: true });
-    }
-
-    // 切回首页时自动刷新继续观看横带，切离播放器时自动关闭参数抽屉
-    document.querySelectorAll('#sidebar .nav-item').forEach((btn) => {
+    drawer.querySelectorAll('[data-p-shader]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.getElementById('v2-player-params-drawer')?.classList.remove('open');
-        if (btn.dataset.view === 'home') {
-          setTimeout(refreshHomeContinueShelf, 180);
-        }
+        tauriInvoke('player_set_shader_preset', { preset: btn.dataset.pShader })
+          .then(() => {
+            drawer.querySelectorAll('[data-p-shader]').forEach((b) => b.classList.toggle('active', b === btn));
+          })
+          .catch(() => {});
       });
     });
+    return drawer;
+  }
+
+  function mountPlayerDrawerButton() {
+    const topRight = document.querySelector('#view-player .player-top-actions, #view-player .player-topbar-right, #view-player .player-top-bar');
+    if (!topRight || document.getElementById('v2-btn-open-eq')) return;
+    const btn = document.createElement('button');
+    btn.id = 'v2-btn-open-eq';
+    btn.type = 'button';
+    btn.className = 'v2-pill-btn';
+    btn.style.cssText = 'padding:5px 12px;font-size:12px;';
+    btn.textContent = '🎨 画质 / 超分';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ensurePlayerDrawer().classList.toggle('open');
+    });
+    topRight.appendChild(btn);
+  }
+
+  /* ==================== 8. 启动初始化 ==================== */
+  function bootstrap() {
+    applyV2VisualPrefs();
+    mountDiscoverNavAndView();
+    mountSearchHotBar();
+    observeViews();
+
+    // 侧边栏左下角月亮按钮快速在 10 套主题间切换深/浅
+    const themeToggle = document.getElementById('btn-theme-toggle');
+    if (themeToggle && !themeToggle.dataset.v2Bound) {
+      themeToggle.dataset.v2Bound = '1';
+      themeToggle.addEventListener('click', (e) => {
+        e.stopImmediatePropagation();
+        const cur = getCurrentThemeObj();
+        localStorage.setItem(LS.theme, cur.light ? 'obsidian' : 'porcelain_mist');
+        applyV2VisualPrefs();
+        renderAppearanceStudioInner();
+      }, true);
+    }
+
+    // 监听海报墙节点动态插入，施加 6 模式错峰入场
+    const homeGrid = document.getElementById('home-poster-grid');
+    if (homeGrid) {
+      const gmo = new MutationObserver(() => animatePosterCards(homeGrid));
+      gmo.observe(homeGrid, { childList: true });
+      animatePosterCards(homeGrid);
+    }
+
+    // 监听引擎状态文本更新以同步设置页遥测胶囊
+    const pillText = document.getElementById('engine-pill-text');
+    if (pillText) {
+      new MutationObserver(updateSettingsTelemetry).observe(pillText, { childList: true, characterData: true, subtree: true });
+    }
+
+    renderContinueWatchingShelf();
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bootV2Desktop);
+    document.addEventListener('DOMContentLoaded', bootstrap);
   } else {
-    bootV2Desktop();
+    bootstrap();
   }
 })();
