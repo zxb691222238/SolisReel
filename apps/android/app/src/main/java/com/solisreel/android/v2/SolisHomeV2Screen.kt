@@ -196,9 +196,9 @@ fun SolisHomeV2Screen(
 
     // 预加载 Hero 豆瓣高清背景与评分
     LaunchedEffect(heroItems) {
-        heroItems.take(5).forEach { vod ->
+        heroItems.take(10).forEach { vod ->
             if (!heroMetaCache.containsKey(vod.title)) {
-                val enriched = SolisMediaEnricher.enrich(vod.title)
+                val enriched = withContext(Dispatchers.IO) { SolisMediaEnricher.enrich(vod.title) }
                 if (enriched != null) heroMetaCache[vod.title] = enriched
             }
         }
