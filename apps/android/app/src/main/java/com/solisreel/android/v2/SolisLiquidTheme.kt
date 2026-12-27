@@ -422,15 +422,26 @@ fun SolisV2FloatingDock(
             elevation = 16.dp,
             accentTint = cs.primary
         ) {
-            Box(
+            Column(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = "♪",
-                    fontSize = 22.sp,
+                    fontSize = 18.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = cs.primary
+                    color = dockTheme.accentPrimary
+                )
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = "音乐",
+                    fontSize = 9.5.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = dockTheme.textPrimary,
+                    maxLines = 1
                 )
             }
         }
