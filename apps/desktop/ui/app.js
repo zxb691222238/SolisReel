@@ -8469,7 +8469,7 @@ const DESKTOP_MUSIC_VIZ_STYLES = [
   { id: 'bars', label: '律动' },
   { id: 'ring', label: '环波' },
   { id: 'wave', label: '波浪' },
-  { id: 'particles', label: '星尘' },
+  { id: 'particles', label: '星尘' }, { id: 'mirror', label: '镜像' }, { id: 'aurora', label: '极光' }, { id: 'pulse_orbs', label: '律动球' }, { id: 'galaxy', label: '星河' },
   { id: 'off', label: '关' },
 ];
 
@@ -8599,7 +8599,7 @@ function _renderDesktopMusicVizFrame(ts) {
           ctx.lineCap = 'round';
           ctx.stroke();
         }
-      } else if (style === 'particles') {
+      } else if (style === 'mirror') { const count = 40; const midY = ch * 0.80; const gap = 4 * dpr; const barW = Math.max(3 * dpr, (cw * 0.82 - gap * (count - 1)) / count); const startX = (cw - (barW * count + gap * (count - 1))) / 2; const maxH = ch * 0.16; for (let i = 0; i < count; i++) { const v = _vizBand(i, count, phase, seed) * energy; const h = Math.max(3 * dpr, maxH * v); const x = startX + i * (barW + gap); const grad = ctx.createLinearGradient(x, midY - h, x, midY + h); grad.addColorStop(0, 'rgba(56,217,255,0.92)'); grad.addColorStop(0.5, 'rgba(167,139,250,0.9)'); grad.addColorStop(1, 'rgba(245,196,99,0.92)'); ctx.fillStyle = grad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, midY - h, barW, h * 2, barW / 2); else ctx.rect(x, midY - h, barW, h * 2); ctx.fill(); } } else if (style === 'aurora') { const colors = ['rgba(56,217,255,0.34)', 'rgba(167,139,250,0.30)', 'rgba(245,196,99,0.28)']; for (let layer = 0; layer < 3; layer++) { ctx.beginPath(); ctx.moveTo(0, ch); for (let x = 0; x <= cw; x += 24 * dpr) { const t = x / cw; const y = ch * (0.76 + layer * 0.05) + Math.sin(t * 7 + phase * (0.9 + layer * 0.35) + layer * 1.4) * (28 + 36 * energy) * dpr + Math.cos(t * 11 - phase * 0.6 + layer) * 14 * dpr; ctx.lineTo(x, y); } ctx.lineTo(cw, ch); ctx.closePath(); ctx.fillStyle = colors[layer]; ctx.fill(); } } else if (style === 'pulse_orbs') { const orbColors = ['56,217,255', '167,139,250', '245,196,99']; for (let i = 0; i < 14; i++) { const v = _vizBand(i, 14, phase, seed) * energy; const x = cw * (0.08 + ((i + 0.5) / 14) * 0.84) + Math.sin(phase * 0.7 + i * 1.2) * 18 * dpr; const y = ch * (0.62 + (i % 3) * 0.1) + Math.cos(phase * 0.9 + i * 1.5) * 16 * dpr; const r = (18 + 34 * v + (i % 3) * 8) * dpr; const g = ctx.createRadialGradient(x, y, 2 * dpr, x, y, r); const col = orbColors[i % 3]; g.addColorStop(0, 'rgba(' + col + ',' + (0.48 + 0.35 * v) + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'particles') {
         const count = 32;
         const bandH = ch * 0.38;
         for (let i = 0; i < count; i++) {
@@ -8621,7 +8621,7 @@ function _renderDesktopMusicVizFrame(ts) {
   }
 
   if (ringCanvas) {
-    if (style === 'ring') {
+    if (style === 'ring' || style === 'galaxy') {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const rw = Math.floor(380 * dpr);
       const rh = Math.floor(380 * dpr);
@@ -8641,14 +8641,14 @@ function _renderDesktopMusicVizFrame(ts) {
         const phase = _desktopMusicViz.phase;
         const seed = _desktopMusicViz.seed;
         rctx.lineCap = 'round';
-        rctx.lineWidth = 2.6 * dpr;
+        rctx.lineWidth = 2.6 * dpr; if (style === 'galaxy') { for (let s = 0; s < 24; s++) { const sa = phase * 0.5 + (s / 24) * Math.PI * 2; const rx = baseR * (1.16 + (s % 3) * 0.14); const ry = baseR * (0.98 + (s % 3) * 0.12); const sx = cx + Math.cos(sa) * rx; const sy = cy + Math.sin(sa) * ry; const sr = (1.2 + (s % 3) * 0.8 + energy * 1.4) * dpr; rctx.fillStyle = s % 2 === 0 ? 'rgba(56,217,255,' + (0.35 + 0.65 * Math.abs(Math.sin(phase * 2 + s))) + ')' : 'rgba(245,196,99,' + (0.3 + 0.65 * Math.abs(Math.cos(phase * 1.7 + s))) + ')'; rctx.beginPath(); rctx.arc(sx, sy, sr, 0, Math.PI * 2); rctx.fill(); } }
         for (let i = 0; i < count; i++) {
           const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
           const v = _vizBand(i, count, phase, seed) * energy;
           const len = 3 * dpr + maxLen * v;
           const ca = Math.cos(angle);
           const sa = Math.sin(angle);
-          rctx.strokeStyle = i % 2 === 0
+          rctx.strokeStyle = style === 'galaxy' ? (i % 2 === 0 ? 'rgba(56,217,255,' + (0.45 + 0.55 * v) + ')' : 'rgba(167,139,250,' + (0.38 + 0.55 * v) + ')') : i % 2 === 0
             ? `rgba(245, 196, 99, ${0.42 + 0.55 * v})`
             : `rgba(255, 158, 68, ${0.32 + 0.55 * v})`;
           rctx.beginPath();
