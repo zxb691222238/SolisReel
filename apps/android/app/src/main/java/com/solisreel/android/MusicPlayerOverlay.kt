@@ -3747,42 +3747,86 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
             if (detailCard == null && activeHubTab == 1) {
                 // 独立音乐搜索页（TV 端隐藏 TextField 避免遥控焦点卡死在系统输入法）
                 if (!com.solisreel.android.tv.TvMode.isTv(context)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("搜索歌名、歌手、专辑...", color = mt.textMuted, fontSize = 13.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = mt.textPrimary,
-                            unfocusedTextColor = mt.textPrimary,
-                            focusedBorderColor = mt.accent,
-                            unfocusedBorderColor = mt.borderSubtle
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = mt.accent,
+                    Box(
                         modifier = Modifier
-                            .height(52.dp)
-                            .musicTvFocusable {
-                                activeArtist = ""
-                                doSearch()
-                            }
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF101728).copy(alpha = 0.84f))
+                            .border(
+                                1.dp,
+                                Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.65f), Color.White.copy(alpha = 0.16f), Color(0xFFA855F7).copy(alpha = 0.55f))),
+                                RoundedCornerShape(24.dp)
+                            )
+                            .padding(start = 14.dp, end = 5.dp),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = mt.onAccent)
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = mt.accent, modifier = Modifier.size(19.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (searchQuery.isEmpty()) {
+                                    Text("搜索歌名、歌手、专辑…", color = mt.textMuted, fontSize = 13.sp, maxLines = 1)
+                                }
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = mt.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(mt.accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable { searchQuery = "" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "清除", tint = mt.textSecondary, modifier = Modifier.size(13.dp))
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Brush.horizontalGradient(listOf(mt.accent, Color(0xFF38BDF8))))
+                                    .clickable {
+                                        activeArtist = ""
+                                        doSearch()
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("搜索", color = Color(0xFF04101C), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(listOf("周杰伦", "林俊杰", "陈奕迅", "邓紫棋", "毛不易", "薛之谦", "刀郎", "王菲", "陶喆", "凤凰传奇")) { hotTag ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xFF131B2E).copy(alpha = 0.78f),
+                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier.clickable {
+                                    searchQuery = hotTag
+                                    activeArtist = ""
+                                    doSearch()
+                                }
+                            ) {
+                                Text(
+                                    text = hotTag,
+                                    color = mt.textPrimary,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -4192,22 +4236,29 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                         .padding(bottom = 148.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    var hubCoverStyle by remember { mutableStateOf(loadCoverStyle(context)) }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = mt.surfaceSubtle,
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF101728).copy(alpha = 0.84f),
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.55f), Color.White.copy(alpha = 0.14f), Color(0xFFA855F7).copy(alpha = 0.45f)))
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("播放页动态频谱", color = mt.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("播放页视觉与音效工作室", color = mt.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                            Text("播放页动态频谱", color = mt.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(MusicVisualizerStyle.entries) { style ->
                                     val active = hubVizStyle == style
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (active) mt.accent else mt.surfaceSubtle,
+                                        color = if (active) mt.accent else Color(0xFF1A2236).copy(alpha = 0.85f),
+                                        border = BorderStroke(0.7.dp, if (active) mt.accent else Color.White.copy(alpha = 0.10f)),
                                         modifier = Modifier.musicTvFocusable {
                                             hubVizStyle = style
                                             saveVisualizerStyle(context, style)
@@ -4223,11 +4274,38 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                     }
                                 }
                             }
+                            Text("播放页封面风格", color = mt.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(MusicCoverStyle.entries) { cStyle ->
+                                    val active = hubCoverStyle == cStyle
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (active) Color(0xFFA855F7) else Color(0xFF1A2236).copy(alpha = 0.85f),
+                                        border = BorderStroke(0.7.dp, if (active) Color(0xFFD8B4FE) else Color.White.copy(alpha = 0.10f)),
+                                        modifier = Modifier.musicTvFocusable {
+                                            hubCoverStyle = cStyle
+                                            saveCoverStyle(context, cStyle)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = cStyle.label,
+                                            color = if (active) Color.White else mt.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = mt.accentSoft,
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF101728).copy(alpha = 0.84f),
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.55f), Color(0xFF38BDF8).copy(alpha = 0.35f)))
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .musicTvFocusable { onOpenImport() }
@@ -4235,18 +4313,37 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = mt.accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("导入在线 / 本地洛雪音源 (.js)", color = mt.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(listOf(mt.accent, Color(0xFF38BDF8)))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF04101C), modifier = Modifier.size(21.dp))
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("导入在线 / 本地洛雪音源 (.js)", color = mt.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                Text("支持洛雪 JS 脚本与在线直链订阅", color = mt.textSecondary, fontSize = 11.5.sp)
+                            }
                         }
                     }
-                    SubscriptionManagerSection(
-                        refreshKey = refreshKey,
-                        onSourcesChanged = onSourcesChanged,
-                        filterMode = SourceFilterMode.MUSIC
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF0F1626).copy(alpha = 0.78f),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(modifier = Modifier.padding(12.dp)) {
+                            SubscriptionManagerSection(
+                                refreshKey = refreshKey,
+                                onSourcesChanged = onSourcesChanged,
+                                filterMode = SourceFilterMode.MUSIC
+                            )
+                        }
+                    }
                 }
             } else if (detailCard == null && activeHubTab == 2) {
                 // 我的音乐库（Spotify/Apple Music 风格「我喜欢的音乐」渐变卡片 + 收藏/歌单）
@@ -5919,7 +6016,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                             val isNowPlaying = musicPlayState.session?.vodId == boardCard.id && musicPlayState.currentIndex == idx
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = if (isNowPlaying) mt.accent.copy(alpha = 0.18f) else mt.surfaceSubtle.copy(alpha = 0.78f),
+                                                color = if (isNowPlaying) mt.accent.copy(alpha = 0.22f) else Color(0xFF12192B).copy(alpha = 0.78f),
                                                 border = BorderStroke(0.8.dp, if (isNowPlaying) mt.accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.08f)),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -5967,19 +6064,37 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                         ) {
                                             Text(
                                                 text = String.format("%02d", idx + 1),
-                                                color = if (idx < 3) mt.accent else mt.accent.copy(alpha = 0.58f),
+                                                color = when (idx) { 0 -> Color(0xFFFFD166); 1 -> Color(0xFFCBD5E1); 2 -> Color(0xFFF59E0B); else -> mt.accent.copy(alpha = 0.65f) },
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.width(34.dp)
+                                                modifier = Modifier.width(24.dp)
                                             )
-                                            Text(
-                                                text = ep.name,
-                                                color = mt.textPrimary,
-                                                fontSize = 13.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                            val strippedTitle = ep.name.replace(Regex("^\s*\d{1,3}[\.、\s\-]+"), "").trim().ifBlank { ep.name }
+                                            val splitIdx = strippedTitle.indexOf(" - ").takeIf { it > 0 } ?: strippedTitle.indexOf(" — ").takeIf { it > 0 } ?: -1
+                                            val displaySong = if (splitIdx > 0) strippedTitle.substring(splitIdx + 3).trim().ifBlank { strippedTitle } else strippedTitle
+                                            val displayArtist = if (splitIdx > 0) strippedTitle.substring(0, splitIdx).trim() else ""
+                                            Column(
+                                                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = displaySong,
+                                                    color = if (isNowPlaying) mt.accent else mt.textPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = if (displayArtist.isBlank()) 2 else 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (displayArtist.isNotBlank()) {
+                                                    Text(
+                                                        text = displayArtist,
+                                                        color = mt.textSecondary,
+                                                        fontSize = 10.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                             val rowTrack = SavedMusicTrack(
                                                 name = ep.name,
                                                 url = ep.url,
@@ -5995,7 +6110,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                     val nowFav = MusicLibraryStore.toggleFavorite(context, rowTrack)
                                                     Toast.makeText(context, if (nowFav) "已收藏歌曲" else "已取消收藏", Toast.LENGTH_SHORT).show()
                                                 },
-                                                modifier = Modifier.size(28.dp).tvFocusHighlight()
+                                                modifier = Modifier.size(25.dp).tvFocusHighlight()
                                             ) {
                                                 Icon(
                                                     imageVector = if (rowFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -6006,7 +6121,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                             }
                                             IconButton(
                                                 onClick = { playlistPickerTrack = rowTrack },
-                                                modifier = Modifier.size(28.dp).musicTvFocusRing()
+                                                modifier = Modifier.size(25.dp).musicTvFocusRing()
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.PlaylistAdd,
@@ -6027,7 +6142,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                         routeName = activeInlineRoute.name
                                                     )
                                                 },
-                                                modifier = Modifier.size(28.dp).musicTvFocusRing()
+                                                modifier = Modifier.size(25.dp).musicTvFocusRing()
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Download,
