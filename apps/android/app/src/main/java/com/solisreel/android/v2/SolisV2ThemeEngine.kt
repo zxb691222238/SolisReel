@@ -1011,7 +1011,8 @@ fun SolisCinemaLaunchOverlay(
     theme: SolisV2VisualTheme,
     onFinished: () -> Unit = {}
 ) {
-    var visible by remember { mutableStateOf(true) }    var flareExpanded by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(true) }    
+    var flareExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         flareExpanded = true
