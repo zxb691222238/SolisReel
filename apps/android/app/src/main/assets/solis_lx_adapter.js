@@ -131,7 +131,7 @@
   function isLxMusicScript(code) {
     if (typeof code !== 'string' || code.length < 40) return false;
     return (
-      code.includes('globalThis.lx') ||
+      code.includes('globalThis.lx') || code.includes("globalThis['lx']") || code.includes('globalThis["lx"]') || code.includes('window.lx') || code.includes("window['lx']") || code.includes('window["lx"]') || (code.includes('EVENT_NAMES') && (code.includes('globalThis') || code.includes('window'))) || (!(code.includes('export default') && code.includes('homeVod')) && (((h) => h.includes('@name') && (h.includes('@version') || h.includes('@description') || h.includes('@author')))(code.split(String.fromCharCode(10)).slice(0, 45).join(' ')) || code.includes('musicUrl') || code.includes('EVENT_NAMES') || code.includes('lx.request'))) ||
       code.includes('EVENT_NAMES.inited') ||
       code.includes("globalThis['SERVER_SCRIPT_CONFIG']") ||
       code.includes('globalThis["SERVER_SCRIPT_CONFIG"]') ||
@@ -598,8 +598,8 @@
     return searchQishuiTracks(found.query, Math.min(limit || 50, 50));
   }
 
-  window.__solisTryLoadLxSpider = async function (scriptCode) {
-    if (!isLxMusicScript(scriptCode)) return null;
+  window.__solisTryLoadLxSpider = async function (scriptCode, forceLx) {
+    if (!forceLx && !isLxMusicScript(scriptCode)) return null;
 
     const meta = parseLxScriptMeta(scriptCode);
     const scriptMd5 = SolisJsHost.md5(scriptCode);
@@ -728,8 +728,8 @@
     window.SCRIPT_MD5 = scriptMd5;
     globalThis.SCRIPT_MD5 = scriptMd5;
 
-    const runner = new Function('lx', 'SCRIPT_MD5', 'Buffer', scriptCode);
-    runner(lxApi, scriptMd5, SolisBuffer);
+    const runner = new Function(scriptCode);
+    runner();
 
     await Promise.race([initPromise, new Promise((r) => setTimeout(r, 2500))]);
 
