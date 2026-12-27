@@ -551,7 +551,7 @@ fun SolisV2App(
                             context.contentResolver.openInputStream(uri)?.use { input ->
                                 outFile.outputStream().use { output -> input.copyTo(output) }
                             }
-                            outFile.absolutePath
+                            if (safeExt == "zip") { val extractDir = java.io.File(dir, "quick_pkg_${System.currentTimeMillis()}").apply { mkdirs() }; val baseCanonical = extractDir.canonicalPath; val unzipCharset: (java.nio.charset.Charset) -> Unit = { cs -> java.util.zip.ZipInputStream(outFile.inputStream().buffered(), cs).use { zis -> var entry = zis.nextEntry; while (entry != null) { val dest = java.io.File(extractDir, entry.name); if (dest.canonicalPath.startsWith(baseCanonical + java.io.File.separator)) { if (entry.isDirectory) { dest.mkdirs() } else { dest.parentFile?.mkdirs(); dest.outputStream().use { out -> zis.copyTo(out) } } }; zis.closeEntry(); entry = zis.nextEntry } } }; val ok = runCatching { unzipCharset(Charsets.UTF_8) }.isSuccess; if (!ok) { extractDir.deleteRecursively(); extractDir.mkdirs(); runCatching { unzipCharset(java.nio.charset.Charset.forName("GBK")) } }; val files = extractDir.walkTopDown().filter { it.isFile && !it.path.contains("__MACOSX") && !it.name.startsWith("._") }.toList(); val hasJs = files.any { it.extension.equals("js", ignoreCase = true) }; val hasJson = files.any { it.extension.equals("json", ignoreCase = true) }; if (hasJs && !hasJson) extractDir.absolutePath else outFile.absolutePath } else outFile.absolutePath
                         }
                         val res = withContext(Dispatchers.IO) {
                             SolisNative.call("import_subscription", JSONObject().apply {
@@ -999,7 +999,7 @@ fun SolisV2App(
                                         if (safeExt == "zip") {
                                             val extractDir = java.io.File(dir, "music_pkg_${System.currentTimeMillis()}").apply { mkdirs() }
                                             val baseCanonical = extractDir.canonicalPath
-                                            java.util.zip.ZipInputStream(outFile.inputStream().buffered()).use { zis ->
+                                            val unzipCharset: (java.nio.charset.Charset) -> Unit = { cs -> java.util.zip.ZipInputStream(outFile.inputStream().buffered(), cs).use { zis ->
                                                 var entry = zis.nextEntry
                                                 while (entry != null) {
                                                     val dest = java.io.File(extractDir, entry.name)
@@ -1015,7 +1015,7 @@ fun SolisV2App(
                                                     entry = zis.nextEntry
                                                 }
                                             }
-                                            extractDir.absolutePath
+                                            }; runCatching { unzipCharset(Charsets.UTF_8) }.onFailure { extractDir.deleteRecursively(); extractDir.mkdirs(); unzipCharset(java.nio.charset.Charset.forName("GBK")) }; extractDir.absolutePath
                                         } else {
                                             outFile.absolutePath
                                         }
