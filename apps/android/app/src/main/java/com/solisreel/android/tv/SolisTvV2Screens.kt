@@ -1579,9 +1579,9 @@ fun SolisTvV2DetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
-                                    if (actor.avatar.isNotBlank()) {
+                                    if (actor.avatarUrl.isNotBlank()) {
                                         AsyncImage(
-                                            model = actor.avatar,
+                                            model = actor.avatarUrl,
                                             contentDescription = actor.name,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -1748,9 +1748,9 @@ fun SolisTvV2SettingsScreen(
         sourceCount = withContext(Dispatchers.IO) { fetchVodSourcesV2().size }
         runtimeSummary = withContext(Dispatchers.IO) {
             runCatching {
-                val raw = SolisNative.call("list_runtime_components", JSONObject().toString())
-                val root = JSONObject(raw)
-                val arr = root.optJSONArray("components") ?: root.optJSONArray("items") ?: root.optJSONArray("data")
+                val raw = SolisNative.call("list_runtime_components", JSONObject())
+                val root = (raw as? JSONObject) ?: runCatching { JSONObject(raw?.toString().orEmpty()) }.getOrNull() ?: JSONObject()
+                val arr = root.optJSONArray("bridges") ?: root.optJSONArray("components") ?: root.optJSONArray("items")
                 if (arr != null) {
                     var ready = 0
                     for (i in 0 until arr.length()) {
