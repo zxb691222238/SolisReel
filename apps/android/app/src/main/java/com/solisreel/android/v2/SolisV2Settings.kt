@@ -1034,7 +1034,7 @@ private fun SettingsOptionPill(
             .clip(RoundedCornerShape(v2Theme.cardRadius))
             .background(
                 if (selected) v2Theme.activeFillBrush else Brush.horizontalGradient(
-                    listOf(v2Theme.capsuleBg, v2Theme.capsuleBg))
+                    listOf(v2Theme.capsuleBg, v2Theme.capsuleBg)
                 )
             )
             .border(
