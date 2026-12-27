@@ -7,6 +7,9 @@ import androidx.compose.material3.SliderDefaults
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.solisreel.android.SolisBgPrefs
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -114,6 +117,10 @@ fun SolisV2SettingsHub(
     onThemeChange: (String) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onPosterColumnsChange: (Int) -> Unit,
+    customBgPath: String = "",
+    bgScrimAlpha: Float = 0.76f,
+    onCustomBgPathChange: (String) -> Unit = {},
+    onBgScrimAlphaChange: (Float) -> Unit = {},
     settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -323,7 +330,10 @@ fun SolisV2SettingsHub(
                                         motionMode = mode
                                         motionPrefs.edit().putString("motion_mode", mode).apply()
                                     },
-                                    onOpenWallpaper = { directSection = 0 }
+                                    customBgPath = customBgPath,
+                                    bgScrimAlpha = bgScrimAlpha,
+                                    onCustomBgPathChange = onCustomBgPathChange,
+                                    onBgScrimAlphaChange = onBgScrimAlphaChange
                                 )
 
                                 1 -> PlaybackEnginePanel(
@@ -529,49 +539,75 @@ private fun AppearanceStudioPanel(
     onPosterColumnsChange: (Int) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onMotionModeChange: (String) -> Unit,
-    onOpenWallpaper: () -> Unit
+    customBgPath: String = "",
+    bgScrimAlpha: Float = 0.76f,
+    onCustomBgPathChange: (String) -> Unit = {},
+    onBgScrimAlphaChange: (Float) -> Unit = {}
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsGlassCard(title = "影院极光主题", subtitle = "精选深色视效，切换瞬间生效不刺眼") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(DARK_THEME_ORBS, key = { it.id }) { orb ->
-                    val active = themeName == orb.id
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.clickable { onThemeChange(orb.id) }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(orb.primary, orb.secondary)))
-                                .border(
-                                    width = if (active) 2.2.dp else 0.9.dp,
-                                    color = if (active) Color.White else Color.White.copy(alpha = 0.20f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (active) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                        Text(
-                            text = orb.name,
-                            color = if (active) Color.White else Color.White.copy(alpha = 0.62f),
-                            fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
-                        )
-                        Text(
-                            text = resolveSolisV2VisualTheme(orb.id).styleTag,
-                            color = if (active) LocalSolisV2Theme.current.accentPrimary else Color.White.copy(alpha = 0.42f),
-                            fontSize = 9.5.sp
-                        )
-                    }
-                }
+    val ctx = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
+    val bgPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = SolisBgPrefs.copyUriToCustomBg(ctx, uri)
+            if (!savedPath.isNullOrBlank()) {
+                SolisBgPrefs.setCustomBgPath(ctx, savedPath)
+                onCustomBgPathChange(savedPath)
+                Toast.makeText(ctx, "已应用自定义相册背景", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(ctx, "读取图片失败，请重试", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+       val darkThemes = remember { SOLIS_V2_DARK_THEME_IDS.map { resolveSolisV2VisualTheme(it) } }
+val lightThemes = remember { SOLIS_V2_LIGHT_THEME_IDS.map { resolveSolisV2VisualTheme(it) } }
+SettingsGlassCard(
+title = "多维主题与特效工坊",
+subtitle = "深色影院 6 款 · 浅色雅致 4 款，切换同步布局、质感与起播特效"
+) {
+Row(
+modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(v2Theme.capsuleRadius)).background(v2Theme.capsuleBg).border(v2Theme.borderWidth, v2Theme.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(v2Theme.capsuleRadius)).padding(horizontal = 12.dp, vertical = 9.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.SpaceBetween
+) {
+Text(text = "${v2Theme.name} · ${v2Theme.layoutLabel} · ${v2Theme.textureLabel}", color = v2Theme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+Text(text = "起播:${v2Theme.launchLabel}", color = v2Theme.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+Text(text = "🌙 深色影院 6 款", color = v2Theme.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+items(darkThemes, key = { it.id }) { item ->
+val active = themeName == item.id
+Column(
+modifier = Modifier.width(96.dp).clip(RoundedCornerShape(v2Theme.cardRadius)).background(if (active) item.accentPrimary.copy(alpha = 0.16f) else v2Theme.capsuleBg).border(width = if (active) 1.6.dp else v2Theme.borderWidth, color = if (active) item.accentPrimary else v2Theme.borderColor, shape = RoundedCornerShape(v2Theme.cardRadius)).clickable { onThemeChange(item.id); SolisEntrancePrefs.setStyle(ctx, SolisEntrancePrefs.fromId(item.defaultEntranceId)) }.padding(10.dp),
+verticalArrangement = Arrangement.spacedBy(4.dp)
+) {
+Box(modifier = Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(Brush.horizontalGradient(listOf(item.accentPrimary, item.accentSecondary))), contentAlignment = Alignment.CenterEnd) {
+if (active) { Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(end = 4.dp).size(14.dp)) }
+}
+Text(text = item.name, color = v2Theme.textPrimary, fontSize = 11.5.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+Text(text = item.styleTag, color = if (active) item.accentPrimary else v2Theme.textSecondary, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+}
+}
+Text(text = "☀️ 浅色雅致 4 款", color = v2Theme.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+items(lightThemes, key = { it.id }) { item ->
+val active = themeName == item.id
+Column(
+modifier = Modifier.width(96.dp).clip(RoundedCornerShape(v2Theme.cardRadius)).background(if (active) item.accentPrimary.copy(alpha = 0.16f) else v2Theme.capsuleBg).border(width = if (active) 1.6.dp else v2Theme.borderWidth, color = if (active) item.accentPrimary else v2Theme.borderColor, shape = RoundedCornerShape(v2Theme.cardRadius)).clickable { onThemeChange(item.id); SolisEntrancePrefs.setStyle(ctx, SolisEntrancePrefs.fromId(item.defaultEntranceId)) }.padding(10.dp),
+verticalArrangement = Arrangement.spacedBy(4.dp)
+) {
+Box(modifier = Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(Brush.horizontalGradient(listOf(item.accentPrimary, item.accentSecondary))), contentAlignment = Alignment.CenterEnd) {
+if (active) { Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(end = 4.dp).size(14.dp)) }
+}
+Text(text = item.name, color = v2Theme.textPrimary, fontSize = 11.5.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+Text(text = item.styleTag, color = if (active) item.accentPrimary else v2Theme.textSecondary, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+}
+}
+}
 
         SettingsGlassCard(title = "海报网格密度", subtitle = "自由调整首页与分类页每行显示列数") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -612,7 +648,7 @@ private fun AppearanceStudioPanel(
         }
 
         val entranceCtx = LocalContext.current
-        var entranceStyle by remember { mutableStateOf(SolisEntrancePrefs.getStyle(entranceCtx)) }
+        var entranceStyle by remember (themeName){ mutableStateOf(SolisEntrancePrefs.getStyle(entranceCtx)) }
         var entranceDurationMs by remember { mutableIntStateOf(SolisEntrancePrefs.getDurationMs(entranceCtx)) }
         var previewNonce by remember { mutableIntStateOf(0) }
         val previewGradients = remember {
@@ -760,13 +796,20 @@ private fun AppearanceStudioPanel(
             }
         }
 
-        DirectActionGlassRow(
-            icon = Icons.Rounded.Wallpaper,
-            accent = Color(0xFFA78BFA),
-            title = "自定义相册壁纸与背景通透度",
-            subtitle = "挑选本地壁纸或微调动态极光蒙版浓度",
-            onClick = onOpenWallpaper
-        )
+       SettingsGlassCard(
+title = "自定义相册背景与通透度",
+subtitle = if (customBgPath.isNotBlank()) "已启用本地相册背景，可随时切换或恢复动态特效" else "挑选本地图片作为背景，或微调动态极光蒙版浓度"
+) {
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+SettingsOptionPill(label = "选择相册背景", selected = customBgPath.isNotBlank(), modifier = Modifier.weight(1f), onClick = { bgPickerLauncher.launch("image/*") })
+SettingsOptionPill(label = "恢复动态特效", selected = customBgPath.isBlank(), modifier = Modifier.weight(1f), onClick = { SolisBgPrefs.setCustomBgPath(ctx, ""); onCustomBgPathChange(""); Toast.makeText(ctx, "已恢复动态特效背景", Toast.LENGTH_SHORT).show() })
+}
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+listOf(0.58f to "通透 58%", 0.76f to "均衡 76%", 0.88f to "沉浸 88%").forEach { (alpha, label) ->
+SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.04f, modifier = Modifier.weight(1f), onClick = { onBgScrimAlphaChange(alpha) })
+}
+}
+       }
     }
 }
 
@@ -954,14 +997,14 @@ private fun SettingsGlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(v2Theme.cardRadius))
-            .background(Color.White.copy(alpha = 0.055f))
+            .background(v2Theme.cardBg)
             .border(v2Theme.borderWidth, v2Theme.borderColor, RoundedCornerShape(v2Theme.cardRadius))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(text = title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-            Text(text = subtitle, color = Color.White.copy(alpha = 0.52f), fontSize = 11.5.sp)
+Text(text = title, color = v2Theme.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+Text(text = subtitle, color = v2Theme.textSecondary, fontSize = 11.5.sp)
         }
         content()
     }
@@ -991,7 +1034,7 @@ private fun SettingsOptionPill(
             .clip(RoundedCornerShape(v2Theme.cardRadius))
             .background(
                 if (selected) v2Theme.activeFillBrush else Brush.horizontalGradient(
-                    listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.04f))
+                    listOf(v2Theme.capsuleBg, v2Theme.capsuleBg))
                 )
             )
             .border(
@@ -1005,7 +1048,7 @@ private fun SettingsOptionPill(
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+            color = if (selected) (if (v2Theme.isLight) v2Theme.accentPrimary else Color.White) else v2Theme.textSecondary,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
