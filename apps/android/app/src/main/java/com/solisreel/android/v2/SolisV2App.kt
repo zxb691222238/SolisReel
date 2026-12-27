@@ -996,7 +996,29 @@ fun SolisV2App(
                                         context.contentResolver.openInputStream(uri)?.use { input ->
                                             outFile.outputStream().use { output -> input.copyTo(output) }
                                         }
-                                        outFile.absolutePath
+                                        if (safeExt == "zip") {
+                                            val extractDir = java.io.File(dir, "music_pkg_${System.currentTimeMillis()}").apply { mkdirs() }
+                                            val baseCanonical = extractDir.canonicalPath
+                                            java.util.zip.ZipInputStream(outFile.inputStream().buffered()).use { zis ->
+                                                var entry = zis.nextEntry
+                                                while (entry != null) {
+                                                    val dest = java.io.File(extractDir, entry.name)
+                                                    if (dest.canonicalPath.startsWith(baseCanonical + java.io.File.separator)) {
+                                                        if (entry.isDirectory) {
+                                                            dest.mkdirs()
+                                                        } else {
+                                                            dest.parentFile?.mkdirs()
+                                                            dest.outputStream().use { out -> zis.copyTo(out) }
+                                                        }
+                                                    }
+                                                    zis.closeEntry()
+                                                    entry = zis.nextEntry
+                                                }
+                                            }
+                                            extractDir.absolutePath
+                                        } else {
+                                            outFile.absolutePath
+                                        }
                                     }
                                     val groupLabel = musicImportName.trim().let {
                                         if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
@@ -1020,67 +1042,259 @@ fun SolisV2App(
                         }
                     }
                     if (showMusicImportDialog) {
-                        AlertDialog(
+                        Dialog(
                             onDismissRequest = { if (!importingMusicSub) showMusicImportDialog = false },
-                            title = { Text("导入音乐音源") },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = musicImportName,
-                                        onValueChange = { musicImportName = it },
-                                        label = { Text("音源分组名称（可选）") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                color = Color(0xFF0C1426).copy(alpha = 0.95f),
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            visualTheme.accentPrimary.copy(alpha = 0.65f),
+                                            visualTheme.accentSecondary.copy(alpha = 0.45f),
+                                            Color.White.copy(alpha = 0.14f)
+                                        )
                                     )
-                                    OutlinedTextField(
-                                        value = musicImportUrl,
-                                        onValueChange = { musicImportUrl = it },
-                                        label = { Text("在线音源链接（.js / .zip 音乐订阅地址）") },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    TextButton(
-                                        enabled = !importingMusicSub,
-                                        onClick = { musicLocalFilePicker.launch(arrayOf("*/*")) },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text("📂 选择本地 .js / .zip 音源压缩包") }
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(
-                                    enabled = !importingMusicSub && musicImportUrl.isNotBlank(),
-                                    onClick = {
-                                        val urlText = musicImportUrl.trim()
-                                        val groupLabel = musicImportName.trim().let {
-                                            if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
-                                        }
-                                        scope.launch {
-                                            importingMusicSub = true
-                                            runCatching {
-                                                val res = withContext(Dispatchers.IO) {
-                                                    SolisNative.call("import_subscription", JSONObject().apply {
-                                                        put("url", urlText)
-                                                        put("name", groupLabel)
-                                                    }) as? JSONObject
-                                                }
-                                                val cnt = res?.optInt("source_count", res.optInt("sources_added", 0)) ?: 0
-                                                Toast.makeText(context, "音源导入成功：共 $cnt 条", Toast.LENGTH_LONG).show()
-                                                musicImportName = ""
-                                                musicImportUrl = ""
-                                                showMusicImportDialog = false
-                                                musicRefreshTick++
-                                                homeRefreshTick++
-                                            }.onFailure {
-                                                Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(22.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .background(
+                                                        brush = Brush.linearGradient(
+                                                            listOf(
+                                                                visualTheme.accentPrimary.copy(alpha = 0.95f),
+                                                                visualTheme.accentSecondary.copy(alpha = 0.85f)
+                                                            )
+                                                        ),
+                                                        shape = CircleShape
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "♪",
+                                                    color = Color(0xFF06101E),
+                                                    fontSize = 22.sp,
+                                                    fontWeight = FontWeight.Black
+                                                )
                                             }
-                                            importingMusicSub = false
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "导入音乐音源",
+                                                    color = Color.White,
+                                                    fontSize = 18.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "支持洛雪 .js 音源 · .zip 批量音源包 · 在线订阅",
+                                                    color = Color.White.copy(alpha = 0.68f),
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clickable(enabled = !importingMusicSub) { showMusicImportDialog = false },
+                                            shape = CircleShape,
+                                            color = Color.White.copy(alpha = 0.08f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "关闭",
+                                                    tint = Color.White.copy(alpha = 0.82f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
-                                ) { Text(if (importingMusicSub) "导入中..." else "导入") }
-                            },
-                            dismissButton = {
-                                TextButton(enabled = !importingMusicSub, onClick = { showMusicImportDialog = false }) { Text("取消") }
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        OutlinedTextField(
+                                            value = musicImportName,
+                                            onValueChange = { musicImportName = it },
+                                            label = { Text("音源分组名称（可选）", color = Color.White.copy(alpha = 0.65f)) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
+                                                unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
+                                                focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
+                                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                                focusedTextColor = Color.White,
+                                                unfocusedTextColor = Color.White,
+                                                cursorColor = visualTheme.accentPrimary
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
+                                            value = musicImportUrl,
+                                            onValueChange = { musicImportUrl = it },
+                                            label = { Text("在线音源链接（.js / .zip 音乐订阅地址）", color = Color.White.copy(alpha = 0.65f)) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
+                                                unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
+                                                focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
+                                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                                focusedTextColor = Color.White,
+                                                unfocusedTextColor = Color.White,
+                                                cursorColor = visualTheme.accentPrimary
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !importingMusicSub) { musicLocalFilePicker.launch(arrayOf("*/*")) },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = "📂 选择本地 .js / .zip 音源压缩包",
+                                                    color = Color(0xFF7DD3FC),
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "支持单个洛雪脚本或 ZIP 压缩包批量导入",
+                                                    color = Color.White.copy(alpha = 0.60f),
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color.White.copy(alpha = 0.10f),
+                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                                            ) {
+                                                Text(
+                                                    text = "选择",
+                                                    color = Color.White.copy(alpha = 0.90f),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(0.9f)
+                                                .height(46.dp)
+                                                .clickable(enabled = !importingMusicSub) { showMusicImportDialog = false },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.White.copy(alpha = 0.08f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text("取消", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        val canSubmitMusic = !importingMusicSub && musicImportUrl.isNotBlank()
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1.3f)
+                                                .height(46.dp)
+                                                .background(
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(
+                                                            visualTheme.accentPrimary.copy(alpha = if (canSubmitMusic) 1f else 0.35f),
+                                                            visualTheme.accentSecondary.copy(alpha = if (canSubmitMusic) 0.95f else 0.30f)
+                                                        )
+                                                    ),
+                                                    shape = RoundedCornerShape(999.dp)
+                                                )
+                                                .clickable(enabled = canSubmitMusic) {
+                                                    val urlText = musicImportUrl.trim()
+                                                    val groupLabel = musicImportName.trim().let {
+                                                        if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
+                                                    }
+                                                    scope.launch {
+                                                        importingMusicSub = true
+                                                        runCatching {
+                                                            val res = withContext(Dispatchers.IO) {
+                                                                SolisNative.call("import_subscription", JSONObject().apply {
+                                                                    put("url", urlText)
+                                                                    put("name", groupLabel)
+                                                                }) as? JSONObject
+                                                            }
+                                                            val cnt = res?.optInt("source_count", res.optInt("sources_added", 0)) ?: 0
+                                                            Toast.makeText(context, "音源导入成功：共 $cnt 条", Toast.LENGTH_LONG).show()
+                                                            musicImportName = ""
+                                                            musicImportUrl = ""
+                                                            showMusicImportDialog = false
+                                                            musicRefreshTick++
+                                                            homeRefreshTick++
+                                                        }.onFailure {
+                                                            Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                        importingMusicSub = false
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (importingMusicSub) "导入中..." else "立即导入",
+                                                color = Color(0xFF06101E).copy(alpha = if (canSubmitMusic) 1f else 0.55f),
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        )
+                        }
                     }
                 }
             }
