@@ -101,7 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject; private fun extractEpisodeBadge(rawName: String, fallbackIndex: Int): String { val num = Regex("(?:[Ee][Pp]?|第)\\s*0*(\\d+)").find(rawName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: fallbackIndex; return if (num < 100) "EP ${String.format("%02d", num)}" else "EP $num" }
+import org.json.JSONObject; private fun extractEpisodeBadge(rawName: String): String { val s = rawName.trim(); val special = listOf("预告", "先导", "番外", "特辑", "彩蛋", "花絮", "片花", "OVA", "SP").firstOrNull { s.contains(it, ignoreCase = true) }; if (special != null) return special; val m = Regex("(?:[Ss]\\d+[Ee]|[Ee][Pp]?|第)\\s*0*(\\d{1,4})").find(s); val num = m?.groupValues?.getOrNull(1)?.toIntOrNull(); return if (num != null && num > 0) "第${num}集" else "" }
 
 @Composable
 fun SolisDetailV2Screen(
@@ -139,7 +139,7 @@ fun SolisDetailV2Screen(
     var previewMuted by remember(detail.id) { mutableStateOf(false) }
     var previewUseMpv by remember(detail.id) { mutableStateOf(false) }
     var previewNonce by remember(detail.id) { mutableIntStateOf(0) }
-    var activeEpisodeIdx by remember(detail.id) { mutableIntStateOf(0) }
+    var activeEpisodeIdx by remember(detail.id) { mutableIntStateOf(0) }; var previewClipIndex by remember(detail.id) { mutableIntStateOf(0) }; var previewClipRemainingSec by remember(detail.id) { mutableIntStateOf(60) }; var previewSeekDone by remember(detail.id) { mutableStateOf(false) }
 
     LaunchedEffect(detail.title) {
         enriched = withContext(Dispatchers.IO) {
@@ -230,13 +230,13 @@ fun SolisDetailV2Screen(
         if (!previewUseMpv) exoPlayer.volume = if (previewMuted) 0f else 1f
     }
 
-    fun startInlinePreview(epIndex: Int) {
+    LaunchedEffect(isInlinePreviewActive, previewUrl, previewUseMpv, previewClipIndex) { if (!isInlinePreviewActive || previewUrl.isBlank() || previewUseMpv) return@LaunchedEffect; previewSeekDone = false; val fracs = listOf(0.28f, 0.48f, 0.66f); repeat(25) { if (!isInlinePreviewActive || previewUseMpv || previewSeekDone) return@LaunchedEffect; val dur = exoPlayer.duration; if (dur > 300_000L) { val targetMs = (dur * fracs[previewClipIndex % fracs.size]).toLong().coerceIn(90_000L, dur - 65_000L); exoPlayer.seekTo(targetMs); previewSeekDone = true; return@LaunchedEffect } else if (dur > 180_000L) { exoPlayer.seekTo((dur * 0.25f).toLong()); previewSeekDone = true; return@LaunchedEffect }; delay(300L) } }; LaunchedEffect(isInlinePreviewActive, previewLoading, previewClipIndex) { if (!isInlinePreviewActive || previewLoading) return@LaunchedEffect; previewClipRemainingSec = 60; while (isInlinePreviewActive && previewClipRemainingSec > 0) { delay(1000L); previewClipRemainingSec -= 1 }; if (isInlinePreviewActive && previewClipRemainingSec <= 0) { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() } }; fun startInlinePreview(epIndex: Int) {
         val route = currentRoute ?: return
         val ep = route.episodes.getOrNull(epIndex) ?: return
         activeEpisodeIdx = epIndex
         isInlinePreviewActive = true
         previewLoading = true
-        previewUseMpv = false
+        previewUseMpv = false; previewClipRemainingSec = 60; previewSeekDone = false
         scope.launch {
             val resolved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -312,7 +312,7 @@ fun SolisDetailV2Screen(
                         .fillMaxWidth()
                         .height(430.dp)
                 ) {
-                    if (isInlinePreviewActive) { Box(modifier = Modifier.fillMaxSize().background(Color.Black)) { if (previewUseMpv && previewUrl.isNotBlank()) { AndroidView(factory = { context -> SolisMpvView(context).apply { initializeSafe(); setResizeMode(0) } }, update = { view -> view.setVolumePercent(if (previewMuted) 0f else 100f); view.loadMediaIfChanged(nonce = previewNonce, url = previewUrl, userAgent = previewHeaders["User-Agent"], headers = previewHeaders, preferDvMapping = false, preferSwDecode = false, startPositionMs = 0L) }, onRelease = { it.destroySafe() }, modifier = Modifier.fillMaxSize()) } else { AndroidView(factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = exoPlayer } }, modifier = Modifier.fillMaxSize()) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.65f), modifier = Modifier.align(Alignment.TopStart).padding(16.dp)) { Text("● 正在预览", color = SolisV2Colors.AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }; Row(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Surface(shape = RoundedCornerShape(999.dp), color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); currentRoute?.let { r -> onPlayEpisode(r.name, r.episodes, activeEpisodeIdx) } }) { Text("全屏观看", color = Color(0xFF04101C), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.3f)), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() }) { Text("停止预览", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }; if (previewLoading) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SolisCinemaLoadingPill(text = "正在缓冲预览…") } } } } else Crossfade(
+                    if (isInlinePreviewActive) { Box(modifier = Modifier.fillMaxSize().background(Color.Black)) { if (previewUseMpv && previewUrl.isNotBlank()) { AndroidView(factory = { context -> SolisMpvView(context).apply { initializeSafe(); setResizeMode(0) } }, update = { view -> view.setVolumePercent(if (previewMuted) 0f else 100f); view.loadMediaIfChanged(nonce = previewNonce, url = previewUrl, userAgent = previewHeaders["User-Agent"], headers = previewHeaders, preferDvMapping = false, preferSwDecode = false, startPositionMs = listOf(360_000L, 780_000L, 1_260_000L)[previewClipIndex % 3]) }, onRelease = { it.destroySafe() }, modifier = Modifier.fillMaxSize()) } else { AndroidView(factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = exoPlayer } }, modifier = Modifier.fillMaxSize()) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.65f), modifier = Modifier.align(Alignment.TopStart).padding(16.dp)) { Text("● 片段预览 · 剩余 ${previewClipRemainingSec}s", color = SolisV2Colors.AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }; Row(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.55f)), modifier = Modifier.clickable { previewClipIndex += 1; previewClipRemainingSec = 60; if (previewUseMpv) previewNonce += 1 }) { Text("换个片段", color = SolisV2Colors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); currentRoute?.let { r -> onPlayEpisode(r.name, r.episodes, activeEpisodeIdx) } }) { Text("全屏看全片", color = Color(0xFF04101C), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.3f)), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() }) { Text("停止", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }; if (previewLoading) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SolisCinemaLoadingPill(text = "正在缓冲预览…") } } } } else Crossfade(
                         targetState = effectiveBackdrop,
                         animationSpec = tween(520),
                         label = "detail_backdrop_fade",
@@ -559,7 +559,7 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = if (isInlinePreviewActive) "停止预览" else "预览",
+                                        text = if (isInlinePreviewActive) "停止" else "预览",
                                         color = Color.White,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -590,7 +590,7 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                 }
             }
 
-            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildHighResImageRequest(ctx, member.avatarUrl, isHero = false) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); val cleanRole = remember(member.role) { val r = member.role.replace(Regex("\b(Director|Actor|Actress|Voice|Writer|Producer)\b", RegexOption.IGNORE_CASE), "").replace(Regex("[()（）/·,，]+"), " ").trim(); if (r.isBlank()) member.role.trim() else if (r in listOf("导演", "配音", "编剧", "主演", "制片", "制片人", "监制", "原创")) r else if (r.startsWith("饰")) r else "饰 $r" }; Text(text = cleanRole, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } 
+            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildHighResImageRequest(ctx, member.avatarUrl, isHero = false) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); val cleanRole = remember(member.role) { val r = member.role.replace(Regex("\\b(Director|Actor|Actress|Voice|Writer|Producer)\\b", RegexOption.IGNORE_CASE), "").replace(Regex("[()（）/·,，]+"), " ").trim(); if (r.isBlank()) member.role.trim() else if (r in listOf("导演", "演员", "配音", "编剧", "主演", "制片", "制片人", "监制", "原创", "特别出演", "友情出演")) r else if (r.startsWith("饰")) r else "饰 $r" }; Text(text = cleanRole, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } 
 item(key = "inline_preview_card") {
                 AnimatedVisibility(
                     visible = false,
@@ -623,7 +623,7 @@ item(key = "inline_preview_card") {
                                         headers = previewHeaders,
                                         preferDvMapping = false,
                                         preferSwDecode = false,
-                                        startPositionMs = 0L
+                                        startPositionMs = listOf(360_000L, 780_000L, 1_260_000L)[previewClipIndex % 3]
                                     )
                                 },
                                 onRelease = { it.destroySafe() },
@@ -642,7 +642,7 @@ item(key = "inline_preview_card") {
                             )
                         }
 
-                        Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.65f), modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { Text("● 正在预览", color = SolisV2Colors.AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }; Row(modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Surface(shape = RoundedCornerShape(999.dp), color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); currentRoute?.let { r -> onPlayEpisode(r.name, r.episodes, activeEpisodeIdx) } }) { Text("全屏观看", color = Color(0xFF04101C), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.3f)), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() }) { Text("停止预览", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }; if (previewLoading) {
+                        Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.65f), modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { Text("● 片段预览 · 剩余 ${previewClipRemainingSec}s", color = SolisV2Colors.AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }; Row(modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, SolisV2Colors.AccentCyan.copy(alpha = 0.55f)), modifier = Modifier.clickable { previewClipIndex += 1; previewClipRemainingSec = 60; if (previewUseMpv) previewNonce += 1 }) { Text("换个片段", color = SolisV2Colors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = SolisV2Colors.AccentCyan.copy(alpha = 0.9f), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop(); currentRoute?.let { r -> onPlayEpisode(r.name, r.episodes, activeEpisodeIdx) } }) { Text("全屏看全片", color = Color(0xFF04101C), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }; Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.3f)), modifier = Modifier.clickable { isInlinePreviewActive = false; previewUrl = ""; exoPlayer.stop() }) { Text("停止", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }; if (previewLoading) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 SolisCinemaLoadingPill(text = "正在缓冲预览…")
                             }
@@ -970,7 +970,7 @@ item(key = "inline_preview_card") {
 
                                 EpisodeThumbCard(
                                     modifier = Modifier.weight(1f).solisPosterEntrance(index = rIdx * 2 + cIdx, columns = 2, triggerKey = "${selectedRouteIndex}_${safePage}_$reverseOrder"),
-                                    epNumber = extractEpisodeBadge(ep.name, origIdx + 1),
+                                    epNumber = extractEpisodeBadge(ep.name),
                                     title = cleaned.title,
                                     badge = cleaned.badge,
                                     thumbUrl = thumbUrl,
@@ -1187,7 +1187,7 @@ private fun EpisodeThumbCard(
                     )
             )
 
-            Surface(
+            if (epNumber.isNotBlank()) {Surface(
                 shape = RoundedCornerShape(7.dp),
                 color = if (isActive) SolisV2Colors.AccentCyan.copy(alpha = 0.9f)
                 else Color.Black.copy(alpha = 0.58f),
@@ -1202,7 +1202,7 @@ private fun EpisodeThumbCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
-            }
+            } }
 
             if (badge.isNotBlank()) {
                 Surface(
