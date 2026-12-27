@@ -36,6 +36,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -80,7 +82,18 @@ fun SolisSourceDrawerV2(
         val raw = sources.map { it.group.ifBlank { "默认" } }.distinct()
         listOf("全部") + raw
     }
-    var selectedGroup by remember { mutableStateOf("全部") }
+    val activeGroup = remember(activeSource?.key, groups) {
+        activeSource?.group?.ifBlank { "默认" }?.takeIf { it in groups } ?: "全部"
+    }
+    var selectedGroup by remember(activeGroup) { mutableStateOf(activeGroup) }
+    val groupRowState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(activeGroup, groups) {
+        val idx = groups.indexOf(activeGroup)
+        if (idx >= 0) {
+            groupRowState.scrollToItem(idx)
+        }
+    }
 
     val filtered = remember(sources, query, selectedGroup) {
         val q = query.trim().lowercase()
@@ -89,6 +102,13 @@ fun SolisSourceDrawerV2(
             val matchGroup = selectedGroup == "全部" || g == selectedGroup
             val matchQuery = q.isEmpty() || s.name.lowercase().contains(q) || g.lowercase().contains(q)
             matchGroup && matchQuery
+        }
+    }
+
+    LaunchedEffect(activeSource?.key, selectedGroup, filtered.size) {
+        val idx = filtered.indexOfFirst { it.key == activeSource?.key }
+        if (idx >= 0) {
+            gridState.scrollToItem(idx)
         }
     }
 
@@ -195,7 +215,7 @@ fun SolisSourceDrawerV2(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "共 ${sources.size} 个可用站点 · ${v2Theme.name}质感",
+                        text = "当前：${activeSource?.name ?: "未选择"} · 共 ${sources.size} 个站点",
                         color = v2Theme.textSecondary,
                         fontSize = 11.5.sp
                     )
@@ -280,7 +300,7 @@ fun SolisSourceDrawerV2(
             // 订阅分组流光胶囊栏
             if (groups.size > 2) {
                 Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(state = groupRowState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(groups, key = { it }) { g ->
                         val active = selectedGroup == g
                         val pillShape = RoundedCornerShape(v2Theme.capsuleRadius)
@@ -331,7 +351,7 @@ fun SolisSourceDrawerV2(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    state = gridState, columns = GridCells.Fixed(2),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp),
