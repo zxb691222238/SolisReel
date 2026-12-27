@@ -389,6 +389,7 @@ fun SolisV2SettingsHub(
                                         }
                                     },
                                     onOpenBackupSync = { directSection = 3 },
+                                    onOpenDownloaders = { directSection = 0 },
                                     onOpenAboutUpdate = { directSection = 4 }
                                 )
                             }
@@ -828,6 +829,10 @@ private fun PlaybackEnginePanel(
     onGesturesChange: (Boolean) -> Unit,
     onDanmakuChange: (Boolean) -> Unit
 ) {
+    val ctx = LocalContext.current
+    var audioPassthrough by remember { mutableStateOf(PlayerPrefs.getAudioPassthrough(ctx)) }
+    var autoPip by remember { mutableStateOf(PlayerPrefs.isAutoPipEnabled(ctx)) }
+    var danmakuApi by remember { mutableStateOf(PlayerPrefs.getDanmakuApiUrl(ctx)) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsGlassCard(title = "核心解码引擎", subtitle = "智能切换优先 EXO 硬解，遇复杂编码自动接管 MPV") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -872,6 +877,38 @@ private fun PlaybackEnginePanel(
                 SettingsGlassSwitchRow("自动连播下一集", "当前剧集播放完毕无缝衔接下一集", autoNext, onAutoNextChange)
                 SettingsGlassSwitchRow("手势快进与亮度音量调节", "全屏滑动即可精准控制进度、亮度与音量", gesturesEnabled, onGesturesChange)
                 SettingsGlassSwitchRow("开启实时弹幕渲染", "播放时自动拉取匹配剧集弹幕", danmakuEnabled, onDanmakuChange)
+                SettingsGlassSwitchRow("音频源码直通（Atmos / TrueHD / DTS-HD）", "MPV 透传多声道原盘音轨至功放或回音壁", audioPassthrough) {
+                    audioPassthrough = it
+                    PlayerPrefs.setAudioPassthrough(ctx, it)
+                }
+                SettingsGlassSwitchRow("退出自动画中画（小窗播放）", "切回桌面时自动缩小为悬浮小窗继续播放", autoPip) {
+                    autoPip = it
+                    PlayerPrefs.setAutoPipEnabled(ctx, it)
+                }
+            }
+        }
+
+        SettingsGlassCard(title = "自定义弹幕插件 API", subtitle = "留空使用内置腾讯 / B 站弹幕，可填写自建 danmu_api 地址") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = danmakuApi,
+                    onValueChange = { danmakuApi = it },
+                    singleLine = true,
+                    placeholder = { Text("https://your-danmu-api...", fontSize = 12.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsOptionPill(
+                    label = "保存",
+                    selected = true,
+                    onClick = {
+                        PlayerPrefs.setDanmakuApiUrl(ctx, danmakuApi.trim())
+                        Toast.makeText(ctx, "弹幕插件接口已保存", Toast.LENGTH_SHORT).show()
+                    }
+                )
             }
         }
     }
@@ -889,7 +926,7 @@ private fun SourcesAndDrivesPanel(
             icon = Icons.Rounded.RssFeed,
             accent = Color(0xFF38BDF8),
             title = "订阅导入与影视片源管理",
-            subtitle = "已载入 $sourceCount 个站点 · 支持 TVBox / CatVod / JS / PY / Emby / Jellyfin",
+            subtitle = "已载入 $sourceCount 个站点 · 支持 TVBox / CatVod / JS / PY / Emby / Jellyfin / Plex / WebDAV",
             onClick = onOpenSourcesManager
         )
 
@@ -959,9 +996,90 @@ private fun SyncAndSystemPanel(
     appVersion: String,
     onCleanCache: () -> Unit,
     onOpenBackupSync: () -> Unit,
+    onOpenDownloaders: () -> Unit,
     onOpenAboutUpdate: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val compScope = rememberCoroutineScope()
+        var compItems by remember { mutableStateOf<List<Triple<String, Boolean, String>>>(emptyList()) }
+        var spiderCount by remember { mutableIntStateOf(0) }
+        var compLoading by remember { mutableStateOf(true) }
+        var compTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(compTick) {
+            compLoading = true
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = SolisNative.call("list_runtime_components", JSONObject())
+                    val obj = (raw as? JSONObject) ?: runCatching { JSONObject(raw?.toString().orEmpty()) }.getOrNull()
+                    spiderCount = obj?.optInt("spider_sources", 0) ?: 0
+                    val arr = obj?.optJSONArray("bridges")
+                    val list = mutableListOf<Triple<String, Boolean, String>>()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            val name = item.optString("name").ifBlank { item.optString("runtime").ifBlank { item.optString("kind") } }.ifBlank { "组件#${i + 1}" }
+                            val ready = item.optBoolean("ready", item.optBoolean("available", item.optBoolean("installed", false)))
+                            val detail = item.optString("detail").ifBlank { item.optString("status").ifBlank { if (ready) "运行中" else "未就绪" } }
+                            list.add(Triple(name, ready, detail))
+                        }
+                    }
+                    compItems = list
+                }
+            }
+            compLoading = false
+        }
+
+        SettingsGlassCard(
+            title = "核心运行组件与插件",
+            subtitle = if (compLoading) "正在检测 JVM / Python / JS / CatPaw 桥接组件…" else "已识别 ${compItems.size} 项核心组件 · 已载入 $spiderCount 个爬虫站点"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (compItems.isNotEmpty()) {
+                    compItems.chunked(2).forEach { rowList ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowList.forEach { (cName, cReady, cDetail) ->
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (cReady) Color(0xFF34D399).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
+                                        .border(0.8.dp, if (cReady) Color(0xFF34D399).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (cReady) Color(0xFF34D399) else Color(0xFFF59E0B))
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(text = cName, color = LocalSolisV2Theme.current.textPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(text = cDetail, color = if (cReady) Color(0xFF6EE7B7) else LocalSolisV2Theme.current.textTertiary, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            if (rowList.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                SettingsOptionPill(
+                    label = if (compLoading) "检测中…" else "重新检测运行组件",
+                    selected = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { compTick += 1 }
+                )
+            }
+        }
+
+        DirectActionGlassRow(
+            icon = Icons.Rounded.Tune,
+            accent = Color(0xFFA78BFA),
+            title = "第三方下载插件与播放手势",
+            subtitle = "配置 ADM / 1DM / 迅雷 / Aria2 下载器、长按倍速与快进步长",
+            onClick = onOpenDownloaders
+        )
         DirectActionGlassRow(
             icon = Icons.Rounded.CleaningServices,
             accent = Color(0xFF34D399),
