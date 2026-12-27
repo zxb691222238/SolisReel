@@ -103,7 +103,7 @@ import com.solisreel.android.VodSource
 import com.solisreel.android.MediaServerAddDialog
 import com.solisreel.android.core.SolisNative
 import com.solisreel.android.v2.EnrichedMediaMeta
-import com.solisreel.android.v2.SolisBgPrefs
+import com.solisreel.android.SolisBgPrefs
 import com.solisreel.android.v2.SolisMediaEnricher
 import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.mutableStateMapOf
