@@ -944,19 +944,19 @@
   }
 
   function mountPlayerDrawerButton() {
-    const topRight = document.querySelector('#view-player .player-top-actions, #view-player .player-topbar-right, #view-player .player-top-bar');
+    const topRight = document.querySelector('#view-player .player-top-right, #view-player .player-top-hud');
     if (!topRight || document.getElementById('v2-btn-open-eq')) return;
     const btn = document.createElement('button');
     btn.id = 'v2-btn-open-eq';
     btn.type = 'button';
     btn.className = 'v2-pill-btn';
-    btn.style.cssText = 'padding:5px 12px;font-size:12px;';
+    btn.style.cssText = 'padding:6px 13px;font-size:12px;margin-right:4px;';
     btn.textContent = '🎨 画质 / 超分';
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       ensurePlayerDrawer().classList.toggle('open');
     });
-    topRight.appendChild(btn);
+    topRight.prepend(btn);
   }
 
   /* ==================== 8. 启动初始化 ==================== */

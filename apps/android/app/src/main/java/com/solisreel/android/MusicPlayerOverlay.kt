@@ -5127,8 +5127,36 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                     color = mt.accent.copy(alpha = 0.65f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.width(38.dp)
+                                    modifier = Modifier.width(30.dp)
                                 )
+                                val thumbPic = detailPoster.ifBlank { detailCard?.pic.orEmpty() }
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 10.dp)
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(mt.accent.copy(alpha = 0.72f), Color(0xFF4F46E5).copy(alpha = 0.78f))
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    if (thumbPic.isNotBlank()) {
+                                        AsyncImage(
+                                            model = buildPosterRequest(context, thumbPic),
+                                            contentDescription = ep.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = ep.name,
                                     color = mt.textPrimary,
@@ -6139,6 +6167,34 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.width(24.dp)
                                             )
+                                            val rowMiniPic = inlineBoardPoster.ifBlank { boardCard.pic }
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(end = 8.dp)
+                                                    .size(36.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            listOf(mt.accent.copy(alpha = 0.72f), Color(0xFF4F46E5).copy(alpha = 0.78f))
+                                                        )
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MusicNote,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.9f),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                if (rowMiniPic.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = buildPosterRequest(context, rowMiniPic),
+                                                        contentDescription = ep.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                            }
                                             val strippedTitle = ep.name.replace(Regex("""^\s*\d{1,3}[.、\s-]+"""), "").trim().ifBlank { ep.name }
                                             val splitIdx = strippedTitle.indexOf(" - ").takeIf { it > 0 } ?: strippedTitle.indexOf(" — ").takeIf { it > 0 } ?: -1
                                             val displaySong = if (splitIdx > 0) strippedTitle.substring(splitIdx + 3).trim().ifBlank { strippedTitle } else strippedTitle

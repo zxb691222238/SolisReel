@@ -1375,4 +1375,149 @@ html[data-v2-theme] #music-mini-progress-fill {
   background: linear-gradient(90deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
 }
 
+/* ==================== 播放器左上角返回图标 & 顶栏高对比液态玻璃精致化 ==================== */
+html[data-v2-theme] #view-player .player-top-hud {
+  padding: 12px 20px !important;
+  background: linear-gradient(180deg, rgba(4, 8, 16, 0.82) 0%, rgba(4, 8, 16, 0.0) 100%) !important;
+}
+html[data-v2-theme] #btn-player-back.hud-svg-btn {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  border-radius: 50% !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 6px 18px rgba(0, 0, 0, 0.36) !important;
+  backdrop-filter: blur(14px) !important;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease, border-color 180ms ease !important;
+}
+html[data-v2-theme] #btn-player-back.hud-svg-btn:hover {
+  transform: scale(1.08);
+  background: color-mix(in srgb, var(--v2-accent-1) 34%, rgba(15, 23, 42, 0.85)) !important;
+  border-color: var(--v2-accent-1) !important;
+}
+html[data-v2-theme] #btn-player-back.hud-svg-btn svg {
+  width: 20px !important;
+  height: 20px !important;
+  stroke: #ffffff !important;
+  stroke-width: 2.4 !important;
+}
+html[data-v2-theme] #player-title-text {
+  color: #ffffff !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  font-weight: 800;
+}
+
+/* ==================== 音乐中心榜单胶囊细节 + 歌曲缩略海报 + 动态特效 ==================== */
+@keyframes v2MusicRowRise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+html[data-v2-theme] #music-hub-board-rail {
+  padding: 12px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html[data-v2-theme] #music-hub-board-rail button,
+html[data-v2-theme] #music-hub-board-rail .music-board-item {
+  position: relative;
+  border-radius: 14px !important;
+  border: 1px solid transparent !important;
+  padding: 10px 14px !important;
+  background: transparent !important;
+  color: var(--v2-text) !important;
+  font-weight: 600;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease, border-color 180ms ease !important;
+}
+html[data-v2-theme] #music-hub-board-rail button:hover,
+html[data-v2-theme] #music-hub-board-rail .music-board-item:hover {
+  transform: translateX(4px);
+  background: color-mix(in srgb, var(--v2-accent-1) 12%, transparent) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 34%, transparent) !important;
+}
+html[data-v2-theme] #music-hub-board-rail button.active,
+html[data-v2-theme] #music-hub-board-rail .music-board-item.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent-1) 26%, transparent), color-mix(in srgb, var(--v2-accent-2) 18%, transparent)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 62%, transparent) !important;
+  color: var(--v2-accent-1) !important;
+  font-weight: 800 !important;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--v2-accent-1) 20%, transparent);
+}
+html[data-v2-theme] #music-hub-board-rail button.active::before,
+html[data-v2-theme] #music-hub-board-rail .music-board-item.active::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 22%;
+  bottom: 22%;
+  width: 3.5px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, var(--v2-accent-1), var(--v2-accent-2));
+}
+
+/* 歌曲行错峰入场 + 缩略海报 */
+.music-track-row-v2 {
+  animation: v2MusicRowRise 300ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--row-idx, 0) * 18ms) both;
+}
+html[data-v2-theme] .music-tree-row {
+  border-radius: 14px !important;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease, border-color 180ms ease !important;
+}
+html[data-v2-theme] .music-tree-row:hover {
+  transform: translateX(3px);
+  background: color-mix(in srgb, var(--v2-accent-1) 12%, transparent) !important;
+}
+.music-track-mini-poster {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2));
+  border: 1px solid var(--v2-glass-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+  flex-shrink: 0;
+}
+.music-track-mini-poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 2;
+  transition: transform 220ms ease;
+}
+.music-tree-row:hover .music-track-mini-poster img {
+  transform: scale(1.08);
+}
+.music-track-mini-fallback {
+  font-size: 16px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.92);
+  z-index: 1;
+}
+
+/* 音乐播放页封面光环与歌词高亮升级 */
+html[data-v2-theme] #music-disc-wrap {
+  box-shadow: 0 0 48px color-mix(in srgb, var(--v2-accent-1) 32%, transparent), 0 22px 54px rgba(0, 0, 0, 0.56) !important;
+}
+html[data-v2-theme] #music-lyrics-scroll .lyric-line.active {
+  background: linear-gradient(120deg, #ffffff, var(--v2-accent-1));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  text-shadow: 0 0 24px color-mix(in srgb, var(--v2-accent-1) 42%, transparent);
+}
+
+
 

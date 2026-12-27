@@ -8543,31 +8543,34 @@ function _renderDesktopMusicVizFrame(ts) {
       const phase = _desktopMusicViz.phase;
       const seed = _desktopMusicViz.seed;
       if (style === 'bars') {
-        const count = 36;
-        const areaH = ch * 0.24;
+        const csRoot = getComputedStyle(document.documentElement);
+        const c1 = (csRoot.getPropertyValue('--v2-accent-1') || '#38bdf8').trim();
+        const c2 = (csRoot.getPropertyValue('--v2-accent-2') || '#818cf8').trim();
+        const count = 42;
+        const areaH = ch * 0.28;
         const baseY = ch - 18 * dpr;
-        const marginX = cw * 0.08;
+        const marginX = cw * 0.06;
         const usableW = cw - marginX * 2;
-        const gap = 6 * dpr;
+        const gap = 5 * dpr;
         const barW = Math.max(4 * dpr, (usableW - gap * (count - 1)) / count);
         for (let i = 0; i < count; i++) {
           const v = _vizBand(i, count, phase, seed) * energy;
-          const h = Math.min(areaH, areaH * (0.08 + 0.88 * v));
+          const h = Math.min(areaH, areaH * (0.08 + 0.90 * v));
           const prev = _desktopMusicViz.peaks[i] || 0;
-          const nextPeak = h >= prev ? h : Math.max(h, prev - areaH * 0.02);
+          const nextPeak = h >= prev ? h : Math.max(h, prev - areaH * 0.022);
           _desktopMusicViz.peaks[i] = nextPeak;
           const x = marginX + i * (barW + gap);
           const y = baseY - h;
           const grad = ctx.createLinearGradient(0, y, 0, baseY);
-          grad.addColorStop(0, 'rgba(255, 222, 125, 0.92)');
-          grad.addColorStop(0.55, 'rgba(243, 184, 72, 0.72)');
-          grad.addColorStop(1, 'rgba(243, 184, 72, 0.14)');
+          grad.addColorStop(0, c1);
+          grad.addColorStop(0.55, c2);
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.roundRect(x, y, barW, h, barW / 2);
           ctx.fill();
           if (energy > 0.02) {
-            ctx.fillStyle = 'rgba(255, 242, 194, 0.9)';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
             ctx.beginPath();
             ctx.roundRect(x, Math.max(0, baseY - nextPeak - 5 * dpr), barW, 3 * dpr, 2 * dpr);
             ctx.fill();
@@ -9585,10 +9588,17 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
           url: ep.url,
         };
         const isFav = _isMusicFavorited(trackObj);
+        const rawThumb = ep.pic || ep.poster || detail.vod_pic || item.vod_pic || '';
+        const thumbUrl = rawThumb ? (typeof proxyPosterUrl === 'function' ? proxyPosterUrl(rawThumb) : rawThumb) : '';
         const row = document.createElement('div');
-        row.className = 'music-tree-row';
+        row.className = 'music-tree-row music-track-row-v2';
+        row.style.setProperty('--row-idx', String(Math.min(epIdx - startIdx, 20)));
         row.innerHTML = `
           <span class="music-tree-index">${String(epIdx + 1).padStart(2, '0')}</span>
+          <div class="music-track-mini-poster">
+            ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+            <span class="music-track-mini-fallback">♪</span>
+          </div>
           <div class="music-tree-info">
             <div class="music-tree-title">${escapeHtml(ep.name || `第 ${epIdx + 1} 首`)}</div>
             <div class="music-tree-sub">${escapeHtml(route.name || sourceName)}</div>
