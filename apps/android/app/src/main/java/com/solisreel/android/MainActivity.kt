@@ -3972,144 +3972,353 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("历史记录", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (history.isNotEmpty()) {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { PlayerPrefs.clearWatchHistory(context) }
-                            }
-                            history = emptyList()
-                        }
-                    },
-                    modifier = Modifier.tvFocusHighlight()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "观影记录",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF0E1628).copy(alpha = 0.78f),
+                    border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.14f))
                 ) {
-                    Text("清空历史")
+                    Text(
+                        text = "${history.size} 部",
+                        color = Color(0xFF7DD3FC),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            if (history.isNotEmpty() && subTab == 0) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFFF43F5E).copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color(0xFFFB7185).copy(alpha = 0.42f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable {
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { PlayerPrefs.clearWatchHistory(context) }
+                                }
+                                history = emptyList()
+                            }
+                        }
+                        .tvFocusHighlight()
+                ) {
+                    Text(
+                        text = "清空历史",
+                        color = Color(0xFFFDA4AF),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
+                    )
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("观看历史") }, modifier = Modifier.tvFocusHighlight()); FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("我的收藏") }, modifier = Modifier.tvFocusHighlight()) }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF0A1020).copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("观看历史", "我的收藏").forEachIndexed { idx, label ->
+                    val active = subTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                brush = if (active) {
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color(0xFF06B6D4).copy(alpha = 0.34f),
+                                            Color(0xFF38BDF8).copy(alpha = 0.22f)
+                                        )
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                }
+                            )
+                            .clickable { subTab = idx }
+                            .tvFocusHighlight()
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) Color(0xFFE0F2FE) else Color.White.copy(alpha = 0.62f),
+                            fontSize = 13.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
         if (subTab == 1) {
             FavoritesListSection(onQuickSearch = onNavigateToSearch)
-            } else if (loading) {
+        } else if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = Color(0xFF38BDF8))
             }
         } else if (history.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("暂无播放历史", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("暂无播放历史", color = Color.White.copy(alpha = 0.62f))
             }
         } else {
             val latest = history.firstOrNull()
             if (latest != null) {
+                val latestCleanTitle = com.solisreel.android.v2.SolisMediaEnricher.cleanContinueTitle(latest.title)
+                val latestCleanEp = com.solisreel.android.v2.SolisMediaEnricher.cleanContinueTitle(latest.episodeName)
+                val latestProgress = if (latest.durationMs > 0L) (latest.positionMs.toFloat() / latest.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0xFF0C1426).copy(alpha = 0.88f),
+                    border = BorderStroke(
+                        1.1.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF38BDF8).copy(alpha = 0.58f),
+                                Color(0xFF8B5CF6).copy(alpha = 0.42f),
+                                Color.White.copy(alpha = 0.14f)
+                            )
+                        )
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .padding(bottom = 14.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable {
                             onResumeVod(LibraryEntry(id = latest.vodId, title = latest.title, poster = latest.poster, sourceKey = latest.sourceKey, episodeName = latest.episodeName, playUrl = latest.episodeUrl, positionMs = latest.positionMs))
                         }
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        AsyncImage(
+                            model = com.solisreel.android.v2.buildHighResImageRequest(context, latest.poster, isHero = false),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alpha = 0.22f,
+                            modifier = Modifier.matchParentSize()
+                        )
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
+                                .matchParentSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color(0xFF091020).copy(alpha = 0.92f),
+                                            Color(0xFF0B1426).copy(alpha = 0.78f),
+                                            Color(0xFF0F1A33).copy(alpha = 0.88f)
+                                        )
+                                    )
+                                )
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "继续观看", tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "继续观看 · ${latest.title}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            AsyncImage(
+                                model = com.solisreel.android.v2.buildHighResImageRequest(context, latest.poster, isHero = false),
+                                contentDescription = latestCleanTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 54.dp, height = 76.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF142038))
                             )
-                            val resumeSub = buildString {
-                                if (latest.episodeName.isNotBlank()) append(latest.episodeName)
-                                if (latest.positionMs > 0L) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("看到 ${formatTimeMs(latest.positionMs)}")
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "继续上次观看",
+                                    color = Color(0xFF7DD3FC),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = latestCleanTitle,
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val resumeSub = buildString {
+                                    if (latestCleanEp.isNotBlank()) append(latestCleanEp)
+                                    if (latest.positionMs > 0L) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append("看到 ${formatTimeMs(latest.positionMs)}")
+                                    }
+                                }.ifBlank { "点击立即续播" }
+                                Text(
+                                    text = resumeSub,
+                                    color = Color.White.copy(alpha = 0.68f),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                ) {
+                                    if (latestProgress > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(latestProgress)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color(0xFF22D3EE), Color(0xFF818CF8))
+                                                    )
+                                                )
+                                        )
+                                    }
                                 }
-                            }.ifBlank { "点击立即续播" }
-                            Text(
-                                text = resumeSub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF22D3EE), Color(0xFF6366F1))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "继续观看", tint = Color(0xFF06101E), modifier = Modifier.size(24.dp))
+                            }
                         }
                     }
                 }
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(history) { item ->
-                    Card(
+                itemsIndexed(history) { _, item ->
+                    val cleanTitle = com.solisreel.android.v2.SolisMediaEnricher.cleanContinueTitle(item.title)
+                    val cleanEp = com.solisreel.android.v2.SolisMediaEnricher.cleanContinueTitle(item.episodeName)
+                    val hasProgress = item.durationMs > 0L
+                    val progress = if (hasProgress) (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                    val pct = if (hasProgress && item.positionMs > 0L) ((item.positionMs * 100L) / item.durationMs).coerceIn(0L, 100L) else 0L
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0E1628).copy(alpha = 0.76f),
+                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.12f)),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { onResumeVod(LibraryEntry(id = item.vodId, title = item.title, poster = item.poster, sourceKey = item.sourceKey, episodeName = item.episodeName, playUrl = item.episodeUrl, positionMs = item.positionMs)) }
                     ) {
                         Column {
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 AsyncImage(
-                                    model = buildPosterRequest(context, item.poster),
-                                    contentDescription = item.title,
+                                    model = com.solisreel.android.v2.buildHighResImageRequest(context, item.poster, isHero = false),
+                                    contentDescription = cleanTitle,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(0.72f)
                                 )
-                                if (item.durationMs > 0) {
-                                    val progress = (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
-                                    LinearProgressIndicator(
-                                        progress = { progress },
-                                        modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .align(Alignment.BottomCenter)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color(0xFF091020).copy(alpha = 0.88f))
+                                            )
+                                        )
+                                )
+                                if (pct > 0L) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color(0xFF081020).copy(alpha = 0.74f),
+                                        border = BorderStroke(0.7.dp, Color(0xFF38BDF8).copy(alpha = 0.45f)),
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${pct}%",
+                                            color = Color(0xFFE0F2FE),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                if (hasProgress) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.5.dp)
+                                            .align(Alignment.BottomCenter)
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(progress)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color(0xFF22D3EE), Color(0xFF818CF8))
+                                                    )
+                                                )
+                                        )
+                                    }
                                 }
                             }
-                            Column(modifier = Modifier.padding(8.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = item.title,
+                                    text = cleanTitle,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                val sub = if (item.durationMs > 0 && item.positionMs > 0) {
-                                    val pct = ((item.positionMs * 100L) / item.durationMs).coerceIn(0L, 100L)
-                                    "看到 ${formatTimeMs(item.positionMs)} (${pct}%)"
+                                val sub = if (hasProgress && item.positionMs > 0L) {
+                                    "看到 ${formatTimeMs(item.positionMs)}"
                                 } else {
-                                    item.episodeName
+                                    cleanEp.ifBlank { "点击续播" }
                                 }
                                 Text(
                                     text = sub,
+                                    color = Color.White.copy(alpha = 0.58f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = 11.sp
                                 )
                             }
                         }
