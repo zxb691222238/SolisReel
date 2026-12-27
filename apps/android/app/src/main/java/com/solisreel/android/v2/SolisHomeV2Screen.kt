@@ -110,7 +110,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.absoluteValue
 
-private data class HomeCategoryV2(
+internal data class HomeCategoryV2(
     val id: String,
     val name: String
 )
@@ -1497,7 +1497,7 @@ private fun CinemaPosterCardV2(
     }
 }
 
-private suspend fun fetchVodSourcesV2(): List<VodSource> {
+internal suspend fun fetchVodSourcesV2(): List<VodSource> {
     val res = runCatching { SolisNative.call("list_sources") }.getOrNull()
     val arr = when (res) {
         is JSONArray -> res
@@ -1560,7 +1560,7 @@ private fun parseVodListV2(arr: JSONArray?, src: VodSource): List<VodItem> {
     return out
 }
 
-private suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
+internal suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
     val payload = JSONObject().apply {
         put("source_id", src.key)
         put("sourceKey", src.key)
@@ -1604,7 +1604,7 @@ private suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV
     return Triple(cats, list, err)
 }
 
-private suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List<VodItem> {
+internal suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List<VodItem> {
     val payload = JSONObject().apply {
         put("sourceKey", src.key)
         put("source_id", src.key)
@@ -1622,7 +1622,7 @@ private suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: In
     return parseVodListV2(arr, src)
 }
 
-private suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
+internal suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
     val payload = JSONObject().apply {
         put("sourceKey", vod.sourceKey)
         put("source_id", vod.sourceKey)

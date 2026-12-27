@@ -1586,6 +1586,33 @@ impl MpvHost {
         Ok(normalized)
     }
 
+    pub fn set_video_eq(
+        &self,
+        brightness: i64,
+        contrast: i64,
+        saturation: i64,
+        hue: i64,
+        hflip: bool,
+        vflip: bool,
+    ) -> Result<()> {
+        let guard = self.inner.lock().unwrap();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_i64("brightness", brightness.clamp(-100, 100));
+            inst.set_prop_i64("contrast", contrast.clamp(-100, 100));
+            inst.set_prop_i64("saturation", saturation.clamp(-100, 100));
+            inst.set_prop_i64("hue", hue.clamp(-100, 100));
+            let mut vfs: Vec<&str> = Vec::new();
+            if hflip {
+                vfs.push("hflip");
+            }
+            if vflip {
+                vfs.push("vflip");
+            }
+            inst.set_prop_str("vf", &vfs.join(","));
+        }
+        Ok(())
+    }
+
     pub fn apply_ytdlp_path(&self, ytdlp_exe: &std::path::Path) {
         if !ytdlp_exe.is_file() {
             return;

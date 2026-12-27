@@ -84,9 +84,13 @@ import com.solisreel.android.isAudioMusicSource
 import com.solisreel.android.isMusicSession
 import com.solisreel.android.resolveSolisTheme
 import com.solisreel.android.spider.AndroidSpiderBridge
+import com.solisreel.android.tv.SolisTvV2DetailScreen
+import com.solisreel.android.tv.SolisTvV2DiscoverScreen
+import com.solisreel.android.tv.SolisTvV2HomeScreen
+import com.solisreel.android.tv.SolisTvV2LiveScreen
+import com.solisreel.android.tv.SolisTvV2SettingsScreen
 import com.solisreel.android.tv.TvMode
 import com.solisreel.android.tv.TvQrPushDialog
-import com.solisreel.android.tv.TvSideRail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -301,40 +305,7 @@ fun SolisV2App(
                     .fillMaxSize()
                     .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
             ) {
-                if (isTvLayout) {
-                    val tvRoute = when (selectedTab) {
-                        0 -> "home"
-                        1 -> "search"
-                        2 -> "live"
-                        3 -> "history"
-                        else -> "settings"
-                    }
-                    TvSideRail(
-                        isCarMode = TvMode.isCar(context),
-                        currentRoute = if (showMusicHub) "music" else tvRoute,
-                        onSelectRoute = { r ->
-                            if (r == "music") {
-                                showMusicHub = true
-                            } else {
-                                if (showMusicHub || MusicPlaybackManager.state.value.active) {
-                                    MusicPlaybackManager.stopAndDismiss()
-                                    showMusicPlayer = false
-                                }
-                                showMusicHub = false
-                                selectedTab = when (r) {
-                                    "home" -> 0
-                                    "search" -> 1
-                                    "live" -> 2
-                                    "history", "library" -> 3
-                                    else -> 4
-                                }
-                            }
-                        },
-                        onOpenQrPush = { showTvQrPushDialog = true },
-                        appVersion = tvAppVer
-                    )
-                }
-
+                // TV 2.0 采用 Apple TV+ / CatTV 全幅影院架构：移除常驻左侧边栏，所有导航融入顶部极简悬浮毛玻璃双栏
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(
                         targetState = selectedTab,
@@ -345,15 +316,30 @@ fun SolisV2App(
                     ) { tabIdx ->
                         when (tabIdx) {
                             0 -> key(homeRefreshTick) {
-                                SolisHomeV2Screen(
-                                    posterColumns = posterColumns,
-                                    onPlayVod = { session -> activePlayer = session },
-                                    onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
-                                    onOpenDetail = { detail -> activeDetail = detail },
-                                    onDetailLoadingChange = { activeDetailLoadingRoutes = it }
-                                )
+                                if (isTvLayout) {
+                                    SolisTvV2HomeScreen(
+                                        onOpenLive = { selectedTab = 2 },
+                                        onOpenDiscover = { selectedTab = 5 },
+                                        onOpenMusic = { showMusicHub = true },
+                                        onOpenSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
+                                        onOpenHistory = { selectedTab = 3 },
+                                        onOpenSettings = { selectedTab = 4 },
+                                        onOpenQrPush = { showTvQrPushDialog = true },
+                                        onOpenDetail = { detail -> activeDetail = detail },
+                                        onPlayVod = { session -> activePlayer = session },
+                                        onDetailLoadingChange = { activeDetailLoadingRoutes = it }
+                                    )
+                                } else {
+                                    SolisHomeV2Screen(
+                                        posterColumns = posterColumns,
+                                        onPlayVod = { session -> activePlayer = session },
+                                        onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 },
+                                        onOpenDetail = { detail -> activeDetail = detail },
+                                        onDetailLoadingChange = { activeDetailLoadingRoutes = it }
+                                    )
+                                }
                             }
-                            1 -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 86.dp)) { SearchScreen(
+                            1 -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (isTvLayout) 16.dp else 86.dp)) { SearchScreen(
                                 posterColumns = posterColumns,
                                 initialQuery = pendingSearchQuery,
                                 onConsumeInitialQuery = { pendingSearchQuery = null },
@@ -361,41 +347,45 @@ fun SolisV2App(
                                 isPlayerActive = (activePlayer != null),
                                 onOpenDetail = { detail -> activeDetail = detail }
                             ) }
-                            2 -> SolisLiveV2Screen(
-                                onPlayChannelFullscreen = { channel, backupChannels, globalLiveUa, allChannels ->
-                                    val initialHeaders = when {
-                                        channel.ua.isNotBlank() -> mapOf("User-Agent" to channel.ua)
-                                        globalLiveUa.isNotBlank() -> mapOf("User-Agent" to globalLiveUa)
-                                        else -> emptyMap()
-                                    }
-                                    val groupedRoutes = allChannels
-                                        .groupBy { it.group.ifBlank { "默认分组" } }
-                                        .map { (grpName, chList) ->
-                                            val uniqueEps = chList.distinctBy { it.name.trim() }
-                                                .map { ch -> VodEpisode(name = ch.name.trim(), url = ch.url) }
-                                            VodRoute(name = grpName, episodes = uniqueEps)
+                            2 -> if (isTvLayout) {
+                                SolisTvV2LiveScreen(onBack = { selectedTab = 0 })
+                            } else {
+                                SolisLiveV2Screen(
+                                    onPlayChannelFullscreen = { channel, backupChannels, globalLiveUa, allChannels ->
+                                        val initialHeaders = when {
+                                            channel.ua.isNotBlank() -> mapOf("User-Agent" to channel.ua)
+                                            globalLiveUa.isNotBlank() -> mapOf("User-Agent" to globalLiveUa)
+                                            else -> emptyMap()
                                         }
-                                        .filter { it.episodes.isNotEmpty() }
-                                    val activeGroupName = channel.group.ifBlank { "默认分组" }
-                                    val activeRoute = groupedRoutes.firstOrNull { it.name == activeGroupName } ?: groupedRoutes.firstOrNull()
-                                    val activeEpisodes = activeRoute?.episodes ?: listOf(VodEpisode(channel.name.trim(), channel.url))
-                                    val activeIdx = activeEpisodes.indexOfFirst { it.name == channel.name.trim() }.coerceAtLeast(0)
-                                    activePlayer = PlayerSession(
-                                        title = channel.name,
-                                        isLive = true,
-                                        routeName = activeRoute?.name ?: activeGroupName,
-                                        episodes = activeEpisodes,
-                                        currentIndex = activeIdx,
-                                        directUrl = channel.url,
-                                        headers = initialHeaders,
-                                        liveCandidates = listOf(channel) + backupChannels,
-                                        liveDefaultUa = globalLiveUa,
-                                        routes = groupedRoutes,
-                                        liveAllChannels = allChannels
-                                    )
-                                }
-                            )
-                            3 -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 86.dp)) { HistoryScreen(
+                                        val groupedRoutes = allChannels
+                                            .groupBy { it.group.ifBlank { "默认分组" } }
+                                            .map { (grpName, chList) ->
+                                                val uniqueEps = chList.distinctBy { it.name.trim() }
+                                                    .map { ch -> VodEpisode(name = ch.name.trim(), url = ch.url) }
+                                                VodRoute(name = grpName, episodes = uniqueEps)
+                                            }
+                                            .filter { it.episodes.isNotEmpty() }
+                                        val activeGroupName = channel.group.ifBlank { "默认分组" }
+                                        val activeRoute = groupedRoutes.firstOrNull { it.name == activeGroupName } ?: groupedRoutes.firstOrNull()
+                                        val activeEpisodes = activeRoute?.episodes ?: listOf(VodEpisode(channel.name.trim(), channel.url))
+                                        val activeIdx = activeEpisodes.indexOfFirst { it.name == channel.name.trim() }.coerceAtLeast(0)
+                                        activePlayer = PlayerSession(
+                                            title = channel.name,
+                                            isLive = true,
+                                            routeName = activeRoute?.name ?: activeGroupName,
+                                            episodes = activeEpisodes,
+                                            currentIndex = activeIdx,
+                                            directUrl = channel.url,
+                                            headers = initialHeaders,
+                                            liveCandidates = listOf(channel) + backupChannels,
+                                            liveDefaultUa = globalLiveUa,
+                                            routes = groupedRoutes,
+                                            liveAllChannels = allChannels
+                                        )
+                                    }
+                                )
+                            }
+                            3 -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (isTvLayout) 16.dp else 86.dp)) { HistoryScreen(
                                 onResumeVod = { entry ->
                                     activePlayer = PlayerSession(
                                         title = if (entry.episodeName.isNotBlank()) "${entry.title} - ${entry.episodeName}" else entry.title,
@@ -409,34 +399,53 @@ fun SolisV2App(
                                 },
                                 onNavigateToSearch = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
                             ) }
-                            4 -> SolisV2SettingsHub(
-                                themeName = themeName,
-                                fontScale = fontScale,
-                                posterColumns = posterColumns,
-                                onThemeChange = onThemeChange,
-                                onFontScaleChange = onFontScaleChange,
-                                onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it },
-                                settingsSectionContent = { section, onBack ->
-                                    SettingsScreen(
-                                        themeName = themeName,
-                                        fontScale = fontScale,
-                                        posterColumns = posterColumns,
-                                        onThemeChange = onThemeChange,
-                                        onFontScaleChange = onFontScaleChange,
-                                        onPosterColumnsChange = onPosterColumnsChange,
-                                        customBgPath = customBgPath,
-                                        bgScrimAlpha = bgScrimAlpha,
-                                        onCustomBgPathChange = { customBgPath = it },
-                                        onBgScrimAlphaChange = { bgScrimAlpha = it },
-                                        onSourcesUpdated = { homeRefreshTick++ },
-                                        forcedSection = section,
-                                        onBackFromForcedSection = onBack
-                                    )
-                                }
-                            )
-                            5 -> SolisDiscoverScreen(
-                                onSearchKeyword = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
-                            )
+                            4 -> if (isTvLayout) {
+                                SolisTvV2SettingsScreen(
+                                    themeName = themeName,
+                                    fontScale = fontScale,
+                                    onThemeChange = onThemeChange,
+                                    onFontScaleChange = onFontScaleChange,
+                                    onOpenQrPush = { showTvQrPushDialog = true },
+                                    onRefreshSources = { homeRefreshTick++ },
+                                    onBack = { selectedTab = 0 }
+                                )
+                            } else {
+                                SolisV2SettingsHub(
+                                    themeName = themeName,
+                                    fontScale = fontScale,
+                                    posterColumns = posterColumns,
+                                    onThemeChange = onThemeChange,
+                                    onFontScaleChange = onFontScaleChange,
+                                    onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it },
+                                    settingsSectionContent = { section, onBack ->
+                                        SettingsScreen(
+                                            themeName = themeName,
+                                            fontScale = fontScale,
+                                            posterColumns = posterColumns,
+                                            onThemeChange = onThemeChange,
+                                            onFontScaleChange = onFontScaleChange,
+                                            onPosterColumnsChange = onPosterColumnsChange,
+                                            customBgPath = customBgPath,
+                                            bgScrimAlpha = bgScrimAlpha,
+                                            onCustomBgPathChange = { customBgPath = it },
+                                            onBgScrimAlphaChange = { bgScrimAlpha = it },
+                                            onSourcesUpdated = { homeRefreshTick++ },
+                                            forcedSection = section,
+                                            onBackFromForcedSection = onBack
+                                        )
+                                    }
+                                )
+                            }
+                            5 -> if (isTvLayout) {
+                                SolisTvV2DiscoverScreen(
+                                    onBack = { selectedTab = 0 },
+                                    onSearchKeyword = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
+                                )
+                            } else {
+                                SolisDiscoverScreen(
+                                    onSearchKeyword = { kw -> pendingSearchQuery = kw; selectedTab = 1 }
+                                )
+                            }
                         }
                     }
 
@@ -510,32 +519,44 @@ fun SolisV2App(
         AnimatedContent(targetState = activeDetail, transitionSpec = { (slideInVertically(tween(340)) { it / 10 } + scaleIn(tween(340), initialScale = 0.96f) + fadeIn(tween(260))) togetherWith (slideOutVertically(tween(240)) { it / 12 } + fadeOut(tween(200))) }, label = "detail_sheet_anim") { detail -> if (detail != null) {
             Surface(modifier = Modifier.fillMaxSize(), color = visualTheme.bgBase) {
                 BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
-                SolisDetailV2Screen(
-                    detail = detail,
-                    isLoadingRoutes = activeDetailLoadingRoutes,
-                    onBack = { activeDetail = null; activeDetailLoadingRoutes = false },
-                    onPlayEpisode = { routeName, eps, idx ->
-                        val epName = eps.getOrNull(idx)?.name.orEmpty()
-                        val playTitle = if (epName.isNotBlank()) "${detail.title} - $epName" else detail.title
-                        activePlayer = PlayerSession(
-                            title = playTitle,
-                            isLive = false,
-                            sourceKey = detail.sourceKey,
-                            vodId = detail.id,
-                            routeName = routeName,
-                            episodes = eps,
-                            currentIndex = idx,
-                            directUrl = eps.getOrNull(idx)?.url.orEmpty(),
-                            poster = detail.poster,
-                            routes = detail.routes
-                        )
-                    },
-                    onQuickSearch = { kw ->
-                        activeDetail = null
-                        pendingSearchQuery = kw
-                        selectedTab = 1
-                    }
-                )
+                val onPlayDetailEp: (String, List<VodEpisode>, Int) -> Unit = { routeName, eps, idx ->
+                    val epName = eps.getOrNull(idx)?.name.orEmpty()
+                    val playTitle = if (epName.isNotBlank()) "${detail.title} - $epName" else detail.title
+                    activePlayer = PlayerSession(
+                        title = playTitle,
+                        isLive = false,
+                        sourceKey = detail.sourceKey,
+                        vodId = detail.id,
+                        routeName = routeName,
+                        episodes = eps,
+                        currentIndex = idx,
+                        directUrl = eps.getOrNull(idx)?.url.orEmpty(),
+                        poster = detail.poster,
+                        routes = detail.routes
+                    )
+                }
+                val onQuickSearchDetail: (String) -> Unit = { kw ->
+                    activeDetail = null
+                    pendingSearchQuery = kw
+                    selectedTab = 1
+                }
+                if (isTvLayout) {
+                    SolisTvV2DetailScreen(
+                        detail = detail,
+                        isLoadingRoutes = activeDetailLoadingRoutes,
+                        onBack = { activeDetail = null; activeDetailLoadingRoutes = false },
+                        onPlayEpisode = onPlayDetailEp,
+                        onQuickSearch = onQuickSearchDetail
+                    )
+                } else {
+                    SolisDetailV2Screen(
+                        detail = detail,
+                        isLoadingRoutes = activeDetailLoadingRoutes,
+                        onBack = { activeDetail = null; activeDetailLoadingRoutes = false },
+                        onPlayEpisode = onPlayDetailEp,
+                        onQuickSearch = onQuickSearchDetail
+                    )
+                }
             }
         } }
 

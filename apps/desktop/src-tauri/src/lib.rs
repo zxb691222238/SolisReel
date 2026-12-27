@@ -1381,6 +1381,22 @@ async fn player_set_shader_preset(
 }
 
 #[tauri::command]
+async fn player_set_video_eq(
+    state: State<'_, AppState>,
+    brightness: i64,
+    contrast: i64,
+    saturation: i64,
+    hue: i64,
+    hflip: bool,
+    vflip: bool,
+) -> Result<(), String> {
+    state
+        .mpv
+        .set_video_eq(brightness, contrast, saturation, hue, hflip, vflip)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn webdav_sync_push(
     state: State<'_, AppState>,
     url: String,
@@ -4301,6 +4317,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             player_set_audio_delay,
             player_set_sub_delay,
             player_set_shader_preset,
+            player_set_video_eq,
             webdav_sync_push,
             webdav_sync_pull,
             player_load_external_subtitle,
