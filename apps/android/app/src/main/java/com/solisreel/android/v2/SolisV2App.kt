@@ -5,6 +5,13 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -301,28 +308,32 @@ fun SolisV2App(
                 )
             }
 
-            Row(
+            var tvRailVisible by remember { mutableStateOf(false) }
+            var tvRailPing by remember { mutableIntStateOf(0) }
+            LaunchedEffect(tvRailVisible, tvRailPing) {
+                if (tvRailVisible) {
+                    kotlinx.coroutines.delay(4200L)
+                    tvRailVisible = false
+                }
+            }
+
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
-            ) {
-                // TV 2.0 与电脑端 1:1 同步：非全屏直播时左侧展示轻量化悬浮液态玻璃胶囊 Dock
-                if (isTvLayout && selectedTab != 2) {
-                    SolisTvV2FloatingRail(
-                        selectedTab = selectedTab,
-                        onSelectTab = { tab ->
-                            if (showMusicHub || MusicPlaybackManager.state.value.active) {
-                                MusicPlaybackManager.stopAndDismiss()
-                                showMusicPlayer = false
+                    .then(
+                        if (isTvLayout && selectedTab != 2) {
+                            Modifier.onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Menu) {
+                                    tvRailVisible = !tvRailVisible
+                                    if (tvRailVisible) tvRailPing++
+                                    true
+                                } else false
                             }
-                            showMusicHub = false
-                            selectedTab = tab
-                        },
-                        onOpenMusic = { showMusicHub = true },
-                        onOpenQrPush = { showTvQrPushDialog = true }
+                        } else Modifier
                     )
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
@@ -472,15 +483,89 @@ fun SolisV2App(
                         )
                     }
                 }
+
+                // TV 2.0 透明悬浮侧边栏：绝对浮于页面上方，不挤压内容，4.2 秒无操作自动隐藏
+                if (isTvLayout && selectedTab != 2 && activePlayer == null && activeDetail == null && !showMusicHub) {
+                    SolisTvV2FloatingRail(
+                        visible = tvRailVisible,
+                        selectedTab = selectedTab,
+                        onSelectTab = { tab ->
+                            if (showMusicHub || MusicPlaybackManager.state.value.active) {
+                                MusicPlaybackManager.stopAndDismiss()
+                                showMusicPlayer = false
+                            }
+                            showMusicHub = false
+                            selectedTab = tab
+                            tvRailVisible = false
+                        },
+                        onOpenMusic = {
+                            tvRailVisible = false
+                            showMusicHub = true
+                        },
+                        onOpenQrPush = {
+                            tvRailVisible = false
+                            showTvQrPushDialog = true
+                        },
+                        onInteraction = { tvRailPing++ },
+                        onRequestShow = {
+                            tvRailVisible = true
+                            tvRailPing++
+                        },
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+                }
+            }
+        }
+
+        val quickLocalFilePicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    importingQuickSub = true
+                    runCatching {
+                        val copiedPath = withContext(Dispatchers.IO) {
+                            val dir = java.io.File(context.filesDir, "local_imports").apply { mkdirs() }
+                            var displayName = ""
+                            runCatching {
+                                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                    if (c.moveToFirst()) displayName = c.getString(0).orEmpty()
+                                }
+                            }
+                            val safeExt = displayName.substringAfterLast('.', "").lowercase().takeIf {
+                                it in setOf("zip", "json", "js", "m3u", "m3u8", "txt", "jar", "py")
+                            } ?: "json"
+                            val fileName = "sub_${System.currentTimeMillis()}.$safeExt"
+                            val outFile = java.io.File(dir, fileName)
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                outFile.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            outFile.absolutePath
+                        }
+                        val res = withContext(Dispatchers.IO) {
+                            SolisNative.call("import_subscription", JSONObject().apply {
+                                put("url", copiedPath)
+                                if (quickSubName.isNotBlank()) put("name", quickSubName.trim())
+                            }) as? JSONObject
+                        }
+                        val cnt = res?.optInt("imported_count", res.optInt("sources_count", 0)) ?: 0
+                        Toast.makeText(context, "本地订阅导入成功（共 $cnt 个线路）", Toast.LENGTH_LONG).show()
+                        showQuickSubDialog = false
+                        homeRefreshTick++
+                    }.onFailure {
+                        Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                    importingQuickSub = false
+                }
             }
         }
 
         if (showQuickSubDialog) {
             AlertDialog(
                 onDismissRequest = { if (!importingQuickSub) showQuickSubDialog = false },
-                title = { Text("添加视频订阅") },
+                title = { Text("添加片源 / 订阅 / 私人媒体库") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = quickSubName,
                             onValueChange = { quickSubName = it },
@@ -495,6 +580,25 @@ fun SolisV2App(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                enabled = !importingQuickSub,
+                                onClick = { quickLocalFilePicker.launch(arrayOf("*/*")) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("📂 导入本地文件") }
+                            TextButton(
+                                enabled = !importingQuickSub,
+                                onClick = {
+                                    showQuickSubDialog = false
+                                    selectedTab = 4
+                                    Toast.makeText(context, "请在「片源与网盘」中连接 Emby / Jellyfin / WebDAV", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("🎬 Emby / 媒体库") }
+                        }
                     }
                 },
                 confirmButton = {
@@ -692,6 +796,51 @@ fun SolisV2App(
                             }
                         )
                     }
+                    val musicLocalFilePicker = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            scope.launch {
+                                importingMusicSub = true
+                                runCatching {
+                                    val copiedPath = withContext(Dispatchers.IO) {
+                                        val dir = java.io.File(context.filesDir, "local_music_imports").apply { mkdirs() }
+                                        var displayName = ""
+                                        runCatching {
+                                            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                                if (c.moveToFirst()) displayName = c.getString(0).orEmpty()
+                                            }
+                                        }
+                                        val safeExt = displayName.substringAfterLast('.', "").lowercase().takeIf {
+                                            it in setOf("zip", "js", "json", "txt")
+                                        } ?: "zip"
+                                        val outFile = java.io.File(dir, "music_${System.currentTimeMillis()}.$safeExt")
+                                        context.contentResolver.openInputStream(uri)?.use { input ->
+                                            outFile.outputStream().use { output -> input.copyTo(output) }
+                                        }
+                                        outFile.absolutePath
+                                    }
+                                    val groupLabel = musicImportName.trim().let {
+                                        if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
+                                    }
+                                    val res = withContext(Dispatchers.IO) {
+                                        SolisNative.call("import_subscription", JSONObject().apply {
+                                            put("url", copiedPath)
+                                            put("name", groupLabel)
+                                        }) as? JSONObject
+                                    }
+                                    val cnt = res?.optInt("source_count", res.optInt("sources_added", res.optInt("imported_count", 0))) ?: 0
+                                    Toast.makeText(context, "本地音源包导入成功：共 $cnt 条", Toast.LENGTH_LONG).show()
+                                    showMusicImportDialog = false
+                                    musicRefreshTick++
+                                    homeRefreshTick++
+                                }.onFailure {
+                                    Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                }
+                                importingMusicSub = false
+                            }
+                        }
+                    }
                     if (showMusicImportDialog) {
                         AlertDialog(
                             onDismissRequest = { if (!importingMusicSub) showMusicImportDialog = false },
@@ -708,9 +857,14 @@ fun SolisV2App(
                                     OutlinedTextField(
                                         value = musicImportUrl,
                                         onValueChange = { musicImportUrl = it },
-                                        label = { Text("在线音源链接（.js / 音乐订阅地址）") },
+                                        label = { Text("在线音源链接（.js / .zip 音乐订阅地址）") },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    TextButton(
+                                        enabled = !importingMusicSub,
+                                        onClick = { musicLocalFilePicker.launch(arrayOf("*/*")) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("📂 选择本地 .js / .zip 音源压缩包") }
                                 }
                             },
                             confirmButton = {

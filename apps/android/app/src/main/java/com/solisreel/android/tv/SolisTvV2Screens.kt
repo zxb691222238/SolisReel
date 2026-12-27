@@ -366,7 +366,7 @@ fun SolisTvV2HomeScreen(
             contentPadding = PaddingValues(top = 20.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // A. 极简悬浮顶栏（左：[曜影 · 站点 ▾ | LIVE]，右：圆润毛玻璃功能按钮）
+            // A. 极简悬浮顶栏（仅保留选源胶囊，彻底移除与悬浮侧边栏重复的所有按钮）
             item(key = "tv_topbar") {
                 Row(
                     modifier = Modifier
@@ -375,39 +375,18 @@ fun SolisTvV2HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // 左上角双联毛玻璃胶囊
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TvGlassPill(
-                            text = "曜影 · ${activeSource?.name ?: "选择片源"}",
-                            icon = Icons.Rounded.KeyboardArrowDown,
-                            accent = v2Theme.accentPrimary,
-                            highlighted = true,
-                            onClick = { showSitePicker = true }
-                        )
-                        TvGlassPill(
-                            text = "LIVE 直播",
-                            icon = Icons.Rounded.LiveTv,
-                            accent = Color(0xFFFB7185),
-                            highlighted = false,
-                            onClick = onOpenLive
-                        )
-                    }
-
-                    // 右上角圆润毛玻璃功能区
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TvGlassActionChip("发现", Icons.Rounded.Explore, onOpenDiscover)
-                        TvGlassActionChip("音乐", Icons.Rounded.MusicNote, onOpenMusic)
-                        TvGlassActionChip("搜索", Icons.Rounded.Search) { onOpenSearch(null) }
-                        TvGlassActionChip("历史", Icons.Rounded.History, onOpenHistory)
-                        TvGlassActionChip("推源", Icons.Rounded.QrCode2, onOpenQrPush)
-                        TvGlassActionChip("设置", Icons.Rounded.Settings, onOpenSettings)
-                    }
+                    TvGlassPill(
+                        text = "曜影 · ${activeSource?.name ?: "选择片源"}",
+                        icon = Icons.Rounded.KeyboardArrowDown,
+                        accent = v2Theme.accentPrimary,
+                        highlighted = true,
+                        onClick = { showSitePicker = true }
+                    )
+                    Text(
+                        text = "按遥控器左键 / 菜单键呼出导航栏",
+                        color = Color.White.copy(alpha = 0.56f),
+                        fontSize = 11.sp
+                    )
                 }
             }
 
@@ -2269,14 +2248,18 @@ private fun TvToggleSettingCard(
 }
 
 /**
- * TV 2.0 左侧轻量化悬浮液态玻璃胶囊 Dock（与手机底部 Dock & 电脑左侧悬浮 Dock 1:1 家族化同步，零高斯模糊开销保证盒子流畅）
+ * TV 2.0 透明背景悬浮侧边栏（绝对浮于页面上方，不挤压内容区；遥控器无操作 4 秒自动隐藏，按菜单/左键或获得焦点自动弹出）
  */
 @Composable
 fun SolisTvV2FloatingRail(
+    visible: Boolean,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     onOpenMusic: () -> Unit,
-    onOpenQrPush: () -> Unit
+    onOpenQrPush: () -> Unit,
+    onInteraction: () -> Unit,
+    onRequestShow: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val v2Theme = LocalSolisV2Theme.current
     val navItems = remember {
@@ -2291,61 +2274,85 @@ fun SolisTvV2FloatingRail(
             Triple(4, "设置", Icons.Rounded.Settings)
         )
     }
+
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
-            .padding(start = 12.dp, top = 16.dp, bottom = 16.dp),
-        contentAlignment = Alignment.Center
+            .padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = v2Theme.dockBg.copy(alpha = if (SolisV2Prefs.liquidGlassEnabled) SolisV2Prefs.glassOpacity else 0.94f),
-            border = BorderStroke(1.dp, v2Theme.borderColor),
-            modifier = Modifier.width(72.dp)
+        // 收起态：左边缘极细微光提示条（遥控器移到最左即可唤醒弹出）
+        if (!visible) {
+            Box(
+                modifier = Modifier
+                    .width(8.dp)
+                    .height(84.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(v2Theme.accentPrimary.copy(alpha = 0.55f))
+                    .onFocusChanged { if (it.isFocused || it.hasFocus) onRequestShow() }
+                    .clickable { onRequestShow() }
+            )
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = visible,
+            enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(tween(200)),
+            exit = androidx.compose.animation.slideOutHorizontally { -it } + fadeOut(tween(180))
         ) {
-            Column(
-                modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF060B16).copy(alpha = 0.68f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                modifier = Modifier
+                    .width(74.dp)
+                    .onFocusChanged { if (it.hasFocus) onInteraction() }
             ) {
-                navItems.forEach { (tabId, label, icon) ->
-                    val active = tabId >= 0 && selectedTab == tabId
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (active) v2Theme.accentPrimary.copy(alpha = 0.24f) else Color.Transparent,
-                        border = BorderStroke(
-                            1.dp,
-                            if (active) v2Theme.accentPrimary.copy(alpha = 0.65f) else Color.Transparent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.08f)
-                            .clickable {
-                                when (tabId) {
-                                    -1 -> onOpenMusic()
-                                    -2 -> onOpenQrPush()
-                                    else -> onSelectTab(tabId)
+                Column(
+                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    navItems.forEach { (tabId, label, icon) ->
+                        val active = tabId >= 0 && selectedTab == tabId
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (active) v2Theme.accentPrimary.copy(alpha = 0.28f) else Color.Transparent,
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) v2Theme.accentPrimary.copy(alpha = 0.72f) else Color.Transparent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.08f)
+                                .onFocusChanged { if (it.isFocused) onInteraction() }
+                                .clickable {
+                                    onInteraction()
+                                    when (tabId) {
+                                        -1 -> onOpenMusic()
+                                        -2 -> onOpenQrPush()
+                                        else -> onSelectTab(tabId)
+                                    }
                                 }
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = label,
-                                tint = if (active) v2Theme.accentPrimary else v2Theme.textSecondary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Text(
-                                text = label,
-                                color = if (active) v2Theme.accentPrimary else v2Theme.textSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
-                                maxLines = 1
-                            )
+                            Column(
+                                modifier = Modifier.padding(vertical = 7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = if (active) v2Theme.accentPrimary else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = label,
+                                    color = if (active) v2Theme.accentPrimary else Color.White.copy(alpha = 0.85f),
+                                    fontSize = 10.sp,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

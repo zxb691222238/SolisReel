@@ -595,11 +595,13 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
         val targetWidth = if (isHero) "w1280" else "w780"
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true)) {
-        // 豆瓣小图 s_ratio_poster 升级为 m_ratio_poster（清晰度大幅提升且兼容性远高于 /l/）
+        // 豆瓣缩略图 s_ratio_poster / m_ratio_poster 统一升级为高清 l_ratio_poster
         base = base
-            .replace("/s_ratio_poster/", "/m_ratio_poster/")
-            .replace("/view/photo/sqxs/", "/view/photo/m/")
-            .replace("/view/photo/s/", "/view/photo/m/")
+            .replace("/s_ratio_poster/", "/l_ratio_poster/")
+            .replace("/m_ratio_poster/", "/l_ratio_poster/")
+            .replace("/view/photo/sqxs/", "/view/photo/l/")
+            .replace("/view/photo/s/", "/view/photo/l/")
+            .replace("/view/photo/m/", "/view/photo/l/")
     }
     return base + suffix
 }
@@ -610,12 +612,15 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
+    val cacheTag = if (isHero) "${upgraded}#hd3_hero" else "${upgraded}#hd3_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
-        .size(if (isHero) 1920 else 600, if (isHero) 1080 else 900)
-        .allowRgb565(false)
+        .size(if (isHero) coil.size.Size.ORIGINAL else coil.size.Size(800, 1200))
         .precision(coil.size.Precision.INEXACT)
-        .crossfade(260)
+        .allowRgb565(false)
+        .memoryCacheKey(cacheTag)
+        .diskCacheKey(cacheTag)
+        .crossfade(240)
         .build()
 }
 

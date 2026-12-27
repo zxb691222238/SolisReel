@@ -278,10 +278,13 @@
       mountPlayerDrawerButton();
     } else if (activeEl.id === 'view-settings') {
       mountV2SettingsHub();
+      mountLiveScopeTabInSettings();
       updateSettingsTelemetry();
     } else if (activeEl.id === 'view-home') {
       renderContinueWatchingShelf();
       animatePosterCards(document.getElementById('home-poster-grid'));
+    } else if (activeEl.id === 'view-live') {
+      mountLivePreviewStage();
     } else if (activeEl.id === 'view-search') {
       mountSearchHotBar();
     } else if (activeEl.id === 'view-discover') {
@@ -607,26 +610,46 @@
       });
       document.body.appendChild(overlay);
     }
-    const items = (works || []).map((w) => (typeof w === 'string' ? { title: w, year: '', score: '', poster: '' } : w));
+    const baseItems = (works || []).map((w) => (typeof w === 'string' ? { title: w, year: '', score: '', poster: '' } : w));
+    // 合并同池更多高分片单，避免列表只有 4 条显得空荡
+    const cat = getCatalog();
+    const extraPool = [];
+    (cat.rankings || []).forEach((r) => (r.works || []).forEach((w) => extraPool.push(w)));
+    (cat.platforms || []).forEach((p) => (p.works || []).forEach((w) => extraPool.push(w)));
+    const seen = new Set(baseItems.map((x) => x.title));
+    const items = [...baseItems];
+    for (const ex of extraPool) {
+      if (items.length >= 18) break;
+      if (ex && ex.title && !seen.has(ex.title)) {
+        seen.add(ex.title);
+        items.push(ex);
+      }
+    }
     overlay.innerHTML = `
       <div class="v2-drill-panel">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div>
             <h2 style="margin:0;font-size:22px;font-weight:900;">${esc(title)}</h2>
-            <div style="font-size:12.5px;opacity:0.74;margin-top:4px;">${esc(subtitle)} · 点击任意影片立即全网多源并发搜片</div>
+            <div style="font-size:12.5px;opacity:0.74;margin-top:4px;">${esc(subtitle)} · 共精选 ${items.length} 部高口碑佳作，点击立即全网搜片</div>
           </div>
-          <button type="button" class="v2-pill-btn" id="v2-drill-close">关闭</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="v2-pill-btn active" id="v2-drill-search-all">🔍 搜全部「${esc(title)}」</button>
+            <button type="button" class="v2-pill-btn" id="v2-drill-close">关闭</button>
+          </div>
         </div>
         <div class="v2-drill-works">
           ${items
             .map(
               (it) => `
             <button type="button" class="v2-drill-work-card" data-drill-kw="${esc(it.title)}">
-              ${
-                it.poster
-                  ? `<img src="${esc(it.poster)}" alt="${esc(it.title)}" loading="lazy" referrerpolicy="no-referrer" />`
-                  : `<div style="aspect-ratio:2/3;display:flex;align-items:center;justify-content:center;padding:12px;text-align:center;font-weight:800;font-size:15px;background:linear-gradient(135deg,var(--v2-accent-1),var(--v2-accent-2));color:#fff;">${esc(it.title)}</div>`
-              }
+              <div style="position:relative;aspect-ratio:2/3;background:linear-gradient(135deg,var(--v2-accent-1),var(--v2-accent-2));overflow:hidden;">
+                <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;font-weight:900;font-size:14px;color:#fff;">${esc(it.title)}</div>
+                ${
+                  it.poster
+                    ? `<img src="${esc(it.poster)}" alt="${esc(it.title)}" loading="lazy" referrerpolicy="no-referrer" style="position:relative;z-index:2;width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none'" />`
+                    : ''
+                }
+              </div>
               <div class="v2-drill-work-meta">
                 <div class="v2-drill-work-title">${esc(it.title)}</div>
                 <div class="v2-drill-work-sub">${esc([it.year, it.score ? `★ ${it.score}` : '点击全网搜片'].filter(Boolean).join(' · '))}</div>
@@ -638,6 +661,7 @@
       </div>
     `;
     overlay.querySelector('#v2-drill-close')?.addEventListener('click', () => overlay.classList.remove('open'));
+    overlay.querySelector('#v2-drill-search-all')?.addEventListener('click', () => triggerDesktopSearch(title));
     overlay.querySelectorAll('[data-drill-kw]').forEach((btn) => {
       btn.addEventListener('click', () => triggerDesktopSearch(btn.dataset.drillKw));
     });
@@ -811,17 +835,38 @@
     });
   }
 
+  function isHomeRecommendTabActive() {
+    const catBar = document.getElementById('home-category-bar');
+    if (!catBar || catBar.classList.contains('hidden')) return true;
+    const activeBtn = catBar.querySelector('.active');
+    if (!activeBtn) return true;
+    const txt = (activeBtn.textContent || '').trim();
+    return txt === '推荐' || txt === '全部' || txt === '首页' || activeBtn.dataset.catId === '' || !activeBtn.dataset.catId;
+  }
+
   function renderContinueWatchingShelf() {
     const viewHome = document.getElementById('view-home');
     const posterGrid = document.getElementById('home-poster-grid');
     if (!viewHome || !posterGrid) return;
 
-    tauriInvoke('list_history', { limit: 10 })
+    const existing = document.getElementById('v2-continue-wrap');
+    if (!isHomeRecommendTabActive()) {
+      if (existing) existing.style.display = 'none';
+      return;
+    }
+
+    tauriInvoke('list_history', { limit: 16 })
       .then((res) => {
-        const list = Array.isArray(res) ? res : res?.items || res?.history || [];
+        const rawList = Array.isArray(res) ? res : res?.items || res?.history || [];
+        // 过滤音乐/榜单记录，仅保留影视续播
+        const musicRe = /酷狗|酷我|QQ音乐|网易云|音乐|TOP500|热歌榜|飙升榜|新歌榜|韩国榜|抖音.*榜|电台/i;
+        const list = rawList.filter((h) => {
+          const t = `${h.vod_name || h.title || ''} ${h.source_name || ''} ${h.route_name || ''}`;
+          return !h.is_music && !musicRe.test(t);
+        });
         let wrap = document.getElementById('v2-continue-wrap');
-        if (!list.length) {
-          if (wrap) wrap.remove();
+        if (!list.length || !isHomeRecommendTabActive()) {
+          if (wrap) wrap.style.display = 'none';
           return;
         }
         if (!wrap) {
@@ -830,6 +875,7 @@
           wrap.className = 'v2-continue-wrap';
           viewHome.insertBefore(wrap, posterGrid);
         }
+        wrap.style.display = 'block';
         wrap.innerHTML = `
           <div class="v2-continue-head">
             <div class="v2-continue-title"><span class="v2-continue-bar"></span><span>继续观看</span></div>
@@ -863,6 +909,141 @@
         });
       })
       .catch(() => {});
+  }
+
+  /* ==================== 6B. 直播页小窗实时预览舞台（1:1 对齐手机 SolisLiveV2Screen） ==================== */
+  let lastPreviewCardEl = null;
+
+  function mountLivePreviewStage() {
+    const viewLive = document.getElementById('view-live');
+    const grid = document.getElementById('live-channel-grid');
+    if (!viewLive || !grid) return;
+
+    let stage = document.getElementById('v2-live-preview-stage');
+    if (!stage) {
+      stage = document.createElement('div');
+      stage.id = 'v2-live-preview-stage';
+      stage.className = 'v2-live-preview-stage';
+      stage.innerHTML = `
+        <div class="v2-live-video-box">
+          <video id="v2-live-preview-video" autoplay playsinline muted></video>
+          <div id="v2-live-video-empty" class="v2-live-video-empty">
+            <span style="font-size:28px;">📺</span>
+            <span>点击下方任意频道即可在小窗预览，双击或点击右侧按钮全屏 libmpv 播放</span>
+          </div>
+        </div>
+        <div class="v2-live-preview-info">
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <span class="v2-live-now-badge">● LIVE 小窗预览模式</span>
+            <h3 id="v2-live-now-title" class="v2-live-now-title">选择下方频道开始预览</h3>
+            <div id="v2-live-now-sub" class="v2-live-now-sub">支持一键静音切换与极速切入 libmpv 全屏硬解播放</div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="v2-pill-btn active" id="v2-live-btn-full">⛶ 全屏 libmpv 播放</button>
+            <button type="button" class="v2-pill-btn" id="v2-live-btn-mute">🔇 静音中</button>
+          </div>
+        </div>
+      `;
+      viewLive.insertBefore(stage, grid);
+
+      const video = stage.querySelector('#v2-live-preview-video');
+      const muteBtn = stage.querySelector('#v2-live-btn-mute');
+      muteBtn?.addEventListener('click', () => {
+        if (!video) return;
+        video.muted = !video.muted;
+        muteBtn.textContent = video.muted ? '🔇 静音中' : '🔊 已开启声音';
+      });
+      stage.querySelector('#v2-live-btn-full')?.addEventListener('click', () => {
+        if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+        if (lastPreviewCardEl) {
+          lastPreviewCardEl.dataset.v2BypassPreview = '1';
+          lastPreviewCardEl.click();
+        }
+      });
+
+      // 捕获单击频道卡片先走小窗预览，双击直接全屏
+      grid.addEventListener('click', (e) => {
+        const card = e.target.closest('.live-channel-card');
+        if (!card) return;
+        if (card.dataset.v2BypassPreview === '1') {
+          delete card.dataset.v2BypassPreview;
+          return;
+        }
+        if (lastPreviewCardEl === card) {
+          // 再次点击当前正在预览的频道 -> 直接进全屏 libmpv 播放
+          if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+          return;
+        }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        lastPreviewCardEl = card;
+        grid.querySelectorAll('.live-channel-card').forEach((c) => c.classList.toggle('active', c === card));
+        const nameEl = card.querySelector('.live-ch-name, .channel-name, strong, div');
+        const subEl = card.querySelector('.live-ch-group, .channel-group, small');
+        const chName = (nameEl?.textContent || card.textContent || '').trim();
+        const chSub = (subEl?.textContent || '点击右侧「全屏 libmpv 播放」享受完整硬解与切台').trim();
+        const titleEl = document.getElementById('v2-live-now-title');
+        const subBox = document.getElementById('v2-live-now-sub');
+        if (titleEl) titleEl.textContent = chName;
+        if (subBox) subBox.textContent = chSub;
+        const emptyHint = document.getElementById('v2-live-video-empty');
+        if (emptyHint) emptyHint.innerHTML = `<span style="font-size:22px;">▶</span><span>已选中「${esc(chName)}」· 点击「全屏 libmpv 播放」或再次点击该频道立即全屏起播</span>`;
+      }, true);
+    }
+  }
+
+  /* ==================== 6C. 修复 Emby/Jellyfin/Plex/WebDAV 协议选择胶囊 ==================== */
+  function mountEmbyKindPills() {
+    const sel = document.getElementById('ms-kind-select');
+    if (!sel || document.getElementById('v2-ms-kind-pills')) return;
+    const opts = Array.from(sel.options).map((o) => ({ value: o.value, label: o.textContent.trim() }));
+    if (!opts.length) return;
+    sel.style.display = 'none';
+    const bar = document.createElement('div');
+    bar.id = 'v2-ms-kind-pills';
+    bar.className = 'v2-ms-kind-pills';
+    bar.innerHTML = opts
+      .map((o) => `<button type="button" class="v2-pill-btn ${sel.value === o.value ? 'active' : ''}" data-ms-kind="${esc(o.value)}">${esc(o.label)}</button>`)
+      .join('');
+    sel.parentElement?.insertBefore(bar, sel);
+    bar.querySelectorAll('[data-ms-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sel.value = btn.dataset.msKind;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        bar.querySelectorAll('[data-ms-kind]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+  }
+
+  /* ==================== 6D. 设置页订阅管理新增「📺 直播源」三联胶囊 ==================== */
+  function mountLiveScopeTabInSettings() {
+    const tabs = document.getElementById('settings-source-scope-tabs');
+    if (!tabs || document.getElementById('v2-scope-live-pill')) return;
+    const btn = document.createElement('button');
+    btn.id = 'v2-scope-live-pill';
+    btn.type = 'button';
+    btn.className = 'source-scope-pill';
+    btn.dataset.sourceScope = 'live';
+    btn.innerHTML = `📺 直播源 <span id="scope-count-live" class="scope-badge"></span>`;
+    tabs.appendChild(btn);
+
+    const updateLiveCount = () => {
+      const list = document.getElementById('lives-list');
+      const cnt = list ? list.querySelectorAll('.sub-item, .source-item, .live-source-row, > div').length : 0;
+      const badge = document.getElementById('scope-count-live');
+      if (badge) badge.textContent = cnt > 0 ? String(cnt) : '';
+    };
+    updateLiveCount();
+
+    btn.addEventListener('click', (e) => {
+      e.stopImmediatePropagation();
+      tabs.querySelectorAll('.source-scope-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      const livesList = document.getElementById('lives-list');
+      if (livesList) {
+        livesList.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      updateLiveCount();
+    });
   }
 
   function animatePosterCards(grid) {
@@ -1007,7 +1188,16 @@
     applyV2VisualPrefs();
     mountDiscoverNavAndView();
     mountSearchHotBar();
+    mountEmbyKindPills();
+    mountLiveScopeTabInSettings();
     observeViews();
+
+    // 监听分类切换：离开「推荐」自动隐藏「继续观看」
+    const catBar = document.getElementById('home-category-bar');
+    if (catBar) {
+      new MutationObserver(() => renderContinueWatchingShelf()).observe(catBar, { attributes: true, subtree: true, childList: true });
+      catBar.addEventListener('click', () => setTimeout(renderContinueWatchingShelf, 80));
+    }
 
     // 侧边栏左下角月亮按钮快速在 10 套主题间切换深/浅
     const themeToggle = document.getElementById('btn-theme-toggle');
