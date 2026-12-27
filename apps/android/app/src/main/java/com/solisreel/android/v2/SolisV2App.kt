@@ -23,7 +23,16 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -561,79 +570,246 @@ fun SolisV2App(
         }
 
         if (showQuickSubDialog) {
-            AlertDialog(
+            Dialog(
                 onDismissRequest = { if (!importingQuickSub) showQuickSubDialog = false },
-                title = { Text("添加片源 / 订阅 / 私人媒体库") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = quickSubName,
-                            onValueChange = { quickSubName = it },
-                            label = { Text("订阅名称（可选）") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xFF0C1426).copy(alpha = 0.95f),
+                    border = BorderStroke(
+                        1.2.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                visualTheme.accentPrimary.copy(alpha = 0.65f),
+                                visualTheme.accentSecondary.copy(alpha = 0.45f),
+                                Color.White.copy(alpha = 0.14f)
+                            )
                         )
-                        OutlinedTextField(
-                            value = quickSubUrl,
-                            onValueChange = { quickSubUrl = it },
-                            label = { Text("TVBox 在线接口 / 多仓 / M3U 链接") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            TextButton(
-                                enabled = !importingQuickSub,
-                                onClick = { quickLocalFilePicker.launch(arrayOf("*/*")) },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("📂 导入本地文件") }
-                            TextButton(
-                                enabled = !importingQuickSub,
-                                onClick = {
-                                    showQuickSubDialog = false
-                                    selectedTab = 4
-                                    Toast.makeText(context, "请在「片源与网盘」中连接 Emby / Jellyfin / WebDAV", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("🎬 Emby / 媒体库") }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = !importingQuickSub && quickSubUrl.isNotBlank(),
-                        onClick = {
-                            val urlText = quickSubUrl.trim()
-                            val nameText = quickSubName.trim()
-                            scope.launch {
-                                importingQuickSub = true
-                                runCatching {
-                                    val res = withContext(Dispatchers.IO) {
-                                        SolisNative.call("import_subscription", JSONObject().apply {
-                                            put("url", urlText)
-                                            if (nameText.isNotBlank()) put("name", nameText)
-                                        }) as? JSONObject
-                                    }
-                                    val cnt = res?.optInt("imported_count", res.optInt("sources_count", 0)) ?: 0
-                                    Toast.makeText(context, "订阅导入成功（共 $cnt 个线路）", Toast.LENGTH_LONG).show()
-                                    quickSubName = ""
-                                    quickSubUrl = ""
-                                    showQuickSubDialog = false
-                                    homeRefreshTick++
-                                }.onFailure {
-                                    Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(
+                                            brush = Brush.linearGradient(
+                                                listOf(
+                                                    visualTheme.accentPrimary.copy(alpha = 0.95f),
+                                                    visualTheme.accentSecondary.copy(alpha = 0.85f)
+                                                )
+                                            ),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = Color(0xFF06101E),
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
-                                importingQuickSub = false
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "添加片源与订阅",
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "支持 TVBox 多仓 · M3U 直播 · JS/PY · 私人媒体库",
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clickable(enabled = !importingQuickSub) { showQuickSubDialog = false },
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "关闭",
+                                        tint = Color.White.copy(alpha = 0.82f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
-                    ) { Text(if (importingQuickSub) "导入中..." else "导入") }
-                },
-                dismissButton = {
-                    TextButton(enabled = !importingQuickSub, onClick = { showQuickSubDialog = false }) { Text("取消") }
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = quickSubName,
+                                onValueChange = { quickSubName = it },
+                                label = { Text("订阅名称（可选）", color = Color.White.copy(alpha = 0.65f)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
+                                    unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
+                                    focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = visualTheme.accentPrimary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = quickSubUrl,
+                                onValueChange = { quickSubUrl = it },
+                                label = { Text("TVBox 在线接口 / 多仓 / M3U 链接", color = Color.White.copy(alpha = 0.65f)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
+                                    unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
+                                    focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = visualTheme.accentPrimary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(enabled = !importingQuickSub) { quickLocalFilePicker.launch(arrayOf("*/*")) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("📂 本地文件 / 压缩包", color = Color(0xFF7DD3FC), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("支持 ZIP · JSON · M3U", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(enabled = !importingQuickSub) {
+                                        showQuickSubDialog = false
+                                        selectedTab = 4
+                                        Toast.makeText(context, "请在「片源与网盘」中连接 Emby / Jellyfin / WebDAV", Toast.LENGTH_SHORT).show()
+                                    },
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF8B5CF6).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFFA78BFA).copy(alpha = 0.35f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("🎬 Emby / 私人媒体库", color = Color(0xFFC4B5FD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Jellyfin · WebDAV", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .height(46.dp)
+                                    .clickable(enabled = !importingQuickSub) { showQuickSubDialog = false },
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("取消", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            val canSubmit = !importingQuickSub && quickSubUrl.isNotBlank()
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .height(46.dp)
+                                    .background(
+                                        brush = Brush.horizontalGradient(
+                                            listOf(
+                                                visualTheme.accentPrimary.copy(alpha = if (canSubmit) 1f else 0.35f),
+                                                visualTheme.accentSecondary.copy(alpha = if (canSubmit) 0.95f else 0.30f)
+                                            )
+                                        ),
+                                        shape = RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable(enabled = canSubmit) {
+                                        val urlText = quickSubUrl.trim()
+                                        val nameText = quickSubName.trim()
+                                        scope.launch {
+                                            importingQuickSub = true
+                                            runCatching {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    SolisNative.call("import_subscription", JSONObject().apply {
+                                                        put("url", urlText)
+                                                        if (nameText.isNotBlank()) put("name", nameText)
+                                                    }) as? JSONObject
+                                                }
+                                                val cnt = res?.optInt("imported_count", res.optInt("sources_count", 0)) ?: 0
+                                                Toast.makeText(context, "订阅导入成功（共 $cnt 个线路）", Toast.LENGTH_LONG).show()
+                                                quickSubName = ""
+                                                quickSubUrl = ""
+                                                showQuickSubDialog = false
+                                                homeRefreshTick++
+                                            }.onFailure {
+                                                Toast.makeText(context, "导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                            }
+                                            importingQuickSub = false
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (importingQuickSub) "导入中..." else "立即导入",
+                                    color = if (canSubmit) Color(0xFF06101E) else Color.White.copy(alpha = 0.55f),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
-            )
+            }
         }
 
         AnimatedContent(targetState = activeDetail, transitionSpec = { (slideInVertically(tween(340)) { it / 10 } + scaleIn(tween(340), initialScale = 0.96f) + fadeIn(tween(260))) togetherWith (slideOutVertically(tween(240)) { it / 12 } + fadeOut(tween(200))) }, label = "detail_sheet_anim") { detail -> if (detail != null) {
