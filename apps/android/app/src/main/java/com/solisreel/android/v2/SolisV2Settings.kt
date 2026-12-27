@@ -921,6 +921,9 @@ private fun SourcesAndDrivesPanel(
     onOpenSourcesManager: () -> Unit,
     onOpenDrivesManager: () -> Unit
 ) {
+val ctx = LocalContext.current
+    var mediaServerKindToAdd by remember { mutableStateOf<String?>(null) }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         DirectActionGlassRow(
             icon = Icons.Rounded.RssFeed,
@@ -929,6 +932,7 @@ private fun SourcesAndDrivesPanel(
             subtitle = "已载入 $sourceCount 个站点 · 支持 TVBox / CatVod / JS / PY / Emby / Jellyfin / Plex / WebDAV",
             onClick = onOpenSourcesManager
         )
+SettingsGlassCard(title = "私人媒体库直连", subtitle = "点击下方品牌图标一键挂载 Emby / Jellyfin / Plex / WebDAV") { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(Triple("emby", "Emby", Color(0xFF52B54B)), Triple("jellyfin", "Jellyfin", Color(0xFFAA5CC3)), Triple("plex", "Plex", Color(0xFFE5A00D)), Triple("webdav", "WebDAV", Color(0xFF38BDF8))).forEach { (kindKey, label, brandColor) -> Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(brandColor.copy(alpha = 0.14f)).border(0.9.dp, brandColor.copy(alpha = 0.52f), RoundedCornerShape(14.dp)).clickable { mediaServerKindToAdd = kindKey }.padding(vertical = 11.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) { Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(brandColor.copy(alpha = 0.25f)).border(1.dp, brandColor.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) { Text(text = label.take(1), color = brandColor, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }; Text(text = label, color = LocalSolisV2Theme.current.textPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1); Text(text = "一键直连", color = brandColor.copy(alpha = 0.9f), fontSize = 9.5.sp) } } } }
 
         SettingsGlassCard(title = "五大网盘直连状态", subtitle = "点击下方入口直接管理扫码登录与 Cookie 授权") {
             Row(
@@ -987,6 +991,8 @@ private fun SourcesAndDrivesPanel(
             subtitle = "夸克 / UC / UC TV 扫码 / 百度 / 阿里云盘 / 115 一键接入",
             onClick = onOpenDrivesManager
         )
+mediaServerKindToAdd?.let { initKind -> com.solisreel.android.MediaServerAddDialog(initialKind = initKind, onDismiss = { mediaServerKindToAdd = null }, onAdded = { addedName -> mediaServerKindToAdd = null; Toast.makeText(ctx, "已添加私人媒体库：$addedName", Toast.LENGTH_SHORT).show() }) }
+
     }
 }
 
