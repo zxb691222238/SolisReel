@@ -321,9 +321,21 @@ fun TvSearchScreen(
         results.groupingBy { it.sourceName.ifBlank { it.sourceKey } }.eachCount()
             .entries.sortedByDescending { it.value }
     }
-    val filteredResults = remember(results, selectedSourceFilter) {
-        if (selectedSourceFilter.isNullOrBlank()) results
+    var qualityFilter by remember { mutableStateOf("全部") }
+    val filteredResults = remember(results, selectedSourceFilter, qualityFilter) {
+        val bySource = if (selectedSourceFilter.isNullOrBlank()) results
         else results.filter { it.sourceName.ifBlank { it.sourceKey } == selectedSourceFilter }
+        when (qualityFilter) {
+            "4K 超清" -> bySource.filter {
+                val text = "${it.title} ${it.remarks} ${it.sourceName}"
+                Regex("4K|2160P|HDR|蓝光", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            }
+            "秒播直连" -> bySource.filter {
+                val text = "${it.title} ${it.remarks} ${it.sourceName}"
+                Regex("秒播|极速|高速|直连", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            }
+            else -> bySource
+        }
     }
 
     Row(
@@ -603,6 +615,50 @@ fun TvSearchScreen(
                     if (isSearching) {
                         Spacer(Modifier.width(8.dp))
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF34D399))
+                    }
+                }
+
+                if (isSearching) {
+                    val progress = if (searchTotalCount > 0) (searchDoneCount.toFloat() / searchTotalCount.toFloat()).coerceIn(0.05f, 1f) else 0.12f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .background(Color(0xFF34D399))
+                        )
+                    }
+                }
+
+                // Search 2.0 液态玻璃画质筛选胶囊
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("全部", "4K 超清", "秒播直连").forEach { tag ->
+                        val active = qualityFilter == tag
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) Color(0xFF34D399).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) Color(0xFF34D399).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { qualityFilter = tag }
+                        ) {
+                            Text(
+                                text = tag,
+                                color = if (active) Color(0xFFA7F3D0) else Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
 
