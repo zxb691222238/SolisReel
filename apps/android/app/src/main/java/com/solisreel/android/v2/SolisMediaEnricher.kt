@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 data class EnrichedMediaMeta(
@@ -31,6 +32,7 @@ object SolisMediaEnricher {
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     private const val TIMEOUT_MS = 2800
     private val cache = ConcurrentHashMap<String, EnrichedMediaMeta>()
+    private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
 
     private val SIZE_TAG_REGEX = Regex("""^\s*[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]\s*""", RegexOption.IGNORE_CASE)
     private val INLINE_SIZE_REGEX = Regex("""[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]""", RegexOption.IGNORE_CASE)
@@ -82,6 +84,55 @@ object SolisMediaEnricher {
         t = TRAILING_BRACKET_NOISE.replace(t, "").trim()
         t = t.replace(Regex("""[\s·\-]+$"""), "").trim()
         return t.ifBlank { rawTitle.trim() }
+    }
+
+    fun enrichPosterFast(rawTitle: String): EnrichedMediaMeta? {
+        val query = MetadataScraper.cleanTitleForSearch(rawTitle)
+        if (query.isBlank()) return null
+        cache[query]?.let { return it }
+        fastPosterCache[query]?.let { return it }
+
+        var poster = ""
+        var ratingStr = ""
+        runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val searchStr = httpGet(
+                "$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5",
+                "$DOUBAN_HOST/search/"
+            )
+            if (searchStr != null) {
+                val items = JSONObject(searchStr).let {
+                    it.optJSONArray("items") ?: it.optJSONArray("subjects")
+                }
+                if (items != null) {
+                    for (i in 0 until items.length()) {
+                        val obj = items.optJSONObject(i) ?: continue
+                        val target = obj.optJSONObject("target") ?: obj
+                        val type = target.optString("type", obj.optString("target_type", ""))
+                        if (type == "movie" || type == "tv") {
+                            val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
+                            poster = pic?.optString("large").orEmpty()
+                                .ifBlank { pic?.optString("normal").orEmpty() }
+                                .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
+                            val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
+                                ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
+                                ?: 0.0
+                            if (ratingVal > 0.0) {
+                                ratingStr = String.format(Locale.US, "%.1f", ratingVal)
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        if (poster.isBlank()) return null
+        val hdPoster = upgradePosterUrl(poster)
+        val result = EnrichedMediaMeta(rating = ratingStr, posterUrl = hdPoster)
+        if (fastPosterCache.size >= 240) fastPosterCache.clear()
+        fastPosterCache[query] = result
+        return result
     }
 
     fun enrich(rawTitle: String): EnrichedMediaMeta? {
@@ -191,6 +242,15 @@ object SolisMediaEnricher {
         if (cache.size >= 120) cache.clear()
         cache[query] = result
         return result
+    }
+
+    private fun upgradePosterUrl(url: String): String {
+        if (url.isBlank()) return url
+        return url
+            .replace("/s_ratio_poster/", "/l_ratio_poster/")
+            .replace("/m_ratio_poster/", "/l_ratio_poster/")
+            .replace("/view/photo/s/", "/view/photo/l/")
+            .replace("/view/photo/m/", "/view/photo/l/")
     }
 
     private fun extractSubject(searchJson: JSONObject): Pair<String, String>? {
