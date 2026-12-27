@@ -6069,7 +6069,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.width(24.dp)
                                             )
-                                            val strippedTitle = ep.name.replace(Regex("^\s*\d{1,3}[\.、\s\-]+"), "").trim().ifBlank { ep.name }
+                                            val strippedTitle = ep.name.replace(Regex("""^\s*\d{1,3}[.、\s-]+"""), "").trim().ifBlank { ep.name }
                                             val splitIdx = strippedTitle.indexOf(" - ").takeIf { it > 0 } ?: strippedTitle.indexOf(" — ").takeIf { it > 0 } ?: -1
                                             val displaySong = if (splitIdx > 0) strippedTitle.substring(splitIdx + 3).trim().ifBlank { strippedTitle } else strippedTitle
                                             val displayArtist = if (splitIdx > 0) strippedTitle.substring(0, splitIdx).trim() else ""
