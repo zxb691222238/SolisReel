@@ -551,7 +551,7 @@ fun SolisV2App(
                             context.contentResolver.openInputStream(uri)?.use { input ->
                                 outFile.outputStream().use { output -> input.copyTo(output) }
                             }
-                            if (safeExt == "zip") { val extractDir = java.io.File(dir, "quick_pkg_${System.currentTimeMillis()}").apply { mkdirs() }; val baseCanonical = extractDir.canonicalPath; val unzipCharset: (java.nio.charset.Charset) -> Unit = { cs -> java.util.zip.ZipInputStream(outFile.inputStream().buffered(), cs).use { zis -> var entry = zis.nextEntry; while (entry != null) { val dest = java.io.File(extractDir, entry.name); if (dest.canonicalPath.startsWith(baseCanonical + java.io.File.separator)) { if (entry.isDirectory) { dest.mkdirs() } else { dest.parentFile?.mkdirs(); dest.outputStream().use { out -> zis.copyTo(out) } } }; zis.closeEntry(); entry = zis.nextEntry } } }; val ok = runCatching { unzipCharset(Charsets.UTF_8) }.isSuccess; if (!ok) { extractDir.deleteRecursively(); extractDir.mkdirs(); runCatching { unzipCharset(java.nio.charset.Charset.forName("GBK")) } }; val files = extractDir.walkTopDown().filter { it.isFile && !it.path.contains("__MACOSX") && !it.name.startsWith("._") }.toList(); val hasJs = files.any { it.extension.equals("js", ignoreCase = true) }; val hasJson = files.any { it.extension.equals("json", ignoreCase = true) }; if (hasJs && !hasJson) extractDir.absolutePath else outFile.absolutePath } else outFile.absolutePath
+                            if (safeExt == "zip") { val extractDir = java.io.File(dir, "quick_pkg_${System.currentTimeMillis()}").apply { mkdirs() }; val baseCanonical = extractDir.canonicalPath; val unzipCharset: (java.nio.charset.Charset) -> Unit = { cs -> java.util.zip.ZipFile(outFile, cs).use { zf -> val entries = zf.entries(); while (entries.hasMoreElements()) { val entry = entries.nextElement(); val dest = java.io.File(extractDir, entry.name); if (dest.canonicalPath.startsWith(baseCanonical + java.io.File.separator)) { if (entry.isDirectory) { dest.mkdirs() } else { dest.parentFile?.mkdirs(); zf.getInputStream(entry).use { input -> dest.outputStream().use { out -> input.copyTo(out) } } } } } } }; val ok = runCatching { unzipCharset(Charsets.UTF_8) }.isSuccess; if (!ok) { extractDir.deleteRecursively(); extractDir.mkdirs(); runCatching { unzipCharset(java.nio.charset.Charset.forName("GBK")) } }; val files = extractDir.walkTopDown().filter { it.isFile && !it.path.contains("__MACOSX") && !it.name.startsWith("._") }.toList(); val hasJs = files.any { it.extension.equals("js", ignoreCase = true) }; val hasJson = files.any { it.extension.equals("json", ignoreCase = true) }; if (hasJs && !hasJson) extractDir.absolutePath else outFile.absolutePath } else outFile.absolutePath
                         }
                         val res = withContext(Dispatchers.IO) {
                             SolisNative.call("import_subscription", JSONObject().apply {
@@ -559,9 +559,10 @@ fun SolisV2App(
                                 if (quickSubName.isNotBlank()) put("name", quickSubName.trim())
                             }) as? JSONObject
                         }
-                        val cnt = res?.optInt("imported_count", res.optInt("sources_count", 0)) ?: 0
+                        val cnt = res?.optInt("source_count", res.optInt("sources_added", res.optInt("imported_count", 0))) ?: 0
                         Toast.makeText(context, "本地订阅导入成功（共 $cnt 个线路）", Toast.LENGTH_LONG).show()
                         showQuickSubDialog = false
+                        musicRefreshTick++
                         homeRefreshTick++
                     }.onFailure {
                         Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
@@ -999,20 +1000,21 @@ fun SolisV2App(
                                         if (safeExt == "zip") {
                                             val extractDir = java.io.File(dir, "music_pkg_${System.currentTimeMillis()}").apply { mkdirs() }
                                             val baseCanonical = extractDir.canonicalPath
-                                            val unzipCharset: (java.nio.charset.Charset) -> Unit = { cs -> java.util.zip.ZipInputStream(outFile.inputStream().buffered(), cs).use { zis ->
-                                                var entry = zis.nextEntry
-                                                while (entry != null) {
+                                            val unzipCharset: (java.nio.charset.Charset) -> Unit = { cs -> java.util.zip.ZipFile(outFile, cs).use { zf ->
+                                                val entries = zf.entries()
+                                                while (entries.hasMoreElements()) {
+                                                    val entry = entries.nextElement()
                                                     val dest = java.io.File(extractDir, entry.name)
                                                     if (dest.canonicalPath.startsWith(baseCanonical + java.io.File.separator)) {
                                                         if (entry.isDirectory) {
                                                             dest.mkdirs()
                                                         } else {
                                                             dest.parentFile?.mkdirs()
-                                                            dest.outputStream().use { out -> zis.copyTo(out) }
+                                                            zf.getInputStream(entry).use { input ->
+                                                                dest.outputStream().use { out -> input.copyTo(out) }
+                                                            }
                                                         }
                                                     }
-                                                    zis.closeEntry()
-                                                    entry = zis.nextEntry
                                                 }
                                             }
                                             }; runCatching { unzipCharset(Charsets.UTF_8) }.onFailure { extractDir.deleteRecursively(); extractDir.mkdirs(); unzipCharset(java.nio.charset.Charset.forName("GBK")) }; extractDir.absolutePath
