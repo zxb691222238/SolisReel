@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
@@ -435,18 +436,23 @@ fun SolisTvV2HomeScreen(
                 }
             }
 
-            // C. 全幅影院 Hero 焦点影片详情带
+            // C. 全幅影院 Hero 焦点影片详情带（1:1 同步手机/电脑端 2.0：左侧评分简介操作 + 右侧清晰 2:3 高清主视觉海报卡）
             item(key = "tv_hero_stage") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(216.dp)
+                        .height(228.dp)
                         .padding(horizontal = 36.dp),
                     contentAlignment = Alignment.BottomStart
                 ) {
                     if (stageItem != null) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(0.58f),
+                            modifier = Modifier.weight(1f).padding(end = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -466,6 +472,35 @@ fun SolisTvV2HomeScreen(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                     )
                                 }
+                                if (stageEnriched != null && stageEnriched.rating.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color(0xFFF59E0B).copy(alpha = 0.26f),
+                                        border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.7f))
+                                    ) {
+                                        Text(
+                                            text = "★ ${stageEnriched.rating}",
+                                            color = Color(0xFFFDE68A),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                if (stageEnriched != null && stageEnriched.year.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.White.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = stageEnriched.year,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                                 if (stageItem.remarks.isNotBlank()) {
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
@@ -481,18 +516,6 @@ fun SolisTvV2HomeScreen(
                                         )
                                     }
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color.White.copy(alpha = 0.14f)
-                                ) {
-                                    Text(
-                                        text = "HDR · 杜比视界",
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
                             }
 
                             Text(
@@ -504,9 +527,11 @@ fun SolisTvV2HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
 
+                            val heroSummary = stageEnriched?.summary?.takeIf { it.isNotBlank() }
+                                ?: "移动遥控器切换片单即可实时预览剧照 · 按确定键进入沉浸影院选集播放"
                             Text(
-                                text = "移动遥控器切换片单即可实时预览剧照 · 按确定键进入沉浸影院选集播放",
-                                color = Color.White.copy(alpha = 0.76f),
+                                text = heroSummary,
+                                color = Color.White.copy(alpha = 0.80f),
                                 fontSize = 13.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -574,6 +599,27 @@ fun SolisTvV2HomeScreen(
                                     }
                                 }
                             }
+                        }
+
+                        // 右侧清晰 2:3 高清主视觉海报卡（与电脑端 2.0 同步，永不糊屏）
+                        val cardPosterUrl = stageEnriched?.posterUrl?.takeIf { it.isNotBlank() } ?: stageItem.poster
+                        if (cardPosterUrl.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = v2Theme.cardBg,
+                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .height(210.dp)
+                                    .aspectRatio(2f / 3f)
+                            ) {
+                                AsyncImage(
+                                    model = buildHighResImageRequest(context, cardPosterUrl, isHero = false),
+                                    contentDescription = stageItem.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
                         }
                     } else if (isLoading) {
                         Row(
@@ -2217,6 +2263,92 @@ private fun TvToggleSettingCard(
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * TV 2.0 左侧轻量化悬浮液态玻璃胶囊 Dock（与手机底部 Dock & 电脑左侧悬浮 Dock 1:1 家族化同步，零高斯模糊开销保证盒子流畅）
+ */
+@Composable
+fun SolisTvV2FloatingRail(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    onOpenMusic: () -> Unit,
+    onOpenQrPush: () -> Unit
+) {
+    val v2Theme = LocalSolisV2Theme.current
+    val navItems = remember {
+        listOf(
+            Triple(0, "首页", Icons.Rounded.Home),
+            Triple(5, "发现", Icons.Rounded.Explore),
+            Triple(1, "搜索", Icons.Rounded.Search),
+            Triple(2, "直播", Icons.Rounded.LiveTv),
+            Triple(3, "历史", Icons.Rounded.History),
+            Triple(-1, "音乐", Icons.Rounded.MusicNote),
+            Triple(-2, "推源", Icons.Rounded.QrCode2),
+            Triple(4, "设置", Icons.Rounded.Settings)
+        )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .padding(start = 12.dp, top = 16.dp, bottom = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = v2Theme.dockBg.copy(alpha = if (SolisV2Prefs.liquidGlassEnabled) SolisV2Prefs.glassOpacity else 0.94f),
+            border = BorderStroke(1.dp, v2Theme.borderColor),
+            modifier = Modifier.width(72.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                navItems.forEach { (tabId, label, icon) ->
+                    val active = tabId >= 0 && selectedTab == tabId
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (active) v2Theme.accentPrimary.copy(alpha = 0.24f) else Color.Transparent,
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) v2Theme.accentPrimary.copy(alpha = 0.65f) else Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.08f)
+                            .clickable {
+                                when (tabId) {
+                                    -1 -> onOpenMusic()
+                                    -2 -> onOpenQrPush()
+                                    else -> onSelectTab(tabId)
+                                }
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = if (active) v2Theme.accentPrimary else v2Theme.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = label,
+                                color = if (active) v2Theme.accentPrimary else v2Theme.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
     }

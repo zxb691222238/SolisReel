@@ -86,6 +86,7 @@ import com.solisreel.android.resolveSolisTheme
 import com.solisreel.android.spider.AndroidSpiderBridge
 import com.solisreel.android.tv.SolisTvV2DetailScreen
 import com.solisreel.android.tv.SolisTvV2DiscoverScreen
+import com.solisreel.android.tv.SolisTvV2FloatingRail
 import com.solisreel.android.tv.SolisTvV2HomeScreen
 import com.solisreel.android.tv.SolisTvV2LiveScreen
 import com.solisreel.android.tv.SolisTvV2SettingsScreen
@@ -305,7 +306,22 @@ fun SolisV2App(
                     .fillMaxSize()
                     .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
             ) {
-                // TV 2.0 采用 Apple TV+ / CatTV 全幅影院架构：移除常驻左侧边栏，所有导航融入顶部极简悬浮毛玻璃双栏
+                // TV 2.0 与电脑端 1:1 同步：非全屏直播时左侧展示轻量化悬浮液态玻璃胶囊 Dock
+                if (isTvLayout && selectedTab != 2) {
+                    SolisTvV2FloatingRail(
+                        selectedTab = selectedTab,
+                        onSelectTab = { tab ->
+                            if (showMusicHub || MusicPlaybackManager.state.value.active) {
+                                MusicPlaybackManager.stopAndDismiss()
+                                showMusicPlayer = false
+                            }
+                            showMusicHub = false
+                            selectedTab = tab
+                        },
+                        onOpenMusic = { showMusicHub = true },
+                        onOpenQrPush = { showTvQrPushDialog = true }
+                    )
+                }
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(
                         targetState = selectedTab,
