@@ -1202,6 +1202,7 @@ fun SolisTvV2DiscoverScreen(
     onBack: () -> Unit,
     onSearchKeyword: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val v2Theme = LocalSolisV2Theme.current
     BackHandler(onBack = onBack)
 

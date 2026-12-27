@@ -632,11 +632,13 @@ fun buildHighResImageRequest(
         .allowRgb565(false)
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
-<<<<<<< HEAD
-        .crossfade(240).apply { if (upgraded.contains("doubanio.com", ignoreCase = true)) { addHeader("Referer", "https://movie.douban.com/"); addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36") } }
-=======
         .crossfade(220)
->>>>>>> 5030664 (feat(v2): desktop full-bleed hero + 3d continue stage + v2 settings back btn; tv hd posters, fast source switch, back-hide rail, bigger hero cta & sub delete)
+        .apply {
+            if (upgraded.contains("doubanio.com", ignoreCase = true)) {
+                addHeader("Referer", "https://movie.douban.com/")
+                addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+            }
+        }
         .build()
 }
 
