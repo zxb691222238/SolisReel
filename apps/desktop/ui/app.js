@@ -2543,7 +2543,7 @@ function renderHomeHeroCarousel(items) {
       : '影院热门精选 · 点击进入详情页即刻选集播放';
     const ctaLabel = isDoubanSearch ? '▶ 全网搜看' : '▶ 马上看';
     return `
-      <div class="hero-carousel-slide v2-fullbleed-hero-slide is-portrait-safe" data-hero-idx="${idx}">
+      <div class="hero-carousel-slide v2-fullbleed-hero-slide" data-hero-idx="${idx}">
         <img class="v2-fullbleed-hero-img" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
         <div class="v2-fullbleed-hero-scrim"></div>
         <div class="v2-fullbleed-hero-inner">
@@ -2557,9 +2557,6 @@ function renderHomeHeroCarousel(items) {
             <div class="hero-carousel-actions">
               <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
             </div>
-          </div>
-          <div class="v2-hero-fg-poster-wrap" data-hero-play="${idx}">
-            <img class="v2-hero-fg-poster" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
           </div>
         </div>
       </div>

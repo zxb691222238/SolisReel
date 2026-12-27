@@ -1792,10 +1792,12 @@ html[data-v2-theme] #music-lyrics-scroll .lyric-line.active {
 
 /* ==================== 2026-12-28 沉浸式通顶大屏海报 + 顶部悬浮半透明胶囊 + 3D 继续观看舞台 + 2.0 设置中心 ==================== */
 
-/* 1. 彻底隐藏旧版设置总览与旧子页返回条（防止任何时机回退老版设置） */
+/* 1. 彻底隐藏旧版设置总览与旧子页返回条（防止任何时机回退老版设置），以及侧边栏月牙主题切换按钮 */
 html[data-v2-theme] #settings-next-hub,
 html[data-v2-theme] #settings-next-subbar,
-html[data-v2-theme] #settings-sub-back-bar {
+html[data-v2-theme] #settings-sub-back-bar,
+html[data-v2-theme] #btn-theme-toggle,
+html[data-v2-theme] .sidebar-footer {
   display: none !important;
 }
 
@@ -1838,32 +1840,57 @@ html[data-v2-theme] #view-settings .settings-pane .card {
   backdrop-filter: blur(22px) saturate(135%) !important;
 }
 
-/* 2. 首页通顶全宽大屏海报（无边框、无圆角、直抵窗口最顶部与左右边缘） */
+/* 2. 首页通顶全宽大屏海报（无边框、无圆角、直抵窗口最顶部与左右边缘，0 虚化高清显示） */
 body.v2-home-hero-immersive .main-shell,
 body.v2-home-hero-immersive #main-stage {
   position: relative;
 }
+/* 拆掉顶部大长条外框，改为各自独立的 80% 透明精致小胶囊，互不重叠 */
 body.v2-home-hero-immersive #topbar {
   position: fixed !important;
-  top: 10px !important;
-  left: 20px !important;
-  right: 20px !important;
+  top: 12px !important;
+  left: 22px !important;
+  right: 22px !important;
   z-index: 90 !important;
   margin: 0 !important;
-  background: rgba(10, 14, 24, 0.34) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  backdrop-filter: blur(20px) saturate(145%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22) !important;
+  padding: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
 }
+body.v2-home-hero-immersive #topbar .topbar-left,
+body.v2-home-hero-immersive #topbar .topbar-right-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  pointer-events: none !important;
+}
+body.v2-home-hero-immersive #topbar .brand-title,
 body.v2-home-hero-immersive #topbar .engine-pill,
 body.v2-home-hero-immersive #topbar .topbar-pill-btn {
-  background: rgba(15, 22, 36, 0.42) !important;
-  border-color: rgba(255, 255, 255, 0.18) !important;
-  backdrop-filter: blur(16px) !important;
+  pointer-events: auto !important;
+  background: rgba(10, 14, 24, 0.20) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  border-radius: 999px !important;
+  padding: 5px 13px !important;
+  min-height: 32px !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18) !important;
 }
 body.v2-home-hero-immersive #topbar #btn-topbar-add-sub {
-  background: linear-gradient(125deg, color-mix(in srgb, var(--v2-accent-1) 82%, transparent), color-mix(in srgb, var(--v2-accent-2) 82%, transparent)) !important;
+  background: color-mix(in srgb, var(--v2-accent-1) 24%, rgba(10, 14, 24, 0.20)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 55%, rgba(255, 255, 255, 0.28)) !important;
+  color: #ffffff !important;
 }
 
 body.v2-home-hero-immersive #view-home {
@@ -1875,14 +1902,17 @@ body.v2-home-hero-immersive #view-home > #home-search-bar {
 }
 body.v2-home-hero-immersive #view-home > .section-header {
   position: absolute !important;
-  top: 76px !important;
-  left: 26px !important;
-  right: 26px !important;
+  top: 56px !important;
+  left: 22px !important;
+  right: 22px !important;
   z-index: 45 !important;
   margin: 0 !important;
   padding: 0 !important;
   background: transparent !important;
   pointer-events: none;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
 }
 body.v2-home-hero-immersive #view-home > .section-header h2 {
   display: none !important;
@@ -1890,24 +1920,31 @@ body.v2-home-hero-immersive #view-home > .section-header h2 {
 body.v2-home-hero-immersive #view-home > .section-header .site-picker-trigger,
 body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home {
   pointer-events: auto;
-  background: rgba(10, 14, 24, 0.42) !important;
-  border: 1px solid rgba(255, 255, 255, 0.20) !important;
-  backdrop-filter: blur(18px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
+  background: rgba(10, 14, 24, 0.20) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
   color: #ffffff !important;
   border-radius: 999px !important;
-  padding: 7px 15px !important;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25) !important;
+  padding: 5px 13px !important;
+  min-height: 32px !important;
+  font-size: 12.5px !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18) !important;
 }
 
-/* 大屏海报容器通顶通边 */
+/* 大屏海报容器通顶通边，彻底解除旧高度截断 */
 body.v2-home-hero-immersive #home-hero-carousel {
   margin: 0 -24px 18px -24px !important;
   padding: 0 !important;
   border-radius: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
 }
 html[data-v2-theme] #home-hero-carousel .hero-carousel-shell {
   display: block !important;
+  height: auto !important;
+  max-height: none !important;
   border-radius: 0 !important;
   border: none !important;
   background: transparent !important;
@@ -1916,7 +1953,9 @@ html[data-v2-theme] #home-hero-carousel .hero-carousel-shell {
   overflow: hidden !important;
 }
 html[data-v2-theme] #home-hero-carousel .hero-carousel-viewport {
-  height: clamp(470px, 60vh, 630px) !important;
+  height: clamp(480px, 58vh, 620px) !important;
+  min-height: 480px !important;
+  max-height: none !important;
   border-radius: 0 !important;
   border: none !important;
   overflow: hidden !important;
@@ -1925,12 +1964,13 @@ html[data-v2-theme] #home-hero-carousel .hero-carousel-viewport {
 html[data-v2-theme] .v2-fullbleed-hero-slide {
   position: relative !important;
   width: 100% !important;
-  height: clamp(470px, 60vh, 630px) !important;
+  height: clamp(480px, 58vh, 620px) !important;
+  min-height: 480px !important;
   min-width: 100% !important;
   overflow: hidden !important;
 }
 
-/* 智能防糊双层构图：竖版/低清图柔化氛围背景 + 右侧高清原生比例主海报；高清横版图全宽锐利铺满 */
+/* 0 虚化高清全幅显示 */
 html[data-v2-theme] .v2-fullbleed-hero-img {
   position: absolute !important;
   inset: 0 !important;
@@ -1938,64 +1978,34 @@ html[data-v2-theme] .v2-fullbleed-hero-img {
   height: 100% !important;
   object-fit: cover !important;
   object-position: center 22% !important;
-  transition: transform 0.6s ease, filter 0.35s ease !important;
-}
-html[data-v2-theme] .v2-fullbleed-hero-slide.is-portrait-safe .v2-fullbleed-hero-img {
-  filter: blur(26px) saturate(135%) brightness(0.58) !important;
-  transform: scale(1.12) !important;
-}
-html[data-v2-theme] .v2-fullbleed-hero-slide.is-landscape-hd .v2-fullbleed-hero-img {
   filter: none !important;
-  transform: scale(1.01) !important;
+  transform: none !important;
+  image-rendering: high-quality;
 }
 html[data-v2-theme] .v2-fullbleed-hero-scrim {
   position: absolute !important;
   inset: 0 !important;
   background:
-    linear-gradient(180deg, rgba(6, 9, 16, 0.42) 0%, rgba(6, 9, 16, 0.08) 32%, rgba(6, 9, 16, 0.55) 75%, var(--v2-bg-1, #070b14) 100%),
-    linear-gradient(90deg, rgba(6, 9, 16, 0.86) 0%, rgba(6, 9, 16, 0.46) 46%, rgba(6, 9, 16, 0.14) 100%) !important;
+    linear-gradient(180deg, rgba(6, 9, 16, 0.28) 0%, rgba(6, 9, 16, 0.04) 28%, rgba(6, 9, 16, 0.48) 76%, var(--v2-bg-1, #070b14) 100%),
+    linear-gradient(90deg, rgba(6, 9, 16, 0.78) 0%, rgba(6, 9, 16, 0.34) 44%, rgba(6, 9, 16, 0.0) 78%) !important;
   pointer-events: none !important;
 }
 html[data-v2-theme] .v2-fullbleed-hero-inner {
   position: absolute !important;
-  inset: 122px 56px 52px 56px !important;
+  inset: 108px 56px 56px 56px !important;
   z-index: 5 !important;
   display: flex !important;
   align-items: flex-end !important;
-  justify-content: space-between !important;
-  gap: 36px !important;
+  justify-content: flex-start !important;
   pointer-events: none !important;
 }
 html[data-v2-theme] .v2-fullbleed-hero-content {
   position: static !important;
-  max-width: 620px !important;
+  max-width: 640px !important;
   padding: 0 !important;
   pointer-events: auto !important;
 }
 html[data-v2-theme] .v2-hero-fg-poster-wrap {
-  flex-shrink: 0 !important;
-  height: clamp(270px, 38vh, 390px) !important;
-  aspect-ratio: 2 / 3 !important;
-  border-radius: 20px !important;
-  overflow: hidden !important;
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08) inset !important;
-  cursor: pointer !important;
-  pointer-events: auto !important;
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease !important;
-}
-html[data-v2-theme] .v2-hero-fg-poster-wrap:hover {
-  transform: translateY(-6px) scale(1.03) !important;
-  box-shadow: 0 30px 72px rgba(0, 0, 0, 0.68), 0 0 28px color-mix(in srgb, var(--v2-accent-1) 35%, transparent) !important;
-}
-html[data-v2-theme] .v2-hero-fg-poster {
-  width: 100% !important;
-  height: 100% !important;
-  object-fit: cover !important;
-  display: block !important;
-  image-rendering: high-quality;
-}
-html[data-v2-theme] .v2-fullbleed-hero-slide.is-landscape-hd .v2-hero-fg-poster-wrap {
   display: none !important;
 }
 
