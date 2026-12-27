@@ -610,10 +610,6 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
             .replace("/view/photo/m/", "/view/photo/l/")
             .replace("/view/subject/s/", "/view/subject/l/")
             .replace("/view/subject/m/", "/view/subject/l/")
-    } else {
-        base = base
-            .replace(Regex("[?&](imageView2|imageMogr2|x-oss-process)=[^&]*", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("!(small|medium|thumb|s|m)$", RegexOption.IGNORE_CASE), "")
     }
     return base + suffix
 }
@@ -624,21 +620,15 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd4_hero" else "${upgraded}#hd4_card"
+    val cacheTag = if (isHero) "${upgraded}#hd5_hero" else "${upgraded}#hd5_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
-        .size(coil.size.Size.ORIGINAL)
+        .size(if (isHero) coil.size.Size(1280, 1920) else coil.size.Size(600, 900))
         .precision(coil.size.Precision.INEXACT)
         .allowRgb565(false)
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
-        .crossfade(220)
-        .apply {
-            if (upgraded.contains("doubanio.com", ignoreCase = true)) {
-                addHeader("Referer", "https://movie.douban.com/")
-                addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
-            }
-        }
+        .crossfade(200)
         .build()
 }
 

@@ -170,11 +170,6 @@ function upgradeHighResPosterUrl(raw, isHero = false) {
       .replace(/\/(?:s|m|xs|sqxs)_ratio_poster\//gi, '/l_ratio_poster/')
       .replace(/\/view\/photo\/(?:sqxs|xs|s|m)\//gi, '/view/photo/l/')
       .replace(/\/view\/subject\/(?:s|m)\//gi, '/view/subject/l/');
-  } else {
-    // 清理常见图床低清缩略图后缀参数（如阿里云 OSS / 七牛 / 腾讯 COS）
-    base = base
-      .replace(/[?&](?:imageView2|imageMogr2|x-oss-process)=[^&]*/gi, '')
-      .replace(/!(?:small|medium|thumb|s|m)$/i, '');
   }
   return base + suffix;
 }
