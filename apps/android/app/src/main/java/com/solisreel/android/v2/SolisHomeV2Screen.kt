@@ -325,7 +325,7 @@ fun SolisHomeV2Screen(
                             )
                             Text(
                                 text = "继续观看",
-                                color = Color.White,
+                                color = v2Theme.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -396,7 +396,7 @@ fun SolisHomeV2Screen(
                     val sectionTitle = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "精选片库"
                     Text(
                         text = sectionTitle,
-                        color = Color.White,
+                        color = v2Theme.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -480,7 +480,7 @@ fun SolisHomeV2Screen(
             ModalBottomSheet(
                 onDismissRequest = { showSourceSheet = false },
                 sheetState = sheetState,
-                containerColor = v2Theme.bgBase.copy(alpha = 0.96f),
+                containerColor = v2Theme.bgBase.copy(alpha = if (v2Theme.isLight) 0.96f else 0.94f),
                 contentColor = v2Theme.textPrimary,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 dragHandle = {
@@ -493,8 +493,8 @@ fun SolisHomeV2Screen(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        v2Theme.accentPrimary,
-                                        v2Theme.accentSecondary
+                                        v2Theme.accentPrimary.copy(alpha = 0.45f),
+                                        v2Theme.accentSecondary.copy(alpha = 0.72f), v2Theme.accentPrimary.copy(alpha = 0.45f)
                                     )
                                 )
                             )
@@ -1006,7 +1006,7 @@ private fun DynamicLiquidCapsule(
         animationSpec = tween(200),
         label = "pillText"
     )
-    val borderBrush = if (selected) {
+    val v2Theme = LocalSolisV2Theme.current; val pillShape = RoundedCornerShape(v2Theme.capsuleRadius); val borderBrush = if (selected) {
         Brush.horizontalGradient(
             listOf(Color(0xFF38BDF8), Color(0xFF818CF8))
         )
@@ -1037,9 +1037,9 @@ private fun DynamicLiquidCapsule(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
-            .background(bgBrush)
-            .border(if (selected) 1.1.dp else 0.7.dp, borderBrush, CircleShape)
+            .clip(pillShape)
+            .background(if (selected) v2Theme.activeFillBrush else SolidColor(v2Theme.capsuleBg))
+            .border(if (selected) v2Theme.activeBorderWidth else v2Theme.borderWidth, if (selected) v2Theme.activeBorderBrush else v2Theme.posterBorderBrush, pillShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1065,7 +1065,7 @@ private fun LiquidGlassSourcePickerContent(
     onSelect: (VodSource) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
+    val v2Theme = LocalSolisV2Theme.current; var query by remember { mutableStateOf("") }
     val groups = remember(sources) {
         listOf("全部") + sources.map { it.group.ifBlank { "默认" } }.distinct()
     }
@@ -1085,14 +1085,7 @@ private fun LiquidGlassSourcePickerContent(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF1A2B4C).copy(alpha = 0.45f),
-                        Color(0xFF090D16)
-                    ),
-                    center = Offset(320f, 0f),
-                    radius = 780f
-                )
+                Brush.verticalGradient(listOf(v2Theme.accentPrimary.copy(alpha = if (v2Theme.isLight) 0.12f else 0.18f), v2Theme.accentSecondary.copy(alpha = if (v2Theme.isLight) 0.06f else 0.10f), Color.Transparent))
             )
     ) {
         Column(
@@ -1136,13 +1129,13 @@ private fun LiquidGlassSourcePickerContent(
                     Column {
                         Text(
                             text = "切换影视片源",
-                            color = Color.White,
+                            color = v2Theme.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "共 ${sources.size} 个站点 · 点击卡片即刻切换",
-                            color = Color.White.copy(alpha = 0.55f),
+                            color = v2Theme.textSecondary,
                             fontSize = 12.sp
                         )
                     }
@@ -1161,8 +1154,7 @@ private fun LiquidGlassSourcePickerContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                    .background(Brush.horizontalGradient(listOf(v2Theme.cardBg, v2Theme.accentPrimary.copy(alpha = if (v2Theme.isLight) 0.08f else 0.14f)))) .border(1.dp, v2Theme.posterBorderBrush, RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1170,14 +1162,14 @@ private fun LiquidGlassSourcePickerContent(
                 Icon(
                     Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.55f),
+                    tint = v2Theme.accentPrimary,
                     modifier = Modifier.size(18.dp)
                 )
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
                             text = "搜索站点名称或订阅分组...",
-                            color = Color.White.copy(alpha = 0.40f),
+                            color = v2Theme.textTertiary,
                             fontSize = 13.sp
                         )
                     }
@@ -1185,8 +1177,7 @@ private fun LiquidGlassSourcePickerContent(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                        cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                        textStyle = TextStyle(color = v2Theme.textPrimary, fontSize = 13.sp), cursorBrush = SolidColor(v2Theme.accentPrimary),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1261,34 +1252,31 @@ private fun SourceGlassGridCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val v2Theme = LocalSolisV2Theme.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
+        targetValue = if (pressed) v2Theme.pressScale else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "sourceCardScale"
     )
     val cardBrush = if (selected) {
         Brush.linearGradient(
             listOf(
-                Color(0xFF153254).copy(alpha = 0.92f),
-                Color(0xFF1D1F44).copy(alpha = 0.88f)
+                v2Theme.accentPrimary.copy(alpha = if (v2Theme.isLight) 0.22f else 0.34f),
+                v2Theme.accentSecondary.copy(alpha = if (v2Theme.isLight) 0.16f else 0.26f),
+                v2Theme.cardBg
             )
         )
     } else {
         Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.03f)
+                v2Theme.cardBg,
+                v2Theme.accentPrimary.copy(alpha = if (v2Theme.isLight) 0.05f else 0.10f)
             )
         )
     }
-    val v2Theme = LocalSolisV2Theme.current
-    val borderBrush = if (selected) {
-        Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF818CF8)))
-    } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)))
-    }
+    val borderBrush = if (selected) v2Theme.activeBorderBrush else v2Theme.posterBorderBrush
 
     Surface(
         onClick = onClick,
@@ -1305,7 +1293,7 @@ private fun SourceGlassGridCard(
             }
             .clip(RoundedCornerShape(16.dp))
             .background(cardBrush)
-            .border(if (selected) 1.2.dp else 0.7.dp, borderBrush, RoundedCornerShape(16.dp))
+            .border(if (selected) 1.4.dp else 0.95.dp, borderBrush, RoundedCornerShape(16.dp))
             .padding(horizontal = 13.dp, vertical = 12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1314,26 +1302,32 @@ private fun SourceGlassGridCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = source.group.ifBlank { "默认" },
-                    color = if (selected) Color(0xFF7DD3FC) else Color.White.copy(alpha = 0.45f),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (selected) v2Theme.accentPrimary else v2Theme.accentSecondary.copy(alpha = 0.72f)))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = source.group.ifBlank { "默认" },
+                        color = if (selected) v2Theme.accentPrimary else v2Theme.textSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (selected) {
                     Icon(
                         Icons.Rounded.CheckCircle,
                         contentDescription = "当前使用",
-                        tint = Color(0xFF38BDF8),
+                        tint = v2Theme.accentPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
             Text(
                 text = source.name,
-                color = Color.White,
+                color = v2Theme.textPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 2,
@@ -1364,8 +1358,8 @@ private fun ContinueWatchingGlassCard(
         modifier = Modifier
             .width(116.dp)
             .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(LocalSolisV2Theme.current.borderWidth, LocalSolisV2Theme.current.borderColor, RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
+            .background(v2Theme.cardBg)
+            .border(v2Theme.borderWidth, v2Theme.posterBorderBrush, RoundedCornerShape(v2Theme.cardRadius))
             .clickable(onClick = onClick)
     ) {
         Column {
@@ -1407,7 +1401,7 @@ private fun ContinueWatchingGlassCard(
             Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)) {
                 Text(
                     text = cleanTitle,
-                    color = Color.White,
+                    color = v2Theme.textPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1417,7 +1411,7 @@ private fun ContinueWatchingGlassCard(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = cleanSub,
-                        color = Color(0xFF7DD3FC).copy(alpha = 0.85f),
+                        color = v2Theme.accentPrimary,
                         fontSize = 9.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
