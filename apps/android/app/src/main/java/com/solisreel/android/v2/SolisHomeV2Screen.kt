@@ -318,7 +318,7 @@ fun SolisHomeV2Screen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                material.iconsHistory,
+                                Icons.Rounded.History,
                                 contentDescription = null,
                                 tint = Color(0xFF38BDF8),
                                 modifier = Modifier.size(15.dp)
