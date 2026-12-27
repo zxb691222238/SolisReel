@@ -38,6 +38,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -438,10 +440,27 @@ fun NextSettingsSubHeader(
     val focusedInt by interactionSource.collectIsFocusedAsState()
     var focusedMod by remember { mutableStateOf(false) }
     val focused = isTv && (focusedInt || focusedMod)
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF0E1628).copy(alpha = 0.72f),
+        border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(
+                listOf(
+                    Color(0xFF38BDF8).copy(alpha = 0.45f),
+                    Color(0xFFA78BFA).copy(alpha = 0.35f),
+                    Color.White.copy(alpha = 0.14f)
+                )
+            )
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -481,9 +500,37 @@ fun NextSettingsSubHeader(
         }
         Text(
             text = title,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
+            color = Color.White,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
         )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF38BDF8).copy(alpha = 0.20f),
+                            Color(0xFFA78BFA).copy(alpha = 0.22f)
+                        )
+                    )
+                )
+                .border(
+                    width = 0.8.dp,
+                    color = Color(0xFF38BDF8).copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(50)
+                )
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "SolisReel 2.0",
+                color = Color(0xFFBAE6FD),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
     }
 }
