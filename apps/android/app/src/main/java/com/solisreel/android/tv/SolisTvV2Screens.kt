@@ -112,6 +112,7 @@ import com.solisreel.android.v2.HomeCategoryV2
 import com.solisreel.android.v2.LocalSolisV2Theme
 import com.solisreel.android.v2.SOLIS_V2_DARK_THEME_IDS
 import com.solisreel.android.v2.SOLIS_V2_LIGHT_THEME_IDS
+import com.solisreel.android.v2.SolisLaunchTransition
 import com.solisreel.android.v2.SolisPosterEntrance
 import com.solisreel.android.v2.SolisV2Prefs
 import com.solisreel.android.v2.buildHighResImageRequest
@@ -268,7 +269,7 @@ fun SolisTvV2HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(v2Theme.bgBase)
+            .background(Color.Transparent)
     ) {
         // 1. 全幅动态高清剧照舞台背景（占上方 72% 视野，随焦点丝滑 Crossfade）
         Crossfade(
@@ -1183,7 +1184,7 @@ fun SolisTvV2DiscoverScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(v2Theme.bgBase),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(horizontal = 36.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
@@ -1773,7 +1774,7 @@ fun SolisTvV2SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(v2Theme.bgBase)
+            .background(Color.Transparent)
             .padding(horizontal = 36.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -1915,24 +1916,64 @@ fun SolisTvV2SettingsScreen(
                     }
 
                     item {
+                        Text("影院起播转场动效（同步手机端 2.0 轻量化光效）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(SolisLaunchTransition.entries) { tx ->
+                                TvCategoryCapsule(
+                                    label = tx.label,
+                                    selected = SolisV2Prefs.launchTransition == tx,
+                                    onClick = { SolisV2Prefs.setLaunchTransition(context, tx) }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             TvToggleSettingCard(
                                 title = "液态玻璃材质",
-                                subtitle = if (SolisV2Prefs.liquidGlassEnabled) "已开启 · 镜面微光通透" else "已关闭 · 极致流畅省电",
+                                subtitle = if (SolisV2Prefs.liquidGlassEnabled) {
+                                    val tier = when {
+                                        SolisV2Prefs.glassOpacity <= 0.62f -> "通透"
+                                        SolisV2Prefs.glassOpacity <= 0.80f -> "适中"
+                                        else -> "浓郁"
+                                    }
+                                    "已开启 · $tier（低配盒子可关闭提速）"
+                                } else "已关闭 · 极致流畅省电",
                                 checked = SolisV2Prefs.liquidGlassEnabled,
                                 onToggle = { SolisV2Prefs.setLiquidGlassEnabled(context, !SolisV2Prefs.liquidGlassEnabled) },
                                 modifier = Modifier.weight(1f)
                             )
                             TvToggleSettingCard(
+                                title = "玻璃通透档位",
+                                subtitle = when {
+                                    SolisV2Prefs.glassOpacity <= 0.62f -> "当前：通透（点击循环切换）"
+                                    SolisV2Prefs.glassOpacity <= 0.80f -> "当前：适中（点击循环切换）"
+                                    else -> "当前：浓郁（点击循环切换）"
+                                },
+                                checked = SolisV2Prefs.liquidGlassEnabled,
+                                onToggle = {
+                                    val nextAlpha = when {
+                                        SolisV2Prefs.glassOpacity <= 0.62f -> 0.76f
+                                        SolisV2Prefs.glassOpacity <= 0.80f -> 0.90f
+                                        else -> 0.56f
+                                    }
+                                    SolisV2Prefs.setGlassOpacity(context, nextAlpha)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TvToggleSettingCard(
                                 title = "OLED 纯黑视界",
-                                subtitle = if (SolisV2Prefs.oledPureBlack) "已开启 · 深黑高对比" else "已关闭 · 极光氛围底色",
+                                subtitle = if (SolisV2Prefs.oledPureBlack) "已开启 · 关闭动态背景更省电" else "已关闭 · 10 套极光氛围动态背景",
                                 checked = SolisV2Prefs.oledPureBlack,
                                 onToggle = { SolisV2Prefs.setOledPureBlack(context, !SolisV2Prefs.oledPureBlack) },
                                 modifier = Modifier.weight(1f)
                             )
                             TvToggleSettingCard(
                                 title = "字号缩放",
-                                subtitle = "当前 ${String.format("%.1fx", fontScale)}（点击循环切换）",
+                                subtitle = "当前 ${String.format("%.1fx", fontScale)}（点击切换）",
                                 checked = fontScale > 1.01f,
                                 onToggle = {
                                     val next = when {
