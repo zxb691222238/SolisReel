@@ -588,19 +588,13 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
 fun upgradePosterUrl(rawUrl: String): String {
     val trimmed = rawUrl.trim()
     if (trimmed.isEmpty()) return trimmed
-    var url = trimmed
-    if (url.contains("doubanio.com") || url.contains("douban.com")) {
-        url = url
-            .replace("/s_ratio_poster/", "/l/")
-            .replace("/m_ratio_poster/", "/l/")
-            .replace("/view/photo/s/", "/view/photo/l/")
-            .replace("/view/photo/m/", "/view/photo/l/")
-            .replace("/view/photo/sqxs/", "/view/photo/l/")
+    if (trimmed.contains("image.tmdb.org/t/p/")) {
+        val atIdx = trimmed.indexOf('@')
+        val base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
+        val suffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""
+        return base.replace(Regex("/t/p/w(185|200|300|342)/"), "/t/p/w780/") + suffix
     }
-    if (url.contains("image.tmdb.org/t/p/")) {
-        url = url.replace(Regex("/t/p/w(185|200|300|342|400|500)/"), "/t/p/w780/")
-    }
-    return url
+    return trimmed
 }
 
 fun buildHighResImageRequest(
@@ -609,15 +603,13 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl)
-    val builder = coil.request.ImageRequest.Builder(context)
-        .data(upgraded)
-        .size(if (isHero) 1280 else 540, if (isHero) 1760 else 810)
+    return com.solisreel.android.buildPosterRequest(context, upgraded)
+        .newBuilder()
+        .size(if (isHero) 1080 else 540, if (isHero) 1520 else 760)
+        .allowRgb565(false)
         .precision(coil.size.Precision.INEXACT)
-        .crossfade(300)
-    if (upgraded.contains("doubanio.com") || upgraded.contains("douban.com")) {
-        builder.addHeader("Referer", "https://movie.douban.com/")
-    }
-    return builder.build()
+        .crossfade(280)
+        .build()
 }
 
 val LocalSolisV2Theme = staticCompositionLocalOf { resolveSolisV2VisualTheme("obsidian") }
