@@ -170,7 +170,10 @@ fun SolisTvV2LiveScreen(
         }
         sources = loaded
         val savedKey = livePrefs.getString("last_live_source_key", "").orEmpty()
-        val idx = loaded.indexOfFirst { it.key == savedKey }.coerceAtLeast(0)
+        val savedName = livePrefs.getString("last_live_source_name", "").orEmpty()
+        val idx = loaded.indexOfFirst { savedKey.isNotBlank() && it.key == savedKey }
+            .takeIf { it >= 0 }
+            ?: loaded.indexOfFirst { savedName.isNotBlank() && it.name == savedName }.coerceAtLeast(0)
         activeSourceIdx = idx
         if (loaded.isEmpty()) isLoadingList = false
     }
@@ -181,7 +184,10 @@ fun SolisTvV2LiveScreen(
     LaunchedEffect(activeSource?.key) {
         val src = activeSource ?: return@LaunchedEffect
         isLoadingList = true
-        livePrefs.edit().putString("last_live_source_key", src.key).apply()
+        livePrefs.edit()
+            .putString("last_live_source_key", src.key)
+            .putString("last_live_source_name", src.name)
+            .commit()
         val res = withContext(Dispatchers.IO) {
             runCatching {
                 SolisNative.call("load_live_channels", JSONObject().apply {
@@ -220,7 +226,10 @@ fun SolisTvV2LiveScreen(
         isBuffering = true
         resolutionLabel = ""
         playNonce++
-        livePrefs.edit().putString("last_live_channel_name", ch.name).apply()
+        livePrefs.edit()
+            .putString("last_live_channel_name", ch.name)
+            .putString("last_live_group", ch.group)
+            .commit()
         if (showBanner) {
             zapBannerVisible = true
             zapBannerPing++

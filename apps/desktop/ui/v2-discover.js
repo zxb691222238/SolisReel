@@ -301,9 +301,9 @@
     if (initial) handleViewActivation(initial);
   }
 
-  /* ==================== 4. 手机端 1:1 复刻：4 分区液态玻璃设置中心 (SolisV2SettingsHub) ==================== */
+  /* ==================== 4. 手机端 1:1 复刻：4 分区液态玻璃设置中心 (彻底抛弃旧版外观/布局冗余表单) ==================== */
   const SETTINGS_TABS = [
-    { id: 'appearance', icon: '🎨', label: '外观与手感', panes: ['appearance', 'layout'] },
+    { id: 'appearance', icon: '🎨', label: '外观与手感', panes: [] },
     { id: 'playback', icon: '🎬', label: '播放引擎', panes: ['playback', 'runtimes'] },
     { id: 'sources', icon: '📡', label: '片源与网盘', panes: ['sources'] },
     { id: 'system', icon: '⚙️', label: '同步与系统', panes: ['tools', 'about'] },
@@ -425,6 +425,28 @@
           .join('')}
       </div>
       <input type="range" min="240" max="960" step="20" value="${entranceMs}" id="v2-ems-slider" style="width:100%;accent-color:var(--v2-accent-1);" />
+
+      <div class="v2-control-grid">
+        <div class="v2-control-box">
+          <div>
+            <strong>全局字号缩放</strong>
+            <small>与手机端 2.0 一致的三档清晰字号</small>
+          </div>
+          <div class="v2-chip-row">
+            ${[14, 16, 18].map((px) => `<button type="button" class="v2-pill-btn ${Number(localStorage.getItem('solis_v2_font_px') || 15) === px ? 'active' : ''}" data-font-px="${px}">${px === 14 ? '标准' : px === 16 ? '舒适' : '大字'}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="v2-control-box">
+          <div>
+            <strong>海报墙每行列数</strong>
+            <small>宽屏自由调节单行海报密度</small>
+          </div>
+          <div class="v2-chip-row">
+            ${[0, 5, 6, 7, 8].map((col) => `<button type="button" class="v2-pill-btn ${Number(localStorage.getItem('solis_v2_cols') || 0) === col ? 'active' : ''}" data-grid-cols="${col}">${col === 0 ? '自动' : `${col}列`}</button>`).join('')}
+          </div>
+        </div>
+      </div>
     `;
 
     box.querySelectorAll('[data-pick-theme]').forEach((btn) => {
@@ -482,6 +504,27 @@
       const lbl = box.querySelector('#v2-ems-val');
       if (lbl) lbl.textContent = `${v}ms`;
       applyV2VisualPrefs();
+    });
+
+    box.querySelectorAll('[data-font-px]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const px = Number(btn.dataset.fontPx);
+        localStorage.setItem('solis_v2_font_px', String(px));
+        document.documentElement.style.fontSize = `${px}px`;
+        renderAppearanceStudioInner();
+      });
+    });
+
+    box.querySelectorAll('[data-grid-cols]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const col = Number(btn.dataset.gridCols);
+        localStorage.setItem('solis_v2_cols', String(col));
+        const grid = document.getElementById('home-poster-grid');
+        if (grid) {
+          grid.style.gridTemplateColumns = col > 0 ? `repeat(${col}, minmax(0, 1fr))` : '';
+        }
+        renderAppearanceStudioInner();
+      });
     });
   }
 

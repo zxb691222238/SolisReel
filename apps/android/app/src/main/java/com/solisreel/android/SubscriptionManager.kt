@@ -185,9 +185,9 @@ fun buildPosterRequest(context: Context, rawUrl: String): ImageRequest {
     
     val builder = ImageRequest.Builder(context)
         .data(cleanUrl)
-        .size(270, 380)
+        .size(540, 810)
         .allowHardware(true)
-        .allowRgb565(true)
+        .allowRgb565(false)
         .crossfade(false)
         .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
         .diskCachePolicy(coil.request.CachePolicy.ENABLED)

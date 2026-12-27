@@ -157,8 +157,25 @@ function prefetchVodDetail(sourceId, vodId) {
   fetchVodDetailCached(sourceId, vodId).catch(() => {});
 }
 
-function proxyPosterUrl(raw) {
+function upgradeHighResPosterUrl(raw, isHero = false) {
   const s = (raw || '').trim();
+  if (!s) return '';
+  const atIdx = s.indexOf('@');
+  let base = atIdx > 0 ? s.slice(0, atIdx) : s;
+  const suffix = atIdx > 0 ? s.slice(atIdx) : '';
+  if (/image\.tmdb\.org\/t\/p\//i.test(base)) {
+    base = base.replace(/\/t\/p\/w(?:92|154|185|200|300|342|500)\//i, isHero ? '/t/p/w1280/' : '/t/p/w780/');
+  } else if (/doubanio\.com/i.test(base)) {
+    base = base
+      .replace(/\/s_ratio_poster\//gi, isHero ? '/l_ratio_poster/' : '/m_ratio_poster/')
+      .replace(/\/m_ratio_poster\//gi, isHero ? '/l_ratio_poster/' : '/m_ratio_poster/')
+      .replace(/\/view\/photo\/(?:sqxs|s)\//gi, isHero ? '/view/photo/l/' : '/view/photo/m/');
+  }
+  return base + suffix;
+}
+
+function proxyPosterUrl(raw, isHero = false) {
+  const s = upgradeHighResPosterUrl(raw, isHero);
   if (!s) return '';
   if (s.startsWith('data:') || s.startsWith('blob:') || s.startsWith('http://127.0.0.1:')) {
     return s;
@@ -2506,7 +2523,7 @@ function renderHomeHeroCarousel(items) {
 
   host.classList.remove('hidden');
   const slidesHtml = heroItems.map((it, idx) => {
-    const pic = proxyPosterUrl(it.vod_pic || '');
+    const pic = proxyPosterUrl(it.vod_pic || '', true);
     const title = escapeHtml(it.vod_name || '');
     const remarks = escapeHtml(it.vod_remarks || '');
     const srcName = escapeHtml(it.source_name || '精选推荐');

@@ -1561,15 +1561,32 @@ private fun parseVodListV2(arr: JSONArray?, src: VodSource): List<VodItem> {
     return out
 }
 
+private fun coerceJsonObjectV2(raw: Any?): JSONObject? = when (raw) {
+    is JSONObject -> raw
+    is String -> runCatching {
+        val t = raw.trim()
+        if (t.startsWith("{")) JSONObject(t) else null
+    }.getOrNull()
+    else -> null
+}
+
 internal suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
     val payload = JSONObject().apply {
         put("source_id", src.key)
         put("sourceKey", src.key)
         put("page", 1)
     }
-    val raw = runCatching { SolisNative.call("cms_home_bundle", payload) as? JSONObject }.getOrNull()
-        ?: runCatching { SolisNative.call("cms_home", payload) as? JSONObject }.getOrNull()
-        ?: return Triple(emptyList(), emptyList(), "片源连接失败，请切换其他片源")
+    var raw = coerceJsonObjectV2(runCatching { SolisNative.call("cms_home_bundle", payload) }.getOrNull())
+        ?: coerceJsonObjectV2(runCatching { SolisNative.call("cms_home", payload) }.getOrNull())
+    // 电视盒子首次冷启动 JAR Spider（如王二小玩偶）时允许自动重试一次
+    if (raw == null) {
+        kotlinx.coroutines.delay(500L)
+        raw = coerceJsonObjectV2(runCatching { SolisNative.call("cms_home_bundle", payload) }.getOrNull())
+            ?: coerceJsonObjectV2(runCatching { SolisNative.call("cms_home", payload) }.getOrNull())
+    }
+    if (raw == null) {
+        return Triple(emptyList(), emptyList(), "片源连接失败，请切换其他片源或稍后重试")
+    }
 
     val cats = mutableListOf<HomeCategoryV2>()
     val catArr = raw.optJSONArray("categories") ?: raw.optJSONArray("class") ?: raw.optJSONArray("classes")
@@ -1629,9 +1646,14 @@ internal suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
         put("source_id", vod.sourceKey)
         put("id", vod.id)
         put("vod_id", vod.id)
+        put("vodId", vod.id)
     }
-    val raw = runCatching { SolisNative.call("cms_detail", payload) as? JSONObject }.getOrNull()
-        ?: return null
+    var raw = coerceJsonObjectV2(runCatching { SolisNative.call("cms_detail", payload) }.getOrNull())
+    if (raw == null) {
+        kotlinx.coroutines.delay(450L)
+        raw = coerceJsonObjectV2(runCatching { SolisNative.call("cms_detail", payload) }.getOrNull())
+    }
+    if (raw == null) return null
     val item = raw.optJSONArray("list")?.optJSONObject(0) ?: raw.optJSONObject("item") ?: raw.optJSONObject("detail") ?: raw
     val routes = mutableListOf<VodRoute>()
     val routesArr = item.optJSONArray("routes")

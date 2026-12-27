@@ -166,11 +166,28 @@ fun SolisTvV2HomeScreen(
         runCatching { PlayerPrefs.listWatchHistory(context).take(8) }.getOrDefault(emptyList())
     }
 
+    val tvPinPrefs = remember(context) { context.getSharedPreferences("solis_tv_pin_prefs", android.content.Context.MODE_PRIVATE) }
+    val heroEnrichCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
+
+    fun persistPinnedSource(src: VodSource) {
+        PlayerPrefs.setLastSourceKey(context, src.key)
+        tvPinPrefs.edit()
+            .putString("pinned_source_key", src.key)
+            .putString("pinned_source_name", src.name)
+            .putString("pinned_source_group", src.group)
+            .commit()
+    }
+
     LaunchedEffect(refreshNonce) {
         val loaded = withContext(Dispatchers.IO) { fetchVodSourcesV2() }
         sources = loaded
-        val savedKey = PlayerPrefs.getLastSourceKey(context)
-        val picked = loaded.firstOrNull { it.key == savedKey } ?: loaded.firstOrNull()
+        val pinnedKey = tvPinPrefs.getString("pinned_source_key", "").orEmpty().ifBlank { PlayerPrefs.getLastSourceKey(context) }
+        val pinnedName = tvPinPrefs.getString("pinned_source_name", "").orEmpty()
+        val pinnedGroup = tvPinPrefs.getString("pinned_source_group", "").orEmpty()
+        val picked = loaded.firstOrNull { pinnedKey.isNotBlank() && it.key == pinnedKey }
+            ?: loaded.firstOrNull { pinnedName.isNotBlank() && it.name == pinnedName && (pinnedGroup.isBlank() || it.group == pinnedGroup) }
+            ?: loaded.firstOrNull { pinnedName.isNotBlank() && it.name == pinnedName }
+            ?: loaded.firstOrNull()
         if (activeSource == null || loaded.none { it.key == activeSource?.key }) {
             activeSource = picked
         }
@@ -186,7 +203,7 @@ fun SolisTvV2HomeScreen(
         errorMsg = null
         currentPage = 1
         hasMore = true
-        PlayerPrefs.setLastSourceKey(context, src.key)
+        persistPinnedSource(src)
 
         val result = withContext(Dispatchers.IO) {
             if (selectedCategoryId == null) {
@@ -263,6 +280,17 @@ fun SolisTvV2HomeScreen(
     }
 
     val stageItem = focusedItem ?: items.firstOrNull()
+    val stageEnriched = stageItem?.title?.let { heroEnrichCache[it] }
+    LaunchedEffect(stageItem?.title) {
+        val title = stageItem?.title?.trim().orEmpty()
+        if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
+            if (meta != null) heroEnrichCache[title] = meta
+        }
+    }
+    val stageHeroUrl = stageEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
+        ?: stageEnriched?.posterUrl?.takeIf { it.isNotBlank() }
+        ?: stageItem?.poster.orEmpty()
     val isLight = v2Theme.isLight
     val stageOverlayColor = if (isLight) Color(0xFF0A0F1A) else v2Theme.bgBase
 
@@ -271,9 +299,9 @@ fun SolisTvV2HomeScreen(
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
-        // 1. 全幅动态高清剧照舞台背景（占上方 72% 视野，随焦点丝滑 Crossfade）
+        // 1. 全幅动态高清剧照舞台背景（优先 16:9 真正高清剧照，随焦点丝滑 Crossfade）
         Crossfade(
-            targetState = stageItem?.poster.orEmpty(),
+            targetState = stageHeroUrl,
             animationSpec = tween(420),
             label = "tv_stage_backdrop",
             modifier = Modifier
@@ -762,6 +790,7 @@ fun SolisTvV2HomeScreen(
                 sources = sources,
                 activeSourceKey = activeSource?.key,
                 onSelect = { src ->
+                    persistPinnedSource(src)
                     activeSource = src
                     selectedCategoryId = null
                     showSitePicker = false

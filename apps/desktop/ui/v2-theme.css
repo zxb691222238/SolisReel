@@ -311,25 +311,21 @@ html[data-v2-light="1"] .v2-pill-btn.active {
   color: #ffffff;
 }
 
-/* ==================== 首页 V2 全面升级（对齐 SolisHomeV2Screen） ==================== */
+/* ==================== 首页 V2 完全按手机 2.0 重设计（移除旧版顶搜索框与旧标题冗余） ==================== */
 html[data-v2-theme] #view-home {
-  padding: 8px 24px 40px 20px;
+  padding: 6px 24px 44px 20px;
 }
+/* 抛弃旧版首页厚重顶部搜索框，改由顶部悬浮胶囊一键进 V2 搜索页（1:1 对齐手机端 SolisHomeV2Screen） */
 html[data-v2-theme] #home-search-bar.home-search-bar {
-  max-width: 780px;
-  margin: 0 auto 14px auto;
-  border-radius: 999px !important;
-  padding: 6px 8px 6px 18px !important;
-  background: var(--v2-surface) !important;
-  border: 1px solid var(--v2-glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 10px 28px rgba(0, 0, 0, 0.18);
-  backdrop-filter: blur(var(--v2-blur));
+  display: none !important;
 }
-html[data-v2-theme] #home-search-bar input {
-  color: var(--v2-text) !important;
-  font-size: 14px;
+html[data-v2-theme] #view-home .section-header {
+  margin-bottom: 10px !important;
+  padding: 4px 2px !important;
 }
-html[data-v2-theme] #home-search-bar button[type="submit"],
+html[data-v2-theme] #view-home .section-header h2 {
+  display: none !important;
+}
 html[data-v2-theme] .btn-gold {
   background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
   color: #04101b !important;
@@ -344,10 +340,13 @@ html[data-v2-light="1"] .btn-gold {
 html[data-v2-theme] .site-picker-trigger {
   border-radius: 999px !important;
   background: var(--v2-surface) !important;
-  border: 1px solid color-mix(in srgb, var(--v2-accent-1) 42%, var(--v2-glass-border)) !important;
+  border: 1px solid color-mix(in srgb, var(--v2-accent-1) 52%, var(--v2-glass-border)) !important;
   color: var(--v2-text) !important;
-  padding: 7px 14px !important;
-  box-shadow: inset 0 1px 0 var(--v2-glass-specular);
+  padding: 9px 18px !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 8px 22px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(var(--v2-blur)) !important;
 }
 html[data-v2-theme] .home-category-bar .cat-pill,
 html[data-v2-theme] .home-category-bar button {
@@ -355,6 +354,8 @@ html[data-v2-theme] .home-category-bar button {
   background: var(--v2-surface) !important;
   border: 1px solid var(--v2-glass-border) !important;
   color: var(--v2-text) !important;
+  padding: 7px 16px !important;
+  font-weight: 700 !important;
   transition: transform 180ms ease, background 180ms ease;
 }
 html[data-v2-theme] .home-category-bar .cat-pill.active,
@@ -363,13 +364,15 @@ html[data-v2-theme] .home-category-bar button.active {
   color: #04101b !important;
   border-color: transparent !important;
   font-weight: 800 !important;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--v2-accent-1) 32%, transparent);
 }
 html[data-v2-light="1"] .home-category-bar .cat-pill.active,
 html[data-v2-light="1"] .home-category-bar button.active {
   color: #ffffff !important;
 }
 
-/* 首页大屏滚动海报舞台 & 3D 旋转木马：保持原复合容器自由展开不裁切，只美化内部舞台卡片 */
+/* 首页大屏滚动海报舞台 & 3D 旋转木马：彻底杜绝低分竖图拉伸糊屏！
+ * 背景层做电影柔焦氛围光晕，右侧前景海报卡高清锐利展示，视觉高级又清晰 */
 html[data-v2-theme] #home-hero-carousel {
   overflow: visible !important;
   border: none !important;
@@ -377,16 +380,42 @@ html[data-v2-theme] #home-hero-carousel {
   background: transparent !important;
 }
 html[data-v2-theme] .hero-carousel-shell {
-  border-radius: 24px !important;
+  border-radius: 26px !important;
   border: 1px solid var(--v2-glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 20px 44px rgba(0, 0, 0, 0.30) !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 24px 52px rgba(0, 0, 0, 0.34) !important;
+  overflow: hidden !important;
+}
+html[data-v2-theme] .hero-carousel-bg {
+  filter: blur(32px) saturate(1.55) brightness(0.42) !important;
+  transform: scale(1.16) !important;
+}
+html[data-v2-theme] .hero-carousel-art-wrap {
+  opacity: 0.24 !important;
+  filter: blur(16px) saturate(1.3) !important;
+}
+html[data-v2-theme] .hero-carousel-poster {
+  border-radius: 18px !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.28) !important;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.58), 0 0 28px color-mix(in srgb, var(--v2-accent-1) 24%, transparent) !important;
+  image-rendering: -webkit-optimize-contrast;
+}
+html[data-v2-theme] .hero-carousel-cta {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  color: #04101b !important;
+  border-radius: 999px !important;
+  font-weight: 900 !important;
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--v2-accent-1) 42%, transparent) !important;
 }
 html[data-v2-theme] .home-trending-3d-wrap,
 html[data-v2-theme] .home-trending-3d-stage {
-  border-radius: 22px !important;
+  border-radius: 24px !important;
   border: 1px solid var(--v2-glass-border) !important;
   background: var(--v2-surface) !important;
   backdrop-filter: blur(var(--v2-blur)) !important;
+}
+html[data-v2-theme] .poster-thumb,
+html[data-v2-theme] .hero-rail-thumb {
+  image-rendering: -webkit-optimize-contrast;
 }
 
 /* 海报卡片悬停微光 + 浅色可读性 */

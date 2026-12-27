@@ -585,16 +585,23 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
     )
 }
 
-fun upgradePosterUrl(rawUrl: String): String {
+fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
     val trimmed = rawUrl.trim()
     if (trimmed.isEmpty()) return trimmed
-    if (trimmed.contains("image.tmdb.org/t/p/")) {
-        val atIdx = trimmed.indexOf('@')
-        val base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
-        val suffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""
-        return base.replace(Regex("/t/p/w(185|200|300|342)/"), "/t/p/w780/") + suffix
+    val atIdx = trimmed.indexOf('@')
+    var base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
+    val suffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""
+    if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
+        val targetWidth = if (isHero) "w1280" else "w780"
+        base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
+    } else if (base.contains("doubanio.com", ignoreCase = true)) {
+        // 豆瓣小图 s_ratio_poster 升级为 m_ratio_poster（清晰度大幅提升且兼容性远高于 /l/）
+        base = base
+            .replace("/s_ratio_poster/", "/m_ratio_poster/")
+            .replace("/view/photo/sqxs/", "/view/photo/m/")
+            .replace("/view/photo/s/", "/view/photo/m/")
     }
-    return trimmed
+    return base + suffix
 }
 
 fun buildHighResImageRequest(
@@ -602,13 +609,13 @@ fun buildHighResImageRequest(
     rawUrl: String,
     isHero: Boolean = false
 ): coil.request.ImageRequest {
-    val upgraded = upgradePosterUrl(rawUrl)
+    val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
-        .size(if (isHero) 1080 else 540, if (isHero) 1520 else 760)
+        .size(if (isHero) 1920 else 600, if (isHero) 1080 else 900)
         .allowRgb565(false)
         .precision(coil.size.Precision.INEXACT)
-        .crossfade(280)
+        .crossfade(260)
         .build()
 }
 
