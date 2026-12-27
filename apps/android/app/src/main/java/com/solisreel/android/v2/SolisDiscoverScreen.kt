@@ -331,19 +331,20 @@ private fun DiscoverMagazineCoverFront(
     val coverMap = remember { mutableStateMapOf<String, List<String>>() }
 
     LaunchedEffect(Unit) {
-        val specs = HERO_COLLECTIONS + HOT_RANKING_CARDS.map { it.spec }
-        specs.forEach { spec ->
+        val primarySpecs = HERO_COLLECTIONS + HOT_RANKING_CARDS.map { it.spec }
+        primarySpecs.forEach { spec ->
             launch {
-                val items = DiscoverDoubanFetcher.fetch(
-                    type = spec.doubanType,
-                    tag = spec.doubanTag,
-                    fallbackTag = spec.fallbackTag,
-                    limit = 6
-                )
+                val items = DiscoverDoubanFetcher.fetch(type = spec.doubanType, tag = spec.doubanTag, fallbackTag = spec.fallbackTag, limit = 6)
                 val covers = items.map { it.cover }.filter { it.isNotBlank() }.take(3)
-                if (covers.isNotEmpty()) {
-                    coverMap[spec.id] = covers
-                }
+                if (covers.isNotEmpty()) coverMap[spec.id] = covers
+            }
+        }
+        STUDIO_TILES.forEachIndexed { idx, spec ->
+            launch {
+                delay(180L + idx * 120L)
+                val items = DiscoverDoubanFetcher.fetch(type = spec.doubanType, tag = spec.doubanTag, fallbackTag = spec.fallbackTag, limit = 4)
+                val covers = items.map { it.cover }.filter { it.isNotBlank() }.take(2)
+                if (covers.isNotEmpty()) coverMap[spec.id] = covers
             }
         }
     }
@@ -450,7 +451,7 @@ private fun DiscoverMagazineCoverFront(
             ) {
                 pair.forEach { tile ->
                     DiscoverStudioGlassTile(
-                        spec = tile,
+                        spec = tile, covers = coverMap[tile.id].orEmpty(),
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenCollection(tile) }
                     )
@@ -811,6 +812,7 @@ private fun DiscoverRankingBentoCard(
 
 @Composable
 private fun DiscoverStudioGlassTile(
+    covers: List<String> = emptyList(),
     spec: DiscoverCollectionSpec,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -844,9 +846,32 @@ private fun DiscoverStudioGlassTile(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .height(84.dp)
     ) {
+        val ctx = LocalContext.current
+        val bgCover = covers.firstOrNull().orEmpty()
+        if (bgCover.isNotBlank()) {
+            val bgReq = remember(bgCover) { buildHighResImageRequest(ctx, bgCover, isHero = false) }
+            AsyncImage(
+                model = bgReq,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.42f }
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0.0f to Color(0xFF0B101D).copy(alpha = 0.90f),
+                            0.55f to Color(0xFF0E1525).copy(alpha = 0.72f),
+                            1.0f to spec.accent.copy(alpha = 0.28f)
+                        )
+                    )
+            )
+        }
         Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -856,7 +881,7 @@ private fun DiscoverStudioGlassTile(
                     .clip(CircleShape)
                     .background(spec.accent)
             )
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = spec.title,
                     color = Color.White,
@@ -871,6 +896,21 @@ private fun DiscoverStudioGlassTile(
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            val miniCover = covers.getOrNull(1) ?: bgCover
+            if (miniCover.isNotBlank()) {
+                val miniReq = remember(miniCover) { buildHighResImageRequest(ctx, miniCover, isHero = false) }
+                AsyncImage(
+                    model = miniReq,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(42.dp)
+                        .height(58.dp)
+                        .graphicsLayer { rotationZ = 6f }
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(8.dp))
                 )
             }
         }
