@@ -93,6 +93,7 @@ object SolisMediaEnricher {
         var backdrop = ""
         var poster = ""
         val stills = mutableListOf<String>()
+        val enrichedCast = mutableListOf<CastAvatar>()
 
         runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
@@ -137,6 +138,37 @@ object SolisMediaEnricher {
                             }
                         }
                     }
+                    val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/credits", "$DOUBAN_HOST/$type/$id/")
+                    if (creditsStr != null) {
+                        val cArr = JSONObject(creditsStr).optJSONArray("items")
+                        if (cArr != null) {
+                            for (i in 0 until minOf(cArr.length(), 16)) {
+                                val cObj = cArr.optJSONObject(i) ?: continue
+                                val cName = cObj.optString("name", "").trim()
+                                if (cName.isBlank()) continue
+                                val cAvatar = cObj.optString("cover_url", "").ifBlank {
+                                    cObj.optJSONObject("avatar")?.optString("normal").orEmpty()
+                                }
+                                val charRaw = cObj.optString("character", "").trim()
+                                val rolesArr = cObj.optJSONArray("roles")
+                                val rolesList = mutableListOf<String>()
+                                if (rolesArr != null) {
+                                    for (j in 0 until rolesArr.length()) {
+                                        val r = rolesArr.optString(j, "").trim()
+                                        if (r.isNotBlank()) rolesList.add(r)
+                                    }
+                                }
+                                val titleField = cObj.optString("title", "").trim()
+                                val roleText = when {
+                                    charRaw.isNotBlank() -> charRaw
+                                    rolesList.isNotEmpty() -> rolesList.firstOrNull { it.contains("饰") } ?: rolesList.joinToString(" / ")
+                                    titleField.isNotBlank() -> titleField
+                                    else -> cObj.optString("abstract", "").trim()
+                                }
+                                enrichedCast.add(CastAvatar(name = cName, avatarUrl = cAvatar, role = roleText))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -151,7 +183,7 @@ object SolisMediaEnricher {
             area = baseMeta?.area.orEmpty(),
             genres = baseMeta?.genres.orEmpty(),
             summary = baseMeta?.summary.orEmpty(),
-            cast = baseMeta?.cast.orEmpty(),
+            cast = if (enrichedCast.isNotEmpty()) enrichedCast.take(14) else baseMeta?.cast.orEmpty(),
             backdropUrl = backdrop,
             posterUrl = poster,
             stills = stills.take(20)
