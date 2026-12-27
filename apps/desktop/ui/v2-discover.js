@@ -281,18 +281,15 @@
   let prevNonSettingsViewId = 'view-home';
 
   function handleViewActivation(activeEl) {
-    if (!activeEl) return;
+    if (!activeEl || activeEl.id === lastActiveViewId) return;
     if (activeEl.id !== 'view-settings') {
       prevNonSettingsViewId = activeEl.id;
     }
-    const changed = activeEl.id !== lastActiveViewId;
     lastActiveViewId = activeEl.id;
-    if (changed) {
-      const tx = document.documentElement.dataset.v2Transition || 'slide_fade';
-      activeEl.classList.remove('v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve');
-      void activeEl.offsetWidth;
-      activeEl.classList.add(`v2-tx-${tx}`);
-    }
+    const tx = document.documentElement.dataset.v2Transition || 'slide_fade';
+    activeEl.classList.remove('v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve');
+    void activeEl.offsetWidth;
+    activeEl.classList.add(`v2-tx-${tx}`);
 
     syncImmersiveHomeHeroClass();
 
@@ -325,11 +322,24 @@
   function observeViews() {
     const stage = document.getElementById('main-stage');
     if (!stage) return;
+    // 仅监听顶层 .view 节点的 class 变化（绝不使用 subtree: true），彻底杜绝子元素改 class 引发死循环
     const mo = new MutationObserver(() => {
       const active = stage.querySelector(':scope > .view.active');
       if (active) handleViewActivation(active);
     });
-    mo.observe(stage, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    stage.querySelectorAll(':scope > .view').forEach((v) => {
+      mo.observe(v, { attributes: true, attributeFilter: ['class'] });
+    });
+    // 同时监听后续动态插入的顶层视图（如 #view-discover）
+    new MutationObserver((muts) => {
+      for (const m of muts) {
+        m.addedNodes.forEach((n) => {
+          if (n.nodeType === 1 && n.classList && n.classList.contains('view')) {
+            mo.observe(n, { attributes: true, attributeFilter: ['class'] });
+          }
+        });
+      }
+    }).observe(stage, { childList: true });
     const initial = stage.querySelector(':scope > .view.active');
     if (initial) handleViewActivation(initial);
   }
@@ -649,7 +659,7 @@
             .then(() => {
               shell.querySelectorAll('[data-shader]').forEach((b) => b.classList.toggle('active', b === btn));
             })
-            .catch(() => {});
+            .catch(() => { cwRenderPending = false; });
         });
       });
       shell.querySelectorAll('[data-v2-emby-quick]').forEach((btn) => {
@@ -925,6 +935,8 @@
   let cwStageTimer = null;
   let cwStageIdx = 0;
   let cwStagePaused = false;
+  let cwRenderPending = false;
+  let cwLastRenderTs = 0;
 
   function renderContinueWatchingShelf() {
     const viewHome = document.getElementById('view-home');
@@ -932,19 +944,31 @@
     const posterGrid = document.getElementById('home-poster-grid');
     if (!viewHome || (!anchor && !posterGrid)) return;
 
+    const existing = document.getElementById('v2-continue-wrap');
+    if (!isHomeRecommendTabActive()) {
+      if (cwStageTimer) {
+        clearInterval(cwStageTimer);
+        cwStageTimer = null;
+      }
+      if (existing) existing.style.display = 'none';
+      return;
+    }
+
+    const now = Date.now();
+    if (cwRenderPending || (existing && existing.style.display !== 'none' && now - cwLastRenderTs < 1500)) {
+      return;
+    }
+    cwRenderPending = true;
+    cwLastRenderTs = now;
+
     if (cwStageTimer) {
       clearInterval(cwStageTimer);
       cwStageTimer = null;
     }
 
-    const existing = document.getElementById('v2-continue-wrap');
-    if (!isHomeRecommendTabActive()) {
-      if (existing) existing.style.display = 'none';
-      return;
-    }
-
     tauriInvoke('list_history', { limit: 20 })
       .then((res) => {
+        cwRenderPending = false;
         const rawList = Array.isArray(res) ? res : res?.items || res?.history || [];
         // 过滤音乐/榜单记录，仅保留影视续播
         const musicRe = /酷狗|酷我|QQ音乐|网易云|音乐|TOP500|热歌榜|飙升榜|新歌榜|韩国榜|抖音.*榜|电台/i;
@@ -1065,7 +1089,7 @@
           }, 4200);
         }
       })
-      .catch(() => {});
+      .catch(() => { cwRenderPending = false; });
   }
 
   /* ==================== 6B. 直播页小窗实时预览舞台（1:1 对齐手机 SolisLiveV2Screen） ==================== */
@@ -1318,7 +1342,7 @@
           .then(() => {
             drawer.querySelectorAll('[data-p-shader]').forEach((b) => b.classList.toggle('active', b === btn));
           })
-          .catch(() => {});
+          .catch(() => { cwRenderPending = false; });
       });
     });
     return drawer;
