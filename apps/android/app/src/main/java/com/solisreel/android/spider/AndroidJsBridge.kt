@@ -163,7 +163,7 @@ class AndroidJsBridge(private val context: Context) {
 
     private fun isLxMusicScript(code: String): Boolean {
         if (code.length < 40) return false
-        return code.contains("globalThis.lx") ||
+        return code.contains("globalThis.lx") || code.contains("globalThis['lx']") || code.contains("""globalThis["lx"]""") || code.contains("window.lx") || code.contains("window['lx']") || code.contains("""window["lx"]""") || (code.contains("EVENT_NAMES") && (code.contains("globalThis") || code.contains("window"))) || (!(code.contains("export default") && code.contains("homeVod")) && ((code.lineSequence().take(45).joinToString(" ").let { h -> h.contains("@name") && (h.contains("@version") || h.contains("@description") || h.contains("@author")) }) || code.contains("musicUrl") || code.contains("lx.request"))) ||
             code.contains("EVENT_NAMES.inited") ||
             code.contains("globalThis['SERVER_SCRIPT_CONFIG']") ||
             code.contains("globalThis[\"SERVER_SCRIPT_CONFIG\"]") ||
@@ -863,8 +863,8 @@ class AndroidJsBridge(private val context: Context) {
       return window.__solisSpiders[siteKey];
     }
 
-    if (typeof window.__solisTryLoadLxSpider === "function") {
-      var lxSpider = await window.__solisTryLoadLxSpider(scriptCode);
+    var isForcedLx = typeof siteKey === "string" && (siteKey.indexOf("lx_") === 0 || siteKey.indexOf("_lx_") >= 0); if (isForcedLx && typeof window.__solisTryLoadLxSpider !== "function") { throw new Error("LX music adapter not ready"); } if (typeof window.__solisTryLoadLxSpider === "function") {
+      var lxSpider = await window.__solisTryLoadLxSpider(scriptCode, isForcedLx);
       if (lxSpider) {
         window.__solisSpiders[siteKey] = lxSpider;
         return lxSpider;
