@@ -773,7 +773,7 @@ fun SolisMainApp(
                             }
                         }
                     }
-                    val resolvedPath = resolveLocalImportPath(context, uri, displayName)
+                    val resolvedPath = resolveLocalImportPath(context, uri, displayName, preferMusicJs = true)
                     val groupLabel = musicImportName.trim().let {
                         if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
                     }
@@ -1714,7 +1714,7 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                                     onClick = { musicLocalPicker.launch(arrayOf("*/*")) },
                                     modifier = Modifier.fillMaxWidth().tvFocusHighlight()
                                 ) {
-                                    Text("从本地文件导入洛雪音源 (.js / .json)")
+                                    Text("从本地文件/压缩包批量导入洛雪音源 (.js / .zip)")
                                 }
                             }
                         },
@@ -4444,17 +4444,23 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         com.solisreel.android.next.NextSettingsSubHeader(
             title = nextTabTitles.getOrElse(settingsTab) { "设置" },
             onBack = { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
         )
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF0D1526).copy(alpha = 0.68f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
         when (settingsTab) {
             0 -> {
         val settingsCfg = androidx.compose.ui.platform.LocalConfiguration.current
@@ -4734,7 +4740,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                                 }
                             }
                         }
-                        val resolvedPath = resolveLocalImportPath(context, uri, displayName)
+                        val resolvedPath = resolveLocalImportPath(context, uri, displayName, preferMusicJs = true)
                         val groupLabel = musicSubName.trim().let {
                             if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
                         }
@@ -4757,15 +4763,22 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             }
         }
         Text("订阅与源（视频源 / 音源独立管理）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF0A1020).copy(alpha = 0.72f),
+            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf("视频源管理", "音乐音源管理").forEachIndexed { idx, label ->
                 val active = sourceSubTab == idx
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    color = if (active) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.Transparent,
+                    border = if (active) BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.72f)) else null,
                     modifier = Modifier
                         .weight(1f)
                         .clickable { sourceSubTab = idx }
@@ -4780,6 +4793,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     )
                 }
             }
+        }
         }
         val isTvSettingsSub = remember { TvMode.isTv(context) || TvMode.isCar(context) }
         var showSettingsMediaServerDialog by remember { mutableStateOf(false) }
@@ -4926,7 +4940,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 onClick = { settingsMusicLocalLauncher.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
-                Text("从本地文件导入洛雪音源 (.js / .json)")
+                Text("从本地文件/压缩包批量导入洛雪音源 (.js / .zip)")
             }
             } else {
                 Text(
@@ -5350,6 +5364,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG
         }
         
     }
+        }
     if (showUcTvQrDialog) {
         var qrRefreshKey by remember { mutableIntStateOf(0) }
         var qrSession by remember { mutableStateOf<UcTvQrSession?>(null) }
@@ -9162,7 +9177,7 @@ private fun saveSearchHistory(context: Context, list: List<String>) {
         .putString(KEY_SEARCH_HISTORY, arr.toString())
         .apply()
 }
-private fun resolveLocalImportPath(context: Context, uri: Uri, displayName: String): String {
+private fun resolveLocalImportPath(context: Context, uri: Uri, displayName: String, preferMusicJs: Boolean = false): String {
     if (displayName.endsWith(".zip", ignoreCase = true)) {
 val safeFolderName = displayName.substringBeforeLast(".").replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "zip_${System.currentTimeMillis()}" }
 val baseDir = File(context.filesDir, "local_sources").apply { mkdirs() }
@@ -9199,6 +9214,13 @@ try {
     extractZipWithCharset(Charsets.UTF_8)
 } catch (_: IllegalArgumentException) {
     extractZipWithCharset(java.nio.charset.Charset.forName("GBK"))
+}
+if (preferMusicJs) {
+    val musicJsFiles = extractedFiles.filter {
+        it.isFile && it.name.endsWith(".js", ignoreCase = true) &&
+            !it.path.contains("__MACOSX") && !it.name.startsWith("._")
+    }
+    if (musicJsFiles.isNotEmpty()) return extractDir.absolutePath
 }
 val jsonFiles = extractedFiles.filter { it.isFile && it.name.endsWith(".json", ignoreCase = true) }
 if (jsonFiles.isNotEmpty()) {
