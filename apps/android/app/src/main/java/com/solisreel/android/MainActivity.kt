@@ -4824,7 +4824,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 onClick = { showSettingsMediaServerDialog = true },
                 modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
-                Text("连接 Emby / Jellyfin / WebDAV 私人媒体库")
+                Text("连接 Emby / Jellyfin / Plex / WebDAV 私人媒体库")
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             } else {
@@ -4837,7 +4837,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     onClick = { showSettingsMediaServerDialog = true },
                     modifier = Modifier.fillMaxWidth().tvFocusHighlight()
                 ) {
-                    Text("连接 Emby / Jellyfin / WebDAV 私人媒体库")
+                    Text("连接 Emby / Jellyfin / Plex / WebDAV 私人媒体库")
                 }
             }
             SubscriptionManagerSection(
@@ -9923,13 +9923,14 @@ private fun StartupUpdateChecker() {
 }
 
 @Composable
-private fun MediaServerAddDialog(
+fun MediaServerAddDialog(
     onDismiss: () -> Unit,
-    onAdded: (String) -> Unit
+    onAdded: (String) -> Unit,
+    initialKind: String = "emby"
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf("emby") }
+    var kind by remember(initialKind) { mutableStateOf(initialKind) }
     var name by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
