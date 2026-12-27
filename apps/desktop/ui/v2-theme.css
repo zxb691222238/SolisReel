@@ -1205,3 +1205,140 @@ html[data-v2-light="1"] .solis-custom-select-option.selected {
   color: var(--v2-accent-1) !important;
 }
 
+/* ==================== 全弹窗、胶囊抽屉与浮层 V2 液态玻璃全覆盖 ==================== */
+html[data-v2-theme] #site-picker-modal,
+html[data-v2-theme] #drive-cookie-modal .modal-card,
+html[data-v2-theme] #drive-qr-modal .modal-card,
+html[data-v2-theme] #media-server-modal .modal-card,
+html[data-v2-theme] .modal-card,
+html[data-v2-theme] #live-source-drawer,
+html[data-v2-theme] #live-group-drawer {
+  background: var(--v2-surface-strong) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  border-radius: 24px !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 26px 64px rgba(0, 0, 0, 0.44) !important;
+  backdrop-filter: blur(var(--v2-blur)) saturate(175%) !important;
+  color: var(--v2-text) !important;
+}
+html[data-v2-theme] #site-picker-backdrop,
+html[data-v2-theme] #drive-modal-backdrop,
+html[data-v2-theme] .modal-backdrop {
+  background: rgba(3, 7, 16, 0.56) !important;
+  backdrop-filter: blur(10px) !important;
+}
+html[data-v2-theme] #site-picker-list button,
+html[data-v2-theme] #site-picker-groups button,
+html[data-v2-theme] #site-picker-type-tabs button,
+html[data-v2-theme] #live-source-drawer button,
+html[data-v2-theme] #live-group-drawer button {
+  border-radius: 999px !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  background: var(--v2-surface) !important;
+  color: var(--v2-text) !important;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease !important;
+}
+html[data-v2-theme] #site-picker-list button:hover,
+html[data-v2-theme] #site-picker-groups button:hover,
+html[data-v2-theme] #live-source-drawer button:hover,
+html[data-v2-theme] #live-group-drawer button:hover {
+  transform: translateY(-1px);
+  border-color: var(--v2-accent-1) !important;
+}
+html[data-v2-theme] #site-picker-list button.active,
+html[data-v2-theme] #site-picker-groups button.active,
+html[data-v2-theme] #site-picker-type-tabs button.active,
+html[data-v2-theme] #live-source-drawer button.active,
+html[data-v2-theme] #live-group-drawer button.active {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  color: #04101b !important;
+  border-color: transparent !important;
+  font-weight: 800 !important;
+}
+html[data-v2-light="1"] #site-picker-list button.active,
+html[data-v2-light="1"] #site-picker-groups button.active,
+html[data-v2-light="1"] #site-picker-type-tabs button.active,
+html[data-v2-light="1"] #live-source-drawer button.active,
+html[data-v2-light="1"] #live-group-drawer button.active {
+  color: #ffffff !important;
+}
+
+/* ==================== 历史 / 片库 / 网盘 / 直播频道墙 V2 统一适配 ==================== */
+html[data-v2-theme] #view-library,
+html[data-v2-theme] #view-quark,
+html[data-v2-theme] #view-live {
+  padding: 12px 26px 48px 22px !important;
+}
+html[data-v2-theme] .tab-pills button,
+html[data-v2-theme] #btn-live-source-picker,
+html[data-v2-theme] #btn-live-group-picker {
+  border-radius: 999px !important;
+  background: var(--v2-surface) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  color: var(--v2-text) !important;
+}
+html[data-v2-theme] .tab-pills button.active {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  color: #04101b !important;
+  border-color: transparent !important;
+  font-weight: 800 !important;
+}
+html[data-v2-light="1"] .tab-pills button.active {
+  color: #ffffff !important;
+}
+html[data-v2-theme] #live-channel-grid .live-channel-card,
+html[data-v2-theme] #library-history-list .history-item,
+html[data-v2-theme] #quark-file-list .quark-row {
+  background: var(--v2-surface) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  border-radius: 16px !important;
+  color: var(--v2-text) !important;
+  backdrop-filter: blur(var(--v2-blur)) !important;
+  transition: transform 180ms ease, border-color 180ms ease !important;
+}
+html[data-v2-theme] #live-channel-grid .live-channel-card:hover,
+html[data-v2-theme] #library-history-list .history-item:hover,
+html[data-v2-theme] #quark-file-list .quark-row:hover {
+  transform: translateY(-2px);
+  border-color: var(--v2-accent-1) !important;
+}
+
+/* ==================== 播放器界面、按钮弹出浮层 (#player-popover) 与选集抽屉 (#player-drawer) ==================== */
+html[data-v2-theme] #view-player .player-top-bar,
+html[data-v2-theme] #view-player .player-controls,
+html[data-v2-theme] #view-player .player-bottom-bar {
+  backdrop-filter: blur(18px) saturate(155%) !important;
+}
+html[data-v2-theme] #player-popover,
+html[data-v2-theme] #player-drawer {
+  background: rgba(8, 13, 24, 0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 22px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 56px rgba(0, 0, 0, 0.58) !important;
+  backdrop-filter: blur(24px) saturate(170%) !important;
+  color: #f8fafc !important;
+}
+html[data-v2-theme] #player-popover button.active,
+html[data-v2-theme] #player-drawer button.active,
+html[data-v2-theme] #drawer-speed-pills button.active,
+html[data-v2-theme] #drawer-aspect-pills button.active,
+html[data-v2-theme] #drawer-sleep-pills button.active,
+html[data-v2-theme] #drawer-episode-list button.active,
+html[data-v2-theme] #drawer-route-list button.active {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  color: #04101b !important;
+  border-color: transparent !important;
+  font-weight: 800 !important;
+}
+html[data-v2-theme] #music-mini-bar {
+  border-radius: 22px !important;
+  background: var(--v2-surface-strong) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 16px 38px rgba(0, 0, 0, 0.34) !important;
+  backdrop-filter: blur(var(--v2-blur)) saturate(175%) !important;
+  color: var(--v2-text) !important;
+}
+html[data-v2-theme] #music-mini-progress-fill {
+  background: linear-gradient(90deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+}
+
+
