@@ -956,11 +956,26 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
         }
 
         "import_backup" => {
-            let raw_input = opt_str(&payload, "raw_json").or_else(|| opt_str(&payload, "data")).or_else(|| opt_str(&payload, "content")).or_else(|| opt_str(&payload, "json")).ok_or_else(|| anyhow!("missing string field 'raw_json'/'data'/'content'/'json'"))?;
+            let owned_from_file = if let Some(fp) = opt_str(&payload, "file_path") {
+                Some(
+                    tokio::fs::read_to_string(fp)
+                        .await
+                        .with_context(|| format!("读取本地备份文件失败: {fp}"))?,
+                )
+            } else {
+                None
+            };
+            let raw_input = owned_from_file
+                .as_deref()
+                .or_else(|| opt_str(&payload, "raw_json"))
+                .or_else(|| opt_str(&payload, "data"))
+                .or_else(|| opt_str(&payload, "content"))
+                .or_else(|| opt_str(&payload, "json"))
+                .ok_or_else(|| anyhow!("missing field 'file_path'/'raw_json'/'data'/'content'/'json'"))?;
             let unwrapped = serde_json::from_str::<Value>(raw_input).ok().and_then(|v| v.as_object().and_then(|obj| obj.get("content")).and_then(|c| c.as_str()).map(|s| s.to_string()));
             let raw_json = unwrapped.as_deref().unwrap_or(raw_input);
-            core.store.import_backup_json(raw_json).await?;
-            Ok(json!({ "imported": true }))
+            let summary = core.store.import_backup_json(raw_json).await?;
+            Ok(json!({ "imported": true, "message": summary }))
         }
 
         "webdav_sync_push" => {

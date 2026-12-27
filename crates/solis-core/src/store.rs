@@ -554,21 +554,32 @@ impl LocalStore {
     pub async fn export_backup_json(&self) -> Result<String> {
         let guard = self.data.read().await;
         let mut embedded_files = serde_json::Map::new();
-        const MAX_EMBED_BYTES: u64 = 2 * 1024 * 1024;
+        const MAX_EMBED_BYTES: u64 = 512 * 1024;
+        const MAX_TOTAL_EMBED_BYTES: u64 = 2560 * 1024;
+        let mut total_embedded: u64 = 0;
+        let mut seen_paths = std::collections::HashSet::new();
         for src in &guard.sources {
+            if total_embedded >= MAX_TOTAL_EMBED_BYTES {
+                break;
+            }
             let Some(path) = Self::local_file_path_from_api(&src.api) else {
                 continue;
             };
+            let canon = path.to_string_lossy().to_lowercase();
+            if !seen_paths.insert(canon) {
+                continue;
+            }
             let Ok(meta) = tokio::fs::metadata(&path).await else {
                 continue;
             };
-            if meta.len() == 0 || meta.len() > MAX_EMBED_BYTES {
+            if meta.len() == 0 || meta.len() > MAX_EMBED_BYTES || total_embedded + meta.len() > MAX_TOTAL_EMBED_BYTES {
                 continue;
             }
             if let Ok(content) = tokio::fs::read_to_string(&path).await {
                 if content.trim().is_empty() {
                     continue;
                 }
+                total_embedded += meta.len();
                 let filename = path
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -589,7 +600,7 @@ impl LocalStore {
             "data": &*guard,
             "embedded_files": embedded_files,
         });
-        Ok(serde_json::to_string_pretty(&wrapper)?)
+        Ok(serde_json::to_string(&wrapper)?)
     }
 
     /// 从备份 JSON 恢复全部配置与数据（兼容带 `data` 包装与裸 PersistedData；自动还原内嵌的本地源脚本文件并自愈在线源链接）

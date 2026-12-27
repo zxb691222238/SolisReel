@@ -4339,6 +4339,9 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     var driveType by remember { mutableStateOf("quark") }
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
+    var selectedBackupFilePath by remember { mutableStateOf<String?>(null) }
+    var selectedBackupFileInfo by remember { mutableStateOf<String?>(null) }
+    var importingBackupBusy by remember { mutableStateOf(false) }
     var audioPassthroughEnabled by remember { mutableStateOf(PlayerPrefs.getAudioPassthrough(context)) }
     var showWebdavSyncDialog by remember { mutableStateOf(false) }
     var webdavSyncUrl by remember { mutableStateOf(PlayerPrefs.getWebdavSyncUrl(context)) }
@@ -4347,7 +4350,30 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     var webdavSyncPath by remember { mutableStateOf(PlayerPrefs.getWebdavSyncPath(context)) }
     var webdavSyncBusy by remember { mutableStateOf(false) }
     var webdavSyncStatus by remember { mutableStateOf<String?>(null) }
-    var showBackupDialog by remember { mutableStateOf(false) }; val backupFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: "" }.onSuccess { text -> if (text.isNotBlank()) { backupJson = text; Toast.makeText(context, "已读取备份文件", Toast.LENGTH_SHORT).show() } }.onFailure { Toast.makeText(context, "读取备份文件失败: ${it.message}", Toast.LENGTH_SHORT).show() } } }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    val backupFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val outFile = java.io.File(context.cacheDir, "backup_import_tmp.json")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            outFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        outFile
+                    }
+                }.onSuccess { file ->
+                    selectedBackupFilePath = file.absolutePath
+                    val mb = file.length() / (1024.0 * 1024.0)
+                    selectedBackupFileInfo = "已就绪：本地备份文件（${String.format("%.2f", mb)} MB），直接点击「导入恢复」即可极速导入"
+                    backupJson = ""
+                    Toast.makeText(context, "已选择备份文件（${String.format("%.2f", mb)} MB）", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "读取备份文件失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var settingsTab by remember(forcedSection) { mutableIntStateOf(forcedSection ?: 0) }
     var driveCookiesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var showManualDriveDialog by remember { mutableStateOf(false) }
@@ -5178,14 +5204,14 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG
                 onClick = {
                     scope.launch {
                         runCatching {
-                            val data = SolisNative.call("export_backup")
-                            val exported = (data as? JSONObject)?.optString("content")?.takeIf { it.isNotBlank() } ?: data?.toString() ?: "{}"; backupJson = exported
-                           val fileName = "solisreel_backup_${System.currentTimeMillis()}.json"
-val savedPath = withContext(Dispatchers.IO) {
-saveTextToDownloads(context, fileName, backupJson, "application/json")
-}
-showBackupDialog = true
-Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHORT).show()
+                            val (savedPath, sizeKb) = withContext(Dispatchers.IO) {
+                                val data = SolisNative.call("export_backup")
+                                val exported = (data as? JSONObject)?.optString("content")?.takeIf { it.isNotBlank() } ?: data?.toString() ?: "{}"
+                                val fileName = "solisreel_backup_${System.currentTimeMillis()}.json"
+                                val path = saveTextToDownloads(context, fileName, exported, "application/json")
+                                path to (exported.toByteArray().size / 1024)
+                            }
+                            Toast.makeText(context, "已导出备份（${sizeKb} KB）到 $savedPath", Toast.LENGTH_LONG).show()
                         }.onFailure {
                             Toast.makeText(context, "导出备份失败: ${it.message}", Toast.LENGTH_SHORT).show()
                         }
@@ -5784,52 +5810,76 @@ showDriveWebDialog = false
     }
     if (showBackupDialog) {
         AlertDialog(
-            onDismissRequest = { showBackupDialog = false },
+            onDismissRequest = { if (!importingBackupBusy) showBackupDialog = false },
             title = { Text("配置备份 / 恢复") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { backupFilePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth().tvFocusHighlight()) { Text("从本地备份文件选择 (.json)") }
-            
-                OutlinedTextField(
-                    value = backupJson,
-                    onValueChange = { backupJson = it },
-                    label = { Text("备份 JSON 内容") },
-                    modifier = Modifier.fillMaxWidth().height(200.dp)
-                ) }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !importingBackupBusy,
+                        onClick = { backupFilePicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+                    ) { Text("从本地备份文件选择 (.json)") }
+                    if (!selectedBackupFileInfo.isNullOrBlank()) {
+                        Text(
+                            text = selectedBackupFileInfo!!,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = backupJson,
+                            onValueChange = { backupJson = it },
+                            label = { Text("或直接粘贴小体积备份 JSON 内容") },
+                            modifier = Modifier.fillMaxWidth().height(160.dp)
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
+                    enabled = !importingBackupBusy && (!selectedBackupFilePath.isNullOrBlank() || backupJson.isNotBlank()),
                     onClick = {
                         scope.launch {
+                            importingBackupBusy = true
                             runCatching {
-                                SolisNative.call(
-                                    "import_backup",
-                                    JSONObject().apply { put("raw_json", backupJson); put("data", backupJson) }
-                                )
-                                runCatching {
-                                    val cookieRes = SolisNative.call("get_drive_cookies") as? JSONObject
-                                    if (cookieRes != null) {
-                                        val synced = mutableMapOf<String, String>()
-                                        val keys = cookieRes.keys()
-                                        while (keys.hasNext()) {
-                                            val k = keys.next()
-                                            val v = cookieRes.optString(k, "")
-                                            if (v.isNotBlank()) synced[k] = v
-                                        }
-                                        if (synced.isNotEmpty()) {
-                                            driveCookiesMap = synced
-                                            AndroidSpiderBridge.writeDriveCookiesToDisk(context, synced)
+                                withContext(Dispatchers.IO) {
+                                    val payload = if (!selectedBackupFilePath.isNullOrBlank()) {
+                                        JSONObject().apply { put("file_path", selectedBackupFilePath) }
+                                    } else {
+                                        JSONObject().apply { put("raw_json", backupJson) }
+                                    }
+                                    SolisNative.call("import_backup", payload)
+                                    runCatching {
+                                        val cookieRes = SolisNative.call("get_drive_cookies") as? JSONObject
+                                        if (cookieRes != null) {
+                                            val synced = mutableMapOf<String, String>()
+                                            val keys = cookieRes.keys()
+                                            while (keys.hasNext()) {
+                                                val k = keys.next()
+                                                val v = cookieRes.optString(k, "")
+                                                if (v.isNotBlank()) synced[k] = v
+                                            }
+                                            if (synced.isNotEmpty()) {
+                                                driveCookiesMap = synced
+                                                AndroidSpiderBridge.writeDriveCookiesToDisk(context, synced)
+                                            }
                                         }
                                     }
                                 }
                                 Toast.makeText(context, "配置备份与网盘 Cookie 已恢复", Toast.LENGTH_SHORT).show()
+                                selectedBackupFilePath = null
+                                selectedBackupFileInfo = null
+                                backupJson = ""
                                 showBackupDialog = false; managerRefreshKey++; onSourcesUpdated()
                             }.onFailure {
                                 Toast.makeText(context, "恢复失败: ${it.message}", Toast.LENGTH_SHORT).show()
                             }
+                            importingBackupBusy = false
                         }
                     },
                     modifier = Modifier.tvFocusHighlight()
                 ) {
-                    Text("导入恢复")
+                    Text(if (importingBackupBusy) "正在恢复..." else "导入恢复")
                 }
             },
             dismissButton = {
