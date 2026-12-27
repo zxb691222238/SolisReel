@@ -209,18 +209,12 @@ fun SolisLiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val isDark = cs.background.red * 0.299f + cs.background.green * 0.587f + cs.background.blue * 0.114f < 0.5f
+    val v2Theme = LocalSolisV2Theme.current; val isDark = !v2Theme.isLight
     val glassOn = SolisV2Prefs.liquidGlassEnabled
     val alpha = if (glassOn) SolisV2Prefs.glassOpacity else 0.96f
     val refraction = if (glassOn) SolisV2Prefs.glassRefraction else 0.14f
 
-    val baseBg = if (SolisV2Prefs.oledPureBlack && isDark) {
-        Color(0xFF06070A).copy(alpha = (alpha + 0.10f).coerceAtMost(0.96f))
-    } else if (isDark) {
-        Color(0xFF10131C).copy(alpha = alpha)
-    } else {
-        Color(0xFFF6F8FC).copy(alpha = (alpha + 0.12f).coerceAtMost(0.95f))
-    }
+    val baseBg = if (SolisV2Prefs.oledPureBlack && isDark) Color(0xFF06070A).copy(alpha = (alpha + 0.10f).coerceAtMost(0.96f)) else v2Theme.dockBg
 
     val specularBrush = Brush.linearGradient(
         colors = listOf(
@@ -257,7 +251,7 @@ fun SolisLiquidGlassSurface(
 @Composable
 fun SolisV2AmbientBackdrop(modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val isDark = cs.background.red * 0.299f + cs.background.green * 0.587f + cs.background.blue * 0.114f < 0.5f
+    val v2Theme = LocalSolisV2Theme.current; val isDark = !v2Theme.isLight
     if (SolisV2Prefs.oledPureBlack && isDark) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black))
         return
@@ -321,7 +315,7 @@ fun SolisV2FloatingDock(
     onOpenMusic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val cs = MaterialTheme.colorScheme
+    val cs = MaterialTheme.colorScheme; val dockTheme = LocalSolisV2Theme.current
     val items = remember {
         listOf(
             SolisDockItem(0, "首页", Icons.Filled.Home),
@@ -331,7 +325,7 @@ fun SolisV2FloatingDock(
             SolisDockItem(4, "我的", Icons.Filled.Person)
         )
     }
-    Box(modifier = modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))) {
+    Box(modifier = modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, dockTheme.bgBase.copy(alpha = if (dockTheme.isLight) 0.85f else 0.72f))))) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -398,7 +392,7 @@ fun SolisV2FloatingDock(
                         Icon(
                             imageVector = item.icon,
                             contentDescription = item.label,
-                            tint = if (selected) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.85f),
+                            tint = if (selected) dockTheme.accentPrimary else dockTheme.dockIconInactive,
                             modifier = Modifier
                                 .size(21.dp)
                                 .graphicsLayer {
@@ -411,7 +405,7 @@ fun SolisV2FloatingDock(
                             text = item.label,
                             fontSize = 10.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.85f),
+                            color = if (selected) dockTheme.accentPrimary else dockTheme.dockIconInactive,
                             maxLines = 1,
                             overflow = TextOverflow.Clip
                         )
@@ -467,7 +461,7 @@ fun SolisV2FloatingDock(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = "搜索",
-                    tint = if (searchSelected) cs.primary else cs.onSurface,
+                    tint = if (searchSelected) dockTheme.accentPrimary else dockTheme.textPrimary,
                     modifier = Modifier.size(24.dp)
                 )
             }
