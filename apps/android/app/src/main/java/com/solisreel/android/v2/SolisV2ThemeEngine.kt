@@ -1,18 +1,9 @@
 package com.solisreel.android.v2
 
 import android.content.Context
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.ui.composed
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
-import kotlin.math.cos
-import kotlin.math.sin
-
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -27,14 +18,18 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -54,16 +50,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class SolisBackdropEffect {
     AURORA_DUAL,
@@ -72,8 +82,28 @@ enum class SolisBackdropEffect {
     NEBULA_PRISM,
     EMERALD_MIST,
     CINEMA_SPOTLIGHT,
-    OLED_PURE
+    OLED_PURE,
+    SUNLIGHT_MIST,
+    SAKURA_PETALS,
+    MINT_RIPPLE,
+    WARM_PAPER_GRAIN
 }
+
+val SOLIS_V2_DARK_THEME_IDS = listOf(
+    "obsidian",
+    "abyss",
+    "neon_cyber",
+    "neon_violet",
+    "crimson_noir",
+    "amoled_void"
+)
+
+val SOLIS_V2_LIGHT_THEME_IDS = listOf(
+    "porcelain_mist",
+    "sakura_silk",
+    "mint_breeze",
+    "warm_paper"
+)
 
 data class SolisV2VisualTheme(
     val id: String,
@@ -93,23 +123,236 @@ data class SolisV2VisualTheme(
     val cardRadius: Dp,
     val heroRadius: Dp,
     val capsuleRadius: Dp,
-    val effect: SolisBackdropEffect
+    val effect: SolisBackdropEffect,
+    val isLight: Boolean = false,
+    val textPrimary: Color = if (isLight) Color(0xFF0F172A) else Color.White,
+    val textSecondary: Color = if (isLight) Color(0xFF475569) else Color.White.copy(alpha = 0.72f),
+    val textTertiary: Color = if (isLight) Color(0xFF64748B) else Color.White.copy(alpha = 0.50f),
+    val dockBg: Color = if (isLight) Color(0xFFFCFDFF).copy(alpha = 0.92f) else bgElevated.copy(alpha = 0.90f),
+    val dockBorder: Color = if (isLight) Color(0xFF0F172A).copy(alpha = 0.12f) else borderColor,
+    val dockIconInactive: Color = if (isLight) Color(0xFF475569) else Color.White.copy(alpha = 0.65f),
+    val layoutMode: String = "gallery",
+    val layoutLabel: String = "画廊舒展",
+    val surfaceTexture: String = "liquid_glass",
+    val textureLabel: String = "液态玻璃",
+    val pageTransition: String = "slide_fade",
+    val transitionLabel: String = "流体滑移",
+    val launchEffect: String = "aurora_rings",
+    val launchLabel: String = "极光星环",
+    val defaultEntranceId: String = "orbital",
+    val heroHeightDp: Int = 416,
+    val gridGapDp: Int = 10,
+    val pressScale: Float = 0.95f
 ) {
     val activeBorderBrush: Brush
         get() = Brush.linearGradient(listOf(activeBorderPrimary, activeBorderSecondary))
 
     val activeFillBrush: Brush
-        get() = Brush.horizontalGradient(
-            listOf(accentPrimary.copy(alpha = 0.30f), accentSecondary.copy(alpha = 0.26f))
-        )
+        get() = if (isLight) {
+            Brush.horizontalGradient(
+                listOf(accentPrimary.copy(alpha = 0.16f), accentSecondary.copy(alpha = 0.12f))
+            )
+        } else {
+            Brush.horizontalGradient(
+                listOf(accentPrimary.copy(alpha = 0.30f), accentSecondary.copy(alpha = 0.26f))
+            )
+        }
 
     val cardBrush: Brush
-        get() = Brush.linearGradient(
-            listOf(accentPrimary.copy(alpha = 0.09f), cardBg)
-        )
+        get() = if (isLight) {
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.96f), accentPrimary.copy(alpha = 0.05f), cardBg)
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(accentPrimary.copy(alpha = 0.09f), cardBg)
+            )
+        }
+
+    val posterBorderBrush: Brush
+        get() = when (surfaceTexture) {
+            "neon_edge" -> Brush.linearGradient(
+                listOf(accentPrimary.copy(alpha = 0.85f), accentSecondary.copy(alpha = 0.80f))
+            )
+            "editorial_frame" -> Brush.verticalGradient(
+                listOf(activeBorderPrimary.copy(alpha = 0.55f), activeBorderSecondary.copy(alpha = 0.28f))
+            )
+            "porcelain" -> Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.92f), accentPrimary.copy(alpha = 0.26f))
+            )
+            "hairline_metal" -> Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.26f), Color(0xFF94A3B8).copy(alpha = 0.14f))
+            )
+            else -> Brush.linearGradient(
+                listOf(
+                    if (isLight) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
+                    accentPrimary.copy(alpha = if (isLight) 0.22f else 0.14f)
+                )
+            )
+        }
 }
 
 fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (themeId) {
+    "porcelain_mist" -> SolisV2VisualTheme(
+        id = "porcelain_mist",
+        name = "晨雾白瓷",
+        styleTag = "柔光白瓷",
+        bgBase = Color(0xFFF3F6FB),
+        bgElevated = Color(0xFFFFFFFF),
+        cardBg = Color(0xFFFCFDFF).copy(alpha = 0.94f),
+        capsuleBg = Color(0xFFEAF0F8).copy(alpha = 0.92f),
+        accentPrimary = Color(0xFF2563EB),
+        accentSecondary = Color(0xFF0EA5E9),
+        borderColor = Color(0xFF0F172A).copy(alpha = 0.10f),
+        activeBorderPrimary = Color(0xFF2563EB),
+        activeBorderSecondary = Color(0xFF38BDF8),
+        borderWidth = 0.85.dp,
+        activeBorderWidth = 1.25.dp,
+        cardRadius = 18.dp,
+        heroRadius = 24.dp,
+        capsuleRadius = 999.dp,
+        effect = SolisBackdropEffect.SUNLIGHT_MIST,
+        isLight = true,
+        textPrimary = Color(0xFF0F172A),
+        textSecondary = Color(0xFF334155),
+        textTertiary = Color(0xFF64748B),
+        dockBg = Color(0xFFFCFDFF).copy(alpha = 0.94f),
+        dockBorder = Color(0xFF0F172A).copy(alpha = 0.12f),
+        dockIconInactive = Color(0xFF475569),
+        layoutMode = "gallery",
+        layoutLabel = "画廊舒展",
+        surfaceTexture = "porcelain",
+        textureLabel = "晨雾白瓷",
+        pageTransition = "scale_bloom",
+        transitionLabel = "晨雾绽放",
+        launchEffect = "sunlight_bloom",
+        launchLabel = "日光绽放",
+        defaultEntranceId = "cascade",
+        heroHeightDp = 420,
+        gridGapDp = 12,
+        pressScale = 0.96f
+    )
+
+    "sakura_silk" -> SolisV2VisualTheme(
+        id = "sakura_silk",
+        name = "樱云绯雪",
+        styleTag = "绯樱轻纱",
+        bgBase = Color(0xFFFDF4F7),
+        bgElevated = Color(0xFFFFFAFC),
+        cardBg = Color(0xFFFFF8FA).copy(alpha = 0.94f),
+        capsuleBg = Color(0xFFFBE9F0).copy(alpha = 0.92f),
+        accentPrimary = Color(0xFFE11D48),
+        accentSecondary = Color(0xFFEC4899),
+        borderColor = Color(0xFF9F1239).copy(alpha = 0.12f),
+        activeBorderPrimary = Color(0xFFE11D48),
+        activeBorderSecondary = Color(0xFFF472B6),
+        borderWidth = 0.85.dp,
+        activeBorderWidth = 1.25.dp,
+        cardRadius = 20.dp,
+        heroRadius = 26.dp,
+        capsuleRadius = 999.dp,
+        effect = SolisBackdropEffect.SAKURA_PETALS,
+        isLight = true,
+        textPrimary = Color(0xFF2B1220),
+        textSecondary = Color(0xFF6B2D47),
+        textTertiary = Color(0xFF9B5A73),
+        dockBg = Color(0xFFFFF9FB).copy(alpha = 0.94f),
+        dockBorder = Color(0xFF9F1239).copy(alpha = 0.12f),
+        dockIconInactive = Color(0xFF7A3B54),
+        layoutMode = "gallery",
+        layoutLabel = "画廊舒展",
+        surfaceTexture = "porcelain",
+        textureLabel = "樱云绸面",
+        pageTransition = "editorial_dissolve",
+        transitionLabel = "落樱溶映",
+        launchEffect = "sakura_vortex",
+        launchLabel = "樱瓣旋涡",
+        defaultEntranceId = "fan",
+        heroHeightDp = 424,
+        gridGapDp = 11,
+        pressScale = 0.95f
+    )
+
+    "mint_breeze" -> SolisV2VisualTheme(
+        id = "mint_breeze",
+        name = "晴空薄荷",
+        styleTag = "清透水波",
+        bgBase = Color(0xFFEFFAF7),
+        bgElevated = Color(0xFFF7FEFC),
+        cardBg = Color(0xFFF8FFFD).copy(alpha = 0.94f),
+        capsuleBg = Color(0xFFDFF4EE).copy(alpha = 0.92f),
+        accentPrimary = Color(0xFF0D9488),
+        accentSecondary = Color(0xFF06B6D4),
+        borderColor = Color(0xFF0F766E).copy(alpha = 0.12f),
+        activeBorderPrimary = Color(0xFF0D9488),
+        activeBorderSecondary = Color(0xFF22D3EE),
+        borderWidth = 0.85.dp,
+        activeBorderWidth = 1.25.dp,
+        cardRadius = 18.dp,
+        heroRadius = 24.dp,
+        capsuleRadius = 999.dp,
+        effect = SolisBackdropEffect.MINT_RIPPLE,
+        isLight = true,
+        textPrimary = Color(0xFF0C2623),
+        textSecondary = Color(0xFF1F544E),
+        textTertiary = Color(0xFF4F7D77),
+        dockBg = Color(0xFFF7FEFC).copy(alpha = 0.94f),
+        dockBorder = Color(0xFF0F766E).copy(alpha = 0.12f),
+        dockIconInactive = Color(0xFF2C6660),
+        layoutMode = "gallery",
+        layoutLabel = "清透舒展",
+        surfaceTexture = "liquid_glass",
+        textureLabel = "薄荷琉璃",
+        pageTransition = "slide_fade",
+        transitionLabel = "流体滑移",
+        launchEffect = "sonar_pulse",
+        launchLabel = "清波声呐",
+        defaultEntranceId = "wave",
+        heroHeightDp = 416,
+        gridGapDp = 10,
+        pressScale = 0.96f
+    )
+
+    "warm_paper" -> SolisV2VisualTheme(
+        id = "warm_paper",
+        name = "暖阳纸墨",
+        styleTag = "复古书刊",
+        bgBase = Color(0xFFF6F1E7),
+        bgElevated = Color(0xFFFCF9F2),
+        cardBg = Color(0xFFFBF7EE).copy(alpha = 0.96f),
+        capsuleBg = Color(0xFFECE4D3).copy(alpha = 0.94f),
+        accentPrimary = Color(0xFFB45309),
+        accentSecondary = Color(0xFFD97706),
+        borderColor = Color(0xFF451A03).copy(alpha = 0.14f),
+        activeBorderPrimary = Color(0xFFB45309),
+        activeBorderSecondary = Color(0xFFD97706),
+        borderWidth = 0.9.dp,
+        activeBorderWidth = 1.3.dp,
+        cardRadius = 8.dp,
+        heroRadius = 12.dp,
+        capsuleRadius = 10.dp,
+        effect = SolisBackdropEffect.WARM_PAPER_GRAIN,
+        isLight = true,
+        textPrimary = Color(0xFF1F160E),
+        textSecondary = Color(0xFF574433),
+        textTertiary = Color(0xFF816B57),
+        dockBg = Color(0xFFFAF5EA).copy(alpha = 0.95f),
+        dockBorder = Color(0xFF451A03).copy(alpha = 0.14f),
+        dockIconInactive = Color(0xFF6B5340),
+        layoutMode = "cinema",
+        layoutLabel = "杂志画幅",
+        surfaceTexture = "editorial_frame",
+        textureLabel = "纸墨画框",
+        pageTransition = "editorial_dissolve",
+        transitionLabel = "纸页溶映",
+        launchEffect = "film_clapper",
+        launchLabel = "胶片打板",
+        defaultEntranceId = "slide",
+        heroHeightDp = 408,
+        gridGapDp = 11,
+        pressScale = 0.97f
+    )
+
     "abyss" -> SolisV2VisualTheme(
         id = "abyss",
         name = "深海渊",
@@ -128,7 +371,19 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 20.dp,
         heroRadius = 26.dp,
         capsuleRadius = 999.dp,
-        effect = SolisBackdropEffect.DEEP_OCEAN
+        effect = SolisBackdropEffect.DEEP_OCEAN,
+        layoutMode = "gallery",
+        layoutLabel = "深海舒展",
+        surfaceTexture = "liquid_glass",
+        textureLabel = "水波琉璃",
+        pageTransition = "slide_fade",
+        transitionLabel = "潮汐滑移",
+        launchEffect = "sonar_pulse",
+        launchLabel = "深海声呐",
+        defaultEntranceId = "wave",
+        heroHeightDp = 420,
+        gridGapDp = 11,
+        pressScale = 0.95f
     )
 
     "neon_cyber" -> SolisV2VisualTheme(
@@ -149,7 +404,19 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 10.dp,
         heroRadius = 14.dp,
         capsuleRadius = 10.dp,
-        effect = SolisBackdropEffect.CYBER_GRID
+        effect = SolisBackdropEffect.CYBER_GRID,
+        layoutMode = "compact",
+        layoutLabel = "紧凑矩阵",
+        surfaceTexture = "neon_edge",
+        textureLabel = "霓虹切边",
+        pageTransition = "cyber_snap",
+        transitionLabel = "赛博瞬切",
+        launchEffect = "cyber_radar",
+        launchLabel = "赛博雷达",
+        defaultEntranceId = "slide",
+        heroHeightDp = 392,
+        gridGapDp = 8,
+        pressScale = 0.93f
     )
 
     "neon_violet" -> SolisV2VisualTheme(
@@ -170,7 +437,19 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 24.dp,
         heroRadius = 28.dp,
         capsuleRadius = 999.dp,
-        effect = SolisBackdropEffect.NEBULA_PRISM
+        effect = SolisBackdropEffect.NEBULA_PRISM,
+        layoutMode = "gallery",
+        layoutLabel = "星云舒展",
+        surfaceTexture = "liquid_glass",
+        textureLabel = "星云棱镜",
+        pageTransition = "scale_bloom",
+        transitionLabel = "星云绽放",
+        launchEffect = "aurora_rings",
+        launchLabel = "极光星环",
+        defaultEntranceId = "fan",
+        heroHeightDp = 428,
+        gridGapDp = 12,
+        pressScale = 0.95f
     )
 
     "emerald_night" -> SolisV2VisualTheme(
@@ -191,7 +470,19 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 15.dp,
         heroRadius = 22.dp,
         capsuleRadius = 16.dp,
-        effect = SolisBackdropEffect.EMERALD_MIST
+        effect = SolisBackdropEffect.EMERALD_MIST,
+        layoutMode = "gallery",
+        layoutLabel = "秘境画廊",
+        surfaceTexture = "editorial_frame",
+        textureLabel = "鎏金细框",
+        pageTransition = "editorial_dissolve",
+        transitionLabel = "翡翠溶映",
+        launchEffect = "aurora_rings",
+        launchLabel = "极光星环",
+        defaultEntranceId = "cascade",
+        heroHeightDp = 414,
+        gridGapDp = 10,
+        pressScale = 0.95f
     )
 
     "crimson_noir" -> SolisV2VisualTheme(
@@ -212,7 +503,19 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 12.dp,
         heroRadius = 18.dp,
         capsuleRadius = 14.dp,
-        effect = SolisBackdropEffect.CINEMA_SPOTLIGHT
+        effect = SolisBackdropEffect.CINEMA_SPOTLIGHT,
+        layoutMode = "cinema",
+        layoutLabel = "影院宽幕",
+        surfaceTexture = "editorial_frame",
+        textureLabel = "影院画框",
+        pageTransition = "editorial_dissolve",
+        transitionLabel = "幕布溶映",
+        launchEffect = "imax_spotlight",
+        launchLabel = "IMAX聚光",
+        defaultEntranceId = "cascade",
+        heroHeightDp = 432,
+        gridGapDp = 9,
+        pressScale = 0.94f
     )
 
     "amoled_void" -> SolisV2VisualTheme(
@@ -233,7 +536,19 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 12.dp,
         heroRadius = 16.dp,
         capsuleRadius = 12.dp,
-        effect = SolisBackdropEffect.OLED_PURE
+        effect = SolisBackdropEffect.OLED_PURE,
+        layoutMode = "compact",
+        layoutLabel = "极简紧凑",
+        surfaceTexture = "hairline_metal",
+        textureLabel = "拉丝微边",
+        pageTransition = "cyber_snap",
+        transitionLabel = "极速直切",
+        launchEffect = "minimal_dot",
+        launchLabel = "极简光点",
+        defaultEntranceId = "none",
+        heroHeightDp = 396,
+        gridGapDp = 8,
+        pressScale = 0.96f
     )
 
     else -> SolisV2VisualTheme(
@@ -254,8 +569,55 @@ fun resolveSolisV2VisualTheme(themeId: String): SolisV2VisualTheme = when (theme
         cardRadius = 18.dp,
         heroRadius = 24.dp,
         capsuleRadius = 999.dp,
-        effect = SolisBackdropEffect.AURORA_DUAL
+        effect = SolisBackdropEffect.AURORA_DUAL,
+        layoutMode = "gallery",
+        layoutLabel = "画廊舒展",
+        surfaceTexture = "liquid_glass",
+        textureLabel = "液态玻璃",
+        pageTransition = "slide_fade",
+        transitionLabel = "流体滑移",
+        launchEffect = "aurora_rings",
+        launchLabel = "极光星环",
+        defaultEntranceId = "orbital",
+        heroHeightDp = 416,
+        gridGapDp = 10,
+        pressScale = 0.95f
     )
+}
+
+fun upgradePosterUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return trimmed
+    var url = trimmed
+    if (url.contains("doubanio.com") || url.contains("douban.com")) {
+        url = url
+            .replace("/s_ratio_poster/", "/l/")
+            .replace("/m_ratio_poster/", "/l/")
+            .replace("/view/photo/s/", "/view/photo/l/")
+            .replace("/view/photo/m/", "/view/photo/l/")
+            .replace("/view/photo/sqxs/", "/view/photo/l/")
+    }
+    if (url.contains("image.tmdb.org/t/p/")) {
+        url = url.replace(Regex("/t/p/w(185|200|300|342|400|500)/"), "/t/p/w780/")
+    }
+    return url
+}
+
+fun buildHighResImageRequest(
+    context: Context,
+    rawUrl: String,
+    isHero: Boolean = false
+): coil.request.ImageRequest {
+    val upgraded = upgradePosterUrl(rawUrl)
+    val builder = coil.request.ImageRequest.Builder(context)
+        .data(upgraded)
+        .size(if (isHero) 1280 else 540, if (isHero) 1760 else 810)
+        .precision(coil.size.Precision.INEXACT)
+        .crossfade(300)
+    if (upgraded.contains("doubanio.com") || upgraded.contains("douban.com")) {
+        builder.addHeader("Referer", "https://movie.douban.com/")
+    }
+    return builder.build()
 }
 
 val LocalSolisV2Theme = staticCompositionLocalOf { resolveSolisV2VisualTheme("obsidian") }
@@ -263,25 +625,62 @@ val LocalSolisV2Theme = staticCompositionLocalOf { resolveSolisV2VisualTheme("ob
 @Composable
 fun SolisV2DynamicBackdrop(
     theme: SolisV2VisualTheme,
+    customBgPath: String = "",
+    bgScrimAlpha: Float = 0.76f,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "backdropMotion")
-    val drift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(9000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift"
-    )
+    val customBitmap = remember(customBgPath) {
+        if (customBgPath.isNotBlank()) {
+            runCatching {
+                val file = File(customBgPath)
+                if (file.exists() && file.isFile) {
+                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                } else null
+            }.getOrNull()
+        } else null
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(theme.bgBase)
     ) {
+        if (customBitmap != null) {
+            Image(
+                bitmap = customBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(theme.bgBase.copy(alpha = bgScrimAlpha.coerceIn(0.15f, 0.96f)))
+            )
+            return@Box
+        }
+
         if (theme.effect == SolisBackdropEffect.OLED_PURE) return@Box
+
+        val infinite = rememberInfiniteTransition(label = "backdropMotion")
+        val drift by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(9000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift"
+        )
+        val slowSpin by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(16000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "slowSpin"
+        )
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -306,9 +705,8 @@ fun SolisV2DynamicBackdrop(
                         radius = w * 0.90f,
                         center = Offset(w * (0.85f - drift * 0.12f), h * 0.68f)
                     )
-                    // 赛博霓虹细微光栅线
                     val step = 64f
-                    var y = (drift * step)
+                    var y = drift * step
                     while (y < h) {
                         drawLine(
                             color = theme.accentPrimary.copy(alpha = 0.045f),
@@ -321,7 +719,6 @@ fun SolisV2DynamicBackdrop(
                 }
 
                 SolisBackdropEffect.CINEMA_SPOTLIGHT -> {
-                    // IMAX 顶部影院聚光灯晕
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -337,8 +734,109 @@ fun SolisV2DynamicBackdrop(
                     )
                 }
 
+                SolisBackdropEffect.SUNLIGHT_MIST -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFFFFFFF).copy(alpha = 0.90f),
+                                theme.accentPrimary.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * (0.22f + drift * 0.18f), h * 0.08f),
+                            radius = w * 0.95f
+                        ),
+                        radius = w * 0.95f,
+                        center = Offset(w * (0.22f + drift * 0.18f), h * 0.08f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                theme.accentSecondary.copy(alpha = 0.16f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * (0.86f - drift * 0.16f), h * 0.58f),
+                            radius = w * 0.85f
+                        ),
+                        radius = w * 0.85f,
+                        center = Offset(w * (0.86f - drift * 0.16f), h * 0.58f)
+                    )
+                }
+
+                SolisBackdropEffect.SAKURA_PETALS -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(theme.accentSecondary.copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(w * (0.20f + drift * 0.20f), h * 0.14f),
+                            radius = w * 0.85f
+                        ),
+                        radius = w * 0.85f,
+                        center = Offset(w * (0.20f + drift * 0.20f), h * 0.14f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(theme.accentPrimary.copy(alpha = 0.10f), Color.Transparent),
+                            center = Offset(w * (0.82f - drift * 0.18f), h * 0.72f),
+                            radius = w * 0.90f
+                        ),
+                        radius = w * 0.90f,
+                        center = Offset(w * (0.82f - drift * 0.18f), h * 0.72f)
+                    )
+                    for (i in 0 until 10) {
+                        val px = ((i * 0.13f + slowSpin * (0.25f + (i % 3) * 0.08f)) % 1.1f) * w
+                        val py = ((i * 0.19f + slowSpin * (0.65f + (i % 4) * 0.12f)) % 1.1f) * h
+                        val r = 6f + (i % 3) * 3f
+                        drawOval(
+                            color = Color(0xFFF472B6).copy(alpha = 0.24f),
+                            topLeft = Offset(px, py),
+                            size = Size(r * 1.4f, r * 0.85f)
+                        )
+                    }
+                }
+
+                SolisBackdropEffect.MINT_RIPPLE -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(theme.accentPrimary.copy(alpha = 0.15f), Color.Transparent),
+                            center = Offset(w * 0.18f, h * (0.14f + drift * 0.08f)),
+                            radius = w * 0.90f
+                        ),
+                        radius = w * 0.90f,
+                        center = Offset(w * 0.18f, h * (0.14f + drift * 0.08f))
+                    )
+                    for (ring in 0 until 3) {
+                        val phase = (slowSpin + ring * 0.33f) % 1f
+                        drawCircle(
+                            color = theme.accentSecondary.copy(alpha = (1f - phase) * 0.18f),
+                            radius = w * (0.18f + phase * 0.72f),
+                            center = Offset(w * 0.78f, h * 0.26f),
+                            style = Stroke(width = 2f)
+                        )
+                    }
+                }
+
+                SolisBackdropEffect.WARM_PAPER_GRAIN -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(theme.accentSecondary.copy(alpha = 0.14f), Color.Transparent),
+                            center = Offset(w * (0.25f + drift * 0.10f), h * 0.10f),
+                            radius = w * 0.95f
+                        ),
+                        radius = w * 0.95f,
+                        center = Offset(w * (0.25f + drift * 0.10f), h * 0.10f)
+                    )
+                    var gy = 18f
+                    while (gy < h) {
+                        drawLine(
+                            color = Color(0xFF78350F).copy(alpha = 0.025f),
+                            start = Offset(0f, gy),
+                            end = Offset(w, gy),
+                            strokeWidth = 1f
+                        )
+                        gy += 26f
+                    }
+                }
+
                 else -> {
-                    // 双极光呼吸晕染
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(theme.accentPrimary.copy(alpha = 0.19f), Color.Transparent),
@@ -380,11 +878,12 @@ fun CinemaShimmerBox(
         label = "shimmerProgress"
     )
 
+    val tint = if (theme.isLight) Color(0xFF0F172A) else Color.White
     val brush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.035f),
-            Color.White.copy(alpha = 0.105f),
-            Color.White.copy(alpha = 0.035f)
+            tint.copy(alpha = 0.035f),
+            tint.copy(alpha = 0.105f),
+            tint.copy(alpha = 0.035f)
         ),
         start = Offset(progress * 600f - 220f, 0f),
         end = Offset(progress * 600f + 220f, 360f)
@@ -483,7 +982,7 @@ fun SolisDynamicIslandLoader(
                 )
                 Text(
                     text = text,
-                    color = Color.White,
+                    color = theme.textPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -493,7 +992,7 @@ fun SolisDynamicIslandLoader(
                     .width(120.dp)
                     .height(2.5.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
+                    .background(theme.textPrimary.copy(alpha = 0.12f))
             ) {
                 Box(
                     modifier = Modifier
@@ -512,8 +1011,7 @@ fun SolisCinemaLaunchOverlay(
     theme: SolisV2VisualTheme,
     onFinished: () -> Unit = {}
 ) {
-    var visible by remember { mutableStateOf(true) }
-    var flareExpanded by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(true) }    var flareExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         flareExpanded = true
@@ -539,7 +1037,6 @@ fun SolisCinemaLaunchOverlay(
                 .background(theme.bgBase),
             contentAlignment = Alignment.Center
         ) {
-            // 电影级柔和光晕幕布（借鉴 Apple TV+ / Infuse 极简开屏）
             Box(
                 modifier = Modifier
                     .size(260.dp)
@@ -560,7 +1057,7 @@ fun SolisCinemaLaunchOverlay(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "SOLISREEL",
-                    color = Color.White,
+                    color = theme.textPrimary,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Light,
                     letterSpacing = 8.sp
@@ -576,433 +1073,778 @@ fun SolisCinemaLaunchOverlay(
             }
         }
     }
-}    
+}
 
 data class SolisPosterEntranceStyle(val id: String, val label: String) {
     companion object {
         val STAR_RING = SolisPosterEntranceStyle("star_ring", "星环汇聚")
         val CARD_DROP = SolisPosterEntranceStyle("card_drop", "落卡展开")
-val WAVE_FLIP = SolisPosterEntranceStyle("wave_flip", "波浪翻牌")
-val FAN_SPREAD = SolisPosterEntranceStyle("fan_spread", "扇形展开")
-val DUAL_SLIDE = SolisPosterEntranceStyle("dual_slide", "两侧滑入")
-val NONE = SolisPosterEntranceStyle("none", "关闭")
-val entries = listOf(STAR_RING, CARD_DROP, WAVE_FLIP, FAN_SPREAD, DUAL_SLIDE, NONE)
+        val WAVE_FLIP = SolisPosterEntranceStyle("wave_flip", "波浪翻牌")
+        val FAN_SPREAD = SolisPosterEntranceStyle("fan_spread", "扇形展开")
+        val DUAL_SLIDE = SolisPosterEntranceStyle("dual_slide", "两侧滑入")
+        val NONE = SolisPosterEntranceStyle("none", "关闭")
+        val entries = listOf(STAR_RING, CARD_DROP, WAVE_FLIP, FAN_SPREAD, DUAL_SLIDE, NONE)
     }
 }
 
 object SolisEntrancePrefs {
-private const val PREF_NAME = "solis_v2_entrance_prefs"
-private const val KEY_STYLE = "style"
-private const val KEY_DURATION_MS = "duration_ms"
+    private const val PREF_NAME = "solis_v2_entrance_prefs"
+    private const val KEY_STYLE = "style"
+    private const val KEY_DURATION_MS = "duration_ms"
 
-var version by mutableStateOf(0)
-private set
+    var version by mutableStateOf(0)
+        private set
 
-fun getStyle(context: Context): SolisPosterEntranceStyle {
-val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-return fromId(sp.getString(KEY_STYLE, SolisPosterEntranceStyle.STAR_RING.id))
-}
+    fun getStyle(context: Context): SolisPosterEntranceStyle {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return fromId(sp.getString(KEY_STYLE, SolisPosterEntranceStyle.STAR_RING.id))
+    }
 
-fun fromId(id: String?): SolisPosterEntranceStyle {
-return when (id) {
-"star_ring" -> SolisPosterEntranceStyle.STAR_RING
-"card_drop" -> SolisPosterEntranceStyle.CARD_DROP
-"wave_flip" -> SolisPosterEntranceStyle.WAVE_FLIP
-"fan_spread" -> SolisPosterEntranceStyle.FAN_SPREAD
-"dual_slide" -> SolisPosterEntranceStyle.DUAL_SLIDE
-"none" -> SolisPosterEntranceStyle.NONE
-else -> SolisPosterEntranceStyle.STAR_RING
-}
-}
+    fun fromId(id: String?): SolisPosterEntranceStyle {
+        return when (id) {
+            "star_ring", "orbital" -> SolisPosterEntranceStyle.STAR_RING
+            "card_drop", "cascade" -> SolisPosterEntranceStyle.CARD_DROP
+            "wave_flip", "wave" -> SolisPosterEntranceStyle.WAVE_FLIP
+            "fan_spread", "fan" -> SolisPosterEntranceStyle.FAN_SPREAD
+            "dual_slide", "slide" -> SolisPosterEntranceStyle.DUAL_SLIDE
+            "none" -> SolisPosterEntranceStyle.NONE
+            else -> SolisPosterEntranceStyle.STAR_RING
+        }
+    }
 
-fun setStyle(context: Context, style: SolisPosterEntranceStyle) {
-context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-.edit()
-.putString(KEY_STYLE, style.id)
-.apply()
-version += 1
-}
+    fun setStyle(context: Context, style: SolisPosterEntranceStyle) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STYLE, style.id)
+            .apply()
+        version += 1
+    }
 
-fun getDurationMs(context: Context): Int {
-val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-return sp.getInt(KEY_DURATION_MS, 600).coerceIn(300, 1000)
-}
+    fun getDurationMs(context: Context): Int {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return sp.getInt(KEY_DURATION_MS, 600).coerceIn(300, 1000)
+    }
 
-fun setDurationMs(context: Context, durationMs: Int) {
-context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-.edit()
-.putInt(KEY_DURATION_MS, durationMs.coerceIn(300, 1000))
-.apply()
-version += 1
-}
+    fun setDurationMs(context: Context, durationMs: Int) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_DURATION_MS, durationMs.coerceIn(300, 1000))
+            .apply()
+        version += 1
+    }
 }
 
 fun Modifier.solisPosterEntrance(
-index: Int,
-columns: Int = 3,
-triggerKey: Any = Unit,
-overrideStyle: SolisPosterEntranceStyle? = null,
-overrideDurationMs: Int? = null
+    index: Int,
+    columns: Int = 3,
+    triggerKey: Any = Unit,
+    overrideStyle: SolisPosterEntranceStyle? = null,
+    overrideDurationMs: Int? = null
 ): Modifier = composed {
-val context = LocalContext.current
-val ver = SolisEntrancePrefs.version
-val style = overrideStyle ?: remember(ver) { SolisEntrancePrefs.getStyle(context) }
-val durationMs = (overrideDurationMs ?: remember(ver) { SolisEntrancePrefs.getDurationMs(context) }).coerceIn(300, 1000)
+    val context = LocalContext.current
+    val ver = SolisEntrancePrefs.version
+    val style = overrideStyle ?: remember(ver) { SolisEntrancePrefs.getStyle(context) }
+    val durationMs = (overrideDurationMs ?: remember(ver) { SolisEntrancePrefs.getDurationMs(context) }).coerceIn(300, 1000)
 
-if (style == SolisPosterEntranceStyle.NONE) {
-return@composed this
-}
+    if (style == SolisPosterEntranceStyle.NONE) {
+        return@composed this
+    }
 
-val progress = remember(triggerKey, style, durationMs, index) { Animatable(0f) }
-LaunchedEffect(triggerKey, style, durationMs, index) {
-progress.snapTo(0f)
-val staggerMs = index.coerceAtMost(14) * 28L
-if (staggerMs > 0L) delay(staggerMs)
-progress.animateTo(
-targetValue = 1f,
-animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
-)
-}
+    val progress = remember(triggerKey, style, durationMs, index) { Animatable(0f) }
+    LaunchedEffect(triggerKey, style, durationMs, index) {
+        progress.snapTo(0f)
+        val staggerMs = index.coerceAtMost(14) * 28L
+        if (staggerMs > 0L) delay(staggerMs)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+        )
+    }
 
-val p = progress.value
-val inv = 1f - p
-val safeCols = columns.coerceAtLeast(1)
-val col = index % safeCols
+    val p = progress.value
+    val inv = 1f - p
+    val safeCols = columns.coerceAtLeast(1)
+    val col = index % safeCols
 
-this.graphicsLayer {
-when (style) {
-SolisPosterEntranceStyle.STAR_RING -> {
-val angleRad = Math.toRadians(((index % 12) * 30f).toDouble())
-val radius = 170f * inv
-translationX = (cos(angleRad) * radius).toFloat()
-translationY = (sin(angleRad) * radius).toFloat()
-val s = 0.28f + 0.72f * p
-scaleX = s
-scaleY = s
-rotationZ = -40f * inv
-alpha = (p * 1.15f).coerceIn(0f, 1f)
-}
-SolisPosterEntranceStyle.CARD_DROP -> {
-translationY = -110f * inv
-rotationX = 32f * inv
-val s = 0.86f + 0.14f * p
-scaleX = s
-scaleY = s
-cameraDistance = 12f * density
-alpha = p.coerceIn(0f, 1f)
-}
-SolisPosterEntranceStyle.WAVE_FLIP -> {
-rotationY = 76f * inv
-cameraDistance = 14f * density
-val s = 0.9f + 0.1f * p
-scaleX = s
-scaleY = s
-alpha = (p * 1.1f).coerceIn(0f, 1f)
-}
-SolisPosterEntranceStyle.FAN_SPREAD -> {
-val ratio = if (safeCols <= 1) 0f else (col.toFloat() / (safeCols - 1).toFloat()) * 2f - 1f
-rotationZ = ratio * 22f * inv
-translationX = -ratio * 48f * inv
-translationY = 120f * inv
-val s = 0.84f + 0.16f * p
-scaleX = s
-scaleY = s
-alpha = p.coerceIn(0f, 1f)
-}
-SolisPosterEntranceStyle.DUAL_SLIDE -> {
-val isLeft = col < (safeCols + 1) / 2
-translationX = (if (isLeft) -150f else 150f) * inv
-val s = 0.92f + 0.08f * p
-scaleX = s
-scaleY = s
-alpha = p.coerceIn(0f, 1f)
-}
-SolisPosterEntranceStyle.NONE -> Unit
-else -> Unit
-}
-}
+    this.graphicsLayer {
+        when (style) {
+            SolisPosterEntranceStyle.STAR_RING -> {
+                val angleRad = Math.toRadians(((index % 12) * 30f).toDouble())
+                val radius = 170f * inv
+                translationX = (cos(angleRad) * radius).toFloat()
+                translationY = (sin(angleRad) * radius).toFloat()
+                val s = 0.28f + 0.72f * p
+                scaleX = s
+                scaleY = s
+                rotationZ = -40f * inv
+                alpha = (p * 1.15f).coerceIn(0f, 1f)
+            }
+            SolisPosterEntranceStyle.CARD_DROP -> {
+                translationY = -110f * inv
+                rotationX = 32f * inv
+                val s = 0.86f + 0.14f * p
+                scaleX = s
+                scaleY = s
+                cameraDistance = 12f * density
+                alpha = p.coerceIn(0f, 1f)
+            }
+            SolisPosterEntranceStyle.WAVE_FLIP -> {
+                rotationY = 76f * inv
+                cameraDistance = 14f * density
+                val s = 0.9f + 0.1f * p
+                scaleX = s
+                scaleY = s
+                alpha = (p * 1.1f).coerceIn(0f, 1f)
+            }
+            SolisPosterEntranceStyle.FAN_SPREAD -> {
+                val ratio = if (safeCols <= 1) 0f else (col.toFloat() / (safeCols - 1).toFloat()) * 2f - 1f
+                rotationZ = ratio * 22f * inv
+                translationX = -ratio * 48f * inv
+                translationY = 120f * inv
+                val s = 0.84f + 0.16f * p
+                scaleX = s
+                scaleY = s
+                alpha = p.coerceIn(0f, 1f)
+            }
+            SolisPosterEntranceStyle.DUAL_SLIDE -> {
+                val isLeft = col < (safeCols + 1) / 2
+                translationX = (if (isLeft) -150f else 150f) * inv
+                val s = 0.92f + 0.08f * p
+                scaleX = s
+                scaleY = s
+                alpha = p.coerceIn(0f, 1f)
+            }
+            SolisPosterEntranceStyle.NONE -> Unit
+        }
+    }
 }
 
 @Composable
 fun SolisVideoLaunchOverlay(
-title: String,
-subtitle: String = "正在缓冲高清流...",
-modifier: Modifier = Modifier
+    title: String,
+    subtitle: String = "正在缓冲高清流...",
+    modifier: Modifier = Modifier,
+    theme: SolisV2VisualTheme = LocalSolisV2Theme.current
 ) {
-val infiniteTransition = rememberInfiniteTransition(label = "video_launch_overlay")
-val outerRotation by infiniteTransition.animateFloat(
-initialValue = 0f,
-targetValue = 360f,
-animationSpec = infiniteRepeatable(
-animation = tween(durationMillis = 1800, easing = LinearEasing),
-repeatMode = RepeatMode.Restart
-),
-label = "outer_ring_rotation"
-)
-val innerRotation by infiniteTransition.animateFloat(
-initialValue = 360f,
-targetValue = 0f,
-animationSpec = infiniteRepeatable(
-animation = tween(durationMillis = 1300, easing = LinearEasing),
-repeatMode = RepeatMode.Restart
-),
-label = "inner_ring_rotation"
-)
-val pulseScale by infiniteTransition.animateFloat(
-initialValue = 0.78f,
-targetValue = 1.24f,
-animationSpec = infiniteRepeatable(
-animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-repeatMode = RepeatMode.Reverse
-),
-label = "core_pulse_scale"
-)
+    val infiniteTransition = rememberInfiniteTransition(label = "video_launch_overlay")
+    val outerRotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "outer_ring_rotation"
+    )
+    val innerRotation by infiniteTransition.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1300, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "inner_ring_rotation"
+    )
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulse_progress"
+    )
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.78f,
+        targetValue = 1.24f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "core_pulse_scale"
+    )
 
-Box(
-modifier = modifier
-.fillMaxSize()
-.background(Color(0xD605070F)),
-contentAlignment = Alignment.Center
+    val overlayBg = if (theme.isLight) theme.bgBase.copy(alpha = 0.90f) else Color(0xD605070F)
+    val titleColor = if (theme.isLight) theme.textPrimary else Color.White
+    val subtitleColor = if (theme.isLight) theme.textSecondary else Color(0xCC94A3B8)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(overlayBg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(horizontal = 32.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(92.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when (theme.launchEffect) {
+                    "sonar_pulse" -> {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            for (i in 0 until 3) {
+                                val p = (pulse + i * 0.33f) % 1f
+                                drawCircle(
+                                    color = theme.accentPrimary.copy(alpha = (1f - p) * 0.85f),
+                                    radius = size.minDimension * 0.48f * p,
+                                    center = c,
+                                    style = Stroke(width = 2.6.dp.toPx())
+                                )
+                            }
+                            drawCircle(
+                                color = theme.accentSecondary,
+                                radius = 7.dp.toPx(),
+                                center = c
+                            )
+                        }
+                    }
+
+                    "cyber_radar" -> {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = outerRotation }
+                        ) {
+                            val r = size.minDimension * 0.46f
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            drawCircle(
+                                color = theme.accentPrimary.copy(alpha = 0.35f),
+                                radius = r,
+                                center = c,
+                                style = Stroke(width = 1.5.dp.toPx())
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        theme.accentPrimary.copy(alpha = 0.72f),
+                                        theme.accentSecondary.copy(alpha = 0.90f),
+                                        Color.Transparent
+                                    )
+                                ),
+                                startAngle = 0f,
+                                sweepAngle = 110f,
+                                useCenter = true,
+                                topLeft = Offset(c.x - r, c.y - r),
+                                size = Size(r * 2f, r * 2f)
+                            )
+                        }
+                    }
+
+                    "sakura_vortex" -> {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = outerRotation }
+                        ) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            val orbit = size.minDimension * 0.30f
+                            for (i in 0 until 6) {
+                                val rad = (i * 60.0) * PI / 180.0
+                                val px = c.x + cos(rad).toFloat() * orbit
+                                val py = c.y + sin(rad).toFloat() * orbit
+                                drawCircle(
+                                    color = if (i % 2 == 0) theme.accentPrimary.copy(alpha = 0.85f) else theme.accentSecondary.copy(alpha = 0.85f),
+                                    radius = 6.dp.toPx(),
+                                    center = Offset(px, py)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .graphicsLayer {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                }
+                                .clip(CircleShape)
+                                .background(theme.accentPrimary)
+                        )
+                    }
+
+                    "imax_spotlight" -> {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val spread = 0.25f + pulseScale * 0.14f
+                            val leftBeam = Path().apply {
+                                moveTo(w * 0.5f, h * 0.08f)
+                                lineTo(w * (0.5f - spread), h * 0.92f)
+                                lineTo(w * (0.5f + spread), h * 0.92f)
+                                close()
+                            }
+                            drawPath(
+                                path = leftBeam,
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        theme.accentPrimary.copy(alpha = 0.75f),
+                                        theme.accentSecondary.copy(alpha = 0.20f),
+                                        Color.Transparent
+                                    )
+                                ),
+                                style = Fill
+                            )
+                            drawRoundRect(
+                                color = theme.accentSecondary,
+                                topLeft = Offset(w * 0.18f, h * 0.34f),
+                                size = Size(w * 0.64f, h * 0.36f),
+                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
+                    }
+
+                    "film_clapper" -> {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val left = w * 0.14f
+                            val top = h * 0.30f
+                            val rectW = w * 0.72f
+                            val rectH = h * 0.48f
+                            drawRoundRect(
+                                color = theme.accentPrimary,
+                                topLeft = Offset(left, top),
+                                size = Size(rectW, rectH),
+                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
+                            val barY = top + rectH * 0.28f
+                            drawLine(
+                                color = theme.accentSecondary,
+                                start = Offset(left, barY),
+                                end = Offset(left + rectW, barY),
+                                strokeWidth = 2.dp.toPx()
+                            )
+                            val dotX = left + rectW * (0.2f + 0.6f * pulse)
+                            drawCircle(
+                                color = theme.accentPrimary,
+                                radius = 4.dp.toPx(),
+                                center = Offset(dotX, top + rectH * 0.64f)
+                            )
+                        }
+                    }
+
+                    "sunlight_bloom" -> {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = outerRotation * 0.35f }
+                        ) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        theme.accentPrimary.copy(alpha = 0.45f),
+                                        theme.accentSecondary.copy(alpha = 0.18f),
+                                        Color.Transparent
+                                    )
+                                ),
+                                radius = size.minDimension * 0.48f * (0.85f + 0.15f * pulseScale),
+                                center = c
+                            )
+                            drawCircle(
+                                color = theme.accentPrimary,
+                                radius = size.minDimension * 0.26f,
+                                center = c,
+                                style = Stroke(width = 2.4.dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 9.dp.toPx() * pulseScale,
+                                center = c
+                            )
+                        }
+                    }
+
+                    "minimal_dot" -> {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(3) { idx ->
+                                val phase = ((pulse + idx * 0.22f) % 1f)
+                                val scale = 0.65f + 0.65f * sin(phase * PI).toFloat()
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            alpha = 0.4f + 0.6f * scale
+                                        }
+                                        .clip(CircleShape)
+                                        .background(theme.accentPrimary)
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = outerRotation }
+                        ) {
+                            val strokePx = 3.5.dp.toPx()
+                            val inset = strokePx / 2f
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        theme.accentPrimary.copy(alpha = 0f),
+                                        theme.accentPrimary,
+                                        theme.accentSecondary,
+                                        theme.accentSecondary.copy(alpha = 0f)
+                                    )
+                                ),
+                                startAngle = 0f,
+                                sweepAngle = 250f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - strokePx, size.height - strokePx),
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                        }
+                        Canvas(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .graphicsLayer { rotationZ = innerRotation }
+                        ) {
+                            val strokePx = 2.5.dp.toPx()
+                            val inset = strokePx / 2f
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        theme.accentSecondary.copy(alpha = 0f),
+                                        theme.accentSecondary,
+                                        theme.accentPrimary,
+                                        theme.accentPrimary.copy(alpha = 0f)
+                                    )
+                                ),
+                                startAngle = 45f,
+                                sweepAngle = 210f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - strokePx, size.height - strokePx),
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                }
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(
+                                            Color.White,
+                                            theme.accentPrimary,
+                                            theme.accentSecondary.copy(alpha = 0f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
+            }
+
+            if (title.isNotBlank()) {
+                Text(
+                    text = title,
+                    color = titleColor,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = subtitle.ifBlank { "正在缓冲高清流..." },
+                color = subtitleColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun DolbyDoubleDIcon(
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
-Column(
-horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.spacedBy(16.dp),
-modifier = Modifier.padding(horizontal = 32.dp)
+    Canvas(modifier = modifier.size(width = 16.dp, height = 10.dp)) {
+        val w = size.width
+        val h = size.height
+        val half = w / 2f - 0.8f
+        val leftD = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(half * 0.42f, 0f)
+            cubicTo(half, 0f, half, h, half * 0.42f, h)
+            lineTo(0f, h)
+            close()
+        }
+        val rightD = Path().apply {
+            moveTo(w, 0f)
+            lineTo(w - half * 0.42f, 0f)
+            cubicTo(w - half, 0f, w - half, h, w - half * 0.42f, h)
+            lineTo(w, h)
+            close()
+        }
+        drawPath(leftD, color = color, style = Fill)
+        drawPath(rightD, color = color, style = Fill)
+    }
+}
+
+@Composable
+private fun CompactHardwareBadge(
+    text: String,
+    borderColor: Color,
+    textColor: Color,
+    bgColor: Color = Color(0xCC0B101B)
 ) {
-Box(
-modifier = Modifier.size(92.dp),
-contentAlignment = Alignment.Center
-) {
-Canvas(
-modifier = Modifier
-.fillMaxSize()
-.graphicsLayer { rotationZ = outerRotation }
-) {
-val strokePx = 3.5.dp.toPx()
-val inset = strokePx / 2f
-drawArc(
-brush = Brush.sweepGradient(
-listOf(
-Color(0x0022D3EE),
-Color(0xFF22D3EE),
-Color(0xFF8B5CF6),
-Color(0x008B5CF6)
-)
-),
-startAngle = 0f,
-sweepAngle = 250f,
-useCenter = false,
-topLeft = Offset(inset, inset),
-size = Size(size.width - strokePx, size.height - strokePx),
-style = Stroke(width = strokePx, cap = StrokeCap.Round)
-)
+    Box(
+        modifier = Modifier
+            .height(18.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
+            .border(0.75.dp, borderColor, RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            maxLines = 1
+        )
+    }
 }
 
-Canvas(
-modifier = Modifier
-.size(64.dp)
-.graphicsLayer { rotationZ = innerRotation }
-) {
-val strokePx = 2.5.dp.toPx()
-val inset = strokePx / 2f
-drawArc(
-brush = Brush.sweepGradient(
-listOf(
-Color(0x00A855F7),
-Color(0xFFA855F7),
-Color(0xFF38BDF8),
-Color(0x0038BDF8)
-)
-),
-startAngle = 45f,
-sweepAngle = 210f,
-useCenter = false,
-topLeft = Offset(inset, inset),
-size = Size(size.width - strokePx, size.height - strokePx),
-style = Stroke(width = strokePx, cap = StrokeCap.Round)
-)
+@Composable
+private fun DualSegmentGoldBadge(left: String, right: String) {
+    Row(
+        modifier = Modifier
+            .height(18.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xCC141108))
+            .border(0.8.dp, Color(0xFFF59E0B).copy(alpha = 0.85f), RoundedCornerShape(4.dp)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .background(Color(0xFFF59E0B))
+                .padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = left,
+                color = Color(0xFF1A1204),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = right,
+                color = Color(0xFFFDE68A),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1
+            )
+        }
+    }
 }
 
-Box(
-modifier = Modifier
-.size(16.dp)
-.graphicsLayer {
-scaleX = pulseScale
-scaleY = pulseScale
-}
-.clip(CircleShape)
-.background(
-Brush.radialGradient(
-listOf(
-Color(0xFFFFFFFF),
-Color(0xFF38BDF8),
-Color(0x008B5CF6)
-)
-)
-)
-)
-}
-
-if (title.isNotBlank()) {
-Text(
-text = title,
-color = Color.White,
-fontSize = 18.sp,
-fontWeight = FontWeight.SemiBold
-)
-}
-Text(
-text = subtitle.ifBlank { "正在缓冲高清流..." },
-color = Color(0xCC94A3B8),
-fontSize = 13.sp,
-fontWeight = FontWeight.Medium
-)
-}
-}
+@Composable
+private fun DolbyBadge(label: String, accent: Color) {
+    Row(
+        modifier = Modifier
+            .height(18.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xCC0D0A18))
+            .border(0.75.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        DolbyDoubleDIcon(color = Color.White)
+        Text(
+            text = label,
+            color = accent,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.5.sp,
+            maxLines = 1
+        )
+    }
 }
 
-private data class SolisMediaBadgeSpec(
-val text: String,
-val borderColor: Color,
-val textColor: Color,
-val rainbowBar: Boolean = false
-)
+@Composable
+private fun BitDepthBadge(text: String) {
+    Column(
+        modifier = Modifier
+            .width(IntrinsicSize.Max)
+            .height(18.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xCC0B111C))
+            .border(0.75.dp, Color(0xFF34D399).copy(alpha = 0.72f), RoundedCornerShape(4.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = Color(0xFFD1FAE5),
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFFEF4444),
+                            Color(0xFFF59E0B),
+                            Color(0xFF10B981),
+                            Color(0xFF3B82F6),
+                            Color(0xFF8B5CF6)
+                        )
+                    )
+                )
+        )
+    }
+}
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SolisPlayerMediaBadges(
-width: Int,
-height: Int,
-videoMime: String?,
-videoCodecs: String?,
-frameRate: Float,
-audioMime: String?,
-channelCount: Int,
-isHdr: Boolean,
-isDolbyVision: Boolean,
-bitDepth: Int,
-titleHint: String,
-modifier: Modifier = Modifier
+    width: Int,
+    height: Int,
+    videoMime: String?,
+    videoCodecs: String?,
+    frameRate: Float,
+    audioMime: String?,
+    channelCount: Int,
+    isHdr: Boolean,
+    isDolbyVision: Boolean,
+    bitDepth: Int,
+    titleHint: String,
+    modifier: Modifier = Modifier
 ) {
-val hint = titleHint.uppercase()
-val vMime = (videoMime ?: "").uppercase()
-val vCodec = (videoCodecs ?: "").uppercase()
-val aMime = (audioMime ?: "").uppercase()
+    val hint = titleHint.uppercase()
+    val vMime = (videoMime ?: "").uppercase()
+    val vCodec = (videoCodecs ?: "").uppercase()
+    val aMime = (audioMime ?: "").uppercase()
 
-val badges = remember(width, height, vMime, vCodec, frameRate, aMime, channelCount, isHdr, isDolbyVision, bitDepth, hint) {
-buildList {
-val resolutionLabel = when {
-width >= 3800 || height >= 2000 || hint.contains("4K") || hint.contains("2160P") || hint.contains("UHD") -> "4K UHD"
-width >= 1900 || height >= 1000 || hint.contains("1080P") -> "1080p FULL HD"
-width >= 1200 || height >= 700 || hint.contains("720P") -> "720p HD"
-else -> null
-}
-if (resolutionLabel != null) {
-add(SolisMediaBadgeSpec(resolutionLabel, Color(0xFF38BDF8), Color(0xFFE0F2FE)))
-}
+    val is4k = width >= 3800 || height >= 2000 || hint.contains("4K") || hint.contains("2160P") || hint.contains("UHD")
+    val is1080p = !is4k && (width >= 1900 || height >= 1000 || hint.contains("1080P"))
+    val is720p = !is4k && !is1080p && (width >= 1200 || height >= 700 || hint.contains("720P"))
 
-val dvHit = isDolbyVision || vMime.contains("DOLBY-VISION") || vCodec.contains("DVHE") || vCodec.contains("DVH1") || hint.contains("DOLBY VISION") || hint.contains("DOVI") || Regex("\\bDV\\b").containsMatchIn(hint)
-val hdrHit = isHdr || hint.contains("HDR10") || hint.contains("HDR")
-when {
-dvHit -> add(SolisMediaBadgeSpec("DOLBY VISION", Color(0xFFA855F7), Color(0xFFF3E8FF)))
-hdrHit -> add(SolisMediaBadgeSpec("HDR10", Color(0xFFF59E0B), Color(0xFFFEF3C7)))
-else -> add(SolisMediaBadgeSpec("SDR", Color(0xFF64748B), Color(0xFFCBD5E1)))
-}
+    val dvHit = isDolbyVision || vMime.contains("DOLBY-VISION") || vCodec.contains("DVHE") || vCodec.contains("DVH1") || hint.contains("DOLBY VISION") || hint.contains("DOVI") || Regex("\\bDV\\b").containsMatchIn(hint)
+    val hdrHit = isHdr || hint.contains("HDR10") || hint.contains("HDR")
 
-val videoCodecLabel = when {
-vMime.contains("HEVC") || vCodec.contains("HVC") || vCodec.contains("HEV") || hint.contains("HEVC") || hint.contains("H265") || hint.contains("H.265") || hint.contains("X265") -> "HEVC H.265"
-vMime.contains("AVC") || vCodec.contains("AVC") || hint.contains("H264") || hint.contains("H.264") || hint.contains("X264") -> "AVC H.264"
-vMime.contains("AV01") || vCodec.contains("AV01") || hint.contains("AV1") -> "AV1"
-vMime.contains("VP9") || vCodec.contains("VP09") || hint.contains("VP9") -> "VP9"
-else -> null
-}
-if (videoCodecLabel != null) {
-add(SolisMediaBadgeSpec(videoCodecLabel, Color(0xFF22D3EE), Color(0xFFCFFAFE)))
-}
+    val videoCodecLabel = when {
+        vMime.contains("HEVC") || vCodec.contains("HVC") || vCodec.contains("HEV") || hint.contains("HEVC") || hint.contains("H265") || hint.contains("H.265") || hint.contains("X265") -> "HEVC"
+        vMime.contains("AVC") || vCodec.contains("AVC") || hint.contains("H264") || hint.contains("H.264") || hint.contains("X264") -> "H.264"
+        vMime.contains("AV01") || vCodec.contains("AV01") || hint.contains("AV1") -> "AV1"
+        vMime.contains("VP9") || vCodec.contains("VP09") || hint.contains("VP9") -> "VP9"
+        else -> null
+    }
 
-val audioCodecLabel = when {
-hint.contains("ATMOS") || aMime.contains("JOC") -> "DOLBY ATMOS"
-aMime.contains("EAC3") || aMime.contains("EC-3") || hint.contains("DDP") || hint.contains("EAC3") -> "DOLBY DIGITAL PLUS"
-aMime.contains("DTS") || hint.contains("DTS") -> "DTS"
-aMime.contains("FLAC") || hint.contains("FLAC") -> "FLAC"
-aMime.contains("AAC") || aMime.contains("MP4A") || hint.contains("AAC") -> "AAC"
-else -> null
-}
-if (audioCodecLabel != null) {
-add(SolisMediaBadgeSpec(audioCodecLabel, Color(0xFF818CF8), Color(0xFFE0E7FF)))
-}
+    val isAtmos = hint.contains("ATMOS") || aMime.contains("JOC")
+    val audioCodecLabel = when {
+        isAtmos -> null
+        aMime.contains("EAC3") || aMime.contains("EC-3") || hint.contains("DDP") || hint.contains("EAC3") || hint.contains("DD+") -> "DD+"
+        aMime.contains("DTS") || hint.contains("DTS") -> "DTS"
+        aMime.contains("FLAC") || hint.contains("FLAC") -> "FLAC"
+        aMime.contains("AAC") || aMime.contains("MP4A") || hint.contains("AAC") -> "AAC"
+        else -> null
+    }
 
-val bitDepthLabel = when {
-bitDepth >= 10 || hint.contains("10BIT") || hint.contains("10-BIT") || hint.contains("10 BIT") -> "10 BIT"
-bitDepth in 1..9 || hint.contains("8BIT") || hint.contains("8-BIT") -> "8 BIT"
-else -> null
-}
-if (bitDepthLabel != null) {
-add(SolisMediaBadgeSpec(bitDepthLabel, Color(0xFF34D399), Color(0xFFD1FAE5), rainbowBar = true))
-}
+    val bitDepthLabel = when {
+        bitDepth >= 10 || hint.contains("10BIT") || hint.contains("10-BIT") || hint.contains("10 BIT") -> "10 BIT"
+        bitDepth in 1..9 || hint.contains("8BIT") || hint.contains("8-BIT") || hint.contains("8 BIT") -> "8 BIT"
+        else -> null
+    }
 
-val fpsLabel = when {
-frameRate >= 55f || hint.contains("60FPS") || hint.contains("60 FPS") -> "60 FPS"
-frameRate >= 29f || hint.contains("30FPS") || hint.contains("30 FPS") -> "30 FPS"
-frameRate >= 24.5f || hint.contains("25FPS") || hint.contains("25 FPS") -> "25 FPS"
-frameRate > 0f || hint.contains("24FPS") || hint.contains("24 FPS") -> "24 FPS"
-else -> null
-}
-if (fpsLabel != null) {
-add(SolisMediaBadgeSpec(fpsLabel, Color(0xFFF472B6), Color(0xFFFCE7F3)))
-}
+    val fpsLabel = when {
+        frameRate >= 55f || hint.contains("60FPS") || hint.contains("60 FPS") -> "60 FPS"
+        frameRate >= 29f || hint.contains("30FPS") || hint.contains("30 FPS") -> "30 FPS"
+        frameRate >= 24.5f || hint.contains("25FPS") || hint.contains("25 FPS") -> "25 FPS"
+        frameRate > 0f || hint.contains("24FPS") || hint.contains("24 FPS") -> "24 FPS"
+        else -> null
+    }
 
-val channelLabel = when {
-channelCount >= 8 -> "7.1 CH"
-channelCount >= 6 -> "5.1 CH"
-channelCount >= 2 -> "2.0 CH"
-else -> null
-}
-if (channelLabel != null) {
-add(SolisMediaBadgeSpec(channelLabel, Color(0xFF94A3B8), Color(0xFFE2E8F0)))
-}
-}
-}
+    val channelLabel = when {
+        channelCount >= 8 -> "7.1"
+        channelCount >= 6 -> "5.1"
+        channelCount >= 2 -> "2.0"
+        else -> null
+    }
 
-FlowRow(
-modifier = modifier,
-horizontalArrangement = Arrangement.spacedBy(6.dp),
-verticalArrangement = Arrangement.spacedBy(6.dp)
-) {
-badges.forEach { badge ->
-Column(
-modifier = Modifier
-.clip(RoundedCornerShape(6.dp))
-.background(Color(0x990A0F1C))
-.border(0.75.dp, badge.borderColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp)),
-horizontalAlignment = Alignment.CenterHorizontally
-) {
-Text(
-text = badge.text,
-color = badge.textColor,
-fontSize = 10.sp,
-fontWeight = FontWeight.Bold,
-letterSpacing = 0.6.sp,
-modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-)
-if (badge.rainbowBar) {
-Box(
-modifier = Modifier
-.fillMaxWidth()
-.height(2.dp)
-.background(
-Brush.horizontalGradient(
-listOf(
-Color(0xFFEF4444),
-Color(0xFFF59E0B),
-Color(0xFF10B981),
-Color(0xFF3B82F6)
-)
-)
-)
-)
-}
-}
-}
-}
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            is4k -> DualSegmentGoldBadge(left = "4K", right = "UHD")
+            is1080p -> CompactHardwareBadge("1080P", Color(0xFF38BDF8).copy(alpha = 0.72f), Color(0xFFE0F2FE))
+            is720p -> CompactHardwareBadge("720P", Color(0xFF60A5FA).copy(alpha = 0.65f), Color(0xFFDBEAFE))
+        }
+
+        when {
+            dvHit -> DolbyBadge(label = "VISION", accent = Color(0xFFC084FC))
+            hdrHit -> CompactHardwareBadge("HDR10", Color(0xFFF59E0B).copy(alpha = 0.80f), Color(0xFFFEF3C7))
+            else -> CompactHardwareBadge("SDR", Color(0xFF64748B).copy(alpha = 0.65f), Color(0xFFCBD5E1))
+        }
+
+        if (videoCodecLabel != null) {
+            CompactHardwareBadge(videoCodecLabel, Color(0xFF22D3EE).copy(alpha = 0.70f), Color(0xFFCFFAFE))
+        }
+
+        if (isAtmos) {
+            DolbyBadge(label = "ATMOS", accent = Color(0xFF818CF8))
+        } else if (audioCodecLabel != null) {
+            CompactHardwareBadge(audioCodecLabel, Color(0xFF818CF8).copy(alpha = 0.70f), Color(0xFFE0E7FF))
+        }
+
+        if (channelLabel != null) {
+            CompactHardwareBadge(channelLabel, Color(0xFF94A3B8).copy(alpha = 0.62f), Color(0xFFE2E8F0))
+        }
+
+        if (bitDepthLabel != null) {
+            BitDepthBadge(bitDepthLabel)
+        }
+
+        if (fpsLabel != null) {
+            CompactHardwareBadge(fpsLabel, Color(0xFFF472B6).copy(alpha = 0.70f), Color(0xFFFCE7F3))
+        }
+    }
 }
