@@ -850,6 +850,31 @@ fun SolisV2DynamicBackdrop(
                 }
             }
         }
+        if (bgScrimAlpha <= 0.65f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to theme.accentPrimary.copy(alpha = if (theme.isLight) 0.16f else 0.24f),
+                            0.55f to Color.Transparent,
+                            1.0f to theme.accentSecondary.copy(alpha = if (theme.isLight) 0.14f else 0.20f)
+                        )
+                    )
+            )
+        } else if (bgScrimAlpha >= 0.82f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(theme.bgBase.copy(alpha = if (theme.isLight) 0.52f else 0.68f))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(theme.bgBase.copy(alpha = if (theme.isLight) 0.16f else 0.24f))
+            )
+        }
     }
 }
 
