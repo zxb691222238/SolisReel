@@ -326,7 +326,7 @@ fun SolisDetailV2Screen(
                             }
                     ) { bgUrl ->
                         if (bgUrl.isNotBlank()) {
-                            val req = remember(bgUrl) { buildPosterRequest(ctx, bgUrl) }
+                            val req = remember(bgUrl) { buildHighResImageRequest(ctx, bgUrl, isHero = true) }
                             AsyncImage(
                                 model = req,
                                 contentDescription = detail.title,
@@ -397,7 +397,7 @@ fun SolisDetailV2Screen(
                                 .background(Color(0xFF161A24))
                         ) {
                             if (effectivePoster.isNotBlank()) {
-                                val posterReq = remember(effectivePoster) { buildPosterRequest(ctx, effectivePoster) }
+                                val posterReq = remember(effectivePoster) { buildHighResImageRequest(ctx, effectivePoster, isHero = false) }
                                 AsyncImage(
                                     model = posterReq,
                                     contentDescription = detail.title,
@@ -590,7 +590,7 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                 }
             }
 
-            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildPosterRequest(ctx, member.avatarUrl) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); val cleanRole = remember(member.role) { val r = member.role.replace(Regex("\b(Director|Actor|Actress|Voice|Writer|Producer)\b", RegexOption.IGNORE_CASE), "").replace(Regex("[()（）/·,，]+"), " ").trim(); if (r.isBlank()) member.role.trim() else if (r in listOf("导演", "配音", "编剧", "主演", "制片", "制片人", "监制", "原创")) r else if (r.startsWith("饰")) r else "饰 $r" }; Text(text = cleanRole, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } 
+            val castList = enriched?.cast.orEmpty(); if (castList.isNotEmpty()) { item(key = "cast_avatar_strip") { Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text = "演职员", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold); Text(text = "点击搜同演员作品", color = SolisV2Colors.TextMuted, fontSize = 11.sp) }; LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(castList.take(12)) { member -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable { onQuickSearch(member.name) }) { Box(modifier = Modifier.size(62.dp).clip(CircleShape).border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape).background(Color(0xFF1A202E)), contentAlignment = Alignment.Center) { if (member.avatarUrl.isNotBlank()) { val req = remember(member.avatarUrl) { buildHighResImageRequest(ctx, member.avatarUrl, isHero = false) }; AsyncImage(model = req, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) } else { Text(text = member.name.take(1), color = SolisV2Colors.AccentCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold) } }; Spacer(Modifier.height(6.dp)); Text(text = member.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center); val cleanRole = remember(member.role) { val r = member.role.replace(Regex("\b(Director|Actor|Actress|Voice|Writer|Producer)\b", RegexOption.IGNORE_CASE), "").replace(Regex("[()（）/·,，]+"), " ").trim(); if (r.isBlank()) member.role.trim() else if (r in listOf("导演", "配音", "编剧", "主演", "制片", "制片人", "监制", "原创")) r else if (r.startsWith("饰")) r else "饰 $r" }; Text(text = cleanRole, color = SolisV2Colors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } } } } } } 
 item(key = "inline_preview_card") {
                 AnimatedVisibility(
                     visible = false,
@@ -1164,7 +1164,7 @@ private fun EpisodeThumbCard(
                 .background(Color(0xFF141822))
         ) {
             if (thumbUrl.isNotBlank()) {
-                val req = remember(thumbUrl) { buildPosterRequest(ctx, thumbUrl) }
+                val req = remember(thumbUrl) { buildHighResImageRequest(ctx, thumbUrl, isHero = false) }
                 AsyncImage(
                     model = req,
                     contentDescription = title,
