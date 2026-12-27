@@ -16,6 +16,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
@@ -1413,9 +1415,9 @@ fun MusicPlayerScreen(
 
             // Quality / Route pill (dynamic icon & tier tint matching actual resolved quality)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 2.dp, bottom = 8.dp)
             ) {
                 val routes = availableRoutes
                 val qStyle = resolveMusicQualityBadgeStyle(state.actualQualityKey, state.qualityLabel)
@@ -1439,7 +1441,7 @@ fun MusicPlayerScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Icon(
                             imageVector = qStyle.icon,
@@ -1448,7 +1450,7 @@ fun MusicPlayerScreen(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = state.qualityLabel.ifBlank { "标准音质" } + if (routes.size > 1) " ▾" else "",
+                            text = state.qualityLabel.ifBlank { "标准音质" }.replace("kHz/", "k/").replace("bit", "b") + if (routes.size > 1) " ▾" else "",
                             color = qStyle.accentColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1467,7 +1469,7 @@ fun MusicPlayerScreen(
                             text = "${state.currentIndex + 1} / $totalTracks",
                             color = Color(0xCCFFFFFF),
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
@@ -1496,10 +1498,10 @@ fun MusicPlayerScreen(
                         color = if (vizStyle != MusicVisualizerStyle.OFF) Color(0xFFF5C463) else Color(0xAAFFFFFF),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
+             
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color(0x24FFFFFF),
@@ -1515,7 +1517,7 @@ fun MusicPlayerScreen(
                     color = Color(0xFF38BDF8),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
             }
@@ -1526,7 +1528,7 @@ fun MusicPlayerScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth().padding(bottom = 8.dp).clipToBounds(),
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(
@@ -1558,8 +1560,8 @@ fun MusicPlayerScreen(
                             val isLargeLandscape = landscapeMode && (playerCfg.screenWidthDp >= 780 || isTvPlayer)
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = if (landscapeMode) 40.dp else 56.dp),
+                                modifier = Modifier.fillMaxSize().clipToBounds(),
+                                contentPadding = PaddingValues(top = if (landscapeMode) 32.dp else 40.dp, bottom = if (landscapeMode) 40.dp else 64.dp),
                                 verticalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 20.dp else if (landscapeMode) 18.dp else 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -1775,7 +1777,7 @@ fun MusicPlayerScreen(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxWidth(if (isRingLikeViz) 0.84f else 0.72f)
+                    .fillMaxWidth(if (coverStyle == MusicCoverStyle.POSTER_STAGE) 0.54f else if (isRingLikeViz) 0.70f else 0.60f)
                     .aspectRatio(coverAspect)
             ) {
                 if (coverStyle == MusicCoverStyle.BREATH_HALO) {
@@ -1882,18 +1884,18 @@ fun MusicPlayerScreen(
                                 }
                             }
                             if (vizStyle != MusicVisualizerStyle.OFF && !isRingLikeViz) {
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 MusicSpectrumOverlay(
                                     style = vizStyle,
                                     isPlaying = state.isPlaying,
                                     seed = state.trackTitle.hashCode(),
                                     modifier = Modifier
                                         .fillMaxWidth(0.88f)
-                                        .height(52.dp)
+                                        .height(40.dp)
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                             } else {
-                                Spacer(modifier = Modifier.height(18.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
                             }
 
                             val curLine = state.lyrics.getOrNull(activeIdx)
@@ -1907,12 +1909,12 @@ fun MusicPlayerScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = curLine.text,
                                     color = playerAccent,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
