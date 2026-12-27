@@ -410,7 +410,7 @@ fun SolisV2FloatingDock(
                             overflow = TextOverflow.Clip
                         )
                     }
-                }
+                if (item.tabIndex == 2) {
 run {
     val musicInteraction = remember { MutableInteractionSource() }
     Column(
@@ -503,7 +503,7 @@ run {
             overflow = TextOverflow.Clip
         )
     }
-}
+} } }
             }
         }
 
