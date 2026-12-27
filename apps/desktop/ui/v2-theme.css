@@ -1813,7 +1813,8 @@ html[data-v2-theme] #settings-next-hub,
 html[data-v2-theme] #settings-next-subbar,
 html[data-v2-theme] #settings-sub-back-bar,
 html[data-v2-theme] #btn-theme-toggle,
-html[data-v2-theme] .sidebar-footer {
+html[data-v2-theme] .sidebar-footer,
+html[data-v2-theme] body:not(.v2-on-home) #topbar {
   display: none !important;
 }
 

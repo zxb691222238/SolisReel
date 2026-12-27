@@ -274,6 +274,7 @@
     const hero = document.getElementById('home-hero-carousel');
     const isHomeActive = !!(viewHome && viewHome.classList.contains('active'));
     const hasHero = !!(hero && !hero.classList.contains('hidden') && hero.children.length > 0);
+    document.body.classList.toggle('v2-on-home', isHomeActive);
     document.body.classList.toggle('v2-home-hero-immersive', isHomeActive && hasHero);
   }
 
@@ -294,6 +295,13 @@
     }
 
     syncImmersiveHomeHeroClass();
+
+    // 确保所有二级/三级页面（非首页、非全屏播放器）稳定显示顶部箭头返回按钮
+    const backBar = document.getElementById('global-nav-back-bar');
+    if (backBar) {
+      const showBack = activeEl.id !== 'view-home' && activeEl.id !== 'view-player';
+      backBar.classList.toggle('hidden', !showBack);
+    }
 
     if (activeEl.id === 'view-player') {
       showLaunchOverlayIfNeeded();
@@ -1178,7 +1186,7 @@
 
     const updateLiveCount = () => {
       const list = document.getElementById('lives-list');
-      const cnt = list ? list.querySelectorAll('.sub-item, .source-item, .live-source-row, > div').length : 0;
+      const cnt = list ? list.querySelectorAll('.sub-item, .source-item, .live-source-row, :scope > div').length : 0;
       const badge = document.getElementById('scope-count-live');
       if (badge) badge.textContent = cnt > 0 ? String(cnt) : '';
     };
@@ -1372,63 +1380,71 @@
   }
 
   function bootstrap() {
-    applyV2VisualPrefs();
-    mountDiscoverNavAndView();
-    mountAutoHideFloatingRail();
-    mountSearchHotBar();
-    mountEmbyKindPills();
-    mountLiveScopeTabInSettings();
-    observeViews();
+    const safe = (name, fn) => {
+      try {
+        fn();
+      } catch (err) {
+        console.error(`[SolisV2] ${name} failed:`, err);
+      }
+    };
+
+    safe('applyV2VisualPrefs', applyV2VisualPrefs);
+    safe('mountDiscoverNavAndView', mountDiscoverNavAndView);
+    safe('mountAutoHideFloatingRail', mountAutoHideFloatingRail);
+    safe('mountSearchHotBar', mountSearchHotBar);
+    safe('mountEmbyKindPills', mountEmbyKindPills);
+    safe('mountV2SettingsHub', mountV2SettingsHub);
+    safe('mountLiveScopeTabInSettings', mountLiveScopeTabInSettings);
+    safe('observeViews', observeViews);
+    safe('syncImmersiveHomeHeroClass', syncImmersiveHomeHeroClass);
+
+    // 兜底全局返回按钮点击：当 app.js 历史栈为空时直接返回上一视图或首页
+    const globalBackBtn = document.getElementById('btn-global-nav-back');
+    if (globalBackBtn && !globalBackBtn.dataset.v2FallbackBound) {
+      globalBackBtn.dataset.v2FallbackBound = '1';
+      globalBackBtn.addEventListener('click', () => {
+        setTimeout(() => {
+          const cur = document.querySelector('#main-stage > .view.active');
+          if (cur && cur.id === lastActiveViewId && cur.id !== 'view-home') {
+            const targetNav = (prevNonSettingsViewId && prevNonSettingsViewId !== cur.id ? prevNonSettingsViewId : 'view-home').replace(/^view-/, '');
+            const navBtn = document.querySelector(`#sidebar .nav-item[data-view="${targetNav}"], #sidebar .nav-item[data-view="home"]`);
+            if (navBtn) navBtn.click();
+          }
+        }, 60);
+      });
+    }
 
     // 监听分类切换：离开「推荐」自动隐藏「继续观看」
     const catBar = document.getElementById('home-category-bar');
     if (catBar) {
-      new MutationObserver(() => renderContinueWatchingShelf()).observe(catBar, { attributes: true, subtree: true, childList: true });
-      catBar.addEventListener('click', () => setTimeout(renderContinueWatchingShelf, 80));
-    }
-
-    // 侧边栏左下角月亮按钮快速在 10 套主题间切换深/浅
-    const themeToggle = document.getElementById('btn-theme-toggle');
-    if (themeToggle && !themeToggle.dataset.v2Bound) {
-      themeToggle.dataset.v2Bound = '1';
-      themeToggle.addEventListener('click', (e) => {
-        e.stopImmediatePropagation();
-        const cur = getCurrentThemeObj();
-        localStorage.setItem(LS.theme, cur.light ? 'obsidian' : 'porcelain_mist');
-        applyV2VisualPrefs();
-        renderAppearanceStudioInner();
-      }, true);
+      new MutationObserver(() => safe('renderContinueWatchingShelf', renderContinueWatchingShelf)).observe(catBar, { attributes: true, subtree: true, childList: true });
+      catBar.addEventListener('click', () => setTimeout(() => safe('renderContinueWatchingShelf', renderContinueWatchingShelf), 80));
     }
 
     // 监听海报墙节点动态插入，施加 6 模式错峰入场
     const homeGrid = document.getElementById('home-poster-grid');
     if (homeGrid) {
-      const gmo = new MutationObserver(() => animatePosterCards(homeGrid));
+      const gmo = new MutationObserver(() => safe('animatePosterCards', () => animatePosterCards(homeGrid)));
       gmo.observe(homeGrid, { childList: true });
-      animatePosterCards(homeGrid);
+      safe('animatePosterCards', () => animatePosterCards(homeGrid));
     }
 
     // 监听引擎状态文本更新以同步设置页遥测胶囊
     const pillText = document.getElementById('engine-pill-text');
     if (pillText) {
-      new MutationObserver(updateSettingsTelemetry).observe(pillText, { childList: true, characterData: true, subtree: true });
+      new MutationObserver(() => safe('updateSettingsTelemetry', updateSettingsTelemetry)).observe(pillText, { childList: true, characterData: true, subtree: true });
     }
-
-    // 预挂载 2.0 设置中心，杜绝任何时机闪现旧版设置总览
-    mountV2SettingsHub();
-    mountLiveScopeTabInSettings();
-    syncImmersiveHomeHeroClass();
 
     // 监听首页 Hero 显隐状态，同步通顶沉浸模式
     const heroEl = document.getElementById('home-hero-carousel');
     if (heroEl) {
       new MutationObserver(() => {
-        syncImmersiveHomeHeroClass();
-        renderContinueWatchingShelf();
+        safe('syncImmersiveHomeHeroClass', syncImmersiveHomeHeroClass);
+        safe('renderContinueWatchingShelf', renderContinueWatchingShelf);
       }).observe(heroEl, { attributes: true, attributeFilter: ['class'], childList: true });
     }
 
-    renderContinueWatchingShelf();
+    safe('renderContinueWatchingShelf', renderContinueWatchingShelf);
   }
 
   if (document.readyState === 'loading') {
