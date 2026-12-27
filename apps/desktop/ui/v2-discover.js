@@ -1184,9 +1184,48 @@
   }
 
   /* ==================== 8. 启动初始化 ==================== */
+  function mountAutoHideFloatingRail() {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar || document.getElementById('v2-rail-edge-hint')) return;
+    const hint = document.createElement('div');
+    hint.id = 'v2-rail-edge-hint';
+    hint.title = '移至此处呼出导航栏';
+    document.body.appendChild(hint);
+
+    let hideTimer = null;
+    const openRail = () => {
+      clearTimeout(hideTimer);
+      sidebar.classList.add('v2-rail-open');
+    };
+    const scheduleHide = (ms = 2200) => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        if (!sidebar.matches(':hover') && !hint.matches(':hover')) {
+          sidebar.classList.remove('v2-rail-open');
+        }
+      }, ms);
+    };
+
+    hint.addEventListener('mouseenter', openRail);
+    hint.addEventListener('click', openRail);
+    sidebar.addEventListener('mouseenter', openRail);
+    sidebar.addEventListener('mouseleave', () => scheduleHide(1600));
+    sidebar.addEventListener('click', () => scheduleHide(900));
+    document.addEventListener('mousemove', (e) => {
+      if (e.clientX <= 22) {
+        openRail();
+        scheduleHide(2600);
+      }
+    }, { passive: true });
+    // 启动时短暂展示 2.5 秒提示位置，随后自动收起
+    openRail();
+    scheduleHide(2500);
+  }
+
   function bootstrap() {
     applyV2VisualPrefs();
     mountDiscoverNavAndView();
+    mountAutoHideFloatingRail();
     mountSearchHotBar();
     mountEmbyKindPills();
     mountLiveScopeTabInSettings();

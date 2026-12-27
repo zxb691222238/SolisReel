@@ -117,20 +117,91 @@ html[data-v2-theme] #main-stage {
   background: transparent !important;
 }
 
-/* ==================== 悬浮液态玻璃侧边胶囊 Dock（手机端 FloatingDock 桌面形态） ==================== */
+/* ==================== 悬浮透明侧边胶囊 Dock（绝对悬浮在屏幕最上方左边缘，不占页面主画面宽度） ==================== */
+html[data-v2-theme] #app-shell {
+  display: block !important;
+}
+html[data-v2-theme] #main-stage {
+  width: 100% !important;
+  margin-left: 0 !important;
+  padding-left: 0 !important;
+}
 html[data-v2-theme] #sidebar.sidebar {
-  margin: 14px 0 14px 14px;
-  height: calc(100vh - 28px);
-  width: 82px;
+  position: fixed !important;
+  left: 14px !important;
+  top: 50% !important;
+  transform: translate(-115%, -50%) !important;
+  height: auto !important;
+  max-height: calc(100vh - 48px) !important;
+  width: 74px !important;
+  margin: 0 !important;
+  z-index: 750 !important;
   border-radius: 26px !important;
-  background: var(--v2-surface) !important;
-  border: 1px solid var(--v2-glass-border) !important;
+  background: rgba(8, 13, 24, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
   box-shadow:
-    inset 0 1px 0 var(--v2-glass-specular),
-    0 18px 42px rgba(0, 0, 0, 0.34);
-  backdrop-filter: blur(var(--v2-blur)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--v2-blur)) saturate(175%);
-  padding: 14px 8px;
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 20px 48px rgba(0, 0, 0, 0.44) !important;
+  backdrop-filter: blur(20px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(175%) !important;
+  padding: 14px 8px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open,
+html[data-v2-theme] #sidebar.sidebar:hover {
+  transform: translate(0, -50%) !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+html[data-v2-light="1"] #sidebar.sidebar {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+/* 屏幕最左边缘极细微光唤醒条（鼠标触碰即弹出悬浮侧栏） */
+#v2-rail-edge-hint {
+  position: fixed;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 110px;
+  z-index: 740;
+  display: flex;
+  align-items: center;
+  padding-left: 3px;
+  cursor: pointer;
+}
+#v2-rail-edge-hint::before {
+  content: '';
+  width: 4px;
+  height: 68px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, var(--v2-accent-1), var(--v2-accent-2));
+  opacity: 0.58;
+  box-shadow: 0 0 12px var(--v2-accent-1);
+  transition: opacity 180ms ease, height 180ms ease;
+}
+#v2-rail-edge-hint:hover::before {
+  opacity: 1;
+  height: 88px;
+}
+/* 播放页全屏时隐藏唤醒条和悬浮侧栏 */
+html[data-v2-theme] body:has(#view-player.active) #sidebar.sidebar,
+html[data-v2-theme] body:has(#view-player.active) #v2-rail-edge-hint {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html[data-v2-theme] #topbar.topbar {
+  margin: 12px 24px 6px 24px !important;
+}
+html[data-v2-theme] #main-stage > .view {
+  padding-left: 24px !important;
+  padding-right: 24px !important;
+}
+html[data-v2-theme] #view-player {
+  padding: 0 !important;
 }
 body:not(.solis-v2-glass) #sidebar.sidebar {
   backdrop-filter: none !important;
