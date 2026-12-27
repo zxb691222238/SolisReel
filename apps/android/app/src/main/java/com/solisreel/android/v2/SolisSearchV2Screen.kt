@@ -523,7 +523,9 @@ fun SolisSearchV2Content(
                         )
                     }
                 }
-                items(sourceCounts, key = { it.first }) { (srcName, cnt) ->
+                items(sourceCounts, key = { it.key }) { entry ->
+                    val srcName = entry.key
+                    val cnt = entry.value
                     val active = selectedSourceFilter == srcName
                     Surface(
                         shape = RoundedCornerShape(999.dp),
