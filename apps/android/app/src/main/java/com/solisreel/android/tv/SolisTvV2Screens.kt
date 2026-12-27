@@ -1166,7 +1166,7 @@ fun SolisTvV2DiscoverScreen(
             launch(Dispatchers.IO) {
                 if (idx > 0) kotlinx.coroutines.delay(idx * 120L)
                 val meta = runCatching { SolisMediaEnricher.enrich(studio.sampleTitle) }.getOrNull()
-                val poster = meta?.poster?.takeIf { it.isNotBlank() }
+                val poster = meta?.backdropUrl?.takeIf { it.isNotBlank() } ?: meta?.posterUrl?.takeIf { it.isNotBlank() }
                 if (poster != null) {
                     withContext(Dispatchers.Main) {
                         studioCovers[studio.name] = poster
@@ -1427,7 +1427,7 @@ fun SolisTvV2DetailScreen(
                         val pills = buildList {
                             if (meta.rating.isNotBlank()) add("★ ${meta.rating}" to true)
                             if (meta.year.isNotBlank()) add(meta.year to false)
-                            if (meta.region.isNotBlank()) add(meta.region to false)
+                            if (meta.area.isNotBlank()) add(meta.area to false)
                             meta.genres.take(3).forEach { g -> if (g.isNotBlank()) add(g to false) }
                         }
                         if (pills.isNotEmpty()) {
