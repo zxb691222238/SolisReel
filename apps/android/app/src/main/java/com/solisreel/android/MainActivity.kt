@@ -9393,36 +9393,43 @@ val baseDir = File(context.filesDir, "local_sources").apply { mkdirs() }
 val extractDir = File(baseDir, safeFolderName).apply { if (exists()) deleteRecursively(); mkdirs() }
 val extractCanonical = extractDir.canonicalPath
 val extractedFiles = mutableListOf<File>()
+val tempZip = File(baseDir, "${safeFolderName}_tmp_${System.currentTimeMillis()}.zip")
+context.contentResolver.openInputStream(uri)?.use { rawInput ->
+    tempZip.outputStream().use { out -> rawInput.copyTo(out) }
+} ?: error("无法读取所选文件")
 fun extractZipWithCharset(charset: java.nio.charset.Charset) {
     extractedFiles.clear()
     extractDir.deleteRecursively()
     extractDir.mkdirs()
-    context.contentResolver.openInputStream(uri)?.use { rawInput ->
-        java.util.zip.ZipInputStream(rawInput, charset).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                val outFile = File(extractDir, entry.name)
-                val outCanonical = outFile.canonicalPath
-                if (!outCanonical.startsWith(extractCanonical + File.separator) && outCanonical != extractCanonical) {
-                    throw SecurityException("非法压缩包路径: ${entry.name}")
+    java.util.zip.ZipFile(tempZip, charset).use { zf ->
+        val entries = zf.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            val outFile = File(extractDir, entry.name)
+            val outCanonical = outFile.canonicalPath
+            if (!outCanonical.startsWith(extractCanonical + File.separator) && outCanonical != extractCanonical) {
+                throw SecurityException("非法压缩包路径: ${entry.name}")
+            }
+            if (entry.isDirectory) {
+                outFile.mkdirs()
+            } else {
+                outFile.parentFile?.mkdirs()
+                zf.getInputStream(entry).use { input ->
+                    outFile.outputStream().use { out -> input.copyTo(out) }
                 }
-                if (entry.isDirectory) {
-                    outFile.mkdirs()
-                } else {
-                    outFile.parentFile?.mkdirs()
-                    outFile.outputStream().use { out -> zis.copyTo(out) }
-                    extractedFiles.add(outFile)
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
+                extractedFiles.add(outFile)
             }
         }
-    } ?: error("无法读取所选文件")
+    }
 }
 try {
-    extractZipWithCharset(Charsets.UTF_8)
-} catch (_: IllegalArgumentException) {
-    extractZipWithCharset(java.nio.charset.Charset.forName("GBK"))
+    try {
+        extractZipWithCharset(Charsets.UTF_8)
+    } catch (_: IllegalArgumentException) {
+        extractZipWithCharset(java.nio.charset.Charset.forName("GBK"))
+    }
+} finally {
+    tempZip.delete()
 }
 if (preferMusicJs) {
     val musicJsFiles = extractedFiles.filter {
