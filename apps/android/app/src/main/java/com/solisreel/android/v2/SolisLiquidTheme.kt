@@ -411,72 +411,103 @@ fun SolisV2FloatingDock(
                         )
                     }
                 }
+run {
+    val musicInteraction = remember { MutableInteractionSource() }
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(
+                interactionSource = musicInteraction,
+                indication = null
+            ) { onOpenMusic() }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(modifier = Modifier.size(21.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = "♪",
+                fontSize = 18.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = dockTheme.accentPrimary
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "音乐",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = dockTheme.dockIconInactive,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+run {
+    val searchSelected = selectedTab == 1
+    val searchScale by animateFloatAsState(
+        targetValue = if (searchSelected) 1.08f else 1.0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "dock_scale_search"
+    )
+    val searchPillAlpha by animateFloatAsState(
+        targetValue = if (searchSelected) 1f else 0f,
+        animationSpec = tween(220),
+        label = "dock_alpha_search"
+    )
+    val searchInteraction = remember { MutableInteractionSource() }
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                if (searchPillAlpha > 0.02f) {
+                    Brush.horizontalGradient(
+                        listOf(
+                            cs.primary.copy(alpha = 0.26f * searchPillAlpha),
+                            cs.tertiary.copy(alpha = 0.20f * searchPillAlpha)
+                        )
+                    )
+                } else {
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                }
+            )
+            .clickable(
+                interactionSource = searchInteraction,
+                indication = null
+            ) { onOpenSearch() }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = "搜索",
+            tint = if (searchSelected) dockTheme.accentPrimary else dockTheme.dockIconInactive,
+            modifier = Modifier
+                .size(21.dp)
+                .graphicsLayer {
+                    scaleX = searchScale
+                    scaleY = searchScale
+                }
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "搜索",
+            fontSize = 10.sp,
+            fontWeight = if (searchSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (searchSelected) dockTheme.accentPrimary else dockTheme.dockIconInactive,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
             }
         }
 
-        SolisLiquidGlassSurface(
-            modifier = Modifier
-                .size(54.dp)
-                .clickable { onOpenMusic() },
-            shape = CircleShape,
-            elevation = 16.dp,
-            accentTint = cs.primary
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = "♪",
-                    fontSize = 18.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = dockTheme.accentPrimary
-                )
-                Spacer(modifier = Modifier.height(1.dp))
-                Text(
-                    text = "音乐",
-                    fontSize = 9.5.sp,
-                    lineHeight = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = dockTheme.textPrimary,
-                    maxLines = 1
-                )
-            }
-        }
-
-        val searchSelected = selectedTab == 1
-        SolisLiquidGlassSurface(
-            modifier = Modifier
-                .size(58.dp)
-                .clickable { onOpenSearch() },
-            shape = CircleShape,
-            elevation = 16.dp,
-            accentTint = if (searchSelected) cs.primary else cs.tertiary
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        if (searchSelected) {
-                            Brush.radialGradient(
-                                listOf(cs.primary.copy(alpha = 0.32f), Color.Transparent)
-                            )
-                        } else {
-                            Brush.radialGradient(listOf(Color.Transparent, Color.Transparent))
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = "搜索",
-                    tint = if (searchSelected) dockTheme.accentPrimary else dockTheme.textPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
+ 
     }
     }
 }
