@@ -953,7 +953,7 @@ fn is_lx_music_script(text: &str) -> bool {
     let has_lx_meta = head.contains("@name")
         && (head.contains("@version") || head.contains("@description") || head.contains("@author"));
     let is_vod_spider = text.contains("export default") && text.contains("homeVod");
-    has_lx_meta && !is_vod_spider && (has_event_names || text.contains("globalThis") || text.contains("musicUrl"))
+    if has_lx_meta && !is_vod_spider { return true; } !is_vod_spider && (text.contains("musicUrl") || text.contains("EVENT_NAMES") || text.contains("lx.request"))
 }
 
 fn extract_lx_script_name(text: &str) -> Option<String> {
@@ -1288,8 +1288,8 @@ if path.is_dir() {
     js_paths.sort();
     let mut sources: Vec<SourceSite> = Vec::new();
     let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for jp in js_paths {
-        let Ok(js_content) = tokio::fs::read_to_string(&jp).await else { continue };
+    for jp in &js_paths {
+        let Ok(raw_bytes) = tokio::fs::read(&jp).await else { continue }; let js_content = String::from_utf8_lossy(&raw_bytes).into_owned();
         if !is_lx_music_script(&js_content) {
             continue;
         }
@@ -1318,7 +1318,7 @@ if path.is_dir() {
             group_name: Some("音乐音源".to_string()),
         });
     }
-    if sources.is_empty() {
+    if sources.is_empty() && !js_paths.is_empty() { for jp in &js_paths { let Ok(raw_bytes) = tokio::fs::read(jp).await else { continue }; let js_content = String::from_utf8_lossy(&raw_bytes).into_owned(); if js_content.contains("homeVod") { continue; } let jp_str = jp.display().to_string(); let stem = jp.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("洛雪音源").to_string(); let resolved_name = extract_lx_script_name(&js_content).unwrap_or(stem); let dedupe_key = resolved_name.trim().to_ascii_lowercase(); if !seen_names.insert(dedupe_key) { continue; } sources.push(SourceSite { id: format!("lx_{}", stable_id("src", &jp_str)), name: resolved_name, api: jp_str, enabled: true, avg_latency_ms: 800, failure_count: 0, last_ok_at: None, source_type: "spider_js".to_string(), ext: None, jar_url: None, jar_md5: None, searchable: true, quick_search: true, base_url: None, group_name: Some("音乐音源".to_string()), }); } } if sources.is_empty() {
         return Err(anyhow!("压缩包目录中未找到有效的落雪音乐 .js 音源"));
     }
     let count = sources.len();
