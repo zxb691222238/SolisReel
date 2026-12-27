@@ -1428,7 +1428,7 @@ fun SolisTvV2DetailScreen(
                                             sourceKey = detail.sourceKey,
                                             title = detail.title,
                                             poster = detail.poster,
-                                            remarks = ""
+                                            savedAt = System.currentTimeMillis()
                                         )
                                     )
                                     isFav = nowFav
