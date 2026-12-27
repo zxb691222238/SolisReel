@@ -318,7 +318,7 @@ fun SolisHomeV2Screen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.History,
+                                material.iconsHistory,
                                 contentDescription = null,
                                 tint = Color(0xFF38BDF8),
                                 modifier = Modifier.size(15.dp)
@@ -1438,6 +1438,19 @@ private fun CinemaPosterCardV2(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "posterScale"
     )
+    var loadFailed by remember(item.poster) { mutableStateOf(item.poster.isBlank()) }
+    var healedPoster by remember(item.title, item.poster) { mutableStateOf<String?>(null) }
+    LaunchedEffect(loadFailed, item.title) {
+        if (loadFailed && healedPoster == null && item.title.isNotBlank()) {
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(item.title) }.getOrNull() }
+            val found = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
+            if (!found.isNullOrBlank()) {
+                healedPoster = found
+                loadFailed = false
+            }
+        }
+    }
+    val displayPoster = healedPoster ?: item.poster
     
 
     Column(
@@ -1460,12 +1473,52 @@ private fun CinemaPosterCardV2(
                 .background(v2Theme.cardBg)
                 .border(v2Theme.borderWidth, v2Theme.posterBorderBrush, RoundedCornerShape(v2Theme.cardRadius))
         ) {
-            AsyncImage(
-                model = buildHighResImageRequest(context, item.poster, isHero = false),
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (displayPoster.isNotBlank() && !loadFailed) {
+                AsyncImage(
+                    model = buildHighResImageRequest(context, displayPoster, isHero = false),
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    onError = { if (healedPoster == null) loadFailed = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF0F172A),
+                                    Color(0xFF1E293B),
+                                    Color(0xFF312E81)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = item.title.take(12).ifBlank { "SolisReel" },
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
             if (item.remarks.isNotBlank()) {
                 Box(
                     modifier = Modifier
