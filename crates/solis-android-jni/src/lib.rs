@@ -960,7 +960,7 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
                 Some(
                     tokio::fs::read_to_string(fp)
                         .await
-                        .with_context(|| format!("读取本地备份文件失败: {fp}"))?,
+                        .map_err(|e| anyhow!("读取本地备份文件失败 ({fp}): {e}"))?,
                 )
             } else {
                 None
