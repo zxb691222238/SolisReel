@@ -3253,6 +3253,50 @@ fun MusicHubScreen(
             .navigationBarsPadding()
     ) {
 com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modifier.fillMaxSize())
+        val hubFxTransition = rememberInfiniteTransition(label = "musicHubFx")
+        val hubAuraPulse by hubFxTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(5200, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
+            label = "hubAuraPulse"
+        )
+        val hubRingSpin by hubFxTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(9000, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+            label = "hubRingSpin"
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(mt.accent.copy(alpha = 0.16f + hubAuraPulse * 0.08f), Color.Transparent),
+                    center = Offset(w * (0.18f + hubAuraPulse * 0.10f), h * 0.12f),
+                    radius = w * 0.65f
+                ),
+                radius = w * 0.65f,
+                center = Offset(w * (0.18f + hubAuraPulse * 0.10f), h * 0.12f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFA855F7).copy(alpha = 0.14f + (1f - hubAuraPulse) * 0.06f), Color.Transparent),
+                    center = Offset(w * 0.85f, h * (0.76f - hubAuraPulse * 0.06f)),
+                    radius = w * 0.72f
+                ),
+                radius = w * 0.72f,
+                center = Offset(w * 0.85f, h * (0.76f - hubAuraPulse * 0.06f))
+            )
+            for (rIdx in 0 until 3) {
+                val p = (hubRingSpin + rIdx * 0.33f) % 1f
+                drawCircle(
+                    color = mt.accent.copy(alpha = (1f - p) * 0.14f),
+                    radius = w * (0.14f + p * 0.56f),
+                    center = Offset(w * 0.82f, h * 0.18f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6f)
+                )
+            }
+        }
         val isTvHubGlobal = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
         val frHubSource = remember { FocusRequester() }
         val frHubLine = remember { FocusRequester() }
@@ -3324,7 +3368,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                             .size(28.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Brush.linearGradient(listOf(mt.accent, mt.accent.copy(alpha = 0.82f))))
-                            .border(0.75.dp, mt.textPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
+                            .border(0.75.dp, mt.textPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .graphicsLayer { val s = 1f + hubAuraPulse * 0.07f; scaleX = s; scaleY = s },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -3345,6 +3390,22 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (musicPlayState.isPlaying && detailCard == null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = mt.accent.copy(alpha = 0.16f),
+                        border = BorderStroke(0.8.dp, mt.accent.copy(alpha = 0.55f)),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Text(
+                            text = "● 正在播放",
+                            color = mt.accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
                 if (detailCard == null) {
                     val isTvHub = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
                     val hubInitFocusRequester = remember { FocusRequester() }
@@ -5479,24 +5540,47 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                 }
 
                                 item(key = "right_board_header_${boardCard.id}") {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = mt.surfaceSubtle,
-                                        border = BorderStroke(1.dp, Color(0x33F3B848)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        val bCover = inlineBoardPoster.ifBlank { boardCard.pic }
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = mt.surfaceSubtle,
+                                            border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.55f), Color.White.copy(alpha = 0.16f)))),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            val bCover = inlineBoardPoster.ifBlank { boardCard.pic }
-                                            Surface(
-                                                shape = RoundedCornerShape(7.dp),
-                                                color = Color(0x24F3B848),
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
+                                            Box(modifier = Modifier.fillMaxWidth()) {
+                                                if (bCover.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = bCover,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.26f }
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .background(
+                                                            Brush.horizontalGradient(
+                                                                listOf(
+                                                                    Color(0xFF0B1120).copy(alpha = 0.90f),
+                                                                    Color(0xFF0E172A).copy(alpha = 0.72f),
+                                                                    mt.accent.copy(alpha = 0.22f)
+                                                                )
+                                                            )
+                                                        )
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = Color(0x24F3B848),
+                                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f)),
+                                                        modifier = Modifier.size(44.dp)
+                                                    ) {
                                                 if (bCover.isNotBlank()) {
                                                     AsyncImage(
                                                         model = bCover,
@@ -5518,8 +5602,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                             ) {
                                                 Text(
                                                     text = boardCard.title,
-                                                    color = mt.textPrimary,
-                                                    fontSize = 13.sp,
+                                                            color = mt.textPrimary,
+                                                            fontSize = 14.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -5528,7 +5612,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                     " · 第 ${safeInlinePage + 1}/${inlineTotalPages} 页 (${inlineStartIdx + 1}-${inlineEndIdx})"
                                                 } else ""
                                                 Text(
-                                                    text = "共 $inlineTotal 首$pageDesc${if (boardCard.remarks.isNotBlank()) " · ${boardCard.remarks}" else ""}",
+                                                    text = "共 $inlineTotal 首 · 第 ${safeInlinePage + 1}/${inlineTotalPages} 页",
                                                     color = mt.textSecondary,
                                                     fontSize = 10.sp,
                                                     maxLines = 1,
@@ -5563,27 +5647,31 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                     .musicTvFocusable(cornerRadius = 999.dp) { playFromInlineBoard(inlineStartIdx) }
                                             ) {
                                                 Text(
-                                                    text = "播放全部",
-                                                    color = mt.onAccent,
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                                )
+                                                    text = "▶ 播放全部",
+                                                        color = mt.onAccent,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    )
+                                                }
+                                            }
                                             }
                                         }
                                     }
-                                }
-                                itemsIndexed(
+                                    itemsIndexed(
                                     items = inlinePageEpisodes,
                                     key = { localIdx, ep -> "song_${boardCard.id}_${inlineBoardRouteIdx}_${safeInlinePage}_${localIdx}_${ep.url.hashCode()}" }
                                 ) { localIdx, ep ->
                                     val idx = inlineStartIdx + localIdx
                                     val isLastOnPage = localIdx == inlinePageEpisodes.lastIndex
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = mt.surfaceSubtle,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
+                                            val isNowPlaying = musicPlayState.session?.vodId == boardCard.id && musicPlayState.currentIndex == idx
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isNowPlaying) mt.accent.copy(alpha = 0.18f) else mt.surfaceSubtle.copy(alpha = 0.78f),
+                                                border = BorderStroke(0.8.dp, if (isNowPlaying) mt.accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.08f)),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .then(if (!isTvHubGlobal) Modifier.solisPosterEntrance(index = localIdx, columns = 1, triggerKey = "${boardCard.id}_$safeInlinePage") else Modifier)
                                             .then(if (isTvHubGlobal && localIdx == 0) Modifier.focusRequester(frHubSongFirst) else Modifier)
                                             .then(
                                                 if (isTvHubGlobal) {
