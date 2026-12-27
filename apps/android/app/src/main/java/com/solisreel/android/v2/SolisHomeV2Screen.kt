@@ -103,6 +103,9 @@ import com.solisreel.android.VodSource
 import com.solisreel.android.buildPosterRequest
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -194,12 +197,58 @@ fun SolisHomeV2Screen(
         tailPool.shuffled().take(10).ifEmpty { items.shuffled().take(10) }
     }
 
-    // 预加载 Hero 豆瓣高清背景与评分
+    // 预加载 Hero 豆瓣高清海报与背景（并发分批极速增强）
     LaunchedEffect(heroItems) {
-        heroItems.take(10).forEach { vod ->
-            if (!heroMetaCache.containsKey(vod.title)) {
-                val enriched = withContext(Dispatchers.IO) { SolisMediaEnricher.enrich(vod.title) }
-                if (enriched != null) heroMetaCache[vod.title] = enriched
+        val targets = heroItems.take(10).filter { !heroMetaCache.containsKey(it.title) }
+        targets.chunked(4).forEach { batch ->
+            val results = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    batch.map { vod ->
+                        async { vod.title to runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+                    }.awaitAll()
+                }
+            }
+            results.forEach { (title, meta) ->
+                if (meta != null && !heroMetaCache.containsKey(title)) {
+                    heroMetaCache[title] = meta
+                }
+            }
+        }
+        val fullTargets = heroItems.take(5)
+        val fullResults = withContext(Dispatchers.IO) {
+            coroutineScope {
+                fullTargets.map { vod ->
+                    async { vod.title to runCatching { SolisMediaEnricher.enrich(vod.title) }.getOrNull() }
+                }.awaitAll()
+            }
+        }
+        fullResults.forEach { (title, enriched) ->
+            if (enriched != null) {
+                heroMetaCache[title] = enriched
+            }
+        }
+    }
+
+    // 非豆瓣线路列表前 30 部影片并发分批升级高清豆瓣海报
+    LaunchedEffect(items, activeSource?.key) {
+        val needUpgrade = items.take(30).filter { vod ->
+            vod.title.isNotBlank() &&
+                !heroMetaCache.containsKey(vod.title) &&
+                !vod.poster.contains("doubanio.com", ignoreCase = true) &&
+                !vod.poster.contains("image.tmdb.org", ignoreCase = true)
+        }
+        needUpgrade.chunked(5).forEach { batch ->
+            val results = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    batch.map { vod ->
+                        async { vod.title to runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+                    }.awaitAll()
+                }
+            }
+            results.forEach { (title, meta) ->
+                if (meta != null && meta.posterUrl.isNotBlank()) {
+                    heroMetaCache[title] = meta
+                }
             }
         }
     }
@@ -459,6 +508,7 @@ fun SolisHomeV2Screen(
                         val itemIndex = rowIdx * cols + colIdx
                             CinemaPosterCardV2(
                                 item = vod,
+                                hdPosterOverride = heroMetaCache[vod.title]?.posterUrl,
                                 modifier = Modifier.weight(1f).solisPosterEntrance(index = itemIndex, columns = cols, triggerKey = "${activeSource?.key}_${selectedCategoryId}_$refreshNonce"),
                                 onClick = { openVodDetail(vod) }
                             )
@@ -506,6 +556,7 @@ fun SolisHomeV2Screen(
                     activeSource = activeSource,
                     onSelect = { chosen ->
                         activeSource = chosen
+                        PlayerPrefs.setLastSourceKey(context, chosen.key)
                         selectedCategoryId = null
                             categories = emptyList()
                             items = emptyList()
@@ -1426,6 +1477,7 @@ private fun ContinueWatchingGlassCard(
 @Composable
 private fun CinemaPosterCardV2(
     item: VodItem,
+    hdPosterOverride: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1450,7 +1502,7 @@ private fun CinemaPosterCardV2(
             }
         }
     }
-    val displayPoster = healedPoster ?: item.poster
+    val displayPoster = healedPoster ?: hdPosterOverride?.takeIf { it.isNotBlank() } ?: item.poster
     
 
     Column(
