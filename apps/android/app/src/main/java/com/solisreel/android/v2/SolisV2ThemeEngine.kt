@@ -591,17 +591,29 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
     val atIdx = trimmed.indexOf('@')
     var base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
     val suffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""
-    if (base.startsWith("http://", ignoreCase = true) && listOf("doubanio.com", "image.tmdb.org", "gtimg.com", "qpic.cn", "ykimg.com").any { base.contains(it, ignoreCase = true) }) { base = "https://" + base.substring(7) }; if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
-        val targetWidth = if (isHero) "w1280" else "w780"
+    if (base.startsWith("http://", ignoreCase = true) && listOf("doubanio.com", "image.tmdb.org", "gtimg.com", "qpic.cn", "ykimg.com").any { base.contains(it, ignoreCase = true) }) {
+        base = "https://" + base.substring(7)
+    }
+    if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
+        val targetWidth = if (isHero) "original" else "w780"
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true)) {
         // 豆瓣缩略图 s_ratio_poster / m_ratio_poster 统一升级为高清 l_ratio_poster
         base = base
             .replace("/s_ratio_poster/", "/l_ratio_poster/")
             .replace("/m_ratio_poster/", "/l_ratio_poster/")
+            .replace("/xs_ratio_poster/", "/l_ratio_poster/")
+            .replace("/sqxs_ratio_poster/", "/l_ratio_poster/")
             .replace("/view/photo/sqxs/", "/view/photo/l/")
+            .replace("/view/photo/xs/", "/view/photo/l/")
             .replace("/view/photo/s/", "/view/photo/l/")
             .replace("/view/photo/m/", "/view/photo/l/")
+            .replace("/view/subject/s/", "/view/subject/l/")
+            .replace("/view/subject/m/", "/view/subject/l/")
+    } else {
+        base = base
+            .replace(Regex("[?&](imageView2|imageMogr2|x-oss-process)=[^&]*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("!(small|medium|thumb|s|m)$", RegexOption.IGNORE_CASE), "")
     }
     return base + suffix
 }
@@ -612,15 +624,19 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd3_hero" else "${upgraded}#hd3_card"
+    val cacheTag = if (isHero) "${upgraded}#hd4_hero" else "${upgraded}#hd4_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
-        .size(if (isHero) coil.size.Size.ORIGINAL else coil.size.Size(800, 1200))
+        .size(coil.size.Size.ORIGINAL)
         .precision(coil.size.Precision.INEXACT)
         .allowRgb565(false)
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
+<<<<<<< HEAD
         .crossfade(240).apply { if (upgraded.contains("doubanio.com", ignoreCase = true)) { addHeader("Referer", "https://movie.douban.com/"); addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36") } }
+=======
+        .crossfade(220)
+>>>>>>> 5030664 (feat(v2): desktop full-bleed hero + 3d continue stage + v2 settings back btn; tv hd posters, fast source switch, back-hide rail, bigger hero cta & sub delete)
         .build()
 }
 

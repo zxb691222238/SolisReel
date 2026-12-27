@@ -181,8 +181,15 @@ fun SolisV2App(
     var musicRefreshTick by remember { mutableIntStateOf(0) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
+    val isTvLayout = remember { TvMode.isWideRailLayout(context) }
+    var showTvQrPushDialog by remember { mutableStateOf(false) }
+    var tvRailVisible by remember { mutableStateOf(false) }
+    var tvRailPing by remember { mutableIntStateOf(0) }
+
     BackHandler(enabled = activePlayer == null && activeDetail == null && !showMusicHub && !showMusicPlayer) {
-        if (selectedTab != 0) {
+        if (isTvLayout && tvRailVisible) {
+            tvRailVisible = false
+        } else if (selectedTab != 0) {
             selectedTab = 0
         } else {
             val now = System.currentTimeMillis()
@@ -194,9 +201,6 @@ fun SolisV2App(
             }
         }
     }
-
-    val isTvLayout = remember { TvMode.isWideRailLayout(context) }
-    var showTvQrPushDialog by remember { mutableStateOf(false) }
     val tvAppVer = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("2.0")
     }
@@ -317,8 +321,6 @@ fun SolisV2App(
                 )
             }
 
-            var tvRailVisible by remember { mutableStateOf(false) }
-            var tvRailPing by remember { mutableIntStateOf(0) }
             LaunchedEffect(tvRailVisible, tvRailPing) {
                 if (tvRailVisible) {
                     kotlinx.coroutines.delay(4200L)

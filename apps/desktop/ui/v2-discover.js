@@ -265,13 +265,31 @@
     overlay._timer = setTimeout(() => overlay.classList.remove('show'), 520);
   }
 
+  function syncImmersiveHomeHeroClass() {
+    const viewHome = document.getElementById('view-home');
+    const hero = document.getElementById('home-hero-carousel');
+    const isHomeActive = !!(viewHome && viewHome.classList.contains('active'));
+    const hasHero = !!(hero && !hero.classList.contains('hidden') && hero.children.length > 0);
+    document.body.classList.toggle('v2-home-hero-immersive', isHomeActive && hasHero);
+  }
+
+  let prevNonSettingsViewId = 'view-home';
+
   function handleViewActivation(activeEl) {
-    if (!activeEl || activeEl.id === lastActiveViewId) return;
+    if (!activeEl) return;
+    if (activeEl.id !== 'view-settings') {
+      prevNonSettingsViewId = activeEl.id;
+    }
+    const changed = activeEl.id !== lastActiveViewId;
     lastActiveViewId = activeEl.id;
-    const tx = document.documentElement.dataset.v2Transition || 'slide_fade';
-    activeEl.classList.remove('v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve');
-    void activeEl.offsetWidth;
-    activeEl.classList.add(`v2-tx-${tx}`);
+    if (changed) {
+      const tx = document.documentElement.dataset.v2Transition || 'slide_fade';
+      activeEl.classList.remove('v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve');
+      void activeEl.offsetWidth;
+      activeEl.classList.add(`v2-tx-${tx}`);
+    }
+
+    syncImmersiveHomeHeroClass();
 
     if (activeEl.id === 'view-player') {
       showLaunchOverlayIfNeeded();
@@ -338,6 +356,9 @@
 
     const playQuickBox = document.getElementById('v2-playback-quick-box');
     if (playQuickBox) playQuickBox.style.display = target.id === 'playback' ? 'flex' : 'none';
+
+    const srcQuickBox = document.getElementById('v2-sources-quick-box');
+    if (srcQuickBox) srcQuickBox.style.display = target.id === 'sources' ? 'flex' : 'none';
 
     document.querySelectorAll('#view-settings .settings-pane').forEach((pane) => {
       const name = pane.getAttribute('data-settings-pane');
@@ -542,9 +563,14 @@
       shell.className = 'v2-settings-shell';
       shell.innerHTML = `
         <div class="v2-settings-hero">
-          <div>
-            <h2 class="v2-settings-hero-title">SolisReel 曜影 2.0 设置中心</h2>
-            <p class="v2-settings-hero-sub">与手机端 2.0 完全一致的 4 分区液态玻璃工作台 · 所有更改实时生效</p>
+          <div class="v2-settings-hero-left">
+            <button type="button" id="v2-settings-back-btn" class="v2-settings-back-btn" title="返回上一页">
+              <span>←</span><span>返回</span>
+            </button>
+            <div>
+              <h2 class="v2-settings-hero-title">SolisReel 曜影 2.0 设置中心</h2>
+              <p class="v2-settings-hero-sub">对标手机端 2.0 液态玻璃工作台 · 4 大分区直达 · 所有更改实时生效</p>
+            </div>
           </div>
           <div class="v2-telemetry-row">
             <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>主题：<span id="v2-tel-theme">曜石黑</span></span>
@@ -572,8 +598,34 @@
             <button type="button" class="v2-pill-btn" data-shader="fsrcnnx">FSRCNNX x2 (电影写实)</button>
           </div>
         </div>
+        <div id="v2-sources-quick-box" class="v2-studio-card" style="display:none;">
+          <div class="v2-studio-sec-title">
+            <span>🌐 私人媒体库与一键接入</span>
+            <span class="v2-studio-sec-sub">点击下方品牌图标快速挂载私人影视库</span>
+          </div>
+          <div class="v2-chip-row">
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="emby">🎬 Emby 媒体库</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="jellyfin">🧊 Jellyfin 媒体库</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="plex">🟡 Plex 媒体库</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="webdav">☁️ WebDAV / Alist</button>
+          </div>
+        </div>
       `;
       view.prepend(shell);
+
+      const backBtn = shell.querySelector('#v2-settings-back-btn');
+      if (backBtn) {
+        backBtn.addEventListener('click', () => {
+          const targetNav = (prevNonSettingsViewId || 'view-home').replace(/^view-/, '');
+          const navBtn = document.querySelector(`#sidebar .nav-item[data-view="${targetNav}"], #sidebar .nav-item[data-view="home"]`);
+          if (navBtn) {
+            navBtn.click();
+          } else {
+            document.querySelectorAll('#main-stage > .view').forEach((v) => v.classList.toggle('active', v.id === 'view-home'));
+            syncImmersiveHomeHeroClass();
+          }
+        });
+      }
 
       shell.querySelectorAll('.v2-settings-tab').forEach((btn) => {
         btn.addEventListener('click', () => switchSettingsTab(btn.dataset.v2SettingsTab));
@@ -586,6 +638,20 @@
               shell.querySelectorAll('[data-shader]').forEach((b) => b.classList.toggle('active', b === btn));
             })
             .catch(() => {});
+        });
+      });
+      shell.querySelectorAll('[data-v2-emby-quick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const kind = btn.dataset.v2EmbyQuick;
+          const openBtn = document.getElementById('btn-open-emby-modal');
+          if (openBtn) openBtn.click();
+          setTimeout(() => {
+            const sel = document.getElementById('emby-kind-select');
+            if (sel) {
+              sel.value = kind;
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }, 80);
         });
       });
     }
@@ -844,10 +910,20 @@
     return txt === '推荐' || txt === '全部' || txt === '首页' || activeBtn.dataset.catId === '' || !activeBtn.dataset.catId;
   }
 
+  let cwStageTimer = null;
+  let cwStageIdx = 0;
+  let cwStagePaused = false;
+
   function renderContinueWatchingShelf() {
     const viewHome = document.getElementById('view-home');
+    const anchor = document.getElementById('v2-continue-stage-anchor');
     const posterGrid = document.getElementById('home-poster-grid');
-    if (!viewHome || !posterGrid) return;
+    if (!viewHome || (!anchor && !posterGrid)) return;
+
+    if (cwStageTimer) {
+      clearInterval(cwStageTimer);
+      cwStageTimer = null;
+    }
 
     const existing = document.getElementById('v2-continue-wrap');
     if (!isHomeRecommendTabActive()) {
@@ -855,15 +931,18 @@
       return;
     }
 
-    tauriInvoke('list_history', { limit: 16 })
+    tauriInvoke('list_history', { limit: 20 })
       .then((res) => {
         const rawList = Array.isArray(res) ? res : res?.items || res?.history || [];
         // 过滤音乐/榜单记录，仅保留影视续播
         const musicRe = /酷狗|酷我|QQ音乐|网易云|音乐|TOP500|热歌榜|飙升榜|新歌榜|韩国榜|抖音.*榜|电台/i;
-        const list = rawList.filter((h) => {
-          const t = `${h.vod_name || h.title || ''} ${h.source_name || ''} ${h.route_name || ''}`;
-          return !h.is_music && !musicRe.test(t);
-        });
+        const list = rawList
+          .filter((h) => {
+            const t = `${h.vod_name || h.title || ''} ${h.source_name || ''} ${h.route_name || ''}`;
+            return !h.is_music && !musicRe.test(t);
+          })
+          .slice(0, 12);
+
         let wrap = document.getElementById('v2-continue-wrap');
         if (!list.length || !isHomeRecommendTabActive()) {
           if (wrap) wrap.style.display = 'none';
@@ -872,41 +951,107 @@
         if (!wrap) {
           wrap = document.createElement('div');
           wrap.id = 'v2-continue-wrap';
-          wrap.className = 'v2-continue-wrap';
-          viewHome.insertBefore(wrap, posterGrid);
+          wrap.className = 'v2-continue-wrap v2-continue-3d-stage';
+          if (anchor) {
+            anchor.appendChild(wrap);
+          } else {
+            viewHome.insertBefore(wrap, posterGrid);
+          }
         }
         wrap.style.display = 'block';
+        cwStageIdx = 0;
+
         wrap.innerHTML = `
           <div class="v2-continue-head">
-            <div class="v2-continue-title"><span class="v2-continue-bar"></span><span>继续观看</span></div>
+            <div class="v2-continue-title"><span class="v2-continue-bar"></span><span>继续观看</span><span class="v2-continue-sub">3D 剧集舞台 · 自动轮播 · 点击卡片立即续播</span></div>
+            <div class="v2-continue-nav-group">
+              <button type="button" class="v2-cw-nav-btn" data-cw-nav="-1" aria-label="上一部">‹</button>
+              <button type="button" class="v2-cw-nav-btn" data-cw-nav="1" aria-label="下一部">›</button>
+            </div>
           </div>
-          <div class="v2-continue-row">
-            ${list
-              .slice(0, 8)
-              .map((h) => {
-                const dur = Number(h.duration_secs || h.duration || 0);
-                const pos = Number(h.position_secs || h.position || 0);
-                const pct = dur > 0 ? Math.min(100, Math.max(6, Math.round((pos / dur) * 100))) : 28;
-                const title = h.vod_name || h.title || '继续观看';
-                const ep = h.episode_name || h.remarks || '上次观看到这里';
-                const pic = h.vod_pic || h.poster || '';
-                return `
-                  <button type="button" class="v2-continue-card" data-cw-title="${esc(title)}">
-                    ${pic ? `<img src="${esc(pic)}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" />` : ''}
-                    <div class="v2-continue-grad"></div>
-                    <div class="v2-continue-meta">
-                      <div class="v2-continue-name">${esc(title)}</div>
-                      <div class="v2-continue-ep">${esc(ep)} · ${pct}%</div>
-                      <div class="v2-continue-track"><div class="v2-continue-fill" style="width:${pct}%"></div></div>
-                    </div>
-                  </button>`;
-              })
-              .join('')}
+          <div class="v2-cw-3d-viewport">
+            <div class="v2-cw-3d-track">
+              ${list
+                .map((h, i) => {
+                  const dur = Number(h.duration_secs || h.duration || 0);
+                  const pos = Number(h.position_secs || h.position || 0);
+                  const pct = dur > 0 ? Math.min(100, Math.max(6, Math.round((pos / dur) * 100))) : 28;
+                  const title = h.vod_name || h.title || '继续观看';
+                  const ep = h.episode_name || h.remarks || '上次观看到这里';
+                  const rawPic = h.vod_pic || h.poster || '';
+                  const pic = typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawPic, true) : rawPic;
+                  return `
+                    <button type="button" class="v2-cw-3d-card" data-cw-idx="${i}" data-cw-title="${esc(title)}">
+                      ${pic ? `<img src="${esc(pic)}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" />` : '<div class="v2-cw-3d-ph">🎬</div>'}
+                      <div class="v2-continue-grad"></div>
+                      <span class="v2-cw-pct-badge">已看 ${pct}%</span>
+                      <div class="v2-continue-meta">
+                        <div class="v2-continue-name">${esc(title)}</div>
+                        <div class="v2-continue-ep">${esc(ep)}</div>
+                        <div class="v2-continue-track"><div class="v2-continue-fill" style="width:${pct}%"></div></div>
+                      </div>
+                    </button>`;
+                })
+                .join('')}
+            </div>
           </div>
         `;
-        wrap.querySelectorAll('[data-cw-title]').forEach((btn) => {
-          btn.addEventListener('click', () => triggerDesktopSearch(btn.dataset.cwTitle));
+
+        const cards = Array.from(wrap.querySelectorAll('.v2-cw-3d-card'));
+        const total = cards.length;
+        const apply3d = (nextIdx) => {
+          if (!total) return;
+          cwStageIdx = ((nextIdx % total) + total) % total;
+          cards.forEach((card, i) => {
+            let diff = i - cwStageIdx;
+            if (diff > total / 2) diff -= total;
+            if (diff < -total / 2) diff += total;
+            const abs = Math.abs(diff);
+            const visible = abs <= 3;
+            const tx = diff * 205;
+            const tz = -abs * 110;
+            const ry = diff * -24;
+            const sc = Math.max(0.68, 1 - abs * 0.12);
+            const op = visible ? Math.max(0.28, 1 - abs * 0.24) : 0;
+            card.style.transform = `translate3d(calc(-50% + ${tx}px), -50%, ${tz}px) rotateY(${ry}deg) scale(${sc})`;
+            card.style.opacity = String(op);
+            card.style.zIndex = String(20 - abs);
+            card.style.pointerEvents = visible ? 'auto' : 'none';
+            card.classList.toggle('is-center', diff === 0);
+          });
+        };
+
+        apply3d(0);
+
+        wrap.querySelectorAll('[data-cw-nav]').forEach((btn) => {
+          btn.addEventListener('click', () => apply3d(cwStageIdx + Number(btn.dataset.cwNav || 1)));
         });
+        cards.forEach((card) => {
+          card.addEventListener('click', () => {
+            const idx = Number(card.dataset.cwIdx || 0);
+            if (idx !== cwStageIdx) {
+              apply3d(idx);
+              return;
+            }
+            const item = list[idx];
+            if (item && item.source_id && item.vod_id && typeof window.openVodDetail === 'function') {
+              window.openVodDetail(item.source_id, item.vod_id, item);
+            } else {
+              triggerDesktopSearch(card.dataset.cwTitle);
+            }
+          });
+        });
+
+        wrap.onmouseenter = () => { cwStagePaused = true; };
+        wrap.onmouseleave = () => { cwStagePaused = false; };
+
+        if (total > 1) {
+          cwStageTimer = setInterval(() => {
+            if (!cwStagePaused && isHomeRecommendTabActive() && !document.hidden) {
+              apply3d(cwStageIdx + 1);
+            }
+          }, 4200);
+        }
       })
       .catch(() => {});
   }
@@ -1263,6 +1408,20 @@
     const pillText = document.getElementById('engine-pill-text');
     if (pillText) {
       new MutationObserver(updateSettingsTelemetry).observe(pillText, { childList: true, characterData: true, subtree: true });
+    }
+
+    // 预挂载 2.0 设置中心，杜绝任何时机闪现旧版设置总览
+    mountV2SettingsHub();
+    mountLiveScopeTabInSettings();
+    syncImmersiveHomeHeroClass();
+
+    // 监听首页 Hero 显隐状态，同步通顶沉浸模式
+    const heroEl = document.getElementById('home-hero-carousel');
+    if (heroEl) {
+      new MutationObserver(() => {
+        syncImmersiveHomeHeroClass();
+        renderContinueWatchingShelf();
+      }).observe(heroEl, { attributes: true, attributeFilter: ['class'], childList: true });
     }
 
     renderContinueWatchingShelf();

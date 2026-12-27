@@ -27,10 +27,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -200,10 +203,16 @@ fun SolisTvV2HomeScreen(
 
     LaunchedEffect(activeSource?.key, selectedCategoryId, refreshNonce) {
         val src = activeSource ?: return@LaunchedEffect
+        // 切换源或分类后立即清空旧列表与旧焦点，避免界面停留在上一条线路
         isLoading = true
         errorMsg = null
         currentPage = 1
         hasMore = true
+        items = emptyList()
+        focusedItem = null
+        if (selectedCategoryId == null) {
+            categories = emptyList()
+        }
         persistPinnedSource(src)
 
         val result = withContext(Dispatchers.IO) {
@@ -420,7 +429,7 @@ fun SolisTvV2HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(228.dp)
+                        .height(268.dp)
                         .padding(horizontal = 36.dp),
                     contentAlignment = Alignment.BottomStart
                 ) {
@@ -517,63 +526,65 @@ fun SolisTvV2HomeScreen(
                             )
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp)
+                                modifier = Modifier.padding(top = 8.dp)
                             ) {
-                                // 主操作：发光立即播放按钮
+                                // 主操作：大号高对比度发光立即观看按钮（3米观看清晰醒目）
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = v2Theme.accentPrimary,
                                     modifier = Modifier
-                                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
+                                        .heightIn(min = 50.dp)
+                                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.09f)
                                         .clickable { openVodItem(stageItem, autoPlay = true) }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 13.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = null,
                                             tint = Color(0xFF04101B),
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(24.dp)
                                         )
                                         Text(
-                                            text = "立即播放",
+                                            text = "立即观看",
                                             color = Color(0xFF04101B),
-                                            fontSize = 14.sp,
+                                            fontSize = 17.sp,
                                             fontWeight = FontWeight.ExtraBold
                                         )
                                     }
                                 }
 
-                                // 副操作：详情与选集
+                                // 副操作：大号高对比度详情与选集按钮
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = Color(0xFF0F172A).copy(alpha = 0.72f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                    color = Color(0xFF0F172A).copy(alpha = 0.84f),
+                                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.42f)),
                                     modifier = Modifier
-                                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.06f)
+                                        .heightIn(min = 50.dp)
+                                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
                                         .clickable { openVodItem(stageItem, autoPlay = false) }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 13.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Info,
                                             contentDescription = null,
                                             tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                         Text(
                                             text = "详情与选集",
                                             color = Color.White,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
@@ -1286,7 +1297,7 @@ fun SolisTvV2DiscoverScreen(
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     if (coverUrl.isNotBlank()) {
                                         AsyncImage(
-                                            model = coverUrl,
+                                            model = buildHighResImageRequest(context, coverUrl, isHero = true),
                                             contentDescription = studio.name,
                                             contentScale = ContentScale.Crop,
                                             alpha = 0.42f,
@@ -1328,7 +1339,7 @@ fun SolisTvV2DiscoverScreen(
                                     }
                                     if (coverUrl.isNotBlank()) {
                                         AsyncImage(
-                                            model = coverUrl,
+                                            model = buildHighResImageRequest(context, coverUrl, isHero = false),
                                             contentDescription = studio.sampleTitle,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -1636,7 +1647,7 @@ fun SolisTvV2DetailScreen(
                                 ) {
                                     if (actor.avatarUrl.isNotBlank()) {
                                         AsyncImage(
-                                            model = actor.avatarUrl,
+                                            model = buildHighResImageRequest(context, actor.avatarUrl, isHero = false),
                                             contentDescription = actor.name,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -2089,7 +2100,12 @@ fun SolisTvV2SettingsScreen(
                     }
                 }
 
-                2 -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                2 -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     Text("私有媒体库（Emby / Jellyfin / Plex / WebDAV）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         listOf(
@@ -2152,6 +2168,146 @@ fun SolisTvV2SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    // TV 版订阅源管理与遥控器删除（支持影视 / 直播 / 音乐分类筛选与单条删除）
+                    var managedSources by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+                    var sourceFilter by remember { mutableStateOf("all") } // all / vod / live / music
+                    var manageReloadTick by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(manageReloadTick) {
+                        managedSources = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val raw = SolisNative.call("list_sources", JSONObject())
+                                val root = (raw as? JSONObject) ?: runCatching { JSONObject(raw?.toString().orEmpty()) }.getOrNull() ?: JSONObject()
+                                val arr = root.optJSONArray("sources") ?: root.optJSONArray("items") ?: org.json.JSONArray()
+                                val out = ArrayList<Triple<String, String, String>>(arr.length())
+                                for (i in 0 until arr.length()) {
+                                    val obj = arr.optJSONObject(i) ?: continue
+                                    val id = obj.optString("id").ifBlank { obj.optString("key") }
+                                    val name = obj.optString("name").ifBlank { id }
+                                    val kind = obj.optString("kind").ifBlank { obj.optString("type", "vod") }.lowercase()
+                                    if (id.isNotBlank()) out.add(Triple(id, name, kind))
+                                }
+                                out
+                            }.getOrDefault(emptyList())
+                        }
+                        sourceCount = managedSources.size
+                    }
+                    val filteredManaged = remember(managedSources, sourceFilter) {
+                        when (sourceFilter) {
+                            "live" -> managedSources.filter { it.third.contains("live") || it.third.contains("iptv") }
+                            "music" -> managedSources.filter { it.third.contains("music") || it.third.contains("audio") }
+                            "vod" -> managedSources.filter { !it.third.contains("live") && !it.third.contains("iptv") && !it.third.contains("music") && !it.third.contains("audio") }
+                            else -> managedSources
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "已导入订阅管理（${filteredManaged.size} / ${managedSources.size} 条）",
+                            color = v2Theme.textPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple("all", "全部", Icons.Rounded.Home),
+                                Triple("vod", "影视", Icons.Rounded.Explore),
+                                Triple("live", "直播", Icons.Rounded.LiveTv),
+                                Triple("music", "音乐", Icons.Rounded.MusicNote)
+                            ).forEach { (k, lbl, ic) ->
+                                TvGlassPill(
+                                    text = lbl,
+                                    icon = ic,
+                                    accent = v2Theme.accentPrimary,
+                                    highlighted = sourceFilter == k,
+                                    onClick = { sourceFilter = k }
+                                )
+                            }
+                        }
+                    }
+
+                    if (filteredManaged.isEmpty()) {
+                        Text(
+                            text = "当前分类暂无已导入订阅源，可点击上方「手机扫码推送订阅源」导入。",
+                            color = v2Theme.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            filteredManaged.take(40).forEach { (sid, sname, skind) ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = v2Theme.cardBg,
+                                    border = BorderStroke(1.dp, v2Theme.borderColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                            Text(
+                                                text = sname,
+                                                color = v2Theme.textPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "类型：$skind · ID：$sid",
+                                                color = v2Theme.textSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xFFEF4444).copy(alpha = 0.22f),
+                                            border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.65f)),
+                                            modifier = Modifier
+                                                .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
+                                                .clickable {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            runCatching {
+                                                                SolisNative.call("remove_source", JSONObject().put("id", sid))
+                                                            }
+                                                        }
+                                                        manageReloadTick++
+                                                        onRefreshSources()
+                                                        Toast.makeText(context, "已删除：$sname", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "删除",
+                                                color = Color(0xFFFCA5A5),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (filteredManaged.size > 40) {
+                                Text(
+                                    text = "已展示前 40 条（共 ${filteredManaged.size} 条），可切换上方分类筛选查看",
+                                    color = v2Theme.textSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
 
                 else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -164,12 +164,17 @@ function upgradeHighResPosterUrl(raw, isHero = false) {
   let base = atIdx > 0 ? s.slice(0, atIdx) : s;
   const suffix = atIdx > 0 ? s.slice(atIdx) : '';
   if (/image\.tmdb\.org\/t\/p\//i.test(base)) {
-    base = base.replace(/\/t\/p\/w(?:92|154|185|200|300|342|500)\//i, isHero ? '/t/p/w1280/' : '/t/p/w780/');
+    base = base.replace(/\/t\/p\/w(?:92|154|185|200|300|342|500|780)\//i, isHero ? '/t/p/original/' : '/t/p/w780/');
   } else if (/doubanio\.com/i.test(base)) {
     base = base
-      .replace(/\/s_ratio_poster\//gi, isHero ? '/l_ratio_poster/' : '/m_ratio_poster/')
-      .replace(/\/m_ratio_poster\//gi, isHero ? '/l_ratio_poster/' : '/m_ratio_poster/')
-      .replace(/\/view\/photo\/(?:sqxs|s)\//gi, isHero ? '/view/photo/l/' : '/view/photo/m/');
+      .replace(/\/(?:s|m|xs|sqxs)_ratio_poster\//gi, '/l_ratio_poster/')
+      .replace(/\/view\/photo\/(?:sqxs|xs|s|m)\//gi, '/view/photo/l/')
+      .replace(/\/view\/subject\/(?:s|m)\//gi, '/view/subject/l/');
+  } else {
+    // 清理常见图床低清缩略图后缀参数（如阿里云 OSS / 七牛 / 腾讯 COS）
+    base = base
+      .replace(/[?&](?:imageView2|imageMogr2|x-oss-process)=[^&]*/gi, '')
+      .replace(/!(?:small|medium|thumb|s|m)$/i, '');
   }
   return base + suffix;
 }
@@ -2514,6 +2519,7 @@ function renderHomeHeroCarousel(items) {
   if (heroItems.length < 2) {
     host.classList.add('hidden');
     host.innerHTML = '';
+    document.body.classList.remove('v2-home-hero-immersive');
     return new Set();
   }
 
@@ -2522,6 +2528,9 @@ function renderHomeHeroCarousel(items) {
   trendingItems.forEach((it) => { const k = _homeItemDedupKey(it); if (k) usedKeys.add(k); });
 
   host.classList.remove('hidden');
+  if (state.currentView === 'home') {
+    document.body.classList.add('v2-home-hero-immersive');
+  }
   const slidesHtml = heroItems.map((it, idx) => {
     const pic = proxyPosterUrl(it.vod_pic || '', true);
     const title = escapeHtml(it.vod_name || '');
@@ -2534,18 +2543,23 @@ function renderHomeHeroCarousel(items) {
       : '影院热门精选 · 点击进入详情页即刻选集播放';
     const ctaLabel = isDoubanSearch ? '▶ 全网搜看' : '▶ 马上看';
     return `
-      <div class="hero-carousel-slide v2-fullbleed-hero-slide" data-hero-idx="${idx}">
+      <div class="hero-carousel-slide v2-fullbleed-hero-slide is-portrait-safe" data-hero-idx="${idx}">
         <img class="v2-fullbleed-hero-img" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
         <div class="v2-fullbleed-hero-scrim"></div>
-        <div class="v2-fullbleed-hero-content">
-          <div class="hero-carousel-badges">
-            <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
-            ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
+        <div class="v2-fullbleed-hero-inner">
+          <div class="v2-fullbleed-hero-content">
+            <div class="hero-carousel-badges">
+              <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
+              ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
+            </div>
+            <div class="hero-carousel-title">${title}</div>
+            <div class="hero-carousel-subtitle">${subtitle}</div>
+            <div class="hero-carousel-actions">
+              <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
+            </div>
           </div>
-          <div class="hero-carousel-title">${title}</div>
-          <div class="hero-carousel-subtitle">${subtitle}</div>
-          <div class="hero-carousel-actions">
-            <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
+          <div class="v2-hero-fg-poster-wrap" data-hero-play="${idx}">
+            <img class="v2-hero-fg-poster" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
           </div>
         </div>
       </div>
@@ -2561,27 +2575,37 @@ function renderHomeHeroCarousel(items) {
     ? `<button type="button" class="hero-carousel-nav prev" data-hero-nav="-1" aria-label="上一张">‹</button><button type="button" class="hero-carousel-nav next" data-hero-nav="1" aria-label="下一张">›</button>`
     : '';
 
-  const trendingHtml = '';
-
-  const guessHeaderHtml = `
-    <div class="home-section-header home-section-header-grid">
-      <span class="home-section-bar"></span>
-      <span class="home-section-title">猜你想看</span>
-    </div>
-  `;
-
   host.innerHTML = `
     <div class="hero-carousel-shell">
       <div class="hero-carousel-viewport">
         <div class="hero-carousel-track">${slidesHtml}</div>
         ${navHtml}
+        ${dotsHtml}
       </div>
-      <div class="hero-carousel-rail">${railHtml}</div>
     </div>
-    ${dotsHtml}
-    ${trendingHtml}
-    ${guessHeaderHtml}
   `;
+
+  // 智能检测每张图原始宽高比与分辨率：高清横版图全宽锐利铺满，竖版/低清图用氛围背景 + 右侧高清原生比例海报
+  host.querySelectorAll('.v2-fullbleed-hero-slide').forEach((slide) => {
+    const bgImg = slide.querySelector('.v2-fullbleed-hero-img');
+    if (!bgImg) return;
+    const classify = () => {
+      const nw = bgImg.naturalWidth || 0;
+      const nh = bgImg.naturalHeight || 0;
+      if (nw >= 900 && nh > 0 && nw / nh >= 1.25) {
+        slide.classList.remove('is-portrait-safe');
+        slide.classList.add('is-landscape-hd');
+      } else {
+        slide.classList.add('is-portrait-safe');
+        slide.classList.remove('is-landscape-hd');
+      }
+    };
+    if (bgImg.complete && bgImg.naturalWidth > 0) {
+      classify();
+    } else {
+      bgImg.addEventListener('load', classify, { once: true });
+    }
+  });
 
   if (!host.dataset.heroBound) {
     host.dataset.heroBound = '1';
