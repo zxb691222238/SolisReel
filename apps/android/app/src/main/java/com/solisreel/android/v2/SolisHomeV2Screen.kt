@@ -903,7 +903,8 @@ private fun FloatingTopSourceBar(
                     indication = null,
                     onClick = onOpenSourcePicker
                 )
-                .height(38.dp).widthIn(min = 108.dp, max = 228.dp).padding(horizontal = 14.dp)
+                .height(38.dp).widthIn(min = 108.dp, max = 228.dp).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
