@@ -182,16 +182,7 @@ fun SolisV2App(
 
     androidx.compose.runtime.CompositionLocalProvider(LocalSolisV2Theme provides visualTheme) {
     Box(modifier = Modifier.fillMaxSize()) {
-        if (SolisV2Prefs.oledPureBlack || customBgPath.isBlank()) {
-            SolisV2DynamicBackdrop(theme = visualTheme, modifier = Modifier.fillMaxSize())
-        } else {
-            SolisAmbientBackdrop(
-                theme = activeTheme,
-                customBgPath = customBgPath,
-                bgAlpha = bgScrimAlpha,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        SolisV2DynamicBackdrop(theme = visualTheme, customBgPath = if (SolisV2Prefs.oledPureBlack) "" else customBgPath, bgScrimAlpha = bgScrimAlpha, modifier = Modifier.fillMaxSize())
 
         Scaffold(
             containerColor = Color.Transparent,
@@ -348,8 +339,7 @@ fun SolisV2App(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            val dir = if (targetState >= initialState) 1 else -1; (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 7 * dir } + scaleIn(tween(260), initialScale = 0.97f)) togetherWith
-                                (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it / 10 * dir })
+                            val dir = if (targetState >= initialState) 1 else -1; when (visualTheme.pageTransition) { "scale_bloom" -> (fadeIn(tween(260)) + scaleIn(tween(280), initialScale = 0.92f)) togetherWith (fadeOut(tween(180)) + androidx.compose.animation.scaleOut(tween(200), targetScale = 1.04f)); "cyber_snap" -> fadeIn(tween(110)) togetherWith fadeOut(tween(90)); "editorial_dissolve" -> (fadeIn(tween(340)) + scaleIn(tween(340), initialScale = 0.985f)) togetherWith fadeOut(tween(260)); else -> (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 7 * dir } + scaleIn(tween(260), initialScale = 0.97f)) togetherWith (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it / 10 * dir }) }
                         },
                         label = "solis_v2_tab"
                     ) { tabIdx ->
@@ -425,7 +415,7 @@ fun SolisV2App(
                                 posterColumns = posterColumns,
                                 onThemeChange = onThemeChange,
                                 onFontScaleChange = onFontScaleChange,
-                                onPosterColumnsChange = onPosterColumnsChange,
+                                onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it },
                                 settingsSectionContent = { section, onBack ->
                                     SettingsScreen(
                                         themeName = themeName,
@@ -518,7 +508,7 @@ fun SolisV2App(
         }
 
         AnimatedContent(targetState = activeDetail, transitionSpec = { (slideInVertically(tween(340)) { it / 10 } + scaleIn(tween(340), initialScale = 0.96f) + fadeIn(tween(260))) togetherWith (slideOutVertically(tween(240)) { it / 12 } + fadeOut(tween(200))) }, label = "detail_sheet_anim") { detail -> if (detail != null) {
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(modifier = Modifier.fillMaxSize(), color = visualTheme.bgBase) {
                 BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
                 SolisDetailV2Screen(
                     detail = detail,
