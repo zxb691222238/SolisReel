@@ -3358,7 +3358,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
+                        if (isTvHubGlobal) { Box(
                             modifier = Modifier
                                 .height(34.dp)
                                 .widthIn(min = 76.dp)
@@ -3382,7 +3382,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
-                        }
+                        } }
                         Box(
                             modifier = Modifier
                                 .height(34.dp)
@@ -4961,6 +4961,25 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                val (curBadgeBg, curBadgeChar) = when {
+                                    currentLineName.contains("酷狗", true) -> Color(0xFF00A9FF) to "狗"
+                                    currentLineName.contains("酷我", true) -> Color(0xFFF59E0B) to "我"
+                                    currentLineName.contains("网易", true) -> Color(0xFFE11D48) to "云"
+                                    currentLineName.contains("QQ", true) -> Color(0xFF10B981) to "Q"
+                                    currentLineName.contains("咪咕", true) -> Color(0xFFEC4899) to "咪"
+                                    currentLineName.contains("汽水", true) -> Color(0xFF06B6D4) to "汽"
+                                    else -> mt.accent to "♪"
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(curBadgeBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(text = curBadgeChar, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                }
+                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = currentLineName,
                                     color = mt.textPrimary,
@@ -4995,15 +5014,38 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                             border = if (isCurLine) null else BorderStroke(0.8.dp, mt.borderSubtle),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(
-                                                text = lname,
-                                                color = if (isCurLine) Color(0xFF0A0A0C) else mt.textPrimary,
-                                                fontSize = 13.sp,
-                                                fontWeight = if (isCurLine) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                            )
+                                            val (lBadgeBg, lBadgeChar) = when {
+                                                lname.contains("酷狗", true) -> Color(0xFF00A9FF) to "狗"
+                                                lname.contains("酷我", true) -> Color(0xFFF59E0B) to "我"
+                                                lname.contains("网易", true) -> Color(0xFFE11D48) to "云"
+                                                lname.contains("QQ", true) -> Color(0xFF10B981) to "Q"
+                                                lname.contains("咪咕", true) -> Color(0xFFEC4899) to "咪"
+                                                lname.contains("汽水", true) -> Color(0xFF06B6D4) to "汽"
+                                                else -> mt.accent to "♪"
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .background(lBadgeBg),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(text = lBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                                }
+                                                Text(
+                                                    text = lname,
+                                                    color = if (isCurLine) Color(0xFF0A0A0C) else mt.textPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = if (isCurLine) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     },
                                     onClick = {
@@ -5332,6 +5374,25 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                 .background(if (active) mt.accent else Color.Transparent)
                                         )
                                         Spacer(Modifier.width(5.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(mt.accentSoft),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (board.pic.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = buildPosterRequest(context, board.pic),
+                                                    contentDescription = board.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Text(text = "♪", color = mt.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = board.title,
                                             color = if (active) mt.accent else mt.textPrimary,
