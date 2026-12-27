@@ -1087,3 +1087,121 @@ html[data-v2-theme] #view-live .live-header-bar {
   width: 100%;
   accent-color: var(--v2-accent-1);
 }
+
+/* ==================== 音乐中心 V2 液态玻璃深度适配（10 套深浅主题统一） ==================== */
+html[data-v2-theme] #view-music {
+  padding: 12px 26px 96px 22px !important;
+}
+html[data-v2-theme] #view-music .music-hub-header {
+  padding: 18px 22px;
+  border-radius: 24px;
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-glass-border);
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 14px 32px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(var(--v2-blur)) saturate(165%);
+  margin-bottom: 16px;
+}
+html[data-v2-theme] #view-music .music-hub-title {
+  background: linear-gradient(120deg, var(--v2-text), var(--v2-accent-1));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 900;
+}
+html[data-v2-theme] #view-music .music-hub-sub {
+  color: var(--v2-text-muted) !important;
+}
+html[data-v2-theme] #view-music .music-unified-pill,
+html[data-v2-theme] #view-music .music-quick-pill,
+html[data-v2-theme] #view-music .music-scope-pill {
+  background: color-mix(in srgb, var(--v2-surface-strong) 76%, transparent) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  color: var(--v2-text) !important;
+  border-radius: 999px !important;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background 180ms ease !important;
+}
+html[data-v2-theme] #view-music .music-unified-pill:hover,
+html[data-v2-theme] #view-music .music-quick-pill:hover,
+html[data-v2-theme] #view-music .music-scope-pill:hover {
+  transform: translateY(-1px) scale(1.03);
+  border-color: var(--v2-accent-1) !important;
+}
+html[data-v2-theme] #view-music .music-unified-pill.active,
+html[data-v2-theme] #view-music .music-hub-tab.active,
+html[data-v2-theme] #view-music .music-quick-pill.active {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  color: #04101b !important;
+  border-color: transparent !important;
+  font-weight: 800 !important;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--v2-accent-1) 34%, transparent);
+}
+html[data-v2-light="1"] #view-music .music-unified-pill.active,
+html[data-v2-light="1"] #view-music .music-hub-tab.active,
+html[data-v2-light="1"] #view-music .music-quick-pill.active {
+  color: #ffffff !important;
+}
+html[data-v2-theme] #view-music .music-picker-drawer,
+html[data-v2-theme] #view-music .music-scope-menu {
+  background: var(--v2-surface-strong) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32) !important;
+  backdrop-filter: blur(var(--v2-blur)) !important;
+}
+html[data-v2-theme] #view-music .music-hub-board-rail,
+html[data-v2-theme] #view-music .music-tree-list,
+html[data-v2-theme] #view-music .music-fav-hero {
+  background: var(--v2-surface) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  border-radius: 22px !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 12px 30px rgba(0, 0, 0, 0.16) !important;
+  backdrop-filter: blur(var(--v2-blur)) !important;
+}
+html[data-v2-light="1"] #view-music,
+html[data-v2-light="1"] #view-music .music-tree-list,
+html[data-v2-light="1"] #view-music .music-hub-board-rail,
+html[data-v2-light="1"] #view-music .music-fav-hero,
+html[data-v2-light="1"] #view-music .music-scope-opt {
+  color: #0f172a !important;
+}
+
+/* ==================== 设置页与全局表单控件 10 主题深度对齐 ==================== */
+html[data-v2-theme] .input-pill,
+html[data-v2-theme] .textarea-pill,
+html[data-v2-theme] .mini-input,
+html[data-v2-theme] #view-settings select,
+html[data-v2-theme] #view-settings input[type="text"],
+html[data-v2-theme] #view-settings input[type="number"],
+html[data-v2-theme] #view-settings input[type="password"],
+html[data-v2-theme] #view-settings textarea {
+  background: color-mix(in srgb, var(--v2-surface-strong) 82%, transparent) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  color: var(--v2-text) !important;
+  border-radius: 14px !important;
+}
+html[data-v2-theme] #view-settings .setting-row {
+  border-bottom: 1px solid var(--v2-glass-border) !important;
+  padding: 12px 4px !important;
+}
+html[data-v2-theme] #view-settings .setting-row:last-child {
+  border-bottom: none !important;
+}
+html[data-v2-light="1"] .input-pill::placeholder,
+html[data-v2-light="1"] .textarea-pill::placeholder,
+html[data-v2-light="1"] #view-settings input::placeholder,
+html[data-v2-light="1"] #view-settings textarea::placeholder {
+  color: rgba(15, 23, 42, 0.48) !important;
+}
+html[data-v2-light="1"] .solis-custom-select-trigger,
+html[data-v2-light="1"] .solis-custom-select-menu,
+html[data-v2-light="1"] .solis-custom-select-option {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+html[data-v2-light="1"] .solis-custom-select-option:hover,
+html[data-v2-light="1"] .solis-custom-select-option.selected {
+  background: color-mix(in srgb, var(--v2-accent-1) 16%, #ffffff) !important;
+  color: var(--v2-accent-1) !important;
+}
+
