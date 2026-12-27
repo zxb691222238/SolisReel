@@ -38,7 +38,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,13 +60,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -114,25 +119,25 @@ private object DiscoverDoubanFetcher {
     private const val HOST = "movie.douban.com"
     private const val PATH = "/j/search_subjects"
 
-    suspend fun fetch(type: String, tag: String, fallbackTag: String = "热门", limit: Int = 30): List<DoubanPosterItem> =
+    suspend fun fetch(type: String, tag: String, fallbackTag: String = "热门", limit: Int = 30, pageStart: Int = 0): List<DoubanPosterItem> =
         withContext(Dispatchers.IO) {
-            val primary = queryOnce(type, tag, limit)
+            val primary = queryOnce(type, tag, limit, pageStart)
             if (primary.isNotEmpty()) return@withContext primary
             if (fallbackTag != tag) {
-                val second = queryOnce(type, fallbackTag, limit)
+                val second = queryOnce(type, fallbackTag, limit, pageStart)
                 if (second.isNotEmpty()) return@withContext second
             }
             if (tag != "热门" && fallbackTag != "热门") {
-                val third = queryOnce(type, "热门", limit)
+                val third = queryOnce(type, "热门", limit, pageStart)
                 if (third.isNotEmpty()) return@withContext third
             }
-            queryOnce(type, "豆瓣高分", limit)
+            queryOnce(type, "豆瓣高分", limit, pageStart)
         }
 
-    private fun queryOnce(type: String, tag: String, limit: Int): List<DoubanPosterItem> {
+    private fun queryOnce(type: String, tag: String, limit: Int, pageStart: Int = 0): List<DoubanPosterItem> {
         return runCatching {
             val encodedTag = URLEncoder.encode(tag, "UTF-8")
-            val endpoint = "$SCHEME$HOST$PATH?type=$type&tag=$encodedTag&sort=recommend&page_limit=$limit&page_start=0"
+            val endpoint = "$SCHEME$HOST$PATH?type=$type&tag=$encodedTag&sort=recommend&page_limit=$limit&page_start=$pageStart"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 7000
                 readTimeout = 8000
@@ -321,7 +326,27 @@ private fun DiscoverMagazineCoverFront(
     onOpenCollection: (DiscoverCollectionSpec) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val v2Theme = LocalSolisV2Theme.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { HERO_COLLECTIONS.size })
+    val coverMap = remember { mutableStateMapOf<String, List<String>>() }
+
+    LaunchedEffect(Unit) {
+        val specs = HERO_COLLECTIONS + HOT_RANKING_CARDS.map { it.spec }
+        specs.forEach { spec ->
+            launch {
+                val items = DiscoverDoubanFetcher.fetch(
+                    type = spec.doubanType,
+                    tag = spec.doubanTag,
+                    fallbackTag = spec.fallbackTag,
+                    limit = 6
+                )
+                val covers = items.map { it.cover }.filter { it.isNotBlank() }.take(3)
+                if (covers.isNotEmpty()) {
+                    coverMap[spec.id] = covers
+                }
+            }
+        }
+    }
 
     LaunchedEffect(pagerState.isScrollInProgress) {
         if (pagerState.isScrollInProgress) return@LaunchedEffect
@@ -345,13 +370,13 @@ private fun DiscoverMagazineCoverFront(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "发现影单",
-                    color = Color.White,
+                    color = v2Theme.textPrimary,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     text = "精选榜单 · 全球厂牌 · 一键全网聚搜",
-                    color = Color.White.copy(alpha = 0.56f),
+                    color = v2Theme.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -367,6 +392,7 @@ private fun DiscoverMagazineCoverFront(
                 val spec = HERO_COLLECTIONS[page]
                 DiscoverEditorialHeroCard(
                     spec = spec,
+                    covers = coverMap[spec.id].orEmpty(),
                     currentIndex = pagerState.currentPage,
                     totalCount = HERO_COLLECTIONS.size,
                     onSelectIndicator = { idx ->
@@ -382,7 +408,7 @@ private fun DiscoverMagazineCoverFront(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "热门榜单",
-                    color = Color.White,
+                    color = v2Theme.textPrimary,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -394,6 +420,7 @@ private fun DiscoverMagazineCoverFront(
                         rowCards.forEach { card ->
                             DiscoverRankingBentoCard(
                                 card = card,
+                                covers = coverMap[card.spec.id].orEmpty(),
                                 modifier = Modifier.weight(1f),
                                 onClick = { onOpenCollection(card.spec) }
                             )
@@ -407,7 +434,7 @@ private fun DiscoverMagazineCoverFront(
         item(key = "studios_header") {
             Text(
                 text = "全球厂牌与题材",
-                color = Color.White,
+                color = v2Theme.textPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
@@ -439,6 +466,7 @@ private fun DiscoverMagazineCoverFront(
 @Composable
 private fun DiscoverEditorialHeroCard(
     spec: DiscoverCollectionSpec,
+    covers: List<String> = emptyList(),
     currentIndex: Int,
     totalCount: Int,
     onSelectIndicator: (Int) -> Unit,
@@ -451,6 +479,9 @@ private fun DiscoverEditorialHeroCard(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "editorialScale"
     )
+    val context = LocalContext.current
+    val primaryCover = covers.firstOrNull()
+    val secondaryCovers = covers.drop(1).take(2)
 
     Box(
         modifier = Modifier
@@ -484,9 +515,68 @@ private fun DiscoverEditorialHeroCard(
                 indication = null,
                 onClick = onClick
             )
-            .padding(20.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ) {
+        if (!primaryCover.isNullOrBlank()) {
+            AsyncImage(
+                model = buildHighResImageRequest(context, primaryCover, isHero = true),
+                contentDescription = spec.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFF0B0F1C).copy(alpha = 0.94f),
+                                Color(0xFF12182D).copy(alpha = 0.78f),
+                                spec.accent.copy(alpha = 0.25f)
+                            )
+                        )
+                    )
+            )
+        }
+        if (secondaryCovers.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(width = 96.dp, height = 84.dp)
+            ) {
+                secondaryCovers.getOrNull(1)?.let { cover ->
+                    AsyncImage(
+                        model = buildHighResImageRequest(context, cover, isHero = false),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(width = 50.dp, height = 72.dp)
+                            .rotate(12f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    )
+                }
+                secondaryCovers.getOrNull(0)?.let { cover ->
+                    AsyncImage(
+                        model = buildHighResImageRequest(context, cover, isHero = false),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(top = 6.dp, start = 14.dp)
+                            .size(width = 52.dp, height = 76.dp)
+                            .rotate(-8f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
@@ -572,6 +662,7 @@ private fun DiscoverEditorialHeroCard(
 @Composable
 private fun DiscoverRankingBentoCard(
     card: DiscoverRankingCardSpec,
+    covers: List<String> = emptyList(),
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -583,6 +674,9 @@ private fun DiscoverRankingBentoCard(
         label = "bentoScale"
     )
     val accent = card.spec.accent
+    val context = LocalContext.current
+    val primaryCover = covers.firstOrNull()
+    val secondaryCovers = covers.drop(1).take(2)
 
     Box(
         modifier = modifier
@@ -615,10 +709,68 @@ private fun DiscoverRankingBentoCard(
                 indication = null,
                 onClick = onClick
             )
-            .padding(16.dp)
-    ) {
+                ) {
+        if (!primaryCover.isNullOrBlank()) {
+            AsyncImage(
+                model = buildHighResImageRequest(context, primaryCover, isHero = false),
+                contentDescription = card.spec.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                accent.copy(alpha = 0.22f),
+                                Color(0xFF101522).copy(alpha = 0.80f),
+                                Color(0xFF0A0D16).copy(alpha = 0.96f)
+                            )
+                        )
+                    )
+            )
+        }
+        if (secondaryCovers.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(width = 68.dp, height = 64.dp)
+            ) {
+                secondaryCovers.getOrNull(1)?.let { cover ->
+                    AsyncImage(
+                        model = buildHighResImageRequest(context, cover, isHero = false),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(width = 38.dp, height = 54.dp)
+                            .rotate(14f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                    )
+                }
+                secondaryCovers.getOrNull(0)?.let { cover ->
+                    AsyncImage(
+                        model = buildHighResImageRequest(context, cover, isHero = false),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(top = 4.dp, start = 6.dp)
+                            .size(width = 40.dp, height = 56.dp)
+                            .rotate(-9f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(6.dp))
+                    )
+                }
+            }
+        }
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Box(
@@ -732,14 +884,52 @@ private fun DiscoverCollectionPosterPage(
     onSelectPosterTitle: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
+    val gridState = rememberLazyGridState()
     var posters by remember(spec.id) { mutableStateOf<List<DoubanPosterItem>>(emptyList()) }
     var loading by remember(spec.id) { mutableStateOf(true) }
+    var loadingMore by remember(spec.id) { mutableStateOf(false) }
+    var hasMore by remember(spec.id) { mutableStateOf(true) }
+    var pageStart by remember(spec.id) { mutableIntStateOf(0) }
     var reloadNonce by remember(spec.id) { mutableIntStateOf(0) }
 
     LaunchedEffect(spec.id, reloadNonce) {
         loading = true
-        posters = DiscoverDoubanFetcher.fetch(spec.doubanType, spec.doubanTag, spec.fallbackTag, 30)
+        loadingMore = false
+        hasMore = true
+        pageStart = 0
+        val firstPage = DiscoverDoubanFetcher.fetch(spec.doubanType, spec.doubanTag, spec.fallbackTag, limit = 24, pageStart = 0)
+        posters = firstPage
+        hasMore = firstPage.size >= 24
         loading = false
+    }
+
+    LaunchedEffect(spec.id, reloadNonce, gridState) {
+        snapshotFlow {
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = gridState.layoutInfo.totalItemsCount
+            total > 0 && lastVisible >= total - 6
+        }.collect { nearEnd ->
+            if (nearEnd && !loading && !loadingMore && hasMore) {
+                loadingMore = true
+                val nextStart = pageStart + 24
+                val more = DiscoverDoubanFetcher.fetch(spec.doubanType, spec.doubanTag, spec.fallbackTag, limit = 24, pageStart = nextStart)
+                if (more.isEmpty()) {
+                    hasMore = false
+                } else {
+                    pageStart = nextStart
+                    val existingIds = posters.map { it.id }.toHashSet()
+                    val uniqueMore = more.filter { existingIds.add(it.id) }
+                    if (uniqueMore.isEmpty()) {
+                        hasMore = false
+                    } else {
+                        posters = posters + uniqueMore
+                        hasMore = more.size >= 24
+                    }
+                }
+                loadingMore = false
+            }
+        }
     }
 
     Column(
@@ -781,14 +971,14 @@ private fun DiscoverCollectionPosterPage(
                     Icon(
                         Icons.Rounded.ArrowBack,
                         contentDescription = "返回发现",
-                        tint = Color.White,
+                        tint = v2Theme.textPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 Column {
                     Text(
                         text = spec.title,
-                        color = Color.White,
+                        color = v2Theme.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -796,7 +986,7 @@ private fun DiscoverCollectionPosterPage(
                     )
                     Text(
                         text = "${spec.subtitle} · 点击海报一键全网搜源",
-                        color = Color.White.copy(alpha = 0.58f),
+                        color = v2Theme.textSecondary,
                         fontSize = 11.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -815,7 +1005,7 @@ private fun DiscoverCollectionPosterPage(
                 Icon(
                     Icons.Rounded.Refresh,
                     contentDescription = "刷新",
-                    tint = Color.White,
+                    tint = v2Theme.textPrimary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -849,6 +1039,7 @@ private fun DiscoverCollectionPosterPage(
             }
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -870,7 +1061,7 @@ private fun DiscoverCollectionPosterPage(
                                 .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
                         ) {
                             AsyncImage(
-                                model = buildPosterRequest(context, item.cover).newBuilder().crossfade(320).build(),
+                                model = buildHighResImageRequest(context, item.cover, isHero = false),
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -905,12 +1096,35 @@ private fun DiscoverCollectionPosterPage(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = item.title,
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = v2Theme.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+                if (loadingMore) {
+                    item(span = { GridItemSpan(3) }, key = "loading_more_footer") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                color = spec.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "正在加载更多...",
+                                color = v2Theme.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
