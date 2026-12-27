@@ -116,9 +116,13 @@
       ctx.fillRect(0, 0, w, h);
     }
 
+    let lastFrameTs = 0;
     function loop(ts) {
       rafId = requestAnimationFrame(loop);
       if (!ctx || !canvas || document.hidden) return;
+      // 极光慢速氛围限流至 24fps，避免 240Hz 高刷屏与音乐模式叠加卡顿
+      if (lastFrameTs && ts - lastFrameTs < 42) return;
+      lastFrameTs = ts;
       const playerView = document.getElementById('view-player');
       if (playerView && playerView.classList.contains('active')) return;
       if (document.body.classList.contains('solis-v2-oled') || effect === 'oled_pure') return;

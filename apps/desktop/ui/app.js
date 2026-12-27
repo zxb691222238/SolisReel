@@ -8497,11 +8497,24 @@ function _renderDesktopMusicVizFrame(ts) {
     _desktopMusicViz.rafId = 0;
     return;
   }
-  if (_desktopMusicViz.lastTs && ts - _desktopMusicViz.lastTs < 22) {
+  // 窗口隐藏或已收起后台听歌（不在播放器页）时彻底休眠 Canvas，0% GPU 占用
+  if (document.hidden || state.currentView !== 'player') {
+    _desktopMusicViz.lastTs = 0;
+    _desktopMusicViz.rafId = setTimeout(() => {
+      if (state.audioVisualMode) {
+        _desktopMusicViz.rafId = requestAnimationFrame(_renderDesktopMusicVizFrame);
+      } else {
+        _desktopMusicViz.rafId = 0;
+      }
+    }, 300);
+    return;
+  }
+  // 限流至 ~30fps，避免 240Hz 高刷屏高频重绘卡顿
+  if (_desktopMusicViz.lastTs && ts - _desktopMusicViz.lastTs < 33) {
     _desktopMusicViz.rafId = requestAnimationFrame(_renderDesktopMusicVizFrame);
     return;
   }
-  const dt = _desktopMusicViz.lastTs ? Math.min(0.05, Math.max(0.001, (ts - _desktopMusicViz.lastTs) / 1000)) : 0.024;
+  const dt = _desktopMusicViz.lastTs ? Math.min(0.05, Math.max(0.001, (ts - _desktopMusicViz.lastTs) / 1000)) : 0.033;
   _desktopMusicViz.lastTs = ts;
   const discWrap = $('music-disc-wrap');
   const isPaused = Boolean(discWrap && discWrap.classList.contains('paused'));
@@ -8516,9 +8529,9 @@ function _renderDesktopMusicVizFrame(ts) {
   const ringCanvas = $('music-ring-canvas');
 
   if (bgCanvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-    const cw = Math.max(1, Math.min(1600, Math.floor(bgCanvas.clientWidth * dpr)));
-    const ch = Math.max(1, Math.min(900, Math.floor(bgCanvas.clientHeight * dpr)));
+    const dpr = 1;
+    const cw = Math.max(1, Math.min(960, Math.floor(bgCanvas.clientWidth * dpr)));
+    const ch = Math.max(1, Math.min(540, Math.floor(bgCanvas.clientHeight * dpr)));
     if (bgCanvas.width !== cw || bgCanvas.height !== ch) {
       bgCanvas.width = cw;
       bgCanvas.height = ch;
@@ -8530,9 +8543,14 @@ function _renderDesktopMusicVizFrame(ts) {
       const phase = _desktopMusicViz.phase;
       const seed = _desktopMusicViz.seed;
       if (style === 'bars') {
-        const csRoot = getComputedStyle(document.documentElement);
-        const c1 = (csRoot.getPropertyValue('--v2-accent-1') || '#38bdf8').trim();
-        const c2 = (csRoot.getPropertyValue('--v2-accent-2') || '#818cf8').trim();
+        if (!_desktopMusicViz._colorTs || ts - _desktopMusicViz._colorTs > 2000) {
+          const csRoot = getComputedStyle(document.documentElement);
+          _desktopMusicViz._c1 = (csRoot.getPropertyValue('--v2-accent-1') || '#38bdf8').trim();
+          _desktopMusicViz._c2 = (csRoot.getPropertyValue('--v2-accent-2') || '#818cf8').trim();
+          _desktopMusicViz._colorTs = ts;
+        }
+        const c1 = _desktopMusicViz._c1 || '#38bdf8';
+        const c2 = _desktopMusicViz._c2 || '#818cf8';
         const count = 42;
         const areaH = ch * 0.28;
         const baseY = ch - 18 * dpr;
@@ -8540,6 +8558,10 @@ function _renderDesktopMusicVizFrame(ts) {
         const usableW = cw - marginX * 2;
         const gap = 5 * dpr;
         const barW = Math.max(4 * dpr, (usableW - gap * (count - 1)) / count);
+        const sharedGrad = ctx.createLinearGradient(0, baseY - areaH, 0, baseY);
+        sharedGrad.addColorStop(0, c1);
+        sharedGrad.addColorStop(0.55, c2);
+        sharedGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
         for (let i = 0; i < count; i++) {
           const v = _vizBand(i, count, phase, seed) * energy;
           const h = Math.min(areaH, areaH * (0.08 + 0.90 * v));
@@ -8548,11 +8570,7 @@ function _renderDesktopMusicVizFrame(ts) {
           _desktopMusicViz.peaks[i] = nextPeak;
           const x = marginX + i * (barW + gap);
           const y = baseY - h;
-          const grad = ctx.createLinearGradient(0, y, 0, baseY);
-          grad.addColorStop(0, c1);
-          grad.addColorStop(0.55, c2);
-          grad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
-          ctx.fillStyle = grad;
+          ctx.fillStyle = sharedGrad;
           ctx.beginPath();
           ctx.roundRect(x, y, barW, h, barW / 2);
           ctx.fill();
@@ -8671,6 +8689,7 @@ function startDesktopMusicViz(req) {
 
 function stopDesktopMusicViz() {
   if (_desktopMusicViz.rafId) {
+    clearTimeout(_desktopMusicViz.rafId);
     cancelAnimationFrame(_desktopMusicViz.rafId);
     _desktopMusicViz.rafId = 0;
   }
