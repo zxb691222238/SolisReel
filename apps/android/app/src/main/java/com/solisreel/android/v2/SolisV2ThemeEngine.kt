@@ -591,7 +591,7 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
     val atIdx = trimmed.indexOf('@')
     var base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
     val suffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""
-    if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
+    if (base.startsWith("http://", ignoreCase = true) && listOf("doubanio.com", "image.tmdb.org", "gtimg.com", "qpic.cn", "ykimg.com").any { base.contains(it, ignoreCase = true) }) { base = "https://" + base.substring(7) }; if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
         val targetWidth = if (isHero) "w1280" else "w780"
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true)) {
@@ -620,7 +620,7 @@ fun buildHighResImageRequest(
         .allowRgb565(false)
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
-        .crossfade(240)
+        .crossfade(240).apply { if (upgraded.contains("doubanio.com", ignoreCase = true)) { addHeader("Referer", "https://movie.douban.com/"); addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36") } }
         .build()
 }
 
