@@ -2534,44 +2534,25 @@ function renderHomeHeroCarousel(items) {
       : '影院热门精选 · 点击进入详情页即刻选集播放';
     const ctaLabel = isDoubanSearch ? '▶ 全网搜看' : '▶ 马上看';
     return `
-      <div class="hero-carousel-slide" data-hero-idx="${idx}">
-        <div class="hero-carousel-bg" style="background-image:url('${escapeHtml(pic)}')"></div>
-        <div class="hero-carousel-art-wrap">
-          <img class="hero-carousel-art" src="${escapeHtml(pic)}" alt="" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
-        </div>
-        <div class="hero-carousel-scrim"></div>
-        <div class="hero-carousel-inner">
-          <div class="hero-carousel-meta">
-            <div class="hero-carousel-badges">
-              <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
-              ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
-            </div>
-            <div class="hero-carousel-title">${title}</div>
-            <div class="hero-carousel-subtitle">${subtitle}</div>
-            <div class="hero-carousel-actions">
-              <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
-            </div>
+      <div class="hero-carousel-slide v2-fullbleed-hero-slide" data-hero-idx="${idx}">
+        <img class="v2-fullbleed-hero-img" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+        <div class="v2-fullbleed-hero-scrim"></div>
+        <div class="v2-fullbleed-hero-content">
+          <div class="hero-carousel-badges">
+            <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
+            ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
           </div>
-          <img class="hero-carousel-poster" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+          <div class="hero-carousel-title">${title}</div>
+          <div class="hero-carousel-subtitle">${subtitle}</div>
+          <div class="hero-carousel-actions">
+            <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
+          </div>
         </div>
       </div>
     `;
   }).join('');
 
-  const railHtml = heroItems.map((it, idx) => {
-    const pic = proxyPosterUrl(it.vod_pic || '');
-    const title = escapeHtml(it.vod_name || '');
-    const remarks = escapeHtml(it.vod_remarks || it.source_name || '精选推荐');
-    return `
-      <button type="button" class="hero-rail-item${idx === 0 ? ' active' : ''}" data-hero-rail="${idx}">
-        <img class="hero-rail-thumb" src="${escapeHtml(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
-        <div class="hero-rail-info">
-          <div class="hero-rail-title">${title}</div>
-          <div class="hero-rail-sub">${remarks}</div>
-        </div>
-      </button>
-    `;
-  }).join('');
+  const railHtml = '';
 
   const dotsHtml = heroItems.length > 1
     ? `<div class="hero-carousel-dots">${heroItems.map((_, i) => `<button type="button" class="hero-carousel-dot${i === 0 ? ' active' : ''}" data-hero-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join('')}</div>`
@@ -2580,42 +2561,7 @@ function renderHomeHeroCarousel(items) {
     ? `<button type="button" class="hero-carousel-nav prev" data-hero-nav="-1" aria-label="上一张">‹</button><button type="button" class="hero-carousel-nav next" data-hero-nav="1" aria-label="下一张">›</button>`
     : '';
 
-  const trendingHtml = trendingItems.length >= 3
-    ? `
-      <div class="home-section-header">
-        <span class="home-section-bar"></span>
-        <span class="home-section-title">热播推荐</span>
-        <span class="home-section-sub-hint">无动作自动轮播 · 支持拖拽 / 点击侧边切换</span>
-      </div>
-      <div class="home-trending-3d-stage">
-        <div class="trending-3d-glow"></div>
-        <button type="button" class="trending-3d-nav prev" data-trending-nav="-1" aria-label="上一部">‹</button>
-        <div class="trending-3d-viewport">
-          ${trendingItems.map((it, idx) => {
-            const pic = proxyPosterUrl(it.vod_pic || '');
-            const title = escapeHtml(it.vod_name || '');
-            const remarks = escapeHtml(it.vod_remarks || '');
-            return `
-              <div class="trending-3d-card${idx === 0 ? ' is-active' : ''}" data-trending-idx="${idx}" title="${title}">
-                <div class="trending-3d-poster-wrap">
-                  <img class="trending-3d-poster" src="${escapeHtml(pic)}" alt="${title}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
-                  <div class="trending-3d-glare"></div>
-                  ${remarks ? `<span class="trending-3d-badge">${remarks}</span>` : ''}
-                  <div class="trending-3d-play-pill">▶ 立即播放</div>
-                </div>
-                <div class="trending-3d-title">${title}</div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-        <button type="button" class="trending-3d-nav next" data-trending-nav="1" aria-label="下一部">›</button>
-        <div class="trending-3d-caption">
-          <span class="trending-3d-cap-title">${escapeHtml(trendingItems[0]?.vod_name || '')}</span>
-          <span class="trending-3d-cap-badge${trendingItems[0]?.vod_remarks ? '' : ' hidden'}">${escapeHtml(trendingItems[0]?.vod_remarks || '')}</span>
-        </div>
-      </div>
-    `
-    : '';
+  const trendingHtml = '';
 
   const guessHeaderHtml = `
     <div class="home-section-header home-section-header-grid">

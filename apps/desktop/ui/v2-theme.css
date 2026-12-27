@@ -401,15 +401,17 @@ html[data-v2-theme] #home-hero-carousel {
   background: transparent !important;
 }
 html[data-v2-theme] .hero-carousel-shell {
-  border-radius: 26px !important;
+  border-radius: 28px !important;
   border: 1px solid var(--v2-glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 24px 52px rgba(0, 0, 0, 0.34) !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 28px 60px rgba(0, 0, 0, 0.42) !important;
   overflow: hidden !important;
   display: block !important;
-  height: 360px !important;
+  height: 460px !important;
+  position: relative !important;
 }
-/* 彻底移除 434 旧版右侧挤成一团的 10 行文字小列表，让大屏 Hero 100% 占满全幅电影画幅（1:1 同步手机 2.0） */
-html[data-v2-theme] .hero-carousel-rail {
+html[data-v2-theme] .hero-carousel-rail,
+html[data-v2-theme] .home-trending-3d-stage,
+html[data-v2-theme] .home-trending-3d-wrap {
   display: none !important;
 }
 html[data-v2-theme] .hero-carousel-viewport,
@@ -418,14 +420,49 @@ html[data-v2-theme] .hero-carousel-slide {
   width: 100% !important;
   height: 100% !important;
 }
-html[data-v2-theme] .hero-carousel-title {
-  font-size: 36px !important;
-  font-weight: 900 !important;
-  letter-spacing: -0.3px;
+.v2-fullbleed-hero-slide {
+  position: relative;
+  overflow: hidden;
+  background: #060a14;
 }
-html[data-v2-theme] .hero-carousel-poster {
-  height: 270px !important;
-  width: auto !important;
+.v2-fullbleed-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+  image-rendering: -webkit-optimize-contrast;
+}
+.v2-fullbleed-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(5, 9, 18, 0.90) 0%, rgba(5, 9, 18, 0.56) 44%, rgba(5, 9, 18, 0.12) 100%),
+    linear-gradient(180deg, rgba(5, 9, 18, 0.12) 0%, rgba(5, 9, 18, 0.0) 45%, rgba(5, 9, 18, 0.92) 100%);
+  pointer-events: none;
+}
+.v2-fullbleed-hero-content {
+  position: absolute;
+  left: 42px;
+  bottom: 42px;
+  max-width: 56%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html[data-v2-theme] .hero-carousel-title {
+  font-size: 42px !important;
+  line-height: 1.15 !important;
+  font-weight: 900 !important;
+  color: #ffffff !important;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+}
+html[data-v2-theme] .hero-carousel-subtitle {
+  font-size: 14px !important;
+  color: rgba(255, 255, 255, 0.84) !important;
 }
 html[data-v2-theme] .hero-carousel-bg {
   filter: blur(32px) saturate(1.55) brightness(0.42) !important;
