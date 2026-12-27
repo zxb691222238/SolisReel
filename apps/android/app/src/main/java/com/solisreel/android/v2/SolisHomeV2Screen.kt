@@ -36,7 +36,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.width; import androidx.compose.foundation.layout.widthIn; import androidx.compose.foundation.lazy.rememberLazyListState; import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -253,7 +253,7 @@ fun SolisHomeV2Screen(
             onRefresh = { refreshNonce++ },
             modifier = Modifier.fillMaxSize()
         ) {
-        LazyColumn(
+        val listState = rememberLazyListState(); LaunchedEffect(listState, selectedCategoryId, hasMore, isLoading, isLoadingMore) { snapshotFlow { val info = listState.layoutInfo; val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0; info.totalItemsCount > 0 && last >= info.totalItemsCount - 3 }.collect { shouldLoad -> if (shouldLoad && selectedCategoryId != null && hasMore && !isLoading && !isLoadingMore) loadMoreCategory() } }; LazyColumn(state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 112.dp)
         ) {
@@ -403,7 +403,7 @@ fun SolisHomeV2Screen(
                     if (items.isNotEmpty()) {
                         Text(
                             text = "${items.size} 部影片",
-                            color = Color.White.copy(alpha = 0.50f),
+                            color = v2Theme.textTertiary,
                             fontSize = 12.sp
                         )
                     }
@@ -469,30 +469,7 @@ fun SolisHomeV2Screen(
                     }
                 }
 
-                if (selectedCategoryId != null && hasMore) {
-                    item(key = "load_more") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isLoadingMore) {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF38BDF8),
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            } else {
-                                DynamicLiquidCapsule(
-                                    label = "加载更多影片",
-                                    selected = false,
-                                    onClick = { loadMoreCategory() }
-                                )
-                            }
-                        }
-                    }
-                }
+                if (selectedCategoryId != null) { item(key = "load_more") { Box(modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) { if (isLoadingMore) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(color = v2Theme.accentPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)); Text(text = "正在加载下一页...", color = v2Theme.textSecondary, fontSize = 12.sp) } } else if (!hasMore && items.isNotEmpty()) { Text(text = "— 已加载全部影片 —", color = v2Theme.textTertiary, fontSize = 12.sp) } } } }
             }
         }
         }
@@ -574,7 +551,7 @@ private fun SwipeableCinemaHeroCarousel(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(448.dp)
+            .height(v2Theme.heroHeightDp.dp)
     ) {
         HorizontalPager(
             state = pagerState,
@@ -599,7 +576,7 @@ private fun SwipeableCinemaHeroCarousel(
                     .clickable { onDetail(vod) }
             ) {
                 AsyncImage(
-                    model = buildPosterRequest(context, imageUrl).newBuilder().crossfade(320).build(),
+                    model = buildHighResImageRequest(context, imageUrl, isHero = true),
                     contentDescription = vod.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -630,7 +607,7 @@ private fun SwipeableCinemaHeroCarousel(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    v2Theme.bgBase.copy(alpha = 0.72f),
+                                    (if (v2Theme.isLight) Color(0xFF0A0F1A) else v2Theme.bgBase).copy(alpha = 0.72f),
                                     v2Theme.bgBase
                                 )
                             )
@@ -683,7 +660,7 @@ private fun SwipeableCinemaHeroCarousel(
                             ) {
                                 Text(
                                     text = vod.remarks,
-                                    color = Color.White.copy(alpha = 0.92f),
+                                    color = v2Theme.textPrimary,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -926,7 +903,7 @@ private fun FloatingTopSourceBar(
                     indication = null,
                     onClick = onOpenSourcePicker
                 )
-                .padding(horizontal = 14.dp, vertical = 9.dp)
+                .height(38.dp).widthIn(min = 108.dp, max = 228.dp).padding(horizontal = 14.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -945,11 +922,11 @@ private fun FloatingTopSourceBar(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(if (sourceName.length > 10) 118.dp else androidx.compose.ui.unit.Dp.Unspecified)
+                    softWrap = false, modifier = Modifier.weight(1f, fill = false)
                 )
                 if (sourceCount > 0) {
                     Text(
-                        text = "$sourceCount",
+                        text = "$sourceCount", maxLines = 1, softWrap = false,
                         color = Color(0xFF7DD3FC),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -1025,7 +1002,7 @@ private fun DynamicLiquidCapsule(
         label = "pillScale"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+        targetValue = if (selected) LocalSolisV2Theme.current.textPrimary else LocalSolisV2Theme.current.textSecondary,
         animationSpec = tween(200),
         label = "pillText"
     )
@@ -1398,7 +1375,7 @@ private fun ContinueWatchingGlassCard(
                     .height(64.dp)
             ) {
                 AsyncImage(
-                    model = buildPosterRequest(context, item.poster).newBuilder().crossfade(320).build(),
+                    model = buildHighResImageRequest(context, item.poster, isHero = false),
                     contentDescription = cleanTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1485,11 +1462,11 @@ private fun CinemaPosterCardV2(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
-                .background(Color(0xFF131929))
-                .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                .background(v2Theme.cardBg)
+                .border(v2Theme.borderWidth, v2Theme.posterBorderBrush, RoundedCornerShape(v2Theme.cardRadius))
         ) {
             AsyncImage(
-                model = buildPosterRequest(context, item.poster).newBuilder().crossfade(320).build(),
+                model = buildHighResImageRequest(context, item.poster, isHero = false),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1517,7 +1494,7 @@ private fun CinemaPosterCardV2(
         Spacer(Modifier.height(6.dp))
         Text(
             text = item.title,
-            color = Color.White.copy(alpha = 0.92f),
+            color = v2Theme.textPrimary,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
