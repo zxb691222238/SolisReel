@@ -472,6 +472,7 @@
         localStorage.setItem(LS.entrance, btn.dataset.pickEntrance);
         applyV2VisualPrefs();
         renderAppearanceStudioInner();
+        animatePosterCards(document.getElementById('home-poster-grid'));
       });
     });
 
@@ -824,12 +825,16 @@
   function animatePosterCards(grid) {
     if (!grid) return;
     const cards = grid.querySelectorAll('.poster-card');
+    if (!cards.length) return;
     cards.forEach((card, idx) => {
-      if (card.dataset.v2AnimDone === '1') return;
-      card.dataset.v2AnimDone = '1';
-      card.style.setProperty('--v2-delay', `${Math.min(idx, 18) * 32}ms`);
-      card.style.setProperty('--v2-dir', idx % 2 === 0 ? '-1' : '1');
-      card.classList.add('v2-enter-card');
+      if (!card.style.getPropertyValue('--card-idx')) {
+        card.style.setProperty('--card-idx', String(Math.min(idx, 18)));
+      }
+      card.classList.add('v2-replay-reset');
+    });
+    void grid.offsetWidth;
+    requestAnimationFrame(() => {
+      cards.forEach((card) => card.classList.remove('v2-replay-reset'));
     });
   }
 

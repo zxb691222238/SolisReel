@@ -236,11 +236,33 @@ html[data-v2-light="1"] .btn-glass {
   100% { opacity: 1; transform: translateX(0) scale(1); }
 }
 
-html[data-v2-entrance="star_ring"] .v2-enter-card { animation: v2EnterStarRing var(--v2-entrance-ms) cubic-bezier(0.22, 1, 0.36, 1) var(--v2-delay, 0ms) both; }
-html[data-v2-entrance="card_drop"] .v2-enter-card { animation: v2EnterCardDrop var(--v2-entrance-ms) cubic-bezier(0.22, 1, 0.36, 1) var(--v2-delay, 0ms) both; }
-html[data-v2-entrance="wave_flip"] .v2-enter-card { animation: v2EnterWaveFlip var(--v2-entrance-ms) cubic-bezier(0.22, 1, 0.36, 1) var(--v2-delay, 0ms) both; }
-html[data-v2-entrance="fan_spread"] .v2-enter-card { animation: v2EnterFanSpread var(--v2-entrance-ms) cubic-bezier(0.22, 1, 0.36, 1) var(--v2-delay, 0ms) both; }
-html[data-v2-entrance="dual_slide"] .v2-enter-card { animation: v2EnterDualSlide var(--v2-entrance-ms) cubic-bezier(0.22, 1, 0.36, 1) var(--v2-delay, 0ms) both; }
+html[data-v2-entrance="star_ring"] .poster-card {
+  animation: v2EnterStarRing var(--v2-entrance-ms, 520ms) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--card-idx, 0) * 36ms) both !important;
+}
+html[data-v2-entrance="card_drop"] .poster-card {
+  animation: v2EnterCardDrop var(--v2-entrance-ms, 520ms) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--card-idx, 0) * 36ms) both !important;
+}
+html[data-v2-entrance="wave_flip"] .poster-card {
+  animation: v2EnterWaveFlip var(--v2-entrance-ms, 520ms) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--card-idx, 0) * 38ms) both !important;
+}
+html[data-v2-entrance="fan_spread"] .poster-card {
+  animation: v2EnterFanSpread var(--v2-entrance-ms, 520ms) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--card-idx, 0) * 36ms) both !important;
+}
+html[data-v2-entrance="dual_slide"] .poster-card {
+  animation: v2EnterDualSlide var(--v2-entrance-ms, 520ms) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--card-idx, 0) * 34ms) both !important;
+}
+html[data-v2-entrance="dual_slide"] .poster-card:nth-child(even) {
+  --v2-dir: 1;
+}
+html[data-v2-entrance="dual_slide"] .poster-card:nth-child(odd) {
+  --v2-dir: -1;
+}
+html[data-v2-entrance="none"] .poster-card {
+  animation: none !important;
+}
+.poster-card.v2-replay-reset {
+  animation: none !important;
+}
 
 /* ==================== 通用液态玻璃组件 & 按钮微光 ==================== */
 .v2-glass-panel {
@@ -347,12 +369,24 @@ html[data-v2-light="1"] .home-category-bar button.active {
   color: #ffffff !important;
 }
 
-/* 首页 Hero 舞台玻璃美化 */
+/* 首页大屏滚动海报舞台 & 3D 旋转木马：保持原复合容器自由展开不裁切，只美化内部舞台卡片 */
 html[data-v2-theme] #home-hero-carousel {
+  overflow: visible !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+html[data-v2-theme] .hero-carousel-shell {
   border-radius: 24px !important;
-  overflow: hidden;
-  border: 1px solid var(--v2-glass-border);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--v2-glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 20px 44px rgba(0, 0, 0, 0.30) !important;
+}
+html[data-v2-theme] .home-trending-3d-wrap,
+html[data-v2-theme] .home-trending-3d-stage {
+  border-radius: 22px !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  background: var(--v2-surface) !important;
+  backdrop-filter: blur(var(--v2-blur)) !important;
 }
 
 /* 海报卡片悬停微光 + 浅色可读性 */
