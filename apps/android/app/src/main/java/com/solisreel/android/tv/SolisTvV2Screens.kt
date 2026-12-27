@@ -100,6 +100,14 @@ import com.solisreel.android.VodDetail
 import com.solisreel.android.VodEpisode
 import com.solisreel.android.VodItem
 import com.solisreel.android.VodSource
+import com.solisreel.android.MediaServerAddDialog
+import com.solisreel.android.core.SolisNative
+import com.solisreel.android.v2.EnrichedMediaMeta
+import com.solisreel.android.v2.SolisBgPrefs
+import com.solisreel.android.v2.SolisMediaEnricher
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.mutableStateMapOf
+import org.json.JSONObject
 import com.solisreel.android.v2.HomeCategoryV2
 import com.solisreel.android.v2.LocalSolisV2Theme
 import com.solisreel.android.v2.SOLIS_V2_DARK_THEME_IDS
@@ -1121,6 +1129,8 @@ private fun TvSitePickerDialog(
 /**
  * TV 2.0 大屏发现与片厂画廊（流媒体平台 + 全球片厂 + 热门豆瓣关键词，全遥控器 D-pad 友好）
  */
+private data class TvStudioCardItem(val name: String, val subtitle: String, val sampleTitle: String, val color: Color)
+
 @Composable
 fun SolisTvV2DiscoverScreen(
     onBack: () -> Unit,
@@ -1129,28 +1139,41 @@ fun SolisTvV2DiscoverScreen(
     val v2Theme = LocalSolisV2Theme.current
     BackHandler(onBack = onBack)
 
-    val platforms = remember {
+    val studioItems = remember {
         listOf(
-            Triple("Netflix 原创", "怪奇物语 · 黑镜 · 鱿鱼游戏", Color(0xFFE50914)),
-            Triple("Apple TV+", "人生切割术 · 基地 · 浩瀚苍穹", Color(0xFF38BDF8)),
-            Triple("Disney+ 精选", "曼达洛人 · 漫威宇宙 · 皮克斯", Color(0xFF2563EB)),
-            Triple("HBO 剧场", "权力的游戏 · 最后生还者 · 龙之家族", Color(0xFF9333EA)),
-            Triple("豆瓣高分电影", "评分 8.5+ 影史经典口碑佳作", Color(0xFF10B981)),
-            Triple("国漫高燃番剧", "凡人修仙传 · 斗破苍穹 · 吞噬星空", Color(0xFFF59E0B))
+            TvStudioCardItem("Netflix", "怪奇物语 · 黑镜 · 鱿鱼游戏", "怪奇物语", Color(0xFFE50914)),
+            TvStudioCardItem("Apple TV+", "人生切割术 · 基地 · 浩瀚苍穹", "人生切割术", Color(0xFF38BDF8)),
+            TvStudioCardItem("Disney+", "曼达洛人 · 冰雪奇缘 · 疯狂动物城", "疯狂动物城", Color(0xFF2563EB)),
+            TvStudioCardItem("HBO", "权力的游戏 · 最后生还者 · 龙之家族", "权力的游戏", Color(0xFF9333EA)),
+            TvStudioCardItem("华纳兄弟", "沙丘 · 哈利波特 · 盗梦空间", "沙丘", Color(0xFF1D4ED8)),
+            TvStudioCardItem("环球影业", "奥本海默 · 速度与激情 · 侏罗纪", "奥本海默", Color(0xFF0EA5E9)),
+            TvStudioCardItem("皮克斯", "寻梦环游记 · 头脑特工队 · 飞屋环游记", "寻梦环游记", Color(0xFFF59E0B)),
+            TvStudioCardItem("吉卜力", "千与千寻 · 龙猫 · 哈尔的移动城堡", "千与千寻", Color(0xFF10B981)),
+            TvStudioCardItem("A24", "瞬息全宇宙 · 遗传厄运 · 月光男孩", "瞬息全宇宙", Color(0xFF64748B)),
+            TvStudioCardItem("漫威影业", "复仇者联盟 · 钢铁侠 · 银河护卫队", "复仇者联盟", Color(0xFFDC2626)),
+            TvStudioCardItem("DC 影业", "蝙蝠侠 · 小丑 · 正义联盟", "蝙蝠侠", Color(0xFF0284C7)),
+            TvStudioCardItem("索尼影业", "蜘蛛侠：纵横宇宙 · 毒液", "蜘蛛侠：纵横宇宙", Color(0xFF4F46E5)),
+            TvStudioCardItem("派拉蒙", "星际穿越 · 碟中谍 · 教父", "星际穿越", Color(0xFF0369A1)),
+            TvStudioCardItem("腾讯视频", "庆余年 · 三体 · 繁花", "庆余年", Color(0xFF14B8A6)),
+            TvStudioCardItem("爱奇艺", "狂飙 · 隐秘的角落 · 莲花楼", "狂飙", Color(0xFF22C55E)),
+            TvStudioCardItem("哔哩哔哩", "凡人修仙传 · 灵笼 · 雾山五行", "凡人修仙传", Color(0xFFFB7299))
         )
     }
 
-    val studios = remember {
-        listOf(
-            "A24" to "独立艺术与先锋电影",
-            "华纳兄弟" to "DC / 沙丘 / 哈利波特",
-            "环球影业" to "奥本海默 / 速度与激情",
-            "吉卜力" to "宫崎骏治愈动画殿堂",
-            "皮克斯" to "寻梦环游记 / 头脑特工队",
-            "漫威影业" to "复仇者联盟超级英雄",
-            "索尼影业" to "蜘蛛侠纵横宇宙",
-            "派拉蒙" to "星际穿越 / 碟中谍"
-        )
+    val studioCovers = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(Unit) {
+        studioItems.forEachIndexed { idx, studio ->
+            launch(Dispatchers.IO) {
+                if (idx > 0) kotlinx.coroutines.delay(idx * 120L)
+                val meta = runCatching { SolisMediaEnricher.enrich(studio.sampleTitle) }.getOrNull()
+                val poster = meta?.poster?.takeIf { it.isNotBlank() }
+                if (poster != null) {
+                    withContext(Dispatchers.Main) {
+                        studioCovers[studio.name] = poster
+                    }
+                }
+            }
+        }
     }
 
     val hotKeywords = remember {
@@ -1187,64 +1210,82 @@ fun SolisTvV2DiscoverScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("流媒体殿堂", color = v2Theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(platforms) { (title, sub, color) ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = color.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, color.copy(alpha = 0.65f)),
-                            modifier = Modifier
-                                .width(260.dp)
-                                .height(132.dp)
-                                .tvFocusHighlight(cornerRadius = 18.dp, focusedScale = 1.07f)
-                                .clickable { onSearchKeyword(title.substringBefore(" ")) }
-                        ) {
-                            Box(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("流媒体殿堂与热门片厂（16 大精选）", color = v2Theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                val topRow = studioItems.take(8)
+                val bottomRow = studioItems.drop(8)
+                listOf(topRow, bottomRow).forEach { rowItems ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(rowItems, key = { it.name }) { studio ->
+                            val coverUrl = studioCovers[studio.name].orEmpty()
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = studio.color.copy(alpha = 0.24f),
+                                border = BorderStroke(1.dp, studio.color.copy(alpha = 0.65f)),
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(color.copy(alpha = 0.42f), v2Theme.cardBg.copy(alpha = 0.92f))
+                                    .width(248.dp)
+                                    .height(134.dp)
+                                    .tvFocusHighlight(cornerRadius = 18.dp, focusedScale = 1.07f)
+                                    .clickable { onSearchKeyword(studio.name.substringBefore(" ")) }
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (coverUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = coverUrl,
+                                            contentDescription = studio.name,
+                                            contentScale = ContentScale.Crop,
+                                            alpha = 0.42f,
+                                            modifier = Modifier.fillMaxSize()
                                         )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    0.0f to studio.color.copy(alpha = 0.68f),
+                                                    0.58f to v2Theme.cardBg.copy(alpha = 0.72f),
+                                                    1.0f to Color(0xFF050810).copy(alpha = 0.88f)
+                                                )
+                                            )
                                     )
-                                    .padding(18.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.align(Alignment.BottomStart),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text(sub, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(start = 16.dp, bottom = 14.dp, end = 92.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = studio.name,
+                                            color = Color.White,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = studio.subtitle,
+                                            color = Color.White.copy(alpha = 0.80f),
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (coverUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = coverUrl,
+                                            contentDescription = studio.sampleTitle,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .padding(end = 14.dp)
+                                                .width(66.dp)
+                                                .height(96.dp)
+                                                .rotate(6f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("全球传奇影业片厂", color = v2Theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(studios) { (name, desc) ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = v2Theme.cardBg,
-                            border = BorderStroke(1.dp, v2Theme.borderColor),
-                            modifier = Modifier
-                                .width(210.dp)
-                                .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.07f)
-                                .clickable { onSearchKeyword(name) }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(name, color = v2Theme.accentPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(desc, color = v2Theme.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -1289,6 +1330,10 @@ fun SolisTvV2DetailScreen(
     var episodePageIndex by remember(detail.id, selectedRouteIndex) { mutableIntStateOf(0) }
     var isFav by remember(detail.id, detail.sourceKey) {
         mutableStateOf(PlayerPrefs.isFavorite(context, detail.sourceKey, detail.id))
+    }
+    var enriched by remember(detail.id) { mutableStateOf<EnrichedMediaMeta?>(null) }
+    LaunchedEffect(detail.id, detail.title) {
+        enriched = withContext(Dispatchers.IO) { SolisMediaEnricher.enrich(detail.title) }
     }
 
     val safeRouteIndex = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
@@ -1377,6 +1422,34 @@ fun SolisTvV2DetailScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val meta = enriched
+                    if (meta != null) {
+                        val pills = buildList {
+                            if (meta.rating.isNotBlank()) add("★ ${meta.rating}" to true)
+                            if (meta.year.isNotBlank()) add(meta.year to false)
+                            if (meta.region.isNotBlank()) add(meta.region to false)
+                            meta.genres.take(3).forEach { g -> if (g.isNotBlank()) add(g to false) }
+                        }
+                        if (pills.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(pills) { (label, isRating) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isRating) Color(0xFFF59E0B).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, if (isRating) Color(0xFFFBBF24).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.22f))
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (isRating) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.90f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Text(
                         text = if (detail.routes.isNotEmpty()) {
                             "共 ${detail.routes.size} 条播放线路 · 当前「${activeRoute?.name ?: "默认"}」共 ${allEpisodes.size} 集"
@@ -1484,6 +1557,79 @@ fun SolisTvV2DetailScreen(
                 }
             }
 
+            if (enriched?.cast?.isNotEmpty() == true) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("演职员表", color = v2Theme.accentPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(enriched!!.cast.take(16)) { actor ->
+                            val rawRole = actor.role.trim()
+                            val cleanRole = rawRole
+                                .replace(Regex("^饰\\s*" + Regex.escape(actor.name) + "\\s*饰\\s*"), "饰 ")
+                                .trim()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFF0F172A).copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                modifier = Modifier
+                                    .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.06f)
+                                    .clickable { onQuickSearch(actor.name) }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    if (actor.avatar.isNotBlank()) {
+                                        AsyncImage(
+                                            model = actor.avatar,
+                                            contentDescription = actor.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(v2Theme.accentPrimary.copy(alpha = 0.25f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = actor.name.take(1),
+                                                color = Color.White,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = actor.name,
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (cleanRole.isNotBlank()) {
+                                            Text(
+                                                text = cleanRole,
+                                                color = Color.White.copy(alpha = 0.68f),
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 下部：线路切换 + 40集分段 + 横向剧集卡片带
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (detail.routes.size > 1) {
@@ -1532,15 +1678,35 @@ fun SolisTvV2DetailScreen(
                                         }
                                     }
                             ) {
-                                Text(
-                                    text = ep.name.ifBlank { "第${realIdx + 1}集" },
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                                )
+                                val (epLabel, badge) = remember(ep.name, realIdx) { SolisMediaEnricher.cleanEpisodeLabel(ep.name, realIdx) }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                                ) {
+                                    Text(
+                                        text = epLabel,
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (badge.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = v2Theme.accentPrimary.copy(alpha = 0.25f)
+                                        ) {
+                                            Text(
+                                                text = badge,
+                                                color = v2Theme.accentPrimary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1570,12 +1736,34 @@ fun SolisTvV2SettingsScreen(
 
     var activeSection by remember { mutableIntStateOf(0) } // 0:外观 1:播放 2:订阅推源 3:系统
     var sourceCount by remember { mutableIntStateOf(0) }
+    var mediaServerKindToAdd by remember { mutableStateOf<String?>(null) }
+    var audioPassthrough by remember { mutableStateOf(PlayerPrefs.getAudioPassthrough(context)) }
+    var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
+    var runtimeSummary by remember { mutableStateOf("正在检测运行组件...") }
     val appVer = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("2.0")
     }
 
     LaunchedEffect(Unit) {
         sourceCount = withContext(Dispatchers.IO) { fetchVodSourcesV2().size }
+        runtimeSummary = withContext(Dispatchers.IO) {
+            runCatching {
+                val raw = SolisNative.call("list_runtime_components", JSONObject().toString())
+                val root = JSONObject(raw)
+                val arr = root.optJSONArray("components") ?: root.optJSONArray("items") ?: root.optJSONArray("data")
+                if (arr != null) {
+                    var ready = 0
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val ok = obj.optBoolean("installed", false) || obj.optBoolean("ready", false) || obj.optString("status") == "ready"
+                        if (ok) ready++
+                    }
+                    "已就绪 $ready / ${arr.length()} 个核心运行组件"
+                } else {
+                    "运行组件状态已同步"
+                }
+            }.getOrDefault("暂未获取到运行组件状态")
+        }
     }
 
     val allThemes = remember {
@@ -1690,6 +1878,28 @@ fun SolisTvV2SettingsScreen(
                     }
 
                     item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("动态极光背景通透度", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                listOf(
+                                    0.58f to "58% 极致通透",
+                                    0.76f to "76% 均衡磨砂",
+                                    0.88f to "88% 深邃沉浸"
+                                ).forEach { (alpha, label) ->
+                                    TvCategoryCapsule(
+                                        label = label,
+                                        selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.05f,
+                                        onClick = {
+                                            bgScrimAlpha = alpha
+                                            SolisBgPrefs.setBgScrimAlpha(context, alpha)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         Text("海报入场动效（复刻升级 CatTV 6 种入场动画）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     item {
@@ -1739,6 +1949,17 @@ fun SolisTvV2SettingsScreen(
                 }
 
                 1 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    TvToggleSettingCard(
+                        title = "音频源码直通（Audio Passthrough）",
+                        subtitle = if (audioPassthrough) "已开启 · 杜比/DTS 源码直通功放输出" else "已关闭 · 由电视/系统本地解码",
+                        checked = audioPassthrough,
+                        onToggle = {
+                            val next = !audioPassthrough
+                            audioPassthrough = next
+                            PlayerPrefs.setAudioPassthrough(context, next)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         TvToggleSettingCard(
                             title = "播放器池预热（秒开引擎）",
@@ -1774,6 +1995,33 @@ fun SolisTvV2SettingsScreen(
                 }
 
                 2 -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("私有媒体库（Emby / Jellyfin / Plex / WebDAV）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        listOf(
+                            Triple("emby", "Emby", Color(0xFF22C55E)),
+                            Triple("jellyfin", "Jellyfin", Color(0xFF9333EA)),
+                            Triple("plex", "Plex", Color(0xFFF59E0B)),
+                            Triple("webdav", "WebDAV", Color(0xFF3B82F6))
+                        ).forEach { (kind, label, color) ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = color.copy(alpha = 0.18f),
+                                border = BorderStroke(1.2.dp, color.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.05f)
+                                    .clickable { mediaServerKindToAdd = kind }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("点击添加服务器", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = v2Theme.accentPrimary.copy(alpha = 0.16f),
@@ -1838,11 +2086,22 @@ fun SolisTvV2SettingsScreen(
                         ) {
                             Text("SolisReel 曜影 TV 2.0", color = v2Theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             Text("版本号：v$appVer · 全幅影院架构 · 双核 ExoPlayer / MPV 引擎", color = v2Theme.textSecondary, fontSize = 13.sp)
+                            Text("运行组件：$runtimeSummary", color = v2Theme.accentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
+    }
+    mediaServerKindToAdd?.let { initKind ->
+        MediaServerAddDialog(
+            initialKind = initKind,
+            onDismiss = { mediaServerKindToAdd = null },
+            onAdded = {
+                mediaServerKindToAdd = null
+                onRefreshSources()
+            }
+        )
     }
 }
 
