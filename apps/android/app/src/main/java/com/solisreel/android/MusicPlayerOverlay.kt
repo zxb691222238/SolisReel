@@ -21,6 +21,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
@@ -1765,7 +1770,7 @@ fun MusicPlayerScreen(
                             verticalArrangement = Arrangement.Center
                         ) {
                             val isRingLikeViz = vizStyle == MusicVisualizerStyle.RING || vizStyle == MusicVisualizerStyle.GALAXY
-            val haloPhase = rememberVisualizerPhase(state.isPlaying)
+            val (haloPhase, _) = rememberVisualizerPhase(state.isPlaying)
             val coverAspect = if (coverStyle == MusicCoverStyle.POSTER_STAGE) 0.82f else 1f
             Box(
                 contentAlignment = Alignment.Center,
