@@ -1168,14 +1168,17 @@ fun Modifier.solisPosterEntrance(
         return@composed this
     }
 
-    val progress = remember(triggerKey, style, durationMs, index) { Animatable(0f) }
+    val safeColsInit = columns.coerceAtLeast(1)
+    val isBelowFold = index >= safeColsInit * 3
+    val progress = remember(triggerKey, style, durationMs, index) { Animatable(if (isBelowFold) 0.22f else 0f) }
     LaunchedEffect(triggerKey, style, durationMs, index) {
-        progress.snapTo(0f)
-        val staggerMs = index.coerceAtMost(14) * 28L
+        progress.snapTo(if (isBelowFold) 0.22f else 0f)
+        val staggerMs = if (isBelowFold) (index % safeColsInit) * 20L else index.coerceAtMost(8) * 16L
         if (staggerMs > 0L) delay(staggerMs)
+        val effectiveDur = if (isBelowFold) durationMs.coerceAtMost(280) else durationMs
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = effectiveDur, easing = FastOutSlowInEasing)
         )
     }
 
