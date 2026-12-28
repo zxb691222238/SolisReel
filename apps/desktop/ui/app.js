@@ -166,12 +166,55 @@ function upgradeHighResPosterUrl(raw, isHero = false) {
   if (/image\.tmdb\.org\/t\/p\//i.test(base)) {
     base = base.replace(/\/t\/p\/w(?:92|154|185|200|300|342|500|780)\//i, isHero ? '/t/p/original/' : '/t/p/w780/');
   } else if (/doubanio\.com/i.test(base)) {
+    // 卡片优先使用兼容率 100% 的 m_ratio_poster（540px），避免部分新片/冷门片 l_ratio_poster 404 黑框
+    const targetRatio = isHero ? '/l_ratio_poster/' : '/m_ratio_poster/';
+    const targetPhoto = isHero ? '/view/photo/l/' : '/view/photo/m/';
     base = base
-      .replace(/\/(?:s|m|xs|sqxs)_ratio_poster\//gi, '/l_ratio_poster/')
-      .replace(/\/view\/photo\/(?:sqxs|xs|s|m)\//gi, '/view/photo/l/')
-      .replace(/\/view\/subject\/(?:s|m)\//gi, '/view/subject/l/');
+      .replace(/\/(?:s|xs|sqxs)_ratio_poster\//gi, targetRatio)
+      .replace(/\/view\/photo\/(?:sqxs|xs|s)\//gi, targetPhoto);
+    if (isHero) {
+      base = base
+        .replace(/\/m_ratio_poster\//gi, '/l_ratio_poster/')
+        .replace(/\/view\/photo\/m\//gi, '/view/photo/l/');
+    }
   }
   return base + suffix;
+}
+
+// 全局图片容错降级：任何高清升级后的豆瓣/代理封面若 404/403，自动逐级回退 m -> s_ratio_poster -> 直连，绝不黑框
+if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
+  window.__solisImgFallbackBound = true;
+  document.addEventListener('error', (ev) => {
+    const img = ev.target;
+    if (!img || img.tagName !== 'IMG') return;
+    const step = Number(img.dataset.fbStep || 0);
+    const cur = img.getAttribute('src') || '';
+    if (!cur || step >= 3) return;
+    img.dataset.fbStep = String(step + 1);
+    let next = cur;
+    if (/l_ratio_poster/i.test(cur)) {
+      next = cur.replace(/l_ratio_poster/gi, 'm_ratio_poster');
+    } else if (/m_ratio_poster/i.test(cur)) {
+      next = cur.replace(/m_ratio_poster/gi, 's_ratio_poster');
+    } else if (/%2Fl_ratio_poster%2F/i.test(cur)) {
+      next = cur.replace(/%2Fl_ratio_poster%2F/gi, '%2Fm_ratio_poster%2F');
+    } else if (/%2Fm_ratio_poster%2F/i.test(cur)) {
+      next = cur.replace(/%2Fm_ratio_poster%2F/gi, '%2Fs_ratio_poster%2F');
+    } else if (/\/view\/photo\/l\//i.test(cur)) {
+      next = cur.replace(/\/view\/photo\/l\//gi, '/view/photo/m/');
+    } else if (/%2Fview%2Fphoto%2Fl%2F/i.test(cur)) {
+      next = cur.replace(/%2Fview%2Fphoto%2Fl%2F/gi, '%2Fview%2Fphoto%2Fm%2F');
+    } else if (cur.includes('/img?url=')) {
+      try {
+        const u = new URL(cur);
+        const orig = decodeURIComponent(u.searchParams.get('url') || '').split('@')[0];
+        if (orig && orig !== cur) next = orig;
+      } catch (_) {}
+    }
+    if (next && next !== cur) {
+      img.setAttribute('src', next);
+    }
+  }, true);
 }
 
 function proxyPosterUrl(raw, isHero = false) {
