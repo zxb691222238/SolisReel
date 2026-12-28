@@ -820,6 +820,60 @@ SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alph
                 PlayerPrefs.setImmersiveHomeEnabled(ctx, it)
             }
         }
+
+        val initialTmdb = remember { SolisMediaEnricher.getTmdbConfig(ctx) }
+        var tmdbApiKeyInput by remember { mutableStateOf(initialTmdb.apiKey) }
+        var tmdbApiBaseInput by remember { mutableStateOf(initialTmdb.apiBase) }
+        var tmdbImageBaseInput by remember { mutableStateOf(initialTmdb.imageBase) }
+        SettingsGlassCard(
+            title = "TMDB 高清海报与艺术标题 Logo",
+            subtitle = "配置 v3 API Key 或 v4 Bearer Token，开启官方透明艺术标题 Logo 与 TMDB 评分"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = tmdbApiKeyInput,
+                    onValueChange = { tmdbApiKeyInput = it },
+                    singleLine = true,
+                    label = { Text("TMDB API Key / Bearer Token", fontSize = 11.sp) },
+                    placeholder = { Text("填写 v3 Key 或 eyJ... Token", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = tmdbApiBaseInput,
+                    onValueChange = { tmdbApiBaseInput = it },
+                    singleLine = true,
+                    label = { Text("API 加速反代域名（可选）", fontSize = 11.sp) },
+                    placeholder = { Text("api.themoviedb.org", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = tmdbImageBaseInput,
+                    onValueChange = { tmdbImageBaseInput = it },
+                    singleLine = true,
+                    label = { Text("图片加速域名（可选）", fontSize = 11.sp) },
+                    placeholder = { Text("image.tmdb.org", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    SettingsOptionPill(
+                        label = "保存并立即生效",
+                        selected = true,
+                        onClick = {
+                            SolisMediaEnricher.saveTmdbConfig(
+                                context = ctx,
+                                apiKey = tmdbApiKeyInput.trim(),
+                                apiBase = tmdbApiBaseInput.trim(),
+                                imageBase = tmdbImageBaseInput.trim()
+                            )
+                            Toast.makeText(ctx, "TMDB 配置已保存并立即生效", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
