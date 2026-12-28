@@ -5585,7 +5585,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                         .background(curBadgeBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(text = curBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.PlatformTextStyle(includeFontPadding = false), lineHeight = 11.sp))
+                                    Text(text = curBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false), lineHeight = 11.sp))
                                 }
                                 Spacer(Modifier.width(5.dp))
                                 Text(
@@ -5643,7 +5643,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                         .background(lBadgeBg),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text(text = lBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.PlatformTextStyle(includeFontPadding = false), lineHeight = 11.sp))
+                                                    Text(text = lBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false), lineHeight = 11.sp))
                                                 }
                                                 Text(
                                                     text = lname,
