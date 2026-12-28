@@ -4664,11 +4664,11 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             title = nextTabTitles.getOrElse(settingsTab) { "设置" },
             onBack = { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
         ) } ; val v2EmbeddedTheme = com.solisreel.android.v2.LocalSolisV2Theme.current
-        
+                MaterialTheme(colorScheme = if (embedded) MaterialTheme.colorScheme.copy(primary = v2EmbeddedTheme.accentPrimary, onPrimary = if (v2EmbeddedTheme.isLight) Color.White else Color(0xFF04101C), secondary = v2EmbeddedTheme.accentSecondary, surface = v2EmbeddedTheme.cardBg, surfaceVariant = v2EmbeddedTheme.capsuleBg, onSurface = v2EmbeddedTheme.textPrimary, onSurfaceVariant = v2EmbeddedTheme.textSecondary, outline = v2EmbeddedTheme.borderColor) else MaterialTheme.colorScheme) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = if (embedded) RoundedCornerShape(22.dp) else RoundedCornerShape(24.dp),
             color = if (embedded) v2EmbeddedTheme.cardBg else Color(0xFF0D1526).copy(alpha = 0.68f),
-            border = BorderStroke(if (embedded) v2EmbeddedTheme.borderWidth else 1.dp, if (embedded) v2EmbeddedTheme.borderColor else Color.White.copy(alpha = 0.13f)),
+            border = if (embedded) BorderStroke(v2EmbeddedTheme.borderWidth, Brush.linearGradient(listOf(v2EmbeddedTheme.accentPrimary.copy(alpha = 0.30f), v2EmbeddedTheme.borderColor, v2EmbeddedTheme.accentSecondary.copy(alpha = 0.22f)))) else BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -5588,7 +5588,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG
         }
         
     }
-        }
+        } }
     if (showUcTvQrDialog) {
         var qrRefreshKey by remember { mutableIntStateOf(0) }
         var qrSession by remember { mutableStateOf<UcTvQrSession?>(null) }
