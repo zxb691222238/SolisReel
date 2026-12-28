@@ -285,8 +285,8 @@ fun SolisHomeV2Screen(
 
     // 预加载 Hero 豆瓣高清海报与背景（并发分批极速增强）
     LaunchedEffect(heroItems) {
-        val targets = heroItems.take(4).filter { vod -> !heroMetaCache.containsKey(vod.title) && (vod.poster.isBlank() || (!vod.poster.contains("doubanio.com") && !vod.poster.contains("tmdb.org") && !vod.poster.contains("hdslb.com"))) }
-        targets.chunked(2).forEach { batch ->
+        val targets = heroItems.take(10).filter { vod -> !heroMetaCache.containsKey(vod.title) && (vod.poster.isBlank() || (!vod.poster.contains("doubanio.com") && !vod.poster.contains("tmdb.org") && !vod.poster.contains("hdslb.com"))) }
+        targets.chunked(3).forEach { batch ->
             val results = withContext(Dispatchers.IO) {
                 coroutineScope {
                     batch.map { vod ->
