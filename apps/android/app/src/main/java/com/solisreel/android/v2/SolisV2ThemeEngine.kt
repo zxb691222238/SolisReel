@@ -628,7 +628,7 @@ fun buildHighResImageRequest(
         .newBuilder()
         .size(if (isHero) coil.size.Size(1280, 1920) else coil.size.Size(600, 900))
         .precision(coil.size.Precision.INEXACT)
-        .allowRgb565(false)
+        .allowRgb565(false).setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36").apply { val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
         .crossfade(200)
