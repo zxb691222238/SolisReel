@@ -248,8 +248,8 @@ object SolisMediaEnricher {
         return runCatching {
             val encoded = URLEncoder.encode(q, "UTF-8")
             val url = DOUBAN_HOST + "/rexxar/api/v2/search/weixin?q=" + encoded + "&start=0&count=5"
-            val referer = buildHttps(WECHAT_HOST, "/wx2f9b06c1de1ccfca/91/page-frame.html")
-            val searchStr = httpGet(url, referer, null, WECHAT_UA) ?: return@runCatching "" to ""
+            val referer = DOUBAN_HOST + "/search/"
+            val searchStr = httpGet(url, referer, null, MOBILE_UA) ?: return@runCatching "" to ""
             val items = JSONObject(searchStr).let {
                 it.optJSONArray("items") ?: it.optJSONArray("subjects")
             } ?: return@runCatching "" to ""
@@ -628,7 +628,7 @@ object SolisMediaEnricher {
         runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
             var subject: Pair<String, String>? = null
-            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", wechatReferer, null, WECHAT_UA)
+            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", "$DOUBAN_HOST/search/")
             if (searchStr != null) {
                 subject = extractSubject(JSONObject(searchStr))
             }
@@ -637,7 +637,7 @@ object SolisMediaEnricher {
             }
             if (subject == null && coreTitle.isNotBlank() && coreTitle != query) {
                 val coreEncoded = URLEncoder.encode(coreTitle, "UTF-8")
-                val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", wechatReferer, null, WECHAT_UA)
+                val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", "$DOUBAN_HOST/search/")
                 if (coreSearchStr != null) {
                     subject = extractSubject(JSONObject(coreSearchStr))
                 }
@@ -648,7 +648,7 @@ object SolisMediaEnricher {
             if (subject != null) {
                 val (type, id) = subject
                 var detailJson: JSONObject? = null
-                val detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", wechatReferer, null, WECHAT_UA)
+                val detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", "$DOUBAN_HOST/")
                 if (detailStr != null) {
                     val dj = JSONObject(detailStr)
                     detailJson = dj
@@ -664,7 +664,7 @@ object SolisMediaEnricher {
                         }
                     }
                 }
-                val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/photos?count=20&type=S", wechatReferer, null, WECHAT_UA)
+                val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/photos?count=20&type=S", "$DOUBAN_HOST/$type/$id/")
                 if (photosStr != null) {
                     val arr = JSONObject(photosStr).optJSONArray("photos")
                     if (arr != null) {
@@ -685,7 +685,7 @@ object SolisMediaEnricher {
                         }
                     }
                 }
-                val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/credits", wechatReferer, null, WECHAT_UA)
+                val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/credits", "$DOUBAN_HOST/$type/$id/")
                 if (creditsStr != null) {
                     val cArr = JSONObject(creditsStr).optJSONArray("items")
                     if (cArr != null) {
@@ -727,7 +727,7 @@ object SolisMediaEnricher {
             runCatching {
                 val coreEncoded = URLEncoder.encode(coreTitle, "UTF-8")
                 var coreSubject: Pair<String, String>? = null
-                val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", wechatReferer, null, WECHAT_UA)
+                val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", "$DOUBAN_HOST/search/")
                 if (coreSearchStr != null) {
                     coreSubject = extractSubject(JSONObject(coreSearchStr))
                 }
@@ -737,7 +737,7 @@ object SolisMediaEnricher {
                 if (coreSubject != null) {
                     val (cType, cId) = coreSubject
                     var coreDetailJson: JSONObject? = null
-                    val coreDetailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId", wechatReferer, null, WECHAT_UA)
+                    val coreDetailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId", "$DOUBAN_HOST/")
                     if (coreDetailStr != null) {
                         val dj = JSONObject(coreDetailStr)
                         coreDetailJson = dj
@@ -757,7 +757,7 @@ object SolisMediaEnricher {
                         }
                     }
                     if (stills.isEmpty()) {
-                        val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId/photos?count=20&type=S", wechatReferer, null, WECHAT_UA)
+                        val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId/photos?count=20&type=S", "$DOUBAN_HOST/$cType/$cId/")
                         if (photosStr != null) {
                             val arr = JSONObject(photosStr).optJSONArray("photos")
                             if (arr != null) {
@@ -780,7 +780,7 @@ object SolisMediaEnricher {
                         }
                     }
                     if (enrichedCast.isEmpty()) {
-                        val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId/credits", wechatReferer, null, WECHAT_UA)
+                        val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId/credits", "$DOUBAN_HOST/$cType/$cId/")
                         if (creditsStr != null) {
                             val cArr = JSONObject(creditsStr).optJSONArray("items")
                             if (cArr != null) {
