@@ -281,7 +281,7 @@ private fun Modifier.musicTvFocusRing(
     }
 }
 
-private fun extractLxTrackPic(epUrl: String): String { if (!epUrl.startsWith("lxplay://")) return ""; return try { val payload = epUrl.removePrefix("lxplay://").trim(); val decoded = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING), Charsets.UTF_8); val pic = org.json.JSONObject(decoded).optJSONObject("musicInfo")?.optString("pic").orEmpty().trim(); pic.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://") } catch (_: Exception) { "" } } private data class MusicThemePalette(
+private fun extractLxTrackPic(epUrl: String): String { if (!epUrl.startsWith("lxplay://")) return ""; return try { val payload = epUrl.removePrefix("lxplay://").trim(); val decoded = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING), Charsets.UTF_8); val pic = org.json.JSONObject(decoded).optJSONObject("musicInfo")?.optString("pic").orEmpty().trim(); pic.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://") } catch (_: Exception) { "" } } private val kuwoRidPicCache = java.util.concurrent.ConcurrentHashMap<String, String>(); private suspend fun resolveKuwoTrackPic(epUrl: String): String { if (!epUrl.startsWith("lxplay://")) return ""; val payload = epUrl.removePrefix("lxplay://").trim(); return try { val decoded = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING), Charsets.UTF_8); val obj = org.json.JSONObject(decoded); val source = obj.optString("source").trim().lowercase(); val info = obj.optJSONObject("musicInfo"); val pic = info?.optString("pic").orEmpty().trim(); val rid = info?.optString("id").orEmpty().trim(); if (source != "kw" || pic.isNotBlank() || rid.isBlank()) return ""; kuwoRidPicCache[rid]?.let { return it }; kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { val host = "artistpicserver.kuwo.cn"; val url = java.net.URL("https://$host/pic.web?corp=kuwo&type=rid_pic&pictype=url&size=300&rid=$rid"); val conn = (url.openConnection() as java.net.HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4000; readTimeout = 4000 }; val body = try { if (conn.responseCode in 200..299) conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim() else "" } finally { runCatching { conn.disconnect() } }; if (body.isNotBlank() && (body.startsWith("http://", true) || body.startsWith("https://", true))) { val httpsUrl = body.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://"); kuwoRidPicCache[rid] = httpsUrl; httpsUrl } else "" }.getOrDefault("") } } catch (_: Exception) { "" } }; private data class MusicThemePalette(
     val isDark: Boolean,
     val bgTop: Color,
     val bgMid: Color,
@@ -5584,7 +5584,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                         .background(curBadgeBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(text = curBadgeChar, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                    Text(text = curBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.PlatformTextStyle(includeFontPadding = false), lineHeight = 11.sp))
                                 }
                                 Spacer(Modifier.width(5.dp))
                                 Text(
@@ -5642,7 +5642,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                         .background(lBadgeBg),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text(text = lBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                                    Text(text = lBadgeChar, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.PlatformTextStyle(includeFontPadding = false), lineHeight = 11.sp))
                                                 }
                                                 Text(
                                                     text = lname,
@@ -6262,7 +6262,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.width(24.dp)
                                             )
-                                            val epPic = remember(ep.url) { extractLxTrackPic(ep.url) }; val rowMiniPic = epPic.ifBlank { inlineBoardPoster.ifBlank { boardCard.pic } }
+                                            var epPic by remember(ep.url) { mutableStateOf(extractLxTrackPic(ep.url)) }; LaunchedEffect(ep.url) { if (epPic.isBlank()) { val resolved = resolveKuwoTrackPic(ep.url); if (resolved.isNotBlank()) epPic = resolved } }; val rowMiniPic = epPic.ifBlank { inlineBoardPoster.ifBlank { boardCard.pic } }
                                             Box(
                                                 modifier = Modifier
                                                     .padding(end = 8.dp)
