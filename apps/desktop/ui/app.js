@@ -10947,3 +10947,343 @@ function scheduleCheckLxMusicUpdateAlerts() {
   if (_lxAlertCheckTimer) clearTimeout(_lxAlertCheckTimer);
   _lxAlertCheckTimer = setTimeout(() => { checkLxMusicUpdateAlerts(); }, 2600);
 }
+/* ==================== CatTV 影院级体验同步模块 (Desktop v2) ==================== */
+const SOLIS_TMDB_STORAGE_KEY = 'solis_tmdb_config';
+const _desktopTmdbCache = new Map();
+const _desktopHeroSeedCache = new Map();
+
+function getDesktopTmdbConfig() {
+  const defaults = { apiKey: '', apiBase: 'api.themoviedb.org', imageBase: 'image.tmdb.org' };
+  try {
+    const raw = localStorage.getItem(SOLIS_TMDB_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      apiKey: String(parsed?.apiKey || '').trim(),
+      apiBase: String(parsed?.apiBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'api.themoviedb.org',
+      imageBase: String(parsed?.imageBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'image.tmdb.org',
+    };
+  } catch (_) {
+    return defaults;
+  }
+}
+
+function saveDesktopTmdbConfig(cfg) {
+  const next = {
+    apiKey: String(cfg?.apiKey || '').trim(),
+    apiBase: String(cfg?.apiBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'api.themoviedb.org',
+    imageBase: String(cfg?.imageBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'image.tmdb.org',
+  };
+  try {
+    localStorage.setItem(SOLIS_TMDB_STORAGE_KEY, JSON.stringify(next));
+  } catch (_) {}
+  _desktopTmdbCache.clear();
+  return next;
+}
+
+function _cleanDesktopHeroTitle(raw) {
+  return String(raw || '')
+    .replace(/[（(\[]\s*(真彩|臻彩|杜比|HDR|4K|1080P|720P|高码|蓝光|原盘|国语|粤语|中字|特效|未删减|加长版|导演剪辑版)[^）)\]]*[）)\]]/gi, '')
+    .replace(/[（(\[][^）)\]]*(真彩|臻彩|HDR|4K|1080|2160|BD|HD)[^）)\]]*[）)\]]/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function _pickTmdbBestLogo(logos, imageBase) {
+  if (!Array.isArray(logos) || logos.length === 0) return '';
+  const priority = ['zh', 'zh-CN', 'zh-TW', 'en', null, ''];
+  for (const lang of priority) {
+    const matched = logos.filter((lg) => {
+      if (!lg || !lg.file_path) return false;
+      const l = lg.iso_639_1 == null ? null : String(lg.iso_639_1);
+      return lang === '' ? true : l === lang;
+    });
+    if (matched.length > 0) {
+      matched.sort((a, b) => (Number(b.vote_average || 0) - Number(a.vote_average || 0)));
+      const fp = matched[0].file_path;
+      return `https://${imageBase}/t/p/w500${fp.startsWith('/') ? fp : '/' + fp}`;
+    }
+  }
+  return '';
+}
+
+async function fetchDesktopTmdbMeta(rawTitle) {
+  const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
+  if (!cleanTitle) return null;
+  const cfg = getDesktopTmdbConfig();
+  if (!cfg.apiKey) return null;
+  const cacheKey = `${cfg.apiBase}|${cfg.imageBase}|${cleanTitle}`;
+  if (_desktopTmdbCache.has(cacheKey)) return _desktopTmdbCache.get(cacheKey);
+
+  const isBearer = cfg.apiKey.startsWith('eyJ');
+  const headers = isBearer ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
+  const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cfg.apiKey)}`;
+
+  try {
+    const searchUrl = `https://${cfg.apiBase}/3/search/multi?language=zh-CN&query=${encodeURIComponent(cleanTitle)}${authQuery}`;
+    const sRes = await fetch(searchUrl, { headers });
+    if (!sRes.ok) throw new Error('search failed');
+    const sJson = await sRes.json();
+    const results = Array.isArray(sJson?.results) ? sJson.results : [];
+    const hit = results.find((r) => r && (r.media_type === 'movie' || r.media_type === 'tv'));
+    if (!hit || !hit.id) {
+      _desktopTmdbCache.set(cacheKey, null);
+      return null;
+    }
+    const mediaType = hit.media_type;
+    const detailUrl = `https://${cfg.apiBase}/3/${mediaType}/${hit.id}?language=zh-CN&append_to_response=images&include_image_language=zh,zh-CN,zh-TW,en,null${authQuery}`;
+    const dRes = await fetch(detailUrl, { headers });
+    const dJson = dRes.ok ? await dRes.json() : hit;
+    const backdropPath = dJson?.backdrop_path || hit.backdrop_path || '';
+    const posterPath = dJson?.poster_path || hit.poster_path || '';
+    const logoUrl = _pickTmdbBestLogo(dJson?.images?.logos, cfg.imageBase);
+    const meta = {
+      title: cleanTitle,
+      backdrop: backdropPath ? `https://${cfg.imageBase}/t/p/original${backdropPath}` : '',
+      poster: posterPath ? `https://${cfg.imageBase}/t/p/w780${posterPath}` : '',
+      logoUrl,
+      rating: Number(dJson?.vote_average || hit.vote_average || 0),
+      overview: String(dJson?.overview || hit.overview || '').trim(),
+    };
+    _desktopTmdbCache.set(cacheKey, meta);
+    return meta;
+  } catch (_) {
+    _desktopTmdbCache.set(cacheKey, null);
+    return null;
+  }
+}
+
+function extractDesktopHeroSeedColor(imgUrl, isLight) {
+  const url = String(imgUrl || '').trim();
+  const root = document.documentElement;
+  const fallback = isLight ? 'var(--v2-bg-1, #eef4fb)' : 'var(--v2-bg-1, #060911)';
+  if (!url) {
+    root.style.setProperty('--v2-hero-ambient', fallback);
+    return Promise.resolve(fallback);
+  }
+  const cacheKey = `${isLight ? 'L' : 'D'}|${url}`;
+  if (_desktopHeroSeedCache.has(cacheKey)) {
+    const cached = _desktopHeroSeedCache.get(cacheKey);
+    root.style.setProperty('--v2-hero-ambient', cached);
+    return Promise.resolve(cached);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const size = 24;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, size, size);
+        const data = ctx.getImageData(0, 0, size, size).data;
+        const buckets = new Array(12).fill(0).map(() => ({ weight: 0, r: 0, g: 0, b: 0 }));
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+          if (a < 180) continue;
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const d = max - min;
+          const sat = max === 0 ? 0 : d / max;
+          const val = max / 255;
+          if (sat < 0.14 || val < 0.12 || val > 0.94) continue;
+          let hue = 0;
+          if (d !== 0) {
+            if (max === r) hue = ((g - b) / d) % 6;
+            else if (max === g) hue = (b - r) / d + 2;
+            else hue = (r - g) / d + 4;
+            hue = (hue * 60 + 360) % 360;
+          }
+          const idx = Math.floor(hue / 30) % 12;
+          const w = sat * (0.4 + val * 0.6);
+          buckets[idx].weight += w;
+          buckets[idx].r += r * w;
+          buckets[idx].g += g * w;
+          buckets[idx].b += b * w;
+        }
+        buckets.sort((x, y) => y.weight - x.weight);
+        const best = buckets[0];
+        if (!best || best.weight <= 0) {
+          _desktopHeroSeedCache.set(cacheKey, fallback);
+          root.style.setProperty('--v2-hero-ambient', fallback);
+          resolve(fallback);
+          return;
+        }
+        const br = best.r / best.weight;
+        const bg = best.g / best.weight;
+        const bb = best.b / best.weight;
+        const color = isLight
+          ? `rgb(${Math.round(br * 0.16 + 236 * 0.84)}, ${Math.round(bg * 0.16 + 240 * 0.84)}, ${Math.round(bb * 0.16 + 246 * 0.84)})`
+          : `rgb(${Math.round(br * 0.24 + 6 * 0.76)}, ${Math.round(bg * 0.24 + 9 * 0.76)}, ${Math.round(bb * 0.24 + 17 * 0.76)})`;
+        _desktopHeroSeedCache.set(cacheKey, color);
+        root.style.setProperty('--v2-hero-ambient', color);
+        resolve(color);
+      } catch (_) {
+        _desktopHeroSeedCache.set(cacheKey, fallback);
+        root.style.setProperty('--v2-hero-ambient', fallback);
+        resolve(fallback);
+      }
+    };
+    img.onerror = () => {
+      _desktopHeroSeedCache.set(cacheKey, fallback);
+      root.style.setProperty('--v2-hero-ambient', fallback);
+      resolve(fallback);
+    };
+    img.src = url;
+  });
+}
+
+function extractLxTrackPic(epUrl) {
+  const s = String(epUrl || '').trim();
+  if (!s.toLowerCase().startsWith('lxplay://')) return '';
+  try {
+    const b64 = s.slice('lxplay://'.length).trim().replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = atob(b64 + pad);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const json = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    const pic = String(json?.musicInfo?.pic || json?.pic || '').trim();
+    return pic && /^https?:\/\//i.test(pic) ? pic : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function _isDesktopLightTheme() {
+  const t = String(document.documentElement.getAttribute('data-v2-theme') || '').toLowerCase();
+  return t.includes('light') || t.includes('sakura') || t.includes('mint') || t.includes('paper') || t.includes('day');
+}
+
+async function _enrichDesktopHeroSlide(idx) {
+  const host = $('home-hero-carousel');
+  if (!host || !Array.isArray(_homeHeroCarousel?.items)) return;
+  const item = _homeHeroCarousel.items[idx];
+  if (!item) return;
+  const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
+  if (!slide) return;
+  const imgEl = slide.querySelector('.v2-fullbleed-hero-img');
+  const cleanTitle = _cleanDesktopHeroTitle(item.vod_name || '');
+  const titleEl = slide.querySelector('.hero-carousel-title');
+  if (titleEl && !titleEl.classList.contains('v2-hero-art-title')) {
+    titleEl.classList.add('v2-hero-art-title');
+    titleEl.textContent = cleanTitle;
+  }
+  const activeUrl = imgEl ? imgEl.getAttribute('src') || item.vod_pic : item.vod_pic;
+  if (_homeHeroCarousel.index === idx) {
+    extractDesktopHeroSeedColor(activeUrl, _isDesktopLightTheme());
+  }
+  if (slide.dataset.tmdbEnriched === '1') return;
+  slide.dataset.tmdbEnriched = '1';
+  const meta = await fetchDesktopTmdbMeta(item.vod_name || '');
+  if (!meta || !slide.isConnected) return;
+  const betterImg = meta.backdrop || meta.poster;
+  if (betterImg && imgEl) {
+    imgEl.src = betterImg;
+    if (_homeHeroCarousel.index === idx) {
+      extractDesktopHeroSeedColor(betterImg, _isDesktopLightTheme());
+    }
+  }
+  const contentEl = slide.querySelector('.v2-fullbleed-hero-content');
+  if (!contentEl) return;
+  if (meta.logoUrl && !contentEl.querySelector('.v2-hero-logo')) {
+    const logoImg = document.createElement('img');
+    logoImg.className = 'v2-hero-logo';
+    logoImg.src = meta.logoUrl;
+    logoImg.alt = cleanTitle;
+    logoImg.referrerPolicy = 'no-referrer';
+    logoImg.onerror = () => {
+      logoImg.remove();
+      if (titleEl) titleEl.style.display = '';
+    };
+    if (titleEl) {
+      titleEl.parentNode.insertBefore(logoImg, titleEl);
+      titleEl.style.display = 'none';
+    }
+  }
+  const badgesEl = contentEl.querySelector('.hero-carousel-badges');
+  if (badgesEl && meta.rating > 0 && !badgesEl.querySelector('.v2-hero-tmdb-badge')) {
+    const badge = document.createElement('span');
+    badge.className = 'v2-hero-tmdb-badge';
+    badge.textContent = `TMDB ${meta.rating.toFixed(1)}`;
+    badgesEl.appendChild(badge);
+  }
+  if (meta.overview && !contentEl.querySelector('.v2-hero-overview')) {
+    const ov = document.createElement('p');
+    ov.className = 'v2-hero-overview';
+    ov.textContent = meta.overview;
+    const actionsEl = contentEl.querySelector('.hero-carousel-actions');
+    if (actionsEl) {
+      contentEl.insertBefore(ov, actionsEl);
+    } else {
+      contentEl.appendChild(ov);
+    }
+  }
+}
+
+if (typeof _applyHomeHeroSlide === 'function') {
+  const _origApplyHomeHeroSlide = _applyHomeHeroSlide;
+  _applyHomeHeroSlide = function (idx) {
+    _origApplyHomeHeroSlide(idx);
+    try {
+      _enrichDesktopHeroSlide(_homeHeroCarousel.index);
+    } catch (_) {}
+  };
+}
+
+if (typeof renderHomeHeroCarousel === 'function') {
+  const _origRenderHomeHeroCarousel = renderHomeHeroCarousel;
+  renderHomeHeroCarousel = function (items) {
+    const res = _origRenderHomeHeroCarousel(items);
+    setTimeout(() => { _enrichDesktopHeroSlide(0); }, 120);
+    setTimeout(() => { _enrichDesktopHeroSlide(_homeHeroCarousel.index || 0); }, 950);
+    return res;
+  };
+}
+
+function mountDesktopTmdbSettingsCard() {
+  if ($('v2-tmdb-settings-card')) return;
+  const host = document.querySelector('#view-settings .settings-panel.active, #view-settings [data-settings-panel="appearance"], #settings-appearance-panel, #view-settings');
+  if (!host) return;
+  const cfg = getDesktopTmdbConfig();
+  const card = document.createElement('div');
+  card.id = 'v2-tmdb-settings-card';
+  card.className = 'glass-card';
+  card.style.cssText = 'margin:14px 0;padding:16px 18px;border-radius:16px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);';
+  card.innerHTML = `
+    <div style="font-size:14px;font-weight:700;margin-bottom:6px;">TMDB 高清海报与艺术标题 Logo</div>
+    <div style="font-size:12px;opacity:0.78;margin-bottom:12px;">配置后首页轮播将自动拉取高清横版剧照、官方透明艺术标题 Logo、TMDB 评分与中文简介（支持 v3 API Key 或 eyJ 开头的 v4 Bearer Token）。</div>
+    <div style="display:grid;grid-template-columns:1fr;gap:8px;">
+      <input id="v2-tmdb-api-key" type="password" placeholder="TMDB API Key / v4 Bearer Token" value="${escapeHtml(cfg.apiKey)}" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.2);color:inherit;" />
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <input id="v2-tmdb-api-base" type="text" placeholder="API 反代域名 (默认 api.themoviedb.org)" value="${escapeHtml(cfg.apiBase)}" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.2);color:inherit;" />
+        <input id="v2-tmdb-img-base" type="text" placeholder="图片加速域名 (默认 image.tmdb.org)" value="${escapeHtml(cfg.imageBase)}" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.2);color:inherit;" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+        <button id="v2-tmdb-save-btn" type="button" class="pill-btn primary" style="padding:7px 16px;border-radius:999px;font-weight:700;cursor:pointer;">保存并立即生效</button>
+      </div>
+    </div>
+  `;
+  host.appendChild(card);
+  const saveBtn = card.querySelector('#v2-tmdb-save-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      saveDesktopTmdbConfig({
+        apiKey: card.querySelector('#v2-tmdb-api-key')?.value || '',
+        apiBase: card.querySelector('#v2-tmdb-api-base')?.value || 'api.themoviedb.org',
+        imageBase: card.querySelector('#v2-tmdb-img-base')?.value || 'image.tmdb.org',
+      });
+      if (typeof showToast === 'function') showToast('TMDB 配置已保存并立即生效', 2200);
+      const slideHost = $('home-hero-carousel');
+      if (slideHost) {
+        slideHost.querySelectorAll('.v2-fullbleed-hero-slide').forEach((el) => { delete el.dataset.tmdbEnriched; });
+      }
+      _enrichDesktopHeroSlide(_homeHeroCarousel?.index || 0);
+    });
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(mountDesktopTmdbSettingsCard, 600);
+});
+setTimeout(mountDesktopTmdbSettingsCard, 1200);
