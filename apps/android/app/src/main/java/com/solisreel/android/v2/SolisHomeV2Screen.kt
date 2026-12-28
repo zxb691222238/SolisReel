@@ -685,9 +685,9 @@ private fun SwipeableCinemaHeroCarousel(
         ) { page ->
             val vod = heroItems[page]
             val meta = metaCache[vod.title]
-            val imageUrl = meta?.posterUrl?.takeIf { it.isNotBlank() }
-                ?: vod.poster.takeIf { it.isNotBlank() }
-                ?: meta?.backdropUrl.orEmpty()
+           val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { val raw = listOfNotNull(meta?.posterUrl, vod.poster, meta?.backdropUrl).filter { it.isNotBlank() }; val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); buildList { raw.forEach { add(it) }; raw.filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u -> add(u.replace(re, "https://img3.doubanio.com")); add(u.replace(re, "https://img1.doubanio.com")) } }.distinct() }
+            var heroCandidateIdx by remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { mutableIntStateOf(0) }
+            val imageUrl = heroCandidates.getOrNull(heroCandidateIdx).orEmpty()
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
 
             Box(
@@ -704,6 +704,7 @@ private fun SwipeableCinemaHeroCarousel(
                 AsyncImage(
                     model = buildHighResImageRequest(context, imageUrl, isHero = true),
                     contentDescription = vod.title,
+                    onError = { if (heroCandidateIdx + 1 < heroCandidates.size) heroCandidateIdx += 1 },
                     contentScale = ContentScale.Crop,
                     onSuccess = { state ->
                         val cached = heroSeedCache[imageUrl]
@@ -1656,9 +1657,12 @@ private fun CinemaPosterCardV2(
             if (primary != null) add(primary)
             if (healed != null) add(healed)
             if (workingCached != null && workingCached != item.poster) add(workingCached)
-            listOfNotNull(primary, healed, workingCached).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u ->
-                add(u.replace(Regex("https?://img[1239]\\.doubanio\\.com", RegexOption.IGNORE_CASE), "https://img3.doubanio.com"))
-                add(u.replace(Regex("https?://img[1239]\\.doubanio\\.com", RegexOption.IGNORE_CASE), "https://img1.doubanio.com"))
+            listOfNotNull(primary, healed, workingCached, item.poster.takeIf { it.isNotBlank() }).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u ->
+                val shardRegex = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
+               add(u.replace(shardRegex, "https://img3.doubanio.com"))
+               add(u.replace(shardRegex, "https://img1.doubanio.com"))
+               add(u.replace(shardRegex, "https://img2.doubanio.com"))
+               add(u.replace(shardRegex, "https://img9.doubanio.com"))
             }
             if (item.poster.isNotBlank()) add(item.poster)
         }.filter { it.isNotBlank() }.distinct()
