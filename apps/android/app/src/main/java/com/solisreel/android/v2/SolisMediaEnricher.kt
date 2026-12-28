@@ -242,7 +242,7 @@ object SolisMediaEnricher {
         return false
     }
 
-    private fun fetchPosterFromDoubanWeixin(title: String): Pair<String, String> {
+    private fun fetchPosterFromDoubanWeixin(title: String, preferAnime: Boolean = false): Pair<String, String> {
         val q = title.trim()
         if (q.isBlank()) return "" to ""
         return runCatching {
@@ -252,7 +252,7 @@ object SolisMediaEnricher {
             val searchStr = httpGet(url, referer, null, MOBILE_UA) ?: return@runCatching "" to ""
             val items = JSONObject(searchStr).let {
                 it.optJSONArray("items") ?: it.optJSONArray("subjects")
-            } ?: return@runCatching "" to ""
+            } ?: return@runCatching "" to ""; var fallback: Pair<String, String>? = null
             for (i in 0 until items.length()) {
                 val obj = items.optJSONObject(i) ?: continue
                 val target = obj.optJSONObject("target") ?: obj
@@ -267,10 +267,10 @@ object SolisMediaEnricher {
                         ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
                         ?: 0.0
                     val ratingStr = if (ratingVal > 0.0) String.format(Locale.US, "%.1f", ratingVal) else ""
-                    if (img.startsWith("http")) return@runCatching img to ratingStr
+                    if (img.startsWith("http")) { if (!preferAnime || isAnimeDoubanItem(obj, target)) return@runCatching img to ratingStr; if (fallback == null) fallback = img to ratingStr }
                 }
             }
-            "" to ""
+            fallback ?: ("" to "")
         }.getOrDefault("" to "")
     }
 
@@ -468,7 +468,7 @@ object SolisMediaEnricher {
         )
     }
 
-    fun enrichPosterFast(rawTitle: String): EnrichedMediaMeta? {
+    fun enrichPosterFast(rawTitle: String, preferAnime: Boolean = false): EnrichedMediaMeta? {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
@@ -486,17 +486,17 @@ object SolisMediaEnricher {
         var poster = ""
         var ratingStr = ""
         if (tmdbBundle?.posterUrl.isNullOrBlank()) {
-            val coreTitle = extractCoreTitle(query)
+            val coreTitle = extractCoreTitle(query); val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime); if (isAnime) { val (bp, br) = fetchPosterFromBilibili(query); if (bp.isNotBlank()) { poster = bp; ratingStr = br } else if (coreTitle.isNotBlank() && coreTitle != query) { val (bcp, bcr) = fetchPosterFromBilibili(coreTitle); if (bcp.isNotBlank()) { poster = bcp; ratingStr = bcr } } }
             var acquired = false
             try {
                 doubanSemaphore.acquire()
                 acquired = true
-                val (weixinPoster, weixinRating) = fetchPosterFromDoubanWeixin(query)
+                val (weixinPoster, weixinRating) = if (poster.isBlank()) fetchPosterFromDoubanWeixin(query, isAnime) else ("" to "")
                 if (weixinPoster.isNotBlank()) {
                     poster = weixinPoster
                     ratingStr = weixinRating
                 } else if (coreTitle.isNotBlank() && coreTitle != query) {
-                    val (weixinCorePoster, weixinCoreRating) = fetchPosterFromDoubanWeixin(coreTitle)
+                    val (weixinCorePoster, weixinCoreRating) = if (poster.isBlank()) fetchPosterFromDoubanWeixin(coreTitle, isAnime) else ("" to "")
                     if (weixinCorePoster.isNotBlank()) {
                         poster = weixinCorePoster
                         ratingStr = weixinCoreRating
@@ -607,12 +607,13 @@ object SolisMediaEnricher {
         return result
     }
 
-    fun enrich(rawTitle: String): EnrichedMediaMeta? {
+    fun enrich(rawTitle: String, preferAnime: Boolean = false): EnrichedMediaMeta? {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
         cache[query]?.let { if (it.cast.isNotEmpty()) return it }
-
+        val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
+        
         val tmdbBundle = if (tmdbApiKey.isNotBlank()) {
             runCatching { fetchTmdbBundle(query) }.getOrNull()
         } else null
@@ -630,7 +631,7 @@ object SolisMediaEnricher {
             var subject: Pair<String, String>? = null
             val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", "$DOUBAN_HOST/search/")
             if (searchStr != null) {
-                subject = extractSubject(JSONObject(searchStr))
+                subject = extractSubject(JSONObject(searchStr), isAnime)
             }
             if (subject == null) {
                 subject = fetchSubjectFromSuggest(encoded)
@@ -639,7 +640,7 @@ object SolisMediaEnricher {
                 val coreEncoded = URLEncoder.encode(coreTitle, "UTF-8")
                 val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", "$DOUBAN_HOST/search/")
                 if (coreSearchStr != null) {
-                    subject = extractSubject(JSONObject(coreSearchStr))
+                    subject = extractSubject(JSONObject(coreSearchStr), isAnime)
                 }
                 if (subject == null) {
                     subject = fetchSubjectFromSuggest(coreEncoded)
@@ -729,7 +730,7 @@ object SolisMediaEnricher {
                 var coreSubject: Pair<String, String>? = null
                 val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", "$DOUBAN_HOST/search/")
                 if (coreSearchStr != null) {
-                    coreSubject = extractSubject(JSONObject(coreSearchStr))
+                    coreSubject = extractSubject(JSONObject(coreSearchStr), isAnime)
                 }
                 if (coreSubject == null) {
                     coreSubject = fetchSubjectFromSuggest(coreEncoded)
@@ -917,19 +918,21 @@ object SolisMediaEnricher {
             .replace("/view/photo/s/", "/view/photo/l/")
             .replace("/view/photo/m/", "/view/photo/l/")
     }
-
-    private fun extractSubject(searchJson: JSONObject): Pair<String, String>? {
-        val items = searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null
+    private fun isLikelyAnimeTitle(rawTitle: String, preferAnime: Boolean): Boolean = preferAnime || Regex("""(动画|动漫|番剧|年番|剧场版|慕兰之战)""").containsMatchIn(rawTitle)
+        private fun isAnimeDoubanItem(obj: JSONObject, target: JSONObject): Boolean { val s = listOf(target.optString("card_subtitle", obj.optString("card_subtitle", "")), target.optString("abstract", obj.optString("abstract", "")), target.optString("title", obj.optString("title", "")), target.optJSONArray("genres")?.toString().orEmpty()).joinToString(" "); return s.contains("动画") || s.contains("动漫") }
+        
+    private fun extractSubject(searchJson: JSONObject, preferAnime: Boolean = false): Pair<String, String>? {
+        val items = searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null; var fallback: Pair<String, String>? = null
         for (i in 0 until items.length()) {
             val obj = items.optJSONObject(i) ?: continue
             val target = obj.optJSONObject("target") ?: obj
             val type = target.optString("type", obj.optString("target_type", ""))
             val id = target.optString("id", obj.optString("target_id", ""))
             if ((type == "movie" || type == "tv") && id.isNotBlank()) {
-                return type to id
+                if (!preferAnime || isAnimeDoubanItem(obj, target)) return type to id; if (fallback == null) fallback = type to id
             }
         }
-        return null
+        return fallback
     }
 
     private fun httpGet(
