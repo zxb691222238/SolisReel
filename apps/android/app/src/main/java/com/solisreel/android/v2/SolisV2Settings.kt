@@ -84,6 +84,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.solisreel.android.PlayerPrefs
 import com.solisreel.android.core.SolisNative
 import kotlinx.coroutines.Dispatchers
@@ -1011,6 +1013,7 @@ private fun SyncAndSystemPanel(
         var spiderCount by remember { mutableIntStateOf(0) }
         var compLoading by remember { mutableStateOf(true) }
         var compTick by remember { mutableIntStateOf(0) }
+        var selectedComp by remember { mutableStateOf<Triple<String, Boolean, String>?>(null) }
         LaunchedEffect(compTick) {
             compLoading = true
             withContext(Dispatchers.IO) {
@@ -1050,6 +1053,7 @@ private fun SyncAndSystemPanel(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (cReady) Color(0xFF34D399).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
                                         .border(0.8.dp, if (cReady) Color(0xFF34D399).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                        .clickable { selectedComp = Triple(cName, cReady, cDetail) }
                                         .padding(horizontal = 10.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -1064,6 +1068,7 @@ private fun SyncAndSystemPanel(
                                         Text(text = cName, color = LocalSolisV2Theme.current.textPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(text = cDetail, color = if (cReady) Color(0xFF6EE7B7) else LocalSolisV2Theme.current.textTertiary, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
+                                    Icon(imageVector = Icons.Rounded.ChevronRight, contentDescription = "查看组件详情", tint = if (cReady) Color(0xFF6EE7B7).copy(alpha = 0.8f) else LocalSolisV2Theme.current.textTertiary.copy(alpha = 0.75f), modifier = Modifier.size(15.dp))
                                 }
                             }
                             if (rowList.size == 1) Spacer(Modifier.weight(1f))
@@ -1076,6 +1081,67 @@ private fun SyncAndSystemPanel(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { compTick += 1 }
                 )
+            }
+        }
+
+        selectedComp?.let { (selName, selReady, selDetail) ->
+            val selTheme = LocalSolisV2Theme.current
+            val selAccent = if (selReady) Color(0xFF34D399) else Color(0xFFF59E0B)
+            val selDesc = when {
+                selName.contains("JVM", ignoreCase = true) || selName.contains("DEX", ignoreCase = true) || selName.contains("Jar", ignoreCase = true) ->
+                    "负责加载并运行 Java/Kotlin 字节码类影视爬虫与扩展源插件。"
+                selName.contains("Python", ignoreCase = true) || selName.contains("Py", ignoreCase = true) ->
+                    "用于驱动基于 Python 编写的第三方影视站点解析与聚合脚本。"
+                selName.contains("JS", ignoreCase = true) || selName.contains("QuickJS", ignoreCase = true) || selName.contains("Node", ignoreCase = true) ->
+                    "内置 JavaScript 运行时引擎，支持动态网页解析、加密参数计算与脚本源。"
+                selName.contains("Cat", ignoreCase = true) ->
+                    "兼容 CatPaw / TVBox 生态扩展源协议，提供多源聚合检索与播放地址解析能力。"
+                else ->
+                    "SolisReel 核心扩展桥接组件，用于协同处理多源检索、线路解析与插件运行时调度。"
+            }
+            Dialog(
+                onDismissRequest = { selectedComp = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF141826).copy(alpha = 0.94f), Color(0xFF0B0E17).copy(alpha = 0.96f))))
+                        .border(1.dp, Brush.linearGradient(listOf(Color(0xFF38BDF8).copy(alpha = 0.85f), Color(0xFFA78BFA).copy(alpha = 0.85f), Color(0xFF34D399).copy(alpha = 0.75f), Color(0xFFF472B6).copy(alpha = 0.75f))), RoundedCornerShape(24.dp))
+                        .padding(20.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(selAccent.copy(alpha = 0.16f)).border(0.8.dp, selAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                                Icon(imageVector = Icons.Rounded.Info, contentDescription = null, tint = selAccent, modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = selName, color = selTheme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Box(modifier = Modifier.clip(CircleShape).background(selAccent.copy(alpha = 0.18f)).border(0.8.dp, selAccent.copy(alpha = 0.55f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                    Text(text = if (selReady) "已就绪" else "待激活", color = if (selReady) Color(0xFF6EE7B7) else Color(0xFFFCD34D), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.06f)).border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(text = "状态详情", color = selTheme.textTertiary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(text = selDetail, color = selTheme.textPrimary, fontSize = 13.sp, lineHeight = 19.sp)
+                        }
+                        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.04f)).border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(text = "组件作用", color = selTheme.textTertiary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(text = selDesc, color = selTheme.textSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f)).border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp)).clickable { selectedComp = null }, contentAlignment = Alignment.Center) {
+                                Text(text = "关闭", color = selTheme.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Box(modifier = Modifier.weight(1.3f).height(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), Color(0xFF8B5CF6)))).clickable { compTick += 1; selectedComp = null }, contentAlignment = Alignment.Center) {
+                                Text(text = "重新检测", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
             }
         }
 
