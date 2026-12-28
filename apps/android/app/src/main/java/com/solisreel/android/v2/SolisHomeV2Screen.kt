@@ -237,7 +237,7 @@ fun SolisHomeV2Screen(
                 !vod.poster.contains("doubanio.com", ignoreCase = true) &&
                 !vod.poster.contains("image.tmdb.org", ignoreCase = true)
         }
-        needUpgrade.chunked(6).forEach { batch ->
+        needUpgrade.chunked(3).forEach { batch ->
             val results = withContext(Dispatchers.IO) {
                 coroutineScope {
                     batch.map { vod ->
@@ -249,7 +249,7 @@ fun SolisHomeV2Screen(
                 if (meta != null && meta.posterUrl.isNotBlank()) {
                     heroMetaCache[title] = meta
                 }
-            }
+            }; delay(150L)
         }
     }
 
@@ -1490,10 +1490,10 @@ private fun CinemaPosterCardV2(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "posterScale"
     )
-    var loadFailed by remember(item.poster) { mutableStateOf(item.poster.isBlank()) }
-    var healedPoster by remember(item.title, item.poster) { mutableStateOf<String?>(null) }
-    LaunchedEffect(loadFailed, item.title) {
-        if (loadFailed && healedPoster == null && item.title.isNotBlank()) {
+    // displayPoster moved above
+    var healedPoster by remember(item.title, item.poster) { mutableStateOf<String?>(null) }; val displayPoster = healedPoster ?: hdPosterOverride?.takeIf { it.isNotBlank() } ?: item.poster; var loadFailed by remember(displayPoster) { mutableStateOf(false) }
+    LaunchedEffect(displayPoster, loadFailed, item.title) {
+        if ((displayPoster.isBlank() || loadFailed) && healedPoster == null && item.title.isNotBlank()) { if (loadFailed && displayPoster.contains("img9.doubanio.com", ignoreCase = true)) { healedPoster = displayPoster.replace("img9.doubanio.com", "img3.doubanio.com", ignoreCase = true); return@LaunchedEffect }
             val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } ?: SolisMediaEnricher.enrich(item.title) }.getOrNull() }
             val found = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
             if (!found.isNullOrBlank()) {
@@ -1502,7 +1502,7 @@ private fun CinemaPosterCardV2(
             }
         }
     }
-    val displayPoster = healedPoster ?: hdPosterOverride?.takeIf { it.isNotBlank() } ?: item.poster
+    // displayPoster moved above
     
 
     Column(
