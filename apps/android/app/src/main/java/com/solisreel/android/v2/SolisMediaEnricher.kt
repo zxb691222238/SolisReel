@@ -57,7 +57,13 @@ object SolisMediaEnricher {
     private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     private val missCache = ConcurrentHashMap<String, Long>()
-    private val doubanSemaphore = Semaphore(3)
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v1"
+    private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
+    @Volatile private var appCtx: Context? = null
+    @Volatile private var diskLoaded = false
+    private val doubanSemaphore = Semaphore(2)
+    @Volatile private var lastDoubanReqAt = 0L
+    @Volatile private var doubanCooldownUntil = 0L
 
     private fun buildHttps(host: String, path: String) = "https" + "://" + host + path
 
@@ -94,7 +100,29 @@ object SolisMediaEnricher {
         return cleaned.ifBlank { fallback }
     }
 
+    fun init(context: Context) {
+        val ctx = context.applicationContext
+        appCtx = ctx
+        if (!diskLoaded) {
+            synchronized(this) {
+                if (!diskLoaded) {
+                    runCatching {
+                        val prefs = ctx.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                        prefs.all.forEach { (k, v) ->
+                            if (k.startsWith("wp_") && v is String && v.startsWith("http")) {
+                                val key = k.removePrefix("wp_")
+                                if (key.isNotBlank()) workingPosterByTitle[key] = v
+                            }
+                        }
+                    }
+                    diskLoaded = true
+                }
+            }
+        }
+    }
+
     fun loadTmdbConfig(context: Context) {
+        init(context)
         val prefs = context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
         tmdbApiKey = prefs.getString(KEY_TMDB_API_KEY, "").orEmpty().trim()
         tmdbApiBase = normalizeHost(
@@ -213,12 +241,105 @@ object SolisMediaEnricher {
         if (key.isBlank()) return
         if (workingPosterByTitle.size >= 1200) workingPosterByTitle.clear()
         workingPosterByTitle[key] = cleanUrl
+        runCatching {
+            appCtx?.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                ?.edit()?.putString("wp_" + key, cleanUrl)?.apply()
+        }
     }
 
     fun lookupWorkingPoster(rawTitle: String): String? {
         val key = canonicalPosterKey(rawTitle)
         if (key.isBlank()) return null
         return workingPosterByTitle[key]?.takeIf { it.startsWith("http") }
+    }
+
+    private fun serializeMeta(meta: EnrichedMediaMeta): String {
+        val obj = JSONObject()
+        obj.put("ts", System.currentTimeMillis())
+        obj.put("rating", meta.rating)
+        obj.put("year", meta.year)
+        obj.put("area", meta.area)
+        obj.put("genres", meta.genres)
+        obj.put("summary", meta.summary)
+        obj.put("backdropUrl", meta.backdropUrl)
+        obj.put("posterUrl", meta.posterUrl)
+        obj.put("logoUrl", meta.logoUrl)
+        obj.put("tmdbRating", meta.tmdbRating)
+        val stillsArr = JSONArray()
+        meta.stills.forEach { if (it.isNotBlank()) stillsArr.put(it) }
+        obj.put("stills", stillsArr)
+        val castArr = JSONArray()
+        meta.cast.forEach { c ->
+            val cObj = JSONObject()
+            cObj.put("name", c.name)
+            cObj.put("role", c.role)
+            cObj.put("avatarUrl", c.avatarUrl)
+            castArr.put(cObj)
+        }
+        obj.put("cast", castArr)
+        return obj.toString()
+    }
+
+    private fun deserializeMeta(jsonStr: String): EnrichedMediaMeta? {
+        return runCatching {
+            val obj = JSONObject(jsonStr)
+            val ts = obj.optLong("ts", 0L)
+            if (ts <= 0L || System.currentTimeMillis() - ts > DISK_TTL_MS) return null
+            val stills = mutableListOf<String>()
+            val stillsArr = obj.optJSONArray("stills")
+            if (stillsArr != null) {
+                for (i in 0 until stillsArr.length()) {
+                    val s = stillsArr.optString(i)
+                    if (s.isNotBlank()) stills.add(s)
+                }
+            }
+            val cast = mutableListOf<CastAvatar>()
+            val castArr = obj.optJSONArray("cast")
+            if (castArr != null) {
+                for (i in 0 until castArr.length()) {
+                    val cObj = castArr.optJSONObject(i) ?: continue
+                    val cName = cObj.optString("name")
+                    if (cName.isBlank()) continue
+                    cast.add(
+                        CastAvatar(
+                            name = cName,
+                            avatarUrl = cObj.optString("avatarUrl"),
+                            role = cObj.optString("role")
+                        )
+                    )
+                }
+            }
+            EnrichedMediaMeta(
+                rating = obj.optString("rating"),
+                year = obj.optString("year"),
+                area = obj.optString("area"),
+                genres = obj.optString("genres"),
+                summary = obj.optString("summary"),
+                cast = cast,
+                backdropUrl = obj.optString("backdropUrl"),
+                posterUrl = obj.optString("posterUrl"),
+                stills = stills,
+                logoUrl = obj.optString("logoUrl"),
+                tmdbRating = obj.optString("tmdbRating")
+            )
+        }.getOrNull()
+    }
+
+    private fun readDiskMeta(prefix: String, key: String): EnrichedMediaMeta? {
+        if (key.isBlank()) return null
+        val raw = runCatching {
+            appCtx?.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                ?.getString(prefix + key, null)
+        }.getOrNull() ?: return null
+        return deserializeMeta(raw)
+    }
+
+    private fun writeDiskMeta(prefix: String, key: String, meta: EnrichedMediaMeta) {
+        if (key.isBlank()) return
+        runCatching {
+            appCtx?.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                ?.edit()?.putString(prefix + key, serializeMeta(meta))?.apply()
+        }
     }
 
     private fun extractCoreTitle(query: String): String {
@@ -475,6 +596,11 @@ object SolisMediaEnricher {
         lookupWorkingPoster(rawTitle)?.let { return EnrichedMediaMeta(posterUrl = it) }
         cache[query]?.let { return it }
         fastPosterCache[query]?.let { return it }
+        readDiskMeta("fp_", query)?.let {
+            if (fastPosterCache.size >= 240) fastPosterCache.clear()
+            fastPosterCache[query] = it
+            return it
+        }
         val now = System.currentTimeMillis()
         val missedAt = missCache[query]
         if (missedAt != null && now - missedAt < MISS_TTL_MS) return null
@@ -488,6 +614,7 @@ object SolisMediaEnricher {
         if (tmdbBundle?.posterUrl.isNullOrBlank()) {
             val coreTitle = extractCoreTitle(query); val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime); if (isAnime) { val (bp, br) = fetchPosterFromBilibili(query); if (bp.isNotBlank()) { poster = bp; ratingStr = br } else if (coreTitle.isNotBlank() && coreTitle != query) { val (bcp, bcr) = fetchPosterFromBilibili(coreTitle); if (bcp.isNotBlank()) { poster = bcp; ratingStr = bcr } } }
             var acquired = false
+            if (System.currentTimeMillis() >= doubanCooldownUntil)
             try {
                 doubanSemaphore.acquire()
                 acquired = true
@@ -568,6 +695,7 @@ object SolisMediaEnricher {
 
             if (poster.isBlank()) {
                 acquired = false
+                if (System.currentTimeMillis() >= doubanCooldownUntil)
                 try {
                     doubanSemaphore.acquire()
                     acquired = true
@@ -603,6 +731,7 @@ object SolisMediaEnricher {
         )
         if (fastPosterCache.size >= 240) fastPosterCache.clear()
         fastPosterCache[query] = result
+        writeDiskMeta("fp_", query, result)
         missCache.remove(query)
         return result
     }
@@ -612,6 +741,13 @@ object SolisMediaEnricher {
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
         cache[query]?.let { if (it.cast.isNotEmpty()) return it }
+        readDiskMeta("dt_", query)?.let {
+            if (it.cast.isNotEmpty() || it.stills.isNotEmpty()) {
+                if (cache.size >= 120) cache.clear()
+                cache[query] = it
+                return it
+            }
+        }
         val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
         
         val tmdbBundle = if (tmdbApiKey.isNotBlank()) {
@@ -856,6 +992,9 @@ object SolisMediaEnricher {
         if (shouldCache) {
             if (cache.size >= 120) cache.clear()
             cache[query] = result
+            if (finalCast.isNotEmpty() || stills.isNotEmpty()) {
+                writeDiskMeta("dt_", query, result)
+            }
         }
         return result
     }
@@ -953,7 +1092,11 @@ object SolisMediaEnricher {
                 if (!bearerToken.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
                 setRequestProperty("Accept", "application/json, text/plain, */*")
             }
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (urlStr.contains("douban.com") && (code == 403 || code == 418 || code == 429)) {
+                doubanCooldownUntil = System.currentTimeMillis() + 25_000L
+            }
+            if (code in 200..299) {
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             } else null
         } catch (_: Throwable) {
