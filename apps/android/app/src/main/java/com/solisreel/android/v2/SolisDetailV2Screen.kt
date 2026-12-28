@@ -154,10 +154,41 @@ fun SolisDetailV2Screen(
         if (reverseOrder) rawEpisodes.reversed() else rawEpisodes
     }
 
-    val effectiveBackdrop = enriched?.backdropUrl.orEmpty().ifBlank {
-        enriched?.posterUrl.orEmpty().ifBlank { detail.poster }
+    val workingPoster = remember(detail.title) { SolisMediaEnricher.lookupWorkingPoster(detail.title).orEmpty() }
+    val backdropCandidates = remember(enriched?.backdropUrl, enriched?.posterUrl, workingPoster, detail.poster) {
+        val doubanRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
+        buildList {
+            listOf(enriched?.backdropUrl.orEmpty(), enriched?.posterUrl.orEmpty(), workingPoster, detail.poster)
+                .filter { it.isNotBlank() }
+                .forEach { raw ->
+                    add(raw)
+                    if (raw.contains("doubanio.com", ignoreCase = true) && doubanRe.containsMatchIn(raw)) {
+                        listOf("img3", "img1", "img2", "img9").forEach { host ->
+                            add(raw.replace(doubanRe, "https://" + host + ".doubanio.com"))
+                        }
+                    }
+                }
+        }.distinct()
     }
-    val effectivePoster = detail.poster.ifBlank { enriched?.posterUrl.orEmpty() }
+    val posterCandidates = remember(enriched?.posterUrl, workingPoster, detail.poster, enriched?.backdropUrl) {
+        val doubanRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
+        buildList {
+            listOf(enriched?.posterUrl.orEmpty(), workingPoster, detail.poster, enriched?.backdropUrl.orEmpty())
+                .filter { it.isNotBlank() }
+                .forEach { raw ->
+                    add(raw)
+                    if (raw.contains("doubanio.com", ignoreCase = true) && doubanRe.containsMatchIn(raw)) {
+                        listOf("img3", "img1", "img2", "img9").forEach { host ->
+                            add(raw.replace(doubanRe, "https://" + host + ".doubanio.com"))
+                        }
+                    }
+                }
+        }.distinct()
+    }
+    var backdropIdx by remember(backdropCandidates) { mutableIntStateOf(0) }
+    var posterIdx by remember(posterCandidates) { mutableIntStateOf(0) }
+    val effectiveBackdrop = backdropCandidates.getOrNull(backdropIdx).orEmpty()
+    val effectivePoster = posterCandidates.getOrNull(posterIdx).orEmpty()
     val effectivePlot = remember(enriched?.summary, detail.description) { val raw = enriched?.summary.orEmpty().ifBlank { detail.description }; raw.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace(Regex("\\s+"), " ").trim() }
     val stills = enriched?.stills.orEmpty(); var episodePage by remember(selectedRouteIndex, reverseOrder) { mutableIntStateOf(0) }; val pageSize = 50; val pageCount = (displayEpisodes.size + pageSize - 1) / pageSize; val safePage = episodePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)); val pageEpisodes = displayEpisodes.drop(safePage * pageSize).take(pageSize)
 
@@ -331,6 +362,7 @@ fun SolisDetailV2Screen(
                                 model = req,
                                 contentDescription = detail.title,
                                 contentScale = ContentScale.Crop,
+                                onError = { if (backdropIdx + 1 < backdropCandidates.size) backdropIdx += 1 },
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
@@ -402,6 +434,8 @@ fun SolisDetailV2Screen(
                                     model = posterReq,
                                     contentDescription = detail.title,
                                     contentScale = ContentScale.Crop,
+                                    onSuccess = { SolisMediaEnricher.rememberWorkingPoster(detail.title, effectivePoster) },
+                                    onError = { if (posterIdx + 1 < posterCandidates.size) posterIdx += 1 },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
@@ -974,6 +1008,9 @@ item(key = "inline_preview_card") {
                                     title = cleaned.title,
                                     badge = cleaned.badge,
                                     thumbUrl = thumbUrl,
+                                    fallbackUrls = remember(effectiveBackdrop, effectivePoster, workingPoster, detail.poster) {
+                                        listOf(effectiveBackdrop, effectivePoster, workingPoster, detail.poster).filter { it.isNotBlank() }.distinct()
+                                    },
                                     isActive = isWatched || (isInlinePreviewActive && activeEpisodeIdx == origIdx),
                                     onClick = {
                                         currentRoute?.let { r ->
@@ -1130,6 +1167,7 @@ private fun EpisodeThumbCard(
     title: String,
     badge: String,
     thumbUrl: String,
+    fallbackUrls: List<String> = emptyList(),
     isActive: Boolean,
     onClick: () -> Unit
 ) {
@@ -1163,12 +1201,30 @@ private fun EpisodeThumbCard(
                 )
                 .background(Color(0xFF141822))
         ) {
-            if (thumbUrl.isNotBlank()) {
-                val req = remember(thumbUrl) { buildHighResImageRequest(ctx, thumbUrl, isHero = false) }
+            val thumbCandidates = remember(thumbUrl, fallbackUrls) {
+                val doubanRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
+                buildList {
+                    (listOf(thumbUrl) + fallbackUrls)
+                        .filter { it.isNotBlank() }
+                        .forEach { raw ->
+                            add(raw)
+                            if (raw.contains("doubanio.com", ignoreCase = true) && doubanRe.containsMatchIn(raw)) {
+                                listOf("img3", "img1").forEach { host ->
+                                    add(raw.replace(doubanRe, "https://" + host + ".doubanio.com"))
+                                }
+                            }
+                        }
+                }.distinct()
+            }
+            var thumbIdx by remember(thumbCandidates) { mutableIntStateOf(0) }
+            val activeThumb = thumbCandidates.getOrNull(thumbIdx).orEmpty()
+            if (activeThumb.isNotBlank()) {
+                val req = remember(activeThumb) { buildHighResImageRequest(ctx, activeThumb, isHero = false) }
                 AsyncImage(
                     model = req,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
+                    onError = { if (thumbIdx + 1 < thumbCandidates.size) thumbIdx += 1 },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
