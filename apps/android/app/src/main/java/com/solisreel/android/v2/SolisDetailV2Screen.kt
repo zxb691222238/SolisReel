@@ -115,7 +115,7 @@ fun SolisDetailV2Screen(
     val v2Theme = LocalSolisV2Theme.current; val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var enriched by remember(detail.id, detail.title) { mutableStateOf<EnrichedMediaMeta?>(null) }
+    var enriched by remember(detail.title) { mutableStateOf<EnrichedMediaMeta?>(null) }
     var selectedRouteIndex by remember(detail.id) { mutableIntStateOf(0) }
     var isThumbMode by remember(detail.id) { mutableStateOf(true) }
     var reverseOrder by remember(detail.id) { mutableStateOf(false) }
@@ -142,8 +142,12 @@ fun SolisDetailV2Screen(
     var activeEpisodeIdx by remember(detail.id) { mutableIntStateOf(0) }; var previewClipIndex by remember(detail.id) { mutableIntStateOf(0) }; var previewClipRemainingSec by remember(detail.id) { mutableIntStateOf(60) }; var previewSeekDone by remember(detail.id) { mutableStateOf(false) }
 
     LaunchedEffect(detail.title) {
-        enriched = withContext(Dispatchers.IO) {
+        if (detail.title.isBlank()) return@LaunchedEffect
+        val fetched = withContext(Dispatchers.IO) {
             runCatching { SolisMediaEnricher.enrich(detail.title) }.getOrNull()
+        }
+        if (fetched != null) {
+            enriched = fetched
         }
     }
 
