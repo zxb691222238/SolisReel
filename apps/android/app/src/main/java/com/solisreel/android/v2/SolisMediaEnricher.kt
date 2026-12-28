@@ -259,7 +259,9 @@ object SolisMediaEnricher {
         obj.put("rating", meta.rating)
         obj.put("year", meta.year)
         obj.put("area", meta.area)
-        obj.put("genres", meta.genres)
+        val genresArr = JSONArray()
+        meta.genres.forEach { if (it.isNotBlank()) genresArr.put(it) }
+        obj.put("genres", genresArr)
         obj.put("summary", meta.summary)
         obj.put("backdropUrl", meta.backdropUrl)
         obj.put("posterUrl", meta.posterUrl)
@@ -285,6 +287,14 @@ object SolisMediaEnricher {
             val obj = JSONObject(jsonStr)
             val ts = obj.optLong("ts", 0L)
             if (ts <= 0L || System.currentTimeMillis() - ts > DISK_TTL_MS) return null
+            val genres = mutableListOf<String>()
+            val genresArr = obj.optJSONArray("genres")
+            if (genresArr != null) {
+                for (i in 0 until genresArr.length()) {
+                    val g = genresArr.optString(i)
+                    if (g.isNotBlank()) genres.add(g)
+                }
+            }
             val stills = mutableListOf<String>()
             val stillsArr = obj.optJSONArray("stills")
             if (stillsArr != null) {
@@ -313,7 +323,7 @@ object SolisMediaEnricher {
                 rating = obj.optString("rating"),
                 year = obj.optString("year"),
                 area = obj.optString("area"),
-                genres = obj.optString("genres"),
+                genres = genres,
                 summary = obj.optString("summary"),
                 cast = cast,
                 backdropUrl = obj.optString("backdropUrl"),
