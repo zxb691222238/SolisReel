@@ -257,20 +257,20 @@ fun SolisV2SettingsHub(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(v2Theme.cardRadius))
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                                .background(if (v2Theme.isLight) Color.White.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.06f))
+                                .border(0.8.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             tabs.forEachIndexed { idx, (label, icon) ->
                                 val selected = activePanel == idx
                                 val bg by animateColorAsState(
-                                    targetValue = if (selected) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.Transparent,
+                                    targetValue = if (selected) (if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.14f) else v2Theme.accentPrimary.copy(alpha = 0.24f)) else Color.Transparent,
                                     animationSpec = tween(220),
                                     label = "tabBg"
                                 )
                                 val contentColor by animateColorAsState(
-                                    targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                                    targetValue = if (selected) { if (v2Theme.isLight) v2Theme.accentPrimary else Color.White } else v2Theme.textSecondary,
                                     animationSpec = tween(220),
                                     label = "tabColor"
                                 )
@@ -282,7 +282,7 @@ fun SolisV2SettingsHub(
                                         .then(
                                             if (selected) Modifier.border(
                                                 0.9.dp,
-                                                Color(0xFF38BDF8).copy(alpha = 0.55f),
+                                                v2Theme.accentPrimary.copy(alpha = 0.55f),
                                                 RoundedCornerShape(16.dp)
                                             ) else Modifier
                                         )
