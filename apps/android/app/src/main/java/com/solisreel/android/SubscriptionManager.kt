@@ -527,7 +527,7 @@ fun SubscriptionManagerSection(
                         Text(if (allExpanded) "全部折叠" else "全部展开")
                     }
                     OutlinedButton(
-                        enabled = !healthChecking,
+                        enabled = !healthChecking, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         onClick = {
                             scope.launch {
                                 healthChecking = true
@@ -558,7 +558,7 @@ fun SubscriptionManagerSection(
                         },
                         modifier = Modifier.tvFocusHighlight()
                     ) {
-                        Text(if (healthChecking) "测活中..." else "一键测活")
+                        Text(if (healthChecking) "测活中..." else "一键测活", maxLines = 1, softWrap = false)
                     }
                 }
                 if (isLoading || healthChecking) {
@@ -720,7 +720,7 @@ fun SubscriptionManagerSection(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            if (item.baseUrl.isNotBlank()) {
+                                            if (item.baseUrl.isNotBlank() && !item.baseUrl.equals("null", ignoreCase = true)) {
                                                 Text(
                                                     text = item.baseUrl,
                                                     style = MaterialTheme.typography.bodySmall,
