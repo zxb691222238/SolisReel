@@ -591,9 +591,10 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
     val atIdx = trimmed.indexOf('@')
     var base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
     val suffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""
-    if (base.startsWith("http://", ignoreCase = true) && listOf("doubanio.com", "image.tmdb.org", "gtimg.com", "qpic.cn", "ykimg.com").any { base.contains(it, ignoreCase = true) }) {
+    if (base.startsWith("http://", ignoreCase = true) && listOf("doubanio.com", "image.tmdb.org", "gtimg.com", "qpic.cn", "ykimg.com", "meituan.net", "iqiyipic.com").any { base.contains(it, ignoreCase = true) }) {
         base = "https://" + base.substring(7)
     }
+    if (base.contains("meituan.net", ignoreCase = true) && base.contains("/w.h/")) { base = base.replace("/w.h/", "/464.644/") }
     if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
         val targetWidth = if (isHero) "original" else "w780"
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
@@ -628,7 +629,7 @@ fun buildHighResImageRequest(
         .newBuilder()
         .size(if (isHero) coil.size.Size(1280, 1920) else coil.size.Size(600, 900))
         .precision(coil.size.Precision.INEXACT)
-        .allowRgb565(false).setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36").apply { val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
+        .allowRgb565(false).apply { if (!rawUrl.contains("@User-Agent=", ignoreCase = true) && !rawUrl.contains("@UA=", ignoreCase = true)) setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"); val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
         .crossfade(200)
