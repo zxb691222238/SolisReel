@@ -1491,9 +1491,9 @@ private fun CinemaPosterCardV2(
         label = "posterScale"
     )
     // displayPoster moved above
-    var healedPoster by remember(item.title, item.poster) { mutableStateOf<String?>(null) }; val displayPoster = healedPoster ?: hdPosterOverride?.takeIf { it.isNotBlank() } ?: item.poster; var loadFailed by remember(displayPoster) { mutableStateOf(false) }
-    LaunchedEffect(displayPoster, loadFailed, item.title) {
-        if ((displayPoster.isBlank() || loadFailed) && healedPoster == null && item.title.isNotBlank()) { if (loadFailed && displayPoster.contains("img9.doubanio.com", ignoreCase = true)) { healedPoster = displayPoster.replace("img9.doubanio.com", "img3.doubanio.com", ignoreCase = true); return@LaunchedEffect }
+    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }; val displayPoster = hdPosterOverride?.takeIf { it.isNotBlank() } ?: healedPoster?.takeIf { it.isNotBlank() } ?: item.poster; var loadFailed by remember(displayPoster) { mutableStateOf(false) }
+    LaunchedEffect(item.title, loadFailed) {
+        if (hdPosterOverride.isNullOrBlank() && (displayPoster.isBlank() || loadFailed) && healedPoster == null && item.title.isNotBlank()) { if (loadFailed && displayPoster.contains("img9.doubanio.com", ignoreCase = true)) { healedPoster = displayPoster.replace("img9.doubanio.com", "img3.doubanio.com", ignoreCase = true); return@LaunchedEffect }
             val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } ?: SolisMediaEnricher.enrich(item.title) }.getOrNull() }
             val found = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
             if (!found.isNullOrBlank()) {
