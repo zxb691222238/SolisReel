@@ -2375,7 +2375,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                             Text(
                                                 text = tLabel,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                             )
                                         }
@@ -4945,7 +4945,9 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         }
                     }
             1 -> {
-        var sourceSubTab by remember { mutableIntStateOf(0) } // 0=视频源, 1=音乐音源
+        var sourceSubTab by remember { mutableIntStateOf(0) } // 0=影视源, 1=直播源, 2=音乐音源
+        var liveSubName by remember { mutableStateOf("") }
+        var liveSubUrl by remember { mutableStateOf("") }
         var musicSubName by remember { mutableStateOf("") }
         var musicSubUrl by remember { mutableStateOf("") }
         val settingsMusicLocalLauncher = rememberLauncherForActivityResult(
@@ -4986,10 +4988,10 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 }
             }
         }
-        Text("订阅与源（视频源 / 音源独立管理）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("订阅与源（影视 / 直播 / 音源独立管理）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF0A1020).copy(alpha = 0.72f),
+            color = if (embedded) v2EmbeddedTheme.capsuleBg else Color(0xFF0A1020).copy(alpha = 0.72f),
             border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -4997,19 +4999,19 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             modifier = Modifier.fillMaxWidth().padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("视频源管理", "音乐音源管理").forEachIndexed { idx, label ->
+            listOf("影视源管理", "直播源管理", "音乐音源管理").forEachIndexed { idx, label ->
                 val active = sourceSubTab == idx
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (active) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.Transparent,
-                    border = if (active) BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.72f)) else null,
+                    color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+                    border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)) else null,
                     modifier = Modifier
                         .weight(1f)
                         .clickable { sourceSubTab = idx }
                 ) {
                     Text(
                         text = label,
-                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = TextAlign.Center,
@@ -5036,14 +5038,14 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             OutlinedTextField(
                 value = subscriptionName,
                 onValueChange = { subscriptionName = it },
-                label = { Text("视频订阅名称（可选）") },
+                label = { Text("影视订阅名称（可选）") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
             OutlinedTextField(
                 value = subscriptionUrl,
                 onValueChange = { subscriptionUrl = it },
-                label = { Text("视频订阅地址（TVBox 在线接口 / 多仓 / M3U）") },
+                label = { Text("影视订阅地址（TVBox 在线接口 / 多仓）") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -5076,13 +5078,13 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 },
                 modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
-                Text("导入视频订阅")
+                Text("导入影视订阅")
             }
             OutlinedButton(
                 onClick = { localSourceLauncher.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
-                Text("从本地文件导入视频源")
+                Text("从本地文件导入影视源")
             }
             if (!embedded) { OutlinedButton(
                 onClick = { showSettingsMediaServerDialog = true },
@@ -5111,6 +5113,80 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     onSourcesUpdated()
                 },
                 filterMode = SourceFilterMode.VIDEO
+            )
+        } else if (sourceSubTab == 1) {
+            if (!isTvSettingsSub) {
+                OutlinedTextField(
+                    value = liveSubName,
+                    onValueChange = { liveSubName = it },
+                    label = { Text("直播订阅名称（可选）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = liveSubUrl,
+                    onValueChange = { liveSubUrl = it },
+                    label = { Text("直播源地址（M3U / TXT 直播链接）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Button(
+                    onClick = {
+                        if (liveSubUrl.isBlank()) return@Button
+                        scope.launch {
+                            runCatching {
+                                val res = withContext(Dispatchers.IO) {
+                                    SolisNative.call(
+                                        "import_subscription",
+                                        JSONObject().apply {
+                                            put("url", liveSubUrl.trim())
+                                            if (liveSubName.isNotBlank()) {
+                                                put("name", liveSubName.trim())
+                                            }
+                                        }
+                                    ) as? JSONObject
+                                }
+                                val obj = res ?: JSONObject()
+                                val lives = obj.optInt("live_count", obj.optInt("lives_added", 0))
+                                Toast.makeText(
+                                    context,
+                                    "直播源导入成功：共 $lives 条",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                liveSubName = ""
+                                liveSubUrl = ""
+                                managerRefreshKey++
+                                onSourcesUpdated()
+                            }.onFailure {
+                                Toast.makeText(context, "直播订阅导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+                ) {
+                    Text("导入直播订阅")
+                }
+                OutlinedButton(
+                    onClick = { localSourceLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+                ) {
+                    Text("从本地文件导入直播源")
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            } else {
+                Text(
+                    if (TvMode.isCar(context)) "车机端请使用左侧「扫码推源」导入直播源或恢复备份" else "电视端请使用左侧「扫码推源」导入直播源或恢复备份",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            SubscriptionManagerSection(
+                refreshKey = managerRefreshKey,
+                onSourcesChanged = {
+                    managerRefreshKey++
+                    onSourcesUpdated()
+                },
+                filterMode = SourceFilterMode.LIVE
             )
         } else {
             if (!isTvSettingsSub) {
