@@ -1619,6 +1619,7 @@ private fun ContinueWatchingGlassCard(
         }
     }
 }
+private fun isPlaceholderPoster(url: String): Boolean { val u = url.lowercase(); return listOf("default_large", "default_medium", "tv_default", "movie_default", "nopic", "no_pic", "noposter", "placeholder", "default.png", "default.jpg", "cover_default", "pic.php", "text_cover", "noimage").any { u.contains(it) } }
 
 @Composable
 private fun CinemaPosterCardV2(
@@ -1643,24 +1644,24 @@ private fun CinemaPosterCardV2(
         buildList {
             val primary = hdPosterOverride?.takeIf { it.isNotBlank() }
             val healed = healedPoster?.takeIf { it.isNotBlank() }
-            if (primary != null) add(primary)
+            val rawIsPlaceholder = isPlaceholderPoster(item.poster)
             if (healed != null) add(healed)
-            if (workingCached != null && workingCached != item.poster) add(workingCached)
-            listOfNotNull(primary, healed, workingCached, item.poster.takeIf { it.isNotBlank() }).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u ->
+            if (workingCached != null && workingCached != item.poster) add(workingCached); if (primary != null) add(primary); if (item.poster.isNotBlank() && !rawIsPlaceholder) add(item.poster)
+            listOfNotNull(healed, workingCached, primary, item.poster.takeIf { it.isNotBlank() && !rawIsPlaceholder }).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u ->
                 val shardRegex = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
                add(u.replace(shardRegex, "https://img3.doubanio.com"))
                add(u.replace(shardRegex, "https://img1.doubanio.com"))
                add(u.replace(shardRegex, "https://img2.doubanio.com"))
                add(u.replace(shardRegex, "https://img9.doubanio.com"))
             }
-            if (item.poster.isNotBlank()) add(item.poster); val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); val srRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); listOfNotNull(primary, healed, workingCached, item.poster.takeIf { it.isNotBlank() }).filter { it.contains("doubanio.com", ignoreCase = true) && (it.contains("/l/", ignoreCase = true) || it.contains("/l_ratio_poster/", ignoreCase = true) || it.contains("view/photo/", ignoreCase = true)) }.forEach { u -> val m = u.replace(szRe, "/m_ratio_poster/"); if (m != u) { add(m); add(m.replace(srRe, "https://img3.doubanio.com")); add(m.replace(srRe, "https://img1.doubanio.com")) } }
-        }.filter { it.isNotBlank() }.distinct()
+            val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); val srRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); listOfNotNull(healed, workingCached, primary, item.poster.takeIf { it.isNotBlank() && !rawIsPlaceholder }).filter { it.contains("doubanio.com", ignoreCase = true) && (it.contains("/l/", ignoreCase = true) || it.contains("/l_ratio_poster/", ignoreCase = true) || it.contains("view/photo/", ignoreCase = true)) }.forEach { u -> val m = u.replace(szRe, "/m_ratio_poster/"); if (m != u) { add(m); add(m.replace(srRe, "https://img3.doubanio.com")); add(m.replace(srRe, "https://img1.doubanio.com")) } }
+        if (item.poster.isNotBlank() && rawIsPlaceholder) add(item.poster) }.filter { it.isNotBlank() }.distinct()
     }
     var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster, workingCached) { mutableIntStateOf(0) }
     val activePoster = candidates.getOrNull(candidateIdx)
     val loadFailed = candidateIdx >= candidates.size
     LaunchedEffect(item.title, loadFailed) {
-        if ((item.poster.isBlank() || loadFailed) && healedPoster == null && item.title.isNotBlank()) {
+        if ((item.poster.isBlank() || isPlaceholderPoster(item.poster) || loadFailed) && healedPoster == null && item.title.isNotBlank()) {
             kotlinx.coroutines.delay((item.title.hashCode().and(7)) * 120L)
             val meta = withContext(Dispatchers.IO) {
                 runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } }.getOrNull()
@@ -1700,7 +1701,7 @@ private fun CinemaPosterCardV2(
                     model = if (activePoster.contains("/m_ratio_poster/", ignoreCase = true)) buildPosterRequest(context, activePoster) else buildHighResImageRequest(context, activePoster, isHero = false),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    onSuccess = { SolisMediaEnricher.rememberWorkingPoster(item.title, activePoster) },
+                    onSuccess = { if (activePoster != item.poster) SolisMediaEnricher.rememberWorkingPoster(item.title, activePoster) },
                     onError = { candidateIdx += 1 },
                     modifier = Modifier.fillMaxSize()
                 )
