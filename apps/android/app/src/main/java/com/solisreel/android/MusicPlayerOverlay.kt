@@ -1975,7 +1975,7 @@ if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.Black.copy(alpha = 0.24f),
-                    border = BorderStroke(0.7.dp, mt.borderSubtle),
+                    border = BorderStroke(0.7.dp, playerPalette.borderSubtle),
                     modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     Column(
