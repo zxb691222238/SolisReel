@@ -58,7 +58,7 @@ object SolisMediaEnricher {
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v2"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v3"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -252,7 +252,7 @@ object SolisMediaEnricher {
     fun lookupWorkingPoster(rawTitle: String): String? {
         val key = canonicalPosterKey(rawTitle)
         if (key.isBlank()) return null
-        return workingPosterByTitle[key]?.takeIf { it.startsWith("http") }
+        return workingPosterByTitle[key]?.takeIf { it.startsWith("http") } ?: cache[key]?.posterUrl?.takeIf { it.startsWith("http") } ?: cache[MetadataScraper.cleanTitleForSearch(sanitizeTitleForSearch(rawTitle))]?.posterUrl?.takeIf { it.startsWith("http") }
     }
 
     private fun serializeMeta(meta: EnrichedMediaMeta): String {
@@ -375,35 +375,101 @@ object SolisMediaEnricher {
         return false
     }
 
+    private fun extractSeasonNumber(text: String): Int? {
+        val t = text.trim()
+        if (t.isBlank()) return null
+        val cnMap = mapOf(
+            "一" to 1, "二" to 2, "三" to 3, "四" to 4, "五" to 5,
+            "六" to 6, "七" to 7, "八" to 8, "九" to 9, "十" to 10,
+            "十一" to 11, "十二" to 12, "十三" to 13, "十四" to 14, "十五" to 15,
+            "十六" to 16, "十七" to 17, "十八" to 18, "十九" to 19, "二十" to 20
+        )
+        Regex("""第([一二三四五六七八九十\d]+)[季部]""").find(t)?.let { m ->
+            val raw = m.groupValues[1]
+            raw.toIntOrNull()?.let { if (it in 1..99) return it }
+            cnMap[raw]?.let { return it }
+        }
+        Regex("""Season\s*(\d+)""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            m.groupValues[1].toIntOrNull()?.let { if (it in 1..99) return it }
+        }
+        Regex("""\bS0?(\d{1,2})\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            m.groupValues[1].toIntOrNull()?.let { if (it in 1..99) return it }
+        }
+        return null
+    }
+
+    private fun stripSeasonSuffix(text: String): String {
+        return text
+            .replace(Regex("""\s*第[一二三四五六七八九十\d]+[季部]\s*"""), " ")
+            .replace(Regex("""\s*Season\s*\d+\s*""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s*\bS0?\d{1,2}\b\s*""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    private fun scoreDoubanCandidate(obj: JSONObject, target: JSONObject, reqSeason: Int?, preferAnime: Boolean): Int {
+        var score = 0
+        if (preferAnime && isAnimeDoubanItem(obj, target)) score += 50
+        if (reqSeason != null) {
+            val candTitle = target.optString("title", obj.optString("title", "")).trim()
+            val candSeason = extractSeasonNumber(candTitle)
+            score += when {
+                candSeason == reqSeason -> 100
+                candSeason != null && candSeason != reqSeason -> -80
+                reqSeason > 1 && candSeason == null -> -40
+                reqSeason == 1 && candSeason == null -> 20
+                else -> 0
+            }
+        }
+        return score
+    }
+
     private fun fetchPosterFromDoubanWeixin(title: String, preferAnime: Boolean = false): Pair<String, String> {
         val q = title.trim()
         if (q.isBlank()) return "" to ""
         return runCatching {
-            val encoded = URLEncoder.encode(q, "UTF-8")
-            val url = DOUBAN_HOST + "/rexxar/api/v2/search/weixin?q=" + encoded + "&start=0&count=5"
+            val reqSeason = extractSeasonNumber(q)
             val referer = DOUBAN_HOST + "/search/"
-            val searchStr = httpGet(url, referer, null, MOBILE_UA) ?: return@runCatching "" to ""
-            val items = JSONObject(searchStr).let {
-                it.optJSONObject("subjects")?.optJSONArray("items") ?: it.optJSONArray("items") ?: it.optJSONArray("subjects")
-            } ?: return@runCatching "" to ""; var fallback: Pair<String, String>? = null
-            for (i in 0 until items.length()) {
-                val obj = items.optJSONObject(i) ?: continue
-                val target = obj.optJSONObject("target") ?: obj
-                val type = target.optString("type", obj.optString("target_type", ""))
-                if (type == "movie" || type == "tv") {
-                    val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
-                    val img = pic?.optString("large").orEmpty()
-                        .ifBlank { pic?.optString("normal").orEmpty() }
-                        .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
-                        .trim()
-                    val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
-                        ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
-                        ?: 0.0
-                    val ratingStr = if (ratingVal > 0.0) String.format(Locale.US, "%.1f", ratingVal) else ""
-                    if (img.startsWith("http")) { if (!preferAnime || isAnimeDoubanItem(obj, target)) return@runCatching img to ratingStr; if (fallback == null) fallback = img to ratingStr }
-                }
+            val queryAttempts = mutableListOf(q)
+            val stripped = stripSeasonSuffix(q)
+            if (reqSeason != null && stripped.isNotBlank() && stripped != q) {
+                queryAttempts.add(stripped)
             }
-            fallback ?: ("" to "")
+            for ((attemptIdx, attemptQ) in queryAttempts.withIndex()) {
+                val encoded = URLEncoder.encode(attemptQ, "UTF-8")
+                val url = DOUBAN_HOST + "/rexxar/api/v2/search/weixin?q=" + encoded + "&start=0&count=10"
+                val searchStr = httpGet(url, referer, null, MOBILE_UA) ?: continue
+                val items = JSONObject(searchStr).let {
+                    it.optJSONObject("subjects")?.optJSONArray("items") ?: it.optJSONArray("items") ?: it.optJSONArray("subjects")
+                } ?: continue
+                var bestScore = Int.MIN_VALUE
+                var bestResult: Pair<String, String>? = null
+                val scoreSeason = if (attemptIdx == 0) reqSeason else null
+                for (i in 0 until items.length()) {
+                    val obj = items.optJSONObject(i) ?: continue
+                    val target = obj.optJSONObject("target") ?: obj
+                    val type = target.optString("type", obj.optString("target_type", ""))
+                    if (type == "movie" || type == "tv") {
+                        val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
+                        val img = pic?.optString("large").orEmpty()
+                            .ifBlank { pic?.optString("normal").orEmpty() }
+                            .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
+                            .trim()
+                        if (!img.startsWith("http")) continue
+                        val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
+                            ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
+                            ?: 0.0
+                        val ratingStr = if (ratingVal > 0.0) String.format(Locale.US, "%.1f", ratingVal) else ""
+                        val score = scoreDoubanCandidate(obj, target, scoreSeason, preferAnime)
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestResult = img to ratingStr
+                        }
+                    }
+                }
+                if (bestResult != null) return@runCatching bestResult
+            }
+            "" to ""
         }.getOrDefault("" to "")
     }
 
@@ -497,6 +563,71 @@ object SolisMediaEnricher {
             }
             "" to ""
         }.getOrDefault("" to "")
+    }
+
+    private fun fetchBilibiliEpisodeStills(query: String, preferAnime: Boolean): List<String> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        val reqSeason = extractSeasonNumber(q)
+        val searchTypes = listOf("media_bangumi", "media_ft")
+        val referer = buildHttps("www.bilibili.com", "/")
+        return runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            var bestScore = Int.MIN_VALUE
+            var bestSeasonId = ""
+            for (st in searchTypes) {
+                val url = buildHttps("api.bilibili.com", "/x/web-interface/search/type?search_type=" + st + "&keyword=" + encoded)
+                val str = httpGet(url, referer) ?: continue
+                val results = JSONObject(str).optJSONObject("data")?.optJSONArray("result") ?: continue
+                for (i in 0 until results.length()) {
+                    val obj = results.optJSONObject(i) ?: continue
+                    val rawCandTitle = obj.optString("title", "").replace(Regex("""<[^>]+>"""), "").trim()
+                    if (!isTitleRelevant(rawCandTitle, q)) continue
+                    val seasonId = obj.optLong("season_id", 0L).takeIf { it > 0L }?.toString()
+                        ?: obj.optString("season_id", "").trim()
+                    if (seasonId.isBlank() || seasonId == "0") continue
+                    var score = 0
+                    if (preferAnime && st == "media_bangumi") score += 30
+                    val candNorm = rawCandTitle.replace(Regex("""[\s\p{P}]+"""), "").lowercase(Locale.ROOT)
+                    val qNorm = q.replace(Regex("""[\s\p{P}]+"""), "").lowercase(Locale.ROOT)
+                    if (candNorm == qNorm) score += 60
+                    else if (candNorm.contains(qNorm) || qNorm.contains(candNorm)) score += 30
+                    if (reqSeason != null) {
+                        val candSeason = extractSeasonNumber(rawCandTitle)
+                        score += when {
+                            candSeason == reqSeason -> 100
+                            candSeason != null && candSeason != reqSeason -> -80
+                            reqSeason > 1 && candSeason == null -> -40
+                            reqSeason == 1 && candSeason == null -> 20
+                            else -> 0
+                        }
+                    }
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestSeasonId = seasonId
+                    }
+                }
+            }
+            if (bestSeasonId.isBlank()) return@runCatching emptyList()
+            val detailUrl = buildHttps("api.bilibili.com", "/pgc/view/web/season?season_id=" + bestSeasonId)
+            val detailStr = httpGet(detailUrl, referer) ?: return@runCatching emptyList()
+            val episodes = JSONObject(detailStr).optJSONObject("result")?.optJSONArray("episodes") ?: return@runCatching emptyList()
+            val covers = mutableListOf<String>()
+            for (i in 0 until episodes.length()) {
+                val ep = episodes.optJSONObject(i) ?: continue
+                val badge = ep.optString("badge", "").trim()
+                if (badge.contains("预告") || badge.contains("PV", ignoreCase = true)) continue
+                var cover = ep.optString("cover", "").trim()
+                if (cover.isBlank()) continue
+                cover = when {
+                    cover.startsWith("//") -> "https:$cover"
+                    cover.startsWith("http://") -> "https://" + cover.removePrefix("http://")
+                    else -> cover
+                }
+                if (cover.startsWith("https://")) covers.add(cover)
+            }
+            covers
+        }.getOrDefault(emptyList())
     }
 
     private fun fetchPosterFromDoubanSuggest(title: String): String {
@@ -731,9 +862,18 @@ object SolisMediaEnricher {
         runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
             var subject: Pair<String, String>? = null
-            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", "$DOUBAN_HOST/search/")
+            val reqSeason = extractSeasonNumber(query)
+            val strippedQuery = stripSeasonSuffix(query)
+            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=10", "$DOUBAN_HOST/search/")
             if (searchStr != null) {
-                subject = extractSubject(JSONObject(searchStr), isAnime)
+                subject = extractSubject(JSONObject(searchStr), isAnime, query)
+            }
+            if (subject == null && reqSeason != null && strippedQuery.isNotBlank() && strippedQuery != query) {
+                val strippedEncoded = URLEncoder.encode(strippedQuery, "UTF-8")
+                val strippedSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$strippedEncoded&start=0&count=10", "$DOUBAN_HOST/search/")
+                if (strippedSearchStr != null) {
+                    subject = extractSubject(JSONObject(strippedSearchStr), isAnime, "")
+                }
             }
             if (subject == null) {
                 subject = fetchSubjectFromSuggest(encoded)
@@ -935,6 +1075,11 @@ object SolisMediaEnricher {
         }
 
         val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        if (finalPoster.isNotBlank()) {
+            rememberWorkingPoster(rawTitle, finalPoster)
+        }
+        val biliEpisodeStills = runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList())
+        val finalStills = if (biliEpisodeStills.size >= 2) biliEpisodeStills else stills.take(20)
         val finalBackdrop = tmdbBundle?.backdropUrl?.ifBlank { backdrop } ?: backdrop
         val finalSummary = tmdbBundle?.summary?.ifBlank { baseMeta?.summary.orEmpty() } ?: baseMeta?.summary.orEmpty()
         val finalYear = baseMeta?.year?.ifBlank { tmdbBundle?.year.orEmpty() } ?: tmdbBundle?.year.orEmpty()
@@ -949,7 +1094,7 @@ object SolisMediaEnricher {
             cast = finalCast,
             backdropUrl = finalBackdrop,
             posterUrl = finalPoster,
-            stills = stills.take(20),
+            stills = finalStills,
             logoUrl = tmdbBundle?.logoUrl.orEmpty(),
             tmdbRating = tmdbBundle?.rating.orEmpty()
         )
@@ -1026,18 +1171,25 @@ object SolisMediaEnricher {
     private fun isLikelyAnimeTitle(rawTitle: String, preferAnime: Boolean): Boolean = preferAnime || Regex("""(动画|动漫|番剧|年番|剧场版|慕兰之战)""").containsMatchIn(rawTitle)
         private fun isAnimeDoubanItem(obj: JSONObject, target: JSONObject): Boolean { val s = listOf(target.optString("card_subtitle", obj.optString("card_subtitle", "")), target.optString("abstract", obj.optString("abstract", "")), target.optString("title", obj.optString("title", "")), target.optJSONArray("genres")?.toString().orEmpty()).joinToString(" "); return s.contains("动画") || s.contains("动漫") }
         
-    private fun extractSubject(searchJson: JSONObject, preferAnime: Boolean = false): Pair<String, String>? {
-        val items = searchJson.optJSONObject("subjects")?.optJSONArray("items") ?: searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null; var fallback: Pair<String, String>? = null
+    private fun extractSubject(searchJson: JSONObject, preferAnime: Boolean = false, query: String = ""): Pair<String, String>? {
+        val items = searchJson.optJSONObject("subjects")?.optJSONArray("items") ?: searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null
+        val reqSeason = if (query.isNotBlank()) extractSeasonNumber(query) else null
+        var bestScore = Int.MIN_VALUE
+        var best: Pair<String, String>? = null
         for (i in 0 until items.length()) {
             val obj = items.optJSONObject(i) ?: continue
             val target = obj.optJSONObject("target") ?: obj
             val type = target.optString("type", obj.optString("target_type", ""))
             val id = target.optString("id", obj.optString("target_id", ""))
             if ((type == "movie" || type == "tv") && id.isNotBlank()) {
-                if (!preferAnime || isAnimeDoubanItem(obj, target)) return type to id; if (fallback == null) fallback = type to id
+                val score = scoreDoubanCandidate(obj, target, reqSeason, preferAnime)
+                if (score > bestScore) {
+                    bestScore = score
+                    best = type to id
+                }
             }
         }
-        return fallback
+        return best
     }
 
     private fun httpGet(
