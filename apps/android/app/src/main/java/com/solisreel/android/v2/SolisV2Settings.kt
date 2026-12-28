@@ -122,14 +122,14 @@ fun SolisV2SettingsHub(
     customBgPath: String = "",
     bgScrimAlpha: Float = 0.76f,
     onCustomBgPathChange: (String) -> Unit = {},
-    onBgScrimAlphaChange: (Float) -> Unit = {},
+    onBgScrimAlphaChange: (Float) -> Unit = {}, requestedPanel: Int? = null, openMediaServerNonce: Int = 0, onPanelRequestHandled: () -> Unit = {},
     settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val v2Theme = LocalSolisV2Theme.current
     val scope = rememberCoroutineScope()
 
-    var activePanel by remember { mutableIntStateOf(0) } // 0:外观手感 1:播放引擎 2:片源网盘 3:同步系统
+    var activePanel by remember { mutableIntStateOf(0) }; LaunchedEffect(requestedPanel, openMediaServerNonce) { if (requestedPanel != null) { activePanel = requestedPanel.coerceIn(0, 4); onPanelRequestHandled() } } // 0:外观手感 1:播放引擎 2:片源网盘 3:同步系统
     
 
     // 实时状态遥测
@@ -347,7 +347,7 @@ fun SolisV2SettingsHub(
                                 2 -> SourcesAndDrivesPanel(
                                     settingsSectionContent = settingsSectionContent
                                 )
-                                3 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { androidx.compose.runtime.key("embed_sec_2") { settingsSectionContent(2) {} } }
+                                3 -> DrivesAndMediaServerPanel(openMediaServerNonce = openMediaServerNonce, settingsSectionContent = settingsSectionContent)
                                 else -> SyncAndSystemPanel(
                                     cacheSizeMb = cacheSizeLabel.replace(Regex("[^0-9.]"), "").toDoubleOrNull() ?: 0.0,
                                     onCleanCache = {
@@ -983,7 +983,7 @@ private fun SourcesAndDrivesPanel(
     var mediaServerKindToAdd by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsGlassCard(title = "私人媒体库直连", subtitle = "点击下方品牌图标一键挂载 Emby / Jellyfin / Plex / WebDAV") { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(Triple("emby", "Emby", Color(0xFF52B54B)), Triple("jellyfin", "Jellyfin", Color(0xFFAA5CC3)), Triple("plex", "Plex", Color(0xFFE5A00D)), Triple("webdav", "WebDAV", Color(0xFF38BDF8))).forEach { (kindKey, label, brandColor) -> Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(brandColor.copy(alpha = 0.14f)).border(0.9.dp, brandColor.copy(alpha = 0.52f), RoundedCornerShape(14.dp)).clickable { mediaServerKindToAdd = kindKey }.padding(vertical = 11.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) { Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(brandColor.copy(alpha = 0.25f)).border(1.dp, brandColor.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) { Text(text = label.take(1), color = brandColor, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }; Text(text = label, color = LocalSolisV2Theme.current.textPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1); Text(text = "一键直连", color = brandColor.copy(alpha = 0.9f), fontSize = 9.5.sp) } } } }
+        // 私人媒体库直连卡片已迁移至 Tab 3 DrivesAndMediaServerPanel
 
         androidx.compose.runtime.key("embed_sec_1") {
             settingsSectionContent(1) {}
@@ -993,12 +993,12 @@ private fun SourcesAndDrivesPanel(
             settingsSectionContent(2) {}
         }
 
-        mediaServerKindToAdd?.let { initKind -> com.solisreel.android.MediaServerAddDialog(initialKind = initKind, onDismiss = { mediaServerKindToAdd = null }, onAdded = { addedName -> mediaServerKindToAdd = null; Toast.makeText(ctx, "已添加私人媒体库：$addedName", Toast.LENGTH_SHORT).show() }) }
+        // MediaServerAddDialog 已迁移至 Tab 3 DrivesAndMediaServerPanel
     }
 }
 
 @Composable
-private fun SyncAndSystemPanel(
+private fun DrivesAndMediaServerPanel(openMediaServerNonce: Int = 0, settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit) { val ctx = LocalContext.current; var mediaServerKindToAdd by remember { mutableStateOf<String?>(null) }; var mediaServerRefreshTick by remember { mutableIntStateOf(0) }; LaunchedEffect(openMediaServerNonce) { if (openMediaServerNonce > 0) { mediaServerKindToAdd = "emby" } }; Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { SettingsGlassCard(title = "私人媒体库直连", subtitle = "点击下方品牌图标一键挂载 Emby / Jellyfin / Plex / WebDAV") { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(Triple("emby", "Emby", Color(0xFF52B54B)), Triple("jellyfin", "Jellyfin", Color(0xFFAA5CC3)), Triple("plex", "Plex", Color(0xFFE5A00D)), Triple("webdav", "WebDAV", Color(0xFF38BDF8))).forEach { (kindKey, label, brandColor) -> Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(brandColor.copy(alpha = 0.14f)).border(0.9.dp, brandColor.copy(alpha = 0.52f), RoundedCornerShape(14.dp)).clickable { mediaServerKindToAdd = kindKey }.padding(vertical = 11.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) { Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(brandColor.copy(alpha = 0.25f)).border(1.dp, brandColor.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) { Text(text = label.take(1), color = brandColor, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }; Text(text = label, color = LocalSolisV2Theme.current.textPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1); Text(text = "一键直连", color = brandColor.copy(alpha = 0.9f), fontSize = 9.5.sp) } } } }; androidx.compose.runtime.key("embed_sec_2", mediaServerRefreshTick) { settingsSectionContent(2) {} }; mediaServerKindToAdd?.let { initKind -> com.solisreel.android.MediaServerAddDialog(initialKind = initKind, onDismiss = { mediaServerKindToAdd = null }, onAdded = { addedName -> mediaServerKindToAdd = null; mediaServerRefreshTick += 1; Toast.makeText(ctx, "已添加私人媒体库：$addedName", Toast.LENGTH_SHORT).show() }) } } } @Composable private fun SyncAndSystemPanel(
     cacheSizeMb: Double,
     onCleanCache: () -> Unit,
     settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
