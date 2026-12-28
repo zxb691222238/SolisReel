@@ -201,6 +201,7 @@ fun SolisHomeV2Screen(
     onDetailLoadingChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    remember(context) { SolisMediaEnricher.init(context); true }
     val v2Theme = LocalSolisV2Theme.current
     val scope = rememberCoroutineScope()
 
