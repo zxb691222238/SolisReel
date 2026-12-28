@@ -474,7 +474,7 @@ fun SolisV2App(
                                             onBgScrimAlphaChange = { bgScrimAlpha = it },
                                             onSourcesUpdated = { homeRefreshTick++ },
                                             forcedSection = section,
-                                            onBackFromForcedSection = onBack
+                                            onBackFromForcedSection = onBack, embedded = true
                                         )
                                     }
                                 )
