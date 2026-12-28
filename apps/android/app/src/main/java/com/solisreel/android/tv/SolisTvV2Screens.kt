@@ -1,6 +1,16 @@
 package com.solisreel.android.tv
 
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import coil.request.ImageRequest
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -135,6 +145,68 @@ import kotlinx.coroutines.withContext
  * - 左上角毛玻璃双联胶囊 [曜影 · 当前站点 ▾ | LIVE]，右上角圆润毛玻璃功能按钮组
  * - 遥控器焦点滑过底部 16:9 电影宽卡与 2:3 海报卡时，上方全幅高清剧照实时丝滑 Crossfade 切换
  */
+private fun tvExtractHeroSeedArgb(bitmap: Bitmap): Int? {
+    return runCatching {
+        val safeBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } else bitmap
+        if (safeBmp == null) return@runCatching null
+        val scaled = Bitmap.createScaledBitmap(safeBmp, 24, 24, true)
+        if (safeBmp !== bitmap) safeBmp.recycle()
+        val pixels = IntArray(24 * 24)
+        scaled.getPixels(pixels, 0, 24, 0, 0, 24, 24)
+        if (scaled !== safeBmp) scaled.recycle()
+        val bucketWeights = FloatArray(36)
+        val bucketR = FloatArray(36)
+        val bucketG = FloatArray(36)
+        val bucketB = FloatArray(36)
+        val hsv = FloatArray(3)
+        for (px in pixels) {
+            val a = (px ushr 24) and 0xFF
+            if (a < 180) continue
+            android.graphics.Color.colorToHSV(px, hsv)
+            val sat = hsv[1]
+            val bri = hsv[2]
+            if (sat < 0.14f || bri < 0.12f || bri > 0.96f) continue
+            val bucket = ((hsv[0] / 10f).toInt()).coerceIn(0, 35)
+            val weight = sat * (0.4f + bri * 0.6f)
+            bucketWeights[bucket] += weight
+            bucketR[bucket] += ((px shr 16) and 0xFF) * weight
+            bucketG[bucket] += ((px shr 8) and 0xFF) * weight
+            bucketB[bucket] += (px and 0xFF) * weight
+        }
+        var bestBucket = -1
+        var bestWeight = 0f
+        for (i in 0 until 36) {
+            if (bucketWeights[i] > bestWeight) {
+                bestWeight = bucketWeights[i]
+                bestBucket = i
+            }
+        }
+        if (bestBucket < 0 || bestWeight <= 0f) return@runCatching null
+        val r = (bucketR[bestBucket] / bestWeight).toInt().coerceIn(0, 255)
+        val g = (bucketG[bestBucket] / bestWeight).toInt().coerceIn(0, 255)
+        val b = (bucketB[bestBucket] / bestWeight).toInt().coerceIn(0, 255)
+        android.graphics.Color.rgb(r, g, b)
+    }.getOrNull()
+}
+
+private fun tvSurfaceFromSeed(seedArgb: Int, isLight: Boolean): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(seedArgb, hsv)
+    hsv[1] = hsv[1].coerceAtMost(0.26f)
+    hsv[2] = if (isLight) 0.18f else 0.16f
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+private fun tvCleanHeroDisplayTitle(raw: String): String {
+    return raw
+        .replace(Regex("[（(\\[【](真彩|臻彩|杜比视界|4K|60HZ|HDR|高码|SDR|蓝光|原盘)[^）)\\]】]*[）)\\]】]"), "")
+        .replace(Regex("\\s*(真彩|臻彩|杜比视界|4K|60HZ|高码|HDR|SDR)\\s*"), " ")
+        .trim()
+        .ifBlank { raw.trim() }
+}
+
 @Composable
 fun SolisTvV2HomeScreen(
     onOpenLive: () -> Unit,
@@ -172,6 +244,19 @@ fun SolisTvV2HomeScreen(
 
     val tvPinPrefs = remember(context) { context.getSharedPreferences("solis_tv_pin_prefs", android.content.Context.MODE_PRIVATE) }
     val heroEnrichCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
+    val tvHeroSeedCache = remember { mutableStateMapOf<String, Int>() }
+    var tvAmbientSeed by remember { mutableStateOf<Int?>(null) }
+    val tvAmbientBgTarget = tvAmbientSeed?.let {
+        lerp(v2Theme.bgBase, tvSurfaceFromSeed(it, v2Theme.isLight), if (v2Theme.isLight) 0.72f else 0.82f)
+    } ?: v2Theme.bgBase
+    val tvAmbientBg by animateColorAsState(
+        targetValue = tvAmbientBgTarget,
+        animationSpec = tween(550),
+        label = "tv_ambient_bg"
+    )
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.loadTmdbConfig(context) } }
+    }
 
     fun persistPinnedSource(src: VodSource) {
         PlayerPrefs.setLastSourceKey(context, src.key)
@@ -311,12 +396,12 @@ fun SolisTvV2HomeScreen(
         ?: stageEnriched?.posterUrl?.takeIf { it.isNotBlank() }
         ?: stageItem?.poster.orEmpty()
     val isLight = v2Theme.isLight
-    val stageOverlayColor = if (isLight) Color(0xFF0A0F1A) else v2Theme.bgBase
+    val stageOverlayColor = tvAmbientBg
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(tvAmbientBg)
     ) {
         // 1. 全幅动态高清剧照舞台背景（优先 16:9 真正高清剧照，随焦点丝滑 Crossfade）
         Crossfade(
@@ -333,6 +418,25 @@ fun SolisTvV2HomeScreen(
                         model = buildHighResImageRequest(context, posterUrl, isHero = true),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        onSuccess = { state ->
+                            val cached = tvHeroSeedCache[posterUrl]
+                            if (cached != null) {
+                                if (posterUrl == stageHeroUrl) tvAmbientSeed = cached
+                            } else {
+                                val bmp = (state.result.drawable as? BitmapDrawable)?.bitmap
+                                if (bmp != null) {
+                                    scope.launch {
+                                        val seed = withContext(Dispatchers.Default) {
+                                            tvExtractHeroSeedArgb(bmp)
+                                        }
+                                        if (seed != null) {
+                                            tvHeroSeedCache[posterUrl] = seed
+                                            if (posterUrl == stageHeroUrl) tvAmbientSeed = seed
+                                        }
+                                    }
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -370,8 +474,8 @@ fun SolisTvV2HomeScreen(
                             Brush.verticalGradient(
                                 0.0f to stageOverlayColor.copy(alpha = 0.36f),
                                 0.48f to Color.Transparent,
-                                0.80f to v2Theme.bgBase.copy(alpha = 0.88f),
-                                1.0f to v2Theme.bgBase
+                                0.80f to tvAmbientBg.copy(alpha = 0.88f),
+                                1.0f to tvAmbientBg
                             )
                         )
                 )
@@ -515,14 +619,41 @@ fun SolisTvV2HomeScreen(
                                 }
                             }
 
-                            Text(
-                                text = stageItem.title,
-                                color = Color.White,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val logoUrl = stageEnriched?.logoUrl?.trim().orEmpty()
+                            if (logoUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(logoUrl)
+                                        .crossfade(420)
+                                        .build(),
+                                    contentDescription = stageItem.title,
+                                    contentScale = ContentScale.Fit,
+                                    alignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .heightIn(max = 78.dp)
+                                        .widthIn(max = 360.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = tvCleanHeroDisplayTitle(stageItem.title),
+                                    style = TextStyle(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(Color.White, Color(0xFFE2E8F0))
+                                        ),
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.4.sp,
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.65f),
+                                            offset = Offset(0f, 3f),
+                                            blurRadius = 10f
+                                        )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
                             val heroSummary = stageEnriched?.summary?.takeIf { it.isNotBlank() }
                                 ?: "移动遥控器切换片单即可实时预览剧照 · 按确定键进入沉浸影院选集播放"
@@ -961,6 +1092,17 @@ private fun TvLandscapeCinemaCard(
     val context = LocalContext.current
     val v2Theme = LocalSolisV2Theme.current
     var focused by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var resolvedPoster by remember(vod.id, vod.poster) { mutableStateOf(vod.poster) }
+    var triedPosterFallback by remember(vod.id) { mutableStateOf(false) }
+    LaunchedEffect(vod.id, resolvedPoster) {
+        if (resolvedPoster.isBlank() && !triedPosterFallback && vod.title.isNotBlank()) {
+            triedPosterFallback = true
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+            val next = meta?.backdropUrl?.takeIf { it.isNotBlank() } ?: meta?.posterUrl?.takeIf { it.isNotBlank() }
+            if (next != null) resolvedPoster = next
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -977,9 +1119,19 @@ private fun TvLandscapeCinemaCard(
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             AsyncImage(
-                model = buildHighResImageRequest(context, vod.poster, isHero = false),
+                model = buildHighResImageRequest(context, resolvedPoster, isHero = false),
                 contentDescription = vod.title,
                 contentScale = ContentScale.Crop,
+                onError = {
+                    if (!triedPosterFallback && vod.title.isNotBlank()) {
+                        triedPosterFallback = true
+                        scope.launch {
+                            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+                            val next = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
+                            if (next != null && next != resolvedPoster) resolvedPoster = next
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -1035,6 +1187,17 @@ private fun TvPortraitPosterCard(
     val context = LocalContext.current
     val v2Theme = LocalSolisV2Theme.current
     var focused by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var resolvedPoster by remember(vod.id, vod.poster) { mutableStateOf(vod.poster) }
+    var triedPosterFallback by remember(vod.id) { mutableStateOf(false) }
+    LaunchedEffect(vod.id, resolvedPoster) {
+        if (resolvedPoster.isBlank() && !triedPosterFallback && vod.title.isNotBlank()) {
+            triedPosterFallback = true
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+            val next = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
+            if (next != null) resolvedPoster = next
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1060,9 +1223,19 @@ private fun TvPortraitPosterCard(
                 )
         ) {
             AsyncImage(
-                model = buildHighResImageRequest(context, vod.poster, isHero = false),
+                model = buildHighResImageRequest(context, resolvedPoster, isHero = false),
                 contentDescription = vod.title,
                 contentScale = ContentScale.Crop,
+                onError = {
+                    if (!triedPosterFallback && vod.title.isNotBlank()) {
+                        triedPosterFallback = true
+                        scope.launch {
+                            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+                            val next = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
+                            if (next != null && next != resolvedPoster) resolvedPoster = next
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
             if (vod.remarks.isNotBlank()) {
