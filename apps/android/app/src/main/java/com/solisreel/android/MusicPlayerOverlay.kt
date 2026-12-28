@@ -4427,7 +4427,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                         .clip(RoundedCornerShape(18.dp))
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color(0xFF6B1D3B), Color(0xFF341822), mt.surfaceCard)
+                                if (v2Theme.isLight) listOf(Color(0xFFFFE4EC), Color(0xFFFFF1F5), Color.White) else listOf(Color(0xFF6B1D3B), Color(0xFF341822), mt.surfaceCard)
                             )
                         )
                         .musicTvFocusable {
@@ -4460,7 +4460,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                 .weight(1f)
                                 .padding(horizontal = 12.dp)
                         ) {
-                            Text("我喜欢的音乐", color = mt.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("我喜欢的音乐", color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 text = if (libState.favorites.isEmpty()) "点击红心收藏歌曲，随时一键连播" else "${libState.favorites.size} 首收藏歌曲 · 点击立即播放",
                                 color = mt.textPrimary,
