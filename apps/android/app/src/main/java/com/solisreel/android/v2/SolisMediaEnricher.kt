@@ -56,6 +56,7 @@ object SolisMediaEnricher {
     private val cache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
+    val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v2"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
@@ -241,6 +242,7 @@ object SolisMediaEnricher {
         if (key.isBlank()) return
         if (workingPosterByTitle.size >= 1200) workingPosterByTitle.clear()
         workingPosterByTitle[key] = cleanUrl
+        android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { workingPosterVersion.intValue += 1 } }
         runCatching {
             appCtx?.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
                 ?.edit()?.putString("wp_" + key, cleanUrl)?.apply()
@@ -646,6 +648,29 @@ object SolisMediaEnricher {
                     runCatching {
                         poster = fetchPosterFromDoubanSuggest(query)
                     }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } finally {
+                    if (acquired) doubanSemaphore.release()
+                }
+            }
+            if (poster.isBlank() && System.currentTimeMillis() >= doubanCooldownUntil) {
+                var acquired = false
+                try {
+                    doubanSemaphore.acquire()
+                    acquired = true
+                    val gap = 250L - (System.currentTimeMillis() - lastDoubanReqAt)
+                    if (gap > 0L) Thread.sleep(gap)
+                    lastDoubanReqAt = System.currentTimeMillis()
+                    runCatching {
+                        val (wp, wr) = fetchPosterFromDoubanWeixin(query, isAnime)
+                        if (wp.isNotBlank()) {
+                            poster = wp
+                            if (ratingStr.isBlank()) ratingStr = wr
+                        }
+                    }
+                    lastDoubanReqAt = System.currentTimeMillis()
+                    Thread.sleep(250L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } finally {
