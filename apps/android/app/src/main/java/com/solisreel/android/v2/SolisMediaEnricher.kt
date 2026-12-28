@@ -58,7 +58,7 @@ object SolisMediaEnricher {
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v3"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v4"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -407,17 +407,29 @@ object SolisMediaEnricher {
             .trim()
     }
 
-    private fun scoreDoubanCandidate(obj: JSONObject, target: JSONObject, reqSeason: Int?, preferAnime: Boolean): Int {
+    private fun scoreDoubanCandidate(obj: JSONObject, target: JSONObject, reqSeason: Int?, preferAnime: Boolean, query: String = ""): Int {
         var score = 0
         if (preferAnime && isAnimeDoubanItem(obj, target)) score += 50
-        if (reqSeason != null) {
-            val candTitle = target.optString("title", obj.optString("title", "")).trim()
-            val candSeason = extractSeasonNumber(candTitle)
+        val candTitle = target.optString("title", obj.optString("title", "")).trim()
+        val candSeason = extractSeasonNumber(candTitle)
+        if (reqSeason == null) {
             score += when {
-                candSeason == reqSeason -> 100
-                candSeason != null && candSeason != reqSeason -> -80
-                reqSeason > 1 && candSeason == null -> -40
-                reqSeason == 1 && candSeason == null -> 20
+                candSeason != null && candSeason > 1 -> -120
+                candSeason == null || candSeason == 1 -> 60
+                else -> 0
+            }
+            val stripRegex = Regex("""[\s\p{P}]+""")
+            val normCand = candTitle.replace(stripRegex, "").lowercase(Locale.ROOT)
+            val normQuery = query.replace(stripRegex, "").lowercase(Locale.ROOT)
+            if (normQuery.isNotBlank() && normCand == normQuery) {
+                score += 80
+            }
+        } else {
+            score += when {
+                candSeason == reqSeason -> 120
+                candSeason != null && candSeason != reqSeason -> -120
+                candSeason == null && reqSeason == 1 -> 40
+                candSeason == null && reqSeason > 1 -> -60
                 else -> 0
             }
         }
@@ -460,7 +472,7 @@ object SolisMediaEnricher {
                             ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
                             ?: 0.0
                         val ratingStr = if (ratingVal > 0.0) String.format(Locale.US, "%.1f", ratingVal) else ""
-                        val score = scoreDoubanCandidate(obj, target, scoreSeason, preferAnime)
+                        val score = scoreDoubanCandidate(obj, target, scoreSeason, preferAnime, attemptQ)
                         if (score > bestScore) {
                             bestScore = score
                             bestResult = img to ratingStr
@@ -1182,7 +1194,7 @@ object SolisMediaEnricher {
             val type = target.optString("type", obj.optString("target_type", ""))
             val id = target.optString("id", obj.optString("target_id", ""))
             if ((type == "movie" || type == "tv") && id.isNotBlank()) {
-                val score = scoreDoubanCandidate(obj, target, reqSeason, preferAnime)
+                val score = scoreDoubanCandidate(obj, target, reqSeason, preferAnime, query)
                 if (score > bestScore) {
                     bestScore = score
                     best = type to id
