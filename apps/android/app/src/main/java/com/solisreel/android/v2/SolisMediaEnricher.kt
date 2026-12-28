@@ -142,7 +142,7 @@ object SolisMediaEnricher {
                     }
                 }
             }
-        } catch (_: InterruptedException) {
+        if (poster.isBlank()) { runCatching { val encoded = URLEncoder.encode(query, "UTF-8"); val host = "movie.douban.com"; val suggestStr = httpGet("https://$host/j/subject_suggest?q=$encoded", "https://$host/"); if (!suggestStr.isNullOrBlank()) { val arr = org.json.JSONArray(suggestStr); for (i in 0 until arr.length()) { val obj = arr.optJSONObject(i) ?: continue; val img = obj.optString("img", "").trim(); if (img.startsWith("http")) { poster = img; break } } } } }; } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
             if (acquired) doubanSemaphore.release()
