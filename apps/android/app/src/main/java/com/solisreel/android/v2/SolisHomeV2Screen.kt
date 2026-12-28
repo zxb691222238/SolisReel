@@ -111,7 +111,80 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.os.Build
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import coil.request.ImageRequest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.absoluteValue
+
+private val heroSeedCache = ConcurrentHashMap<String, Int>()
+
+internal fun extractHeroSeedArgb(bitmap: Bitmap): Int? {
+    return runCatching {
+        val safeBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } else bitmap
+        if (safeBmp == null) return@runCatching null
+        val scaled = Bitmap.createScaledBitmap(safeBmp, 24, 24, true)
+        if (safeBmp !== bitmap) safeBmp.recycle()
+        val pixels = IntArray(24 * 24)
+        scaled.getPixels(pixels, 0, 24, 0, 0, 24, 24)
+        if (scaled !== safeBmp) scaled.recycle()
+        val bucketWeights = FloatArray(36)
+        val bucketR = FloatArray(36)
+        val bucketG = FloatArray(36)
+        val bucketB = FloatArray(36)
+        val hsv = FloatArray(3)
+        for (px in pixels) {
+            val a = (px ushr 24) and 0xFF
+            if (a < 180) continue
+            android.graphics.Color.colorToHSV(px, hsv)
+            val sat = hsv[1]
+            val bri = hsv[2]
+            if (sat < 0.14f || bri < 0.12f || bri > 0.96f) continue
+            val bucket = ((hsv[0] / 10f).toInt()).coerceIn(0, 35)
+            val weight = sat * (0.4f + bri * 0.6f)
+            bucketWeights[bucket] += weight
+            bucketR[bucket] += ((px shr 16) and 0xFF) * weight
+            bucketG[bucket] += ((px shr 8) and 0xFF) * weight
+            bucketB[bucket] += (px and 0xFF) * weight
+        }
+        var bestBucket = -1
+        var bestWeight = 0f
+        for (i in 0 until 36) {
+            if (bucketWeights[i] > bestWeight) {
+                bestWeight = bucketWeights[i]
+                bestBucket = i
+            }
+        }
+        if (bestBucket < 0 || bestWeight <= 0f) return@runCatching null
+        val r = (bucketR[bestBucket] / bestWeight).toInt().coerceIn(0, 255)
+        val g = (bucketG[bestBucket] / bestWeight).toInt().coerceIn(0, 255)
+        val b = (bucketB[bestBucket] / bestWeight).toInt().coerceIn(0, 255)
+        android.graphics.Color.rgb(r, g, b)
+    }.getOrNull()
+}
+
+internal fun heroSurfaceFromSeed(seedArgb: Int, isLight: Boolean): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(seedArgb, hsv)
+    hsv[1] = hsv[1].coerceAtMost(0.24f)
+    hsv[2] = if (isLight) 0.95f else 0.20f
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+private fun cleanHeroDisplayTitle(raw: String): String {
+    return raw
+        .replace(Regex("[（(\\[【](真彩|臻彩|杜比视界|4K|60HZ|HDR|高码|SDR|蓝光|原盘)[^）)\\]】]*[）)\\]】]"), "")
+        .replace(Regex("\\s*(真彩|臻彩|杜比视界|4K|60HZ|高码|HDR|SDR)\\s*"), " ")
+        .trim()
+        .ifBlank { raw.trim() }
+}
 
 internal data class HomeCategoryV2(
     val id: String,
@@ -149,6 +222,18 @@ fun SolisHomeV2Screen(
     }
 
     val heroMetaCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
+    var heroAmbientSeed by remember { mutableStateOf<Int?>(null) }
+    val targetDynamicBg = heroAmbientSeed?.let {
+        lerp(v2Theme.bgBase, heroSurfaceFromSeed(it, v2Theme.isLight), if (v2Theme.isLight) 0.55f else 0.78f)
+    } ?: v2Theme.bgBase
+    val dynamicPageBg by animateColorAsState(
+        targetValue = targetDynamicBg,
+        animationSpec = tween(550),
+        label = "dynamicPageBg"
+    )
+    LaunchedEffect(Unit) {
+        SolisMediaEnricher.loadTmdbConfig(context)
+    }
 
     // 1. 加载片源列表
     LaunchedEffect(refreshNonce) {
@@ -214,7 +299,7 @@ fun SolisHomeV2Screen(
                 }
             }
         }
-        val fullTargets = heroItems.take(5)
+        val fullTargets = heroItems.take(8)
         val fullResults = withContext(Dispatchers.IO) {
             coroutineScope {
                 fullTargets.map { vod ->
@@ -295,7 +380,7 @@ fun SolisHomeV2Screen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(dynamicPageBg)
     ) {
         PullToRefreshBox(
             isRefreshing = isLoading && items.isNotEmpty(),
@@ -313,6 +398,8 @@ fun SolisHomeV2Screen(
                         SwipeableCinemaHeroCarousel(
                             heroItems = heroItems,
                             metaCache = heroMetaCache,
+                            dynamicBg = dynamicPageBg,
+                            onAmbientSeed = { heroAmbientSeed = it },
                             onPlay = { openVodDetail(it) },
                             onDetail = { openVodDetail(it) }
                         )
@@ -576,6 +663,8 @@ fun SolisHomeV2Screen(
 private fun SwipeableCinemaHeroCarousel(
     heroItems: List<VodItem>,
     metaCache: Map<String, EnrichedMediaMeta>,
+    dynamicBg: Color,
+    onAmbientSeed: (Int?) -> Unit,
     onPlay: (VodItem) -> Unit,
     onDetail: (VodItem) -> Unit
 ) {
@@ -583,6 +672,14 @@ private fun SwipeableCinemaHeroCarousel(
     val v2Theme = LocalSolisV2Theme.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { heroItems.size })
+    LaunchedEffect(pagerState.currentPage, heroItems, metaCache.size) {
+        val currentVod = heroItems.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
+        val currentMeta = metaCache[currentVod.title]
+        val currentUrl = currentMeta?.posterUrl?.takeIf { it.isNotBlank() }
+            ?: currentVod.poster.takeIf { it.isNotBlank() }
+            ?: currentMeta?.backdropUrl.orEmpty()
+        heroSeedCache[currentUrl]?.let { onAmbientSeed(it) }
+    }
 
     // 自动轮播，手指滑动时自动暂停
     LaunchedEffect(heroItems.size, pagerState.isScrollInProgress) {
@@ -610,9 +707,9 @@ private fun SwipeableCinemaHeroCarousel(
         ) { page ->
             val vod = heroItems[page]
             val meta = metaCache[vod.title]
-            val imageUrl = meta?.backdropUrl?.takeIf { it.isNotBlank() }
-                ?: meta?.posterUrl?.takeIf { it.isNotBlank() }
-                ?: vod.poster
+            val imageUrl = meta?.posterUrl?.takeIf { it.isNotBlank() }
+                ?: vod.poster.takeIf { it.isNotBlank() }
+                ?: meta?.backdropUrl.orEmpty()
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
 
             Box(
@@ -630,6 +727,28 @@ private fun SwipeableCinemaHeroCarousel(
                     model = buildHighResImageRequest(context, imageUrl, isHero = true),
                     contentDescription = vod.title,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        val cached = heroSeedCache[imageUrl]
+                        if (cached != null) {
+                            if (page == pagerState.currentPage) onAmbientSeed(cached)
+                        } else {
+                            val drawable = state.result.drawable
+                            val bmp = (drawable as? BitmapDrawable)?.bitmap
+                            if (bmp != null) {
+                                scope.launch {
+                                    val seed = withContext(Dispatchers.Default) {
+                                        extractHeroSeedArgb(bmp)
+                                    }
+                                    if (seed != null) {
+                                        heroSeedCache[imageUrl] = seed
+                                        if (page == pagerState.currentPage) {
+                                            onAmbientSeed(seed)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -648,34 +767,107 @@ private fun SwipeableCinemaHeroCarousel(
                         )
                 )
 
-                // 底部电影级渐变遮罩
+                // 底部 6 段平滑渐变遮罩无缝融进 dynamicPageBg
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(300.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    (if (v2Theme.isLight) Color(0xFF0A0F1A) else v2Theme.bgBase).copy(alpha = 0.72f),
-                                    v2Theme.bgBase
-                                )
+                                0.0f to Color.Transparent,
+                                0.22f to dynamicBg.copy(alpha = 0.14f),
+                                0.45f to dynamicBg.copy(alpha = 0.42f),
+                                0.68f to dynamicBg.copy(alpha = 0.72f),
+                                0.86f to dynamicBg.copy(alpha = 0.92f),
+                                1.0f to dynamicBg
                             )
                         )
                 )
 
-                // 底部片名、豆瓣评分、标签与动态操作胶囊
+                // 底部居中影院级排版（CatTV 风格）
                 Column(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 18.dp, bottom = 16.dp)
+                        .padding(start = 22.dp, end = 22.dp, bottom = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val logoUrl = meta?.logoUrl?.trim().orEmpty()
+                    if (logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(logoUrl)
+                                .crossfade(420)
+                                .build(),
+                            contentDescription = vod.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .heightIn(max = 72.dp)
+                                .widthIn(max = 260.dp)
+                                .padding(bottom = 8.dp)
+                        )
+                    } else {
+                        val displayTitle = cleanHeroDisplayTitle(vod.title)
+                        Text(
+                            text = displayTitle,
+                            style = TextStyle(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White,
+                                        Color(0xFFE2E8F0)
+                                    )
+                                ),
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    offset = Offset(0f, 3f),
+                                    blurRadius = 10f
+                                )
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // 居中评分与画质徽章行
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                     ) {
+                        val tmdbRating = meta?.tmdbRating?.takeIf { it.isNotBlank() && it != "0.0" }
+                        if (tmdbRating != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF01B4E4).copy(alpha = 0.22f),
+                                border = BorderStroke(0.8.dp, Color(0xFF90CEA1).copy(alpha = 0.60f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "TMDB",
+                                        color = Color(0xFF90CEA1),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = tmdbRating,
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                         val rating = meta?.rating?.takeIf { it.isNotBlank() && it != "0.0" }
                         if (rating != null) {
                             Surface(
@@ -720,85 +912,71 @@ private fun SwipeableCinemaHeroCarousel(
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = vod.title,
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    val subMeta = listOfNotNull(
-                        meta?.year?.takeIf { it.isNotBlank() },
-                        meta?.genres?.take(2)?.joinToString(" · ")?.takeIf { it.isNotBlank() }
-                    ).joinToString("  ·  ")
-                    if (subMeta.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
+                    val summaryText = meta?.summary?.trim().orEmpty()
+                    if (summaryText.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = subMeta,
-                            color = Color.White.copy(alpha = 0.68f),
+                            text = summaryText,
+                            color = Color.White.copy(alpha = 0.78f),
                             fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
                     }
 
                     Spacer(Modifier.height(14.dp))
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AnimatedHeroActionPill(
-                                label = "立即观看",
-                                icon = Icons.Rounded.PlayArrow,
-                                primary = true,
-                                onClick = { onPlay(vod) }
-                            )
-                            AnimatedHeroActionPill(
-                                label = "详情",
-                                icon = Icons.Rounded.Info,
-                                primary = false,
-                                onClick = { onDetail(vod) }
-                            )
-                        }
+                        AnimatedHeroActionPill(
+                            label = "立即观看",
+                            icon = Icons.Rounded.PlayArrow,
+                            primary = true,
+                            onClick = { onPlay(vod) }
+                        )
+                        AnimatedHeroActionPill(
+                            label = "详情",
+                            icon = Icons.Rounded.Info,
+                            primary = false,
+                            onClick = { onDetail(vod) }
+                        )
+                    }
 
-                        // 可点击动态指示胶囊
-                        if (heroItems.size > 1) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                repeat(heroItems.size) { idx ->
-                                    val isCurrent = pagerState.currentPage == idx
-                                    val dotWidth by animateDpAsState(
-                                        targetValue = if (isCurrent) 22.dp else 6.dp,
-                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                                        label = "dotWidth"
-                                    )
-                                    val dotColor by animateColorAsState(
-                                        targetValue = if (isCurrent) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.34f),
-                                        animationSpec = tween(240),
-                                        label = "dotColor"
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .height(6.dp)
-                                            .width(dotWidth)
-                                            .clip(CircleShape)
-                                            .background(dotColor)
-                                            .clickable {
-                                                scope.launch {
-                                                    pagerState.animateScrollToPage(idx)
-                                                }
+                    if (heroItems.size > 1) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(heroItems.size) { idx ->
+                                val isCurrent = pagerState.currentPage == idx
+                                val dotWidth by animateDpAsState(
+                                    targetValue = if (isCurrent) 22.dp else 6.dp,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                                    label = "dotWidth"
+                                )
+                                val dotColor by animateColorAsState(
+                                    targetValue = if (isCurrent) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.34f),
+                                    animationSpec = tween(240),
+                                    label = "dotColor"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(6.dp)
+                                        .width(dotWidth)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                        .clickable {
+                                            scope.launch {
+                                                pagerState.animateScrollToPage(idx)
                                             }
-                                    )
-                                }
+                                        }
+                                )
                             }
                         }
                     }
