@@ -4484,7 +4484,7 @@ fun SettingsScreen(
     onCustomBgPathChange: (String) -> Unit,
     onBgScrimAlphaChange: (Float) -> Unit,
     forcedSection: Int? = null,
-    onBackFromForcedSection: (() -> Unit)? = null
+    onBackFromForcedSection: (() -> Unit)? = null, embedded: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -4651,23 +4651,24 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         )
         return
     }
-    BackHandler(enabled = true) { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
+    BackHandler(enabled = !embedded) { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
 
     Column(
-        modifier = Modifier
+        modifier = if (embedded) Modifier.fillMaxWidth() else Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 136.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    ) {if (!embedded) { 
         com.solisreel.android.next.NextSettingsSubHeader(
             title = nextTabTitles.getOrElse(settingsTab) { "设置" },
             onBack = { if (onBackFromForcedSection != null) onBackFromForcedSection() else nextSettingsSection = null }
-        )
+        ) } ; val v2EmbeddedTheme = com.solisreel.android.v2.LocalSolisV2Theme.current
+        
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF0D1526).copy(alpha = 0.68f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)),
+            color = if (embedded) v2EmbeddedTheme.cardBg else Color(0xFF0D1526).copy(alpha = 0.68f),
+            border = BorderStroke(if (embedded) v2EmbeddedTheme.borderWidth else 1.dp, if (embedded) v2EmbeddedTheme.borderColor else Color.White.copy(alpha = 0.13f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -5083,12 +5084,12 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             ) {
                 Text("从本地文件导入视频源")
             }
-            OutlinedButton(
+            if (!embedded) { OutlinedButton(
                 onClick = { showSettingsMediaServerDialog = true },
                 modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
                 Text("连接 Emby / Jellyfin / Plex / WebDAV 私人媒体库")
-            }
+            } }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             } else {
                 Text(
@@ -5096,12 +5097,12 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedButton(
+               if (!embedded) {  OutlinedButton(
                     onClick = { showSettingsMediaServerDialog = true },
                     modifier = Modifier.fillMaxWidth().tvFocusHighlight()
                 ) {
                     Text("连接 Emby / Jellyfin / Plex / WebDAV 私人媒体库")
-                }
+                } }
             }
             SubscriptionManagerSection(
                 refreshKey = managerRefreshKey,
@@ -5383,7 +5384,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         }
             3 -> {
                 Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Row(
+       if (!embedded) {  Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -5399,7 +5400,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     PlayerPrefs.setAudioPassthrough(context, it)
                 }
             )
-        }
+        } }
         OutlinedButton(
             onClick = {
                 webdavSyncStatus = null
