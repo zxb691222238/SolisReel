@@ -2,6 +2,7 @@
 package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
