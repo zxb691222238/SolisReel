@@ -587,7 +587,7 @@ fun SolisSearchV2Content(
 
         Spacer(Modifier.height(10.dp))
 
-        val cols = posterColumns.coerceIn(2, 3)
+        val siblingPosterMap = remember(filteredResults) { filteredResults.filter { it.poster.isNotBlank() }.groupBy { it.title.lowercase().replace(Regex("[\s\p{P}]+"), "") }.mapValues { it.value.first().poster } }; val cols = posterColumns.coerceIn(2, 3)
         LazyVerticalGrid(
             columns = GridCells.Fixed(cols),
             modifier = Modifier.weight(1f),
@@ -606,7 +606,7 @@ fun SolisSearchV2Content(
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                     label = "searchCardScale"
                 )
-                val posterReq = remember(item.poster) { buildHighResImageRequest(ctx, item.poster, isHero = false) }
+                val normTitle = item.title.lowercase().replace(Regex("[\s\p{P}]+"), ""); var loadFailed by remember(item.poster, item.title) { mutableStateOf(false) }; var fallbackPoster by remember(item.title, item.poster) { mutableStateOf("") }; val activePoster = if (fallbackPoster.isNotBlank()) fallbackPoster else if (!loadFailed && item.poster.isNotBlank()) item.poster else ""; androidx.compose.runtime.LaunchedEffect(item.title, item.poster, loadFailed) { if ((item.poster.isBlank() || loadFailed) && fallbackPoster.isBlank() && item.title.isNotBlank()) { val sibling = siblingPosterMap[normTitle]?.takeIf { it.isNotBlank() && it != item.poster }; if (sibling != null) { fallbackPoster = sibling; loadFailed = false } else { val enriched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.solisreel.android.v2.SolisMediaEnricher.enrichPosterFast(item.title)?.posterUrl }.getOrNull() }; if (!enriched.isNullOrBlank() && enriched != item.poster) { fallbackPoster = enriched; loadFailed = false } } } }; val posterReq = remember(activePoster) { buildHighResImageRequest(ctx, activePoster, isHero = false) }
                 val radius = theme.cardRadius
 
                 Column(
@@ -630,10 +630,10 @@ fun SolisSearchV2Content(
                             .background(cardBg)
                             .border(0.8.dp, cardBorder, RoundedCornerShape(radius))
                     ) {
-                        if (item.poster.isNotBlank()) {
+                        Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF312E81)))), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(imageVector = androidx.compose.material.icons.Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(34.dp)) }; if (activePoster.isNotBlank() && !loadFailed) {
                             AsyncImage(
                                 model = posterReq,
-                                contentDescription = item.title,
+                                contentDescription = item.title, onError = { if (fallbackPoster.isNotBlank() && fallbackPoster == activePoster) { fallbackPoster = "" }; loadFailed = true },
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
