@@ -444,7 +444,7 @@ private fun CinemaControlDeckHero(
                     ) {
                         Text(
                             text = "SolisReel 曜影",
-                            color = Color.White,
+                            color = v2Theme.textPrimary,
                             fontSize = 23.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -465,7 +465,7 @@ private fun CinemaControlDeckHero(
                     }
                     Text(
                         text = "全原生液态玻璃控制台 · 本地优先隐私安全",
-                        color = Color.White.copy(alpha = 0.58f),
+                        color = v2Theme.textSecondary,
                         fontSize = 12.sp
                     )
                 }
@@ -515,7 +515,7 @@ private fun TelemetryChip(label: String, value: String, accent: Color, modifier:
     ) {
         Text(
             text = value,
-            color = Color.White,
+            color = LocalSolisV2Theme.current.textPrimary,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -523,7 +523,7 @@ private fun TelemetryChip(label: String, value: String, accent: Color, modifier:
         )
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.50f),
+            color = LocalSolisV2Theme.current.textSecondary,
             fontSize = 10.sp,
             maxLines = 1
         )
@@ -765,7 +765,7 @@ Text(text = item.styleTag, color = if (active) item.accentPrimary else v2Theme.t
                 ) {
                     Text(
                         text = "动画时长",
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = LocalSolisV2Theme.current.textSecondary,
                         fontSize = 12.sp
                     )
                     Slider(
@@ -788,7 +788,7 @@ Text(text = item.styleTag, color = if (active) item.accentPrimary else v2Theme.t
                     )
                     Text(
                         text = "$entranceDurationMs ms",
-                        color = Color.White,
+                        color = LocalSolisV2Theme.current.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.width(54.dp)
@@ -966,11 +966,11 @@ SettingsGlassCard(title = "私人媒体库直连", subtitle = "点击下方品�
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (ok) Color(0xFF34D399) else Color.White.copy(alpha = 0.28f))
+                                .background(if (ok) Color(0xFF34D399) else LocalSolisV2Theme.current.textTertiary.copy(alpha = 0.45f))
                         )
                         Text(
                             text = name,
-                            color = Color.White,
+                            color = LocalSolisV2Theme.current.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1197,8 +1197,8 @@ private fun SettingsGlassSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, color = Color.White.copy(alpha = 0.50f), fontSize = 11.sp)
+            Text(text = title, color = LocalSolisV2Theme.current.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(text = subtitle, color = LocalSolisV2Theme.current.textSecondary, fontSize = 11.sp)
         }
         Switch(
             checked = checked,
@@ -1262,10 +1262,10 @@ private fun DirectActionGlassRow(
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(text = title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(text = title, color = v2Theme.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.56f),
+                color = v2Theme.textSecondary,
                 fontSize = 11.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1274,7 +1274,7 @@ private fun DirectActionGlassRow(
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.45f),
+            tint = v2Theme.textTertiary,
             modifier = Modifier.size(20.dp)
         )
     }
