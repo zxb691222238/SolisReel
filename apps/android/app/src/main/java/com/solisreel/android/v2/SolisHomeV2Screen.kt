@@ -314,29 +314,7 @@ fun SolisHomeV2Screen(
         }
     }
 
-    // 非豆瓣线路列表前 30 部影片并发分批升级高清豆瓣海报
-    LaunchedEffect(items, activeSource?.key) {
-        val needUpgrade = items.take(80).filter { vod ->
-            vod.title.isNotBlank() &&
-                !heroMetaCache.containsKey(vod.title) &&
-                !vod.poster.contains("doubanio.com", ignoreCase = true) &&
-                !vod.poster.contains("image.tmdb.org", ignoreCase = true)
-        }
-        needUpgrade.chunked(3).forEach { batch ->
-            val results = withContext(Dispatchers.IO) {
-                coroutineScope {
-                    batch.map { vod ->
-                        async { vod.title to runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
-                    }.awaitAll()
-                }
-            }
-            results.forEach { (title, meta) ->
-                if (meta != null && meta.posterUrl.isNotBlank()) {
-                    heroMetaCache[title] = meta
-                }
-            }; delay(150L)
-        }
-    }
+    // 已移除切分类时对前 80 部影片批量请求豆瓣的逻辑，避免触发豆瓣限流
 
     fun openVodDetail(vod: VodItem) {
         scope.launch {
@@ -1669,10 +1647,31 @@ private fun CinemaPosterCardV2(
         label = "posterScale"
     )
     // displayPoster moved above
-    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }; val candidates = remember(item.poster, hdPosterOverride, healedPoster) { buildList { val primary = hdPosterOverride?.takeIf { it.isNotBlank() }; val healed = healedPoster?.takeIf { it.isNotBlank() }; if (primary != null) add(primary); if (healed != null) add(healed); listOfNotNull(primary, healed).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u -> add(u.replace(Regex("https?://img[1239]\\.doubanio\\.com", RegexOption.IGNORE_CASE), "https://img3.doubanio.com")); add(u.replace(Regex("https?://img[1239]\\.doubanio\\.com", RegexOption.IGNORE_CASE), "https://img1.doubanio.com")) }; if (item.poster.isNotBlank()) add(item.poster) }.filter { it.isNotBlank() }.distinct() }; var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster) { mutableIntStateOf(0) }; val activePoster = candidates.getOrNull(candidateIdx); val loadFailed = candidateIdx >= candidates.size
+    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }
+    val workingCached = remember(item.title) { SolisMediaEnricher.lookupWorkingPoster(item.title)?.takeIf { it.isNotBlank() } }
+    val candidates = remember(item.poster, hdPosterOverride, healedPoster, workingCached) {
+        buildList {
+            val primary = hdPosterOverride?.takeIf { it.isNotBlank() }
+            val healed = healedPoster?.takeIf { it.isNotBlank() }
+            if (primary != null) add(primary)
+            if (healed != null) add(healed)
+            if (workingCached != null && workingCached != item.poster) add(workingCached)
+            listOfNotNull(primary, healed, workingCached).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u ->
+                add(u.replace(Regex("https?://img[1239]\\.doubanio\\.com", RegexOption.IGNORE_CASE), "https://img3.doubanio.com"))
+                add(u.replace(Regex("https?://img[1239]\\.doubanio\\.com", RegexOption.IGNORE_CASE), "https://img1.doubanio.com"))
+            }
+            if (item.poster.isNotBlank()) add(item.poster)
+        }.filter { it.isNotBlank() }.distinct()
+    }
+    var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster, workingCached) { mutableIntStateOf(0) }
+    val activePoster = candidates.getOrNull(candidateIdx)
+    val loadFailed = candidateIdx >= candidates.size
     LaunchedEffect(item.title, loadFailed) {
-        if (loadFailed && healedPoster == null && item.title.isNotBlank()) {
-            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } ?: SolisMediaEnricher.enrich(item.title) }.getOrNull() }
+        if ((item.poster.isBlank() || loadFailed) && healedPoster == null && item.title.isNotBlank()) {
+            kotlinx.coroutines.delay((item.title.hashCode().and(7)) * 120L)
+            val meta = withContext(Dispatchers.IO) {
+                runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } }.getOrNull()
+            }
             val found = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
             if (!found.isNullOrBlank()) {
                 healedPoster = found
@@ -1708,6 +1707,7 @@ private fun CinemaPosterCardV2(
                     model = buildHighResImageRequest(context, activePoster, isHero = false),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { SolisMediaEnricher.rememberWorkingPoster(item.title, activePoster) },
                     onError = { candidateIdx += 1 },
                     modifier = Modifier.fillMaxSize()
                 )
