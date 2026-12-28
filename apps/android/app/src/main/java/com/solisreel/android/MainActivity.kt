@@ -4653,7 +4653,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 136.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         com.solisreel.android.next.NextSettingsSubHeader(
@@ -4672,48 +4672,58 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             ) {
         when (settingsTab) {
             0 -> {
-        val settingsCfg = androidx.compose.ui.platform.LocalConfiguration.current
-        val themeCols = if (settingsCfg.screenWidthDp >= 600) 4 else 3
-        Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SolisUniformChipGrid(
-            columns = themeCols,
-            items = SOLIS_THEMES.map { spec ->
-                SolisUniformChipItem(
-                    label = spec.name,
-                    selected = themeName == spec.id,
-                    dotColor = spec.previewColor,
-                    onClick = { onThemeChange(spec.id) }
-                )
+        val glassBg = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.03f)))
+        val glassBorder = Color.White.copy(alpha = 0.14f)
+        val accentGrad = Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78BFA), Color(0xFFF472B6)))
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("选择影院氛围主题，立即应用全局液态玻璃配色", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
             }
-        )
-        Text("自定义背景与动态极光", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { bgPicker.launch("image/*") }, modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("选择相册背景图", fontSize = 13.sp, maxLines = 1) }
-            OutlinedButton(onClick = { SolisBgPrefs.setCustomBgPath(context, ""); onCustomBgPathChange("") }, enabled = customBgPath.isNotBlank(), modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("恢复动态极光", fontSize = 13.sp, maxLines = 1) }
+            SOLIS_THEMES.chunked(2).forEach { rowSpecs ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowSpecs.forEach { spec ->
+                        val selected = themeName == spec.id
+                        val secondaryOrb = if (spec.previewColor.luminance() > 0.7f) Color(0xFF38BDF8) else Color(0xFFF472B6)
+                        val cardBorder = if (selected) accentGrad else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f)))
+                        Row(modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) spec.previewColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).border(if (selected) 1.3.dp else 0.8.dp, cardBorder, RoundedCornerShape(16.dp)).clickable { onThemeChange(spec.id) }.tvFocusHighlight().padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(Brush.linearGradient(listOf(spec.previewColor, secondaryOrb))).border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape))
+                            Text(text = spec.name, color = Color.White, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, lineHeight = 16.sp, modifier = Modifier.weight(1f))
+                            if (selected) {
+                                Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6)))), contentAlignment = Alignment.Center) {
+                                    Icon(imageVector = androidx.compose.material.icons.Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                }
+                            }
+                        }
+                    }
+                    if (rowSpecs.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
-        Text("背景通透度", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SolisUniformChipGrid(
-            columns = 3,
-            items = listOf(0.58f to "通透 58%", 0.76f to "均衡 76%", 0.88f to "沉浸 88%").map { (alpha, label) ->
-                SolisUniformChipItem(
-                    label = label,
-                    selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.02f,
-                    onClick = { SolisBgPrefs.setBgScrimAlpha(context, alpha); onBgScrimAlphaChange(alpha) }
-                )
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("自定义背景与动态极光", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("支持导入相册壁纸或一键恢复内置动态极光光晕", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
             }
-        )
-
-        Text("全局字体缩放：${"%.2f".format(fontScale)}x", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SolisUniformChipGrid(
-            columns = 4,
-            items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.65f, 1.80f).map { scale ->
-                SolisUniformChipItem(
-                    label = "${"%.2f".format(scale)}x",
-                    selected = kotlin.math.abs(fontScale - scale) < 0.01f,
-                    onClick = { onFontScaleChange(scale) }
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { bgPicker.launch("image/*") }, modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("选择相册背景图", fontSize = 13.sp, maxLines = 1) }
+                OutlinedButton(onClick = { SolisBgPrefs.setCustomBgPath(context, ""); onCustomBgPathChange("") }, enabled = customBgPath.isNotBlank(), modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("恢复动态极光", fontSize = 13.sp, maxLines = 1) }
             }
-        )
+        }
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("背景通透度", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("调节前景毛玻璃与背景极光层的融合遮罩比例", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
+            }
+            SolisUniformChipGrid(columns = 3, items = listOf(0.58f to "通透 58%", 0.76f to "均衡 76%", 0.88f to "沉浸 88%").map { (alpha, label) -> SolisUniformChipItem(label = label, selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.02f, onClick = { SolisBgPrefs.setBgScrimAlpha(context, alpha); onBgScrimAlphaChange(alpha) }) })
+        }
+        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("全局字体缩放：" + "%.2f".format(fontScale) + "x", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("同步缩放界面正文与标题尺寸，适配手机与大屏", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
+            }
+            SolisUniformChipGrid(columns = 4, items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.65f, 1.80f).map { scale -> SolisUniformChipItem(label = "%.2f".format(scale) + "x", selected = kotlin.math.abs(fontScale - scale) < 0.01f, onClick = { onFontScaleChange(scale) }) })
+        }
 
         Text("封面网格列数：$posterColumns 列", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SolisUniformChipGrid(
@@ -10234,53 +10244,46 @@ fun MediaServerAddDialog(
         "plex" to "Plex"
     )
 
-    AlertDialog(
+    val v2Theme = com.solisreel.android.v2.LocalSolisV2Theme.current
+    val isLightTheme = v2Theme.textPrimary.luminance() < 0.5f
+    val glassCardBg = if (isLightTheme) Brush.verticalGradient(listOf(Color(0xFFF8FAFC).copy(alpha = 0.96f), Color(0xFFEEF2FF).copy(alpha = 0.95f))) else Brush.verticalGradient(listOf(Color(0xFF141826).copy(alpha = 0.94f), Color(0xFF0A0D16).copy(alpha = 0.96f)))
+    val fieldShape = RoundedCornerShape(14.dp)
+    val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF38BDF8), unfocusedBorderColor = if (isLightTheme) Color(0xFF0F172A).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.16f), focusedContainerColor = if (isLightTheme) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f), unfocusedContainerColor = if (isLightTheme) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.04f))
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = { if (!connecting) onDismiss() },
-        title = { Text("连接私人媒体库") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(26.dp)).background(glassCardBg).border(1.dp, Brush.linearGradient(listOf(Color(0xFF38BDF8).copy(alpha = 0.85f), Color(0xFFA78BFA).copy(alpha = 0.85f), Color(0xFFF472B6).copy(alpha = 0.78f))), RoundedCornerShape(26.dp)).padding(20.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF8B5CF6)))).border(0.8.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                        Icon(imageVector = androidx.compose.material.icons.Icons.Rounded.Cloud, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(text = "连接私人媒体库", color = v2Theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "支持 Emby / Jellyfin / WebDAV / Plex 私人影库", color = v2Theme.textTertiary, fontSize = 11.5.sp)
+                    }
+                    Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)).border(0.8.dp, if (isLightTheme) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.18f), CircleShape).clickable(enabled = !connecting, onClick = onDismiss), contentAlignment = Alignment.Center) {
+                        Icon(imageVector = androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = "关闭", tint = v2Theme.textSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     kinds.forEach { (k, label) ->
                         val active = kind == k
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(enabled = !connecting) {
-                                    kind = k
-                                    errorMsg = null
-                                }
-                                .tvFocusHighlight()
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
+                        Box(modifier = Modifier.weight(1f).clip(CircleShape).background(if (active) Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), Color(0xFF8B5CF6))) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.05f)))).border(0.8.dp, if (active) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f), CircleShape).clickable(enabled = !connecting) { kind = k; errorMsg = null }.tvFocusHighlight().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(text = label, color = if (active) Color.White else v2Theme.textSecondary, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                         }
                     }
                 }
                 OutlinedTextField(
-                    value = name,
+                    shape = fieldShape, colors = fieldColors, value = name,
                     onValueChange = { name = it },
                     label = { Text("显示名称（可选，留空自动识别）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = serverUrl,
+                    shape = fieldShape, colors = fieldColors, value = serverUrl,
                     onValueChange = { serverUrl = it; errorMsg = null },
                     label = {
                         Text(
@@ -10292,7 +10295,7 @@ fun MediaServerAddDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = username,
+                    shape = fieldShape, colors = fieldColors, value = username,
                     onValueChange = { username = it },
                     label = {
                         Text(
@@ -10304,7 +10307,7 @@ fun MediaServerAddDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = password,
+                    shape = fieldShape, colors = fieldColors, value = password,
                     onValueChange = { password = it },
                     label = { Text("密码（可选）") },
                     singleLine = true,
@@ -10313,7 +10316,7 @@ fun MediaServerAddDialog(
                 )
                 if (kind != "webdav") {
                     OutlinedTextField(
-                        value = apiKey,
+                        shape = fieldShape, colors = fieldColors, value = apiKey,
                         onValueChange = { apiKey = it },
                         label = { Text("API Key（可选，填写后免账号密码；Plex 填 X-Plex-Token）") },
                         singleLine = true,
@@ -10327,57 +10330,42 @@ fun MediaServerAddDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !connecting && serverUrl.isNotBlank(),
-                onClick = {
-                    scope.launch {
-                        connecting = true
-                        errorMsg = null
-                        try {
-                            val res = withContext(Dispatchers.IO) {
-                                SolisNative.call(
-                                    "add_media_server",
-                                    JSONObject().apply {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(modifier = Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f)).border(0.8.dp, if (isLightTheme) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp)).clickable(enabled = !connecting, onClick = onDismiss).tvFocusHighlight(), contentAlignment = Alignment.Center) {
+                        Text(text = "取消", color = v2Theme.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    }
+                    val canConnect = !connecting && serverUrl.isNotBlank()
+                    Box(modifier = Modifier.weight(1.4f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (canConnect) Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), Color(0xFF8B5CF6), Color(0xFFEC4899))) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.10f)))).clickable(enabled = canConnect) {
+                        scope.launch {
+                            connecting = true
+                            errorMsg = null
+                            try {
+                                val res = withContext(Dispatchers.IO) {
+                                    SolisNative.call("add_media_server", JSONObject().apply {
                                         put("kind", kind)
                                         put("server_url", serverUrl.trim())
                                         if (name.isNotBlank()) put("name", name.trim())
                                         if (username.isNotBlank()) put("username", username.trim())
                                         if (password.isNotEmpty()) put("password", password)
                                         if (kind != "webdav" && apiKey.isNotBlank()) put("api_key", apiKey.trim())
-                                    }
-                                ) as? JSONObject
+                                    }) as? JSONObject
+                                }
+                                val addedName = res?.optString("name", "").orEmpty().ifBlank { kind.uppercase() }
+                                val addedId = res?.optString("id", "").orEmpty()
+                                Toast.makeText(context, "已连接私人媒体库：" + addedName, Toast.LENGTH_SHORT).show()
+                                onAdded(addedId)
+                            } catch (e: Exception) {
+                                errorMsg = e.message ?: "连接失败，请检查地址与凭据"
+                            } finally {
+                                connecting = false
                             }
-                            val addedName = res?.optString("name", "").orEmpty().ifBlank { kind.uppercase() }
-                            val addedId = res?.optString("id", "").orEmpty()
-                            Toast.makeText(
-                                context,
-                                "已连接私人媒体库：$addedName",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            onAdded(addedId)
-                        } catch (e: Exception) {
-                            errorMsg = e.message ?: "连接失败，请检查地址与凭据"
-                        } finally {
-                            connecting = false
                         }
+                    }.tvFocusHighlight(), contentAlignment = Alignment.Center) {
+                        Text(text = if (connecting) "连接测试中..." else "连接并添加", color = if (canConnect) Color.White else v2Theme.textTertiary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
-                },
-                modifier = Modifier.tvFocusHighlight()
-            ) {
-                Text(if (connecting) "连接测试中..." else "连接并添加")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !connecting,
-                onClick = onDismiss,
-                modifier = Modifier.tvFocusHighlight()
-            ) {
-                Text("取消")
+                }
             }
         }
-    )
+    }
 }
