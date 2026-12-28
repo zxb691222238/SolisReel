@@ -112,7 +112,7 @@ fun SolisDetailV2Screen(
     onQuickSearch: (String) -> Unit
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val v2Theme = LocalSolisV2Theme.current; val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     var enriched by remember(detail.id, detail.title) { mutableStateOf<EnrichedMediaMeta?>(null) }
@@ -758,7 +758,7 @@ item(key = "inline_preview_card") {
                         ) {
                             Text(
                                 text = "当前推荐源暂无可播直链",
-                                color = Color.White,
+                                color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -826,7 +826,7 @@ item(key = "inline_preview_card") {
                         ) {
                             Text(
                                 text = "播放线路 (${detail.routes.size})",
-                                color = Color.White,
+                                color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -886,7 +886,7 @@ item(key = "inline_preview_card") {
                     ) {
                         Text(
                             text = "选集",
-                            color = Color.White,
+                            color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -896,8 +896,8 @@ item(key = "inline_preview_card") {
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = Color.White.copy(alpha = 0.08f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                                color = if (v2Theme.isLight) v2Theme.cardBg else Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(0.8.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f)),
                                 modifier = Modifier.clickable { isThumbMode = !isThumbMode }
                             ) {
                                 Row(
@@ -913,7 +913,7 @@ item(key = "inline_preview_card") {
                                     )
                                     Text(
                                         text = if (isThumbMode) "缩略图" else "网格",
-                                        color = Color.White,
+                                        color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -921,8 +921,8 @@ item(key = "inline_preview_card") {
                             }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = Color.White.copy(alpha = 0.08f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                                color = if (v2Theme.isLight) v2Theme.cardBg else Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(0.8.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f)),
                                 modifier = Modifier.clickable { reverseOrder = !reverseOrder }
                             ) {
                                 Row(
@@ -933,12 +933,12 @@ item(key = "inline_preview_card") {
                                     Icon(
                                         imageVector = Icons.Rounded.SwapVert,
                                         contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.85f),
+                                        tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.85f),
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = if (reverseOrder) "倒序" else "正序",
-                                        color = Color.White.copy(alpha = 0.9f),
+                                        color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.9f),
                                         fontSize = 11.5.sp
                                     )
                                 }
@@ -1265,15 +1265,15 @@ private fun EpisodeThumbCard(
 }
 
 @Composable
-private fun DetailMetaChip(text: String) {
+private fun DetailMetaChip(text: String) { val v2Theme = LocalSolisV2Theme.current;
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Color.White.copy(alpha = 0.12f),
-        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f))
+        color = if (v2Theme.isLight) v2Theme.cardBg else Color.White.copy(alpha = 0.12f),
+        border = BorderStroke(0.6.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.16f))
     ) {
         Text(
             text = text,
-            color = Color.White.copy(alpha = 0.9f),
+            color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.9f),
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
