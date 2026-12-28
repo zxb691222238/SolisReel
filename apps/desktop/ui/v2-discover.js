@@ -1178,8 +1178,10 @@
               return;
             }
             const item = list[idx];
-            if (item && item.source_id && item.vod_id && typeof window.openVodDetail === 'function') {
-              window.openVodDetail(item.source_id, item.vod_id, item);
+            if (item && typeof window.solisResumeHistoryRecord === 'function' && (item.play_url || (item.is_quark && item.quark_fid))) {
+              window.solisResumeHistoryRecord(item);
+            } else if (item && item.source_id && item.vod_id && typeof window.solisOpenVodDetail === 'function') {
+              window.solisOpenVodDetail(item.source_id, item.vod_id, item);
             } else {
               triggerDesktopSearch(card.dataset.cwTitle);
             }

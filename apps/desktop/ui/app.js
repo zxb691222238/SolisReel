@@ -213,6 +213,21 @@ if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
     }
     if (next && next !== cur) {
       img.setAttribute('src', next);
+      return;
+    }
+    // 终极兜底：若站点原图本身失效(404/防盗链/死链)，按片名自动拉取高清剧照补图，告别黑框
+    const title = (img.getAttribute('alt') || '').trim();
+    if (title && !img.dataset.hdFallbackTried && typeof invoke === 'function') {
+      img.dataset.hdFallbackTried = '1';
+      invoke('fetch_hero_backdrop', { title })
+        .then((hdUrl) => {
+          const clean = String(hdUrl || '').trim();
+          if (clean) {
+            img.dataset.fbStep = '3';
+            img.setAttribute('src', proxyPosterUrl(clean, true));
+          }
+        })
+        .catch(() => {});
     }
   }, true);
 }
@@ -2620,51 +2635,35 @@ function renderHomeHeroCarousel(items) {
     </div>
   `;
 
-  // CatTV 同款独立超清影院大屏：无论切换哪条线路，优先使用经过校验的 1600px 16:9 原生超清大片剧照，彻底告别糊图
+  // 根据当前线路随机抽样的片单，异步逐张拉取 16:9 超清剧照升级画质（每条线路独立随机，不再所有线路千篇一律）
   const heroBatchToken = (_homeHeroCarousel._hdToken = (_homeHeroCarousel._hdToken || 0) + 1);
   if (typeof invoke === 'function') {
-    invoke('fetch_cinema_hero_feed')
-      .then((feed) => {
-        if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
-        const hdList = Array.isArray(feed) ? feed.filter((x) => x && x.vod_pic && x.vod_name) : [];
-        if (hdList.length < 2) return;
-        _homeHeroCarousel.items = hdList;
-        _homeHeroCarousel.index = 0;
-        const track = host.querySelector('.hero-carousel-track');
-        if (track) {
-          track.innerHTML = hdList.map((it, idx) => {
-            const hdPic = proxyPosterUrl(it.vod_pic, true);
-            const title = escapeHtml(it.vod_name || '');
-            const remarks = escapeHtml(it.vod_remarks || '');
-            const srcName = escapeHtml(it.source_name || '曜影超清大片');
-            return `
-              <div class="hero-carousel-slide v2-fullbleed-hero-slide is-hd-backdrop" data-hero-idx="${idx}">
-                <img class="v2-fullbleed-hero-img" src="${escapeHtml(hdPic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
-                <div class="v2-fullbleed-hero-scrim"></div>
-                <div class="v2-fullbleed-hero-inner">
-                  <div class="v2-fullbleed-hero-content">
-                    <div class="hero-carousel-badges">
-                      <span class="hero-carousel-tag">影院超清 · ${srcName}</span>
-                      ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
-                    </div>
-                    <div class="hero-carousel-title">${title}</div>
-                    <div class="hero-carousel-subtitle">原生 16:9 超清电影剧照 · 点击立即全网聚合搜索播放源</div>
-                    <div class="hero-carousel-actions">
-                      <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">▶ 全网搜看</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join('');
-          track.style.transform = 'translate3d(0, 0, 0)';
-        }
-        const dotsWrap = host.querySelector('.hero-carousel-dots');
-        if (dotsWrap) {
-          dotsWrap.innerHTML = hdList.map((_, i) => `<button type="button" class="hero-carousel-dot${i === 0 ? ' active' : ''}" data-hero-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join('');
-        }
-      })
-      .catch(() => {});
+    heroItems.forEach((it, idx) => {
+      const name = String(it?.vod_name || '').trim();
+      if (!name) return;
+      invoke('fetch_hero_backdrop', { title: name })
+        .then((hdUrl) => {
+          if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
+          const clean = String(hdUrl || '').trim();
+          if (!clean) return;
+          const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
+          // 若 TMDB 已经增强为更高清剧照则不覆盖
+          if (!slide || slide.dataset.tmdbEnriched === '1') return;
+          const img = slide.querySelector('.v2-fullbleed-hero-img');
+          if (!img) return;
+          const proxied = proxyPosterUrl(clean, true);
+          const pre = new Image();
+          pre.referrerPolicy = 'no-referrer';
+          pre.onload = () => {
+            if (_homeHeroCarousel._hdToken === heroBatchToken && slide.dataset.tmdbEnriched !== '1') {
+              img.src = proxied;
+              slide.classList.add('is-hd-backdrop');
+            }
+          };
+          pre.src = proxied;
+        })
+        .catch(() => {});
+    });
   }
 
   if (!host.dataset.heroBound) {
@@ -11287,3 +11286,11 @@ document.addEventListener('DOMContentLoaded', () => {
   setTimeout(mountDesktopTmdbSettingsCard, 600);
 });
 setTimeout(mountDesktopTmdbSettingsCard, 1200);
+
+// 暴露历史记录一键续播与详情入口给 2.0 3D 继续观看舞台，点击直接续播上次进度
+if (typeof resumeHistoryRecord === 'function') {
+  window.solisResumeHistoryRecord = resumeHistoryRecord;
+}
+if (typeof openVodDetail === 'function') {
+  window.solisOpenVodDetail = openVodDetail;
+}
