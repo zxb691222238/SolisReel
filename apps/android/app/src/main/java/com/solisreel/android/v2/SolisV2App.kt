@@ -25,6 +25,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -228,10 +230,13 @@ fun SolisV2App(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (selectedTab == 0) {
-                                SolisLiquidGlassSurface(
-                                    shape = CircleShape,
-                                    elevation = 6.dp,
-                                    modifier = Modifier.clickable { showQuickSubDialog = true }
+                                val v2Theme = LocalSolisV2Theme.current
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (v2Theme.isLight) Color.White.copy(alpha = 0.40f) else Color(0xFF0B1222).copy(alpha = 0.28f))
+                                        .border(0.85.dp, if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.24f), CircleShape)
+                                        .clickable { showQuickSubDialog = true }
                                 ) {
                                     Text(
                                         text = "+ 订阅",
