@@ -507,20 +507,21 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
     }
 
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(6))
-        .user_agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.45")
+        .timeout(std::time::Duration::from_secs(7))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
         .build()
         .map_err(|e| e.to_string())?;
 
+    // 第一步：使用实测 HTTP 200 的豆瓣 PC suggest 接口获取准确 subject id 与 type
     let search_url = reqwest::Url::parse_with_params(
-        "https://m.douban.com/rexxar/api/v2/search/weixin",
-        &[("q", cleaned.as_str()), ("start", "0"), ("count", "5")],
+        "https://movie.douban.com/j/subject_suggest",
+        &[("q", cleaned.as_str())],
     )
     .map_err(|e| e.to_string())?;
 
     let search_json: serde_json::Value = match client
         .get(search_url)
-        .header("Referer", "https://m.douban.com/search/")
+        .header("Referer", "https://movie.douban.com/")
         .send()
         .await
     {
@@ -530,20 +531,10 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
 
     let mut subj_type = String::new();
     let mut subj_id = String::new();
-    if let Some(items) = search_json
-        .get("subjects")
-        .and_then(|s| s.get("items"))
-        .and_then(|v| v.as_array())
-        .or_else(|| search_json.get("items").and_then(|v| v.as_array()))
-    {
+    if let Some(items) = search_json.as_array() {
         for it in items {
-            let target = it.get("target").unwrap_or(it);
-            let t = target
-                .get("type")
-                .and_then(|v| v.as_str())
-                .or_else(|| it.get("target_type").and_then(|v| v.as_str()))
-                .unwrap_or("");
-            let id_str = target
+            let t = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let id_str = it
                 .get("id")
                 .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string())))
                 .unwrap_or_default();
@@ -562,22 +553,37 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
         return Ok(String::new());
     }
 
-    let photos_url = format!(
-        "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=20&type=S",
-        subj_type, subj_id
-    );
-    let photos_json: serde_json::Value = match client
-        .get(&photos_url)
-        .header(
-            "Referer",
-            format!("https://m.douban.com/{}/{}/", subj_type, subj_id),
-        )
-        .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
-        _ => return Ok(String::new()),
+    // 第二步：使用实测 HTTP 200 的豆瓣 Rexxar photos 接口拉取 1600px 级 16:9 原图横版电影剧照
+    let mobile_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+    let mut photos_json = serde_json::Value::Null;
+    let try_types: Vec<&str> = if subj_type == "tv" {
+        vec!["tv", "movie"]
+    } else {
+        vec!["movie", "tv"]
     };
+    for t in try_types {
+        let photos_url = format!(
+            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=15&type=S",
+            t, subj_id
+        );
+        if let Ok(r) = client
+            .get(&photos_url)
+            .header("User-Agent", mobile_ua)
+            .header("Referer", format!("https://m.douban.com/movie/subject/{}/", subj_id))
+            .header("Accept", "application/json, text/plain, */*")
+            .send()
+            .await
+        {
+            if r.status().is_success() {
+                if let Ok(v) = r.json::<serde_json::Value>().await {
+                    if v.get("photos").and_then(|a| a.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
+                        photos_json = v;
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     let mut best_url = String::new();
     let mut best_score: i64 = -1;

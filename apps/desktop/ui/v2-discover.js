@@ -347,9 +347,9 @@
   /* ==================== 4. 手机端 1:1 复刻：4 分区液态玻璃设置中心 (彻底抛弃旧版外观/布局冗余表单) ==================== */
   const SETTINGS_TABS = [
     { id: 'appearance', icon: '🎨', label: '外观与手感', panes: [] },
-    { id: 'playback', icon: '🎬', label: '播放引擎', panes: ['playback', 'runtimes'] },
+    { id: 'playback', icon: '🎬', label: '播放引擎', panes: ['playback'] },
     { id: 'sources', icon: '📡', label: '片源与网盘', panes: ['sources'] },
-    { id: 'system', icon: '⚙️', label: '同步与系统', panes: ['tools', 'about'] },
+    { id: 'system', icon: '⚙️', label: '同步与系统', panes: ['runtimes', 'tools', 'about'] },
   ];
 
   function updateSettingsTelemetry() {
@@ -1272,15 +1272,84 @@
 
   /* ==================== 6D. 设置页订阅管理新增「📺 直播源」三联胶囊 ==================== */
   function mountLiveScopeTabInSettings() {
+    const pane = document.querySelector('[data-settings-pane="sources"]');
     const tabs = document.getElementById('settings-source-scope-tabs');
-    if (!tabs || document.getElementById('v2-scope-live-pill')) return;
-    const btn = document.createElement('button');
-    btn.id = 'v2-scope-live-pill';
-    btn.type = 'button';
-    btn.className = 'source-scope-pill';
-    btn.dataset.sourceScope = 'live';
-    btn.innerHTML = `📺 直播源 <span id="scope-count-live" class="scope-badge"></span>`;
-    tabs.appendChild(btn);
+    if (!pane || !tabs) return;
+
+    // 标记影视/音乐列表区块 vs 直播源列表区块，实现三态严格隔离
+    const markBlocks = () => {
+      const vodIds = [
+        'settings-source-type-tabs',
+        'settings-source-groups',
+        'settings-health-pills',
+        'sources-health-bar',
+        'sources-batch-bar',
+        'sources-list',
+      ];
+      vodIds.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('v2-scope-vod-only');
+      });
+      const toggleAllBtn = document.getElementById('btn-toggle-all-source-groups');
+      if (toggleAllBtn && toggleAllBtn.parentElement) {
+        toggleAllBtn.parentElement.classList.add('v2-scope-vod-only');
+      }
+
+      const liveBar = document.getElementById('lives-batch-bar');
+      const liveList = document.getElementById('lives-list');
+      if (liveBar) {
+        liveBar.classList.add('v2-scope-live-only');
+        const prev = liveBar.previousElementSibling;
+        if (prev && prev.id !== 'sources-list' && !prev.classList.contains('v2-scope-vod-only')) {
+          prev.classList.add('v2-scope-live-only');
+        }
+      }
+      if (liveList) liveList.classList.add('v2-scope-live-only');
+    };
+    markBlocks();
+
+    const applyScope = (scope) => {
+      pane.setAttribute('data-v2-scope', scope);
+      tabs.querySelectorAll('.source-scope-pill').forEach((b) => {
+        b.classList.toggle('active', b.dataset.sourceScope === scope);
+      });
+      const heading = document.getElementById('settings-sources-heading');
+      if (heading) {
+        if (scope === 'live') heading.textContent = 'IPTV 直播源管理';
+        else if (scope === 'music') heading.textContent = '独立音乐音源管理（洛雪 .js）';
+        else heading.textContent = '影视订阅源管理';
+      }
+    };
+
+    let btn = document.getElementById('v2-scope-live-pill');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'v2-scope-live-pill';
+      btn.type = 'button';
+      btn.className = 'source-scope-pill';
+      btn.dataset.sourceScope = 'live';
+      btn.innerHTML = `📺 直播源 <span id="scope-count-live" class="scope-badge"></span>`;
+      tabs.appendChild(btn);
+
+      btn.addEventListener('click', (e) => {
+        e.stopImmediatePropagation();
+        markBlocks();
+        applyScope('live');
+      });
+    }
+
+    // 监听影视源 / 音乐源胶囊点击，同步严格隐藏直播源列表
+    tabs.querySelectorAll('.source-scope-pill').forEach((pill) => {
+      if (pill.id === 'v2-scope-live-pill' || pill.dataset.v2ScopeBound) return;
+      pill.dataset.v2ScopeBound = '1';
+      pill.addEventListener('click', () => {
+        const sc = pill.dataset.sourceScope === 'music' ? 'music' : 'video';
+        setTimeout(() => {
+          markBlocks();
+          applyScope(sc);
+        }, 0);
+      });
+    });
 
     const updateLiveCount = () => {
       const list = document.getElementById('lives-list');
@@ -1290,15 +1359,11 @@
     };
     updateLiveCount();
 
-    btn.addEventListener('click', (e) => {
-      e.stopImmediatePropagation();
-      tabs.querySelectorAll('.source-scope-pill').forEach((b) => b.classList.toggle('active', b === btn));
-      const livesList = document.getElementById('lives-list');
-      if (livesList) {
-        livesList.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-      updateLiveCount();
-    });
+    if (!pane.getAttribute('data-v2-scope')) {
+      const activePill = tabs.querySelector('.source-scope-pill.active');
+      const initScope = activePill?.dataset?.sourceScope || 'video';
+      applyScope(initScope);
+    }
   }
 
   function animatePosterCards(grid) {
