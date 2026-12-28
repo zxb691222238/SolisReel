@@ -622,98 +622,29 @@ object SolisMediaEnricher {
         var poster = ""
         var ratingStr = ""
         if (tmdbBundle?.posterUrl.isNullOrBlank()) {
-            val coreTitle = extractCoreTitle(query); val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime); if (isAnime) { val (bp, br) = fetchPosterFromBilibili(query); if (bp.isNotBlank()) { poster = bp; ratingStr = br } else if (coreTitle.isNotBlank() && coreTitle != query) { val (bcp, bcr) = fetchPosterFromBilibili(coreTitle); if (bcp.isNotBlank()) { poster = bcp; ratingStr = bcr } } }
-            var acquired = false
-            if (System.currentTimeMillis() >= doubanCooldownUntil)
-            try {
-                doubanSemaphore.acquire()
-                acquired = true
-                val (weixinPoster, weixinRating) = if (poster.isBlank()) fetchPosterFromDoubanWeixin(query, isAnime) else ("" to "")
-                if (weixinPoster.isNotBlank()) {
-                    poster = weixinPoster
-                    ratingStr = weixinRating
-                } else if (coreTitle.isNotBlank() && coreTitle != query) {
-                    val (weixinCorePoster, weixinCoreRating) = if (poster.isBlank()) fetchPosterFromDoubanWeixin(coreTitle, isAnime) else ("" to "")
-                    if (weixinCorePoster.isNotBlank()) {
-                        poster = weixinCorePoster
-                        ratingStr = weixinCoreRating
-                    }
-                }
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            } finally {
-                if (acquired) doubanSemaphore.release()
-            }
+            val coreTitle = extractCoreTitle(query)
+            val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
+            val queryCandidates = if (coreTitle.isNotBlank() && coreTitle != query) listOf(query, coreTitle) else listOf(query)
+            fun tryBilibili() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (bp, br) = fetchPosterFromBilibili(q); if (bp.isNotBlank()) { poster = bp; ratingStr = br; return } } }
+            fun tryIqiyi() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val ip = fetchPosterFromIqiyi(q); if (ip.isNotBlank()) { poster = ip; return } } }
+            fun tryMaoyan() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (mp, mr) = fetchPosterFromMaoyan(q); if (mp.isNotBlank()) { poster = mp; ratingStr = mr; return } } }
+            if (isAnime) { tryBilibili(); tryIqiyi(); tryMaoyan() } else { tryMaoyan(); tryIqiyi(); tryBilibili() }
+
+
+
+
+
+
+
 
             if (poster.isBlank()) {
-                val (biliPoster, biliRating) = fetchPosterFromBilibili(query)
-                if (biliPoster.isNotBlank()) {
-                    poster = biliPoster
-                    ratingStr = biliRating
-                } else if (coreTitle.isNotBlank() && coreTitle != query) {
-                    val (biliCorePoster, biliCoreRating) = fetchPosterFromBilibili(coreTitle)
-                    if (biliCorePoster.isNotBlank()) {
-                        poster = biliCorePoster
-                        ratingStr = biliCoreRating
-                    }
-                }
-            }
-
-            if (poster.isBlank()) {
-                val (biliPoster, biliRating) = fetchPosterFromBilibili(query)
-                if (biliPoster.isNotBlank()) {
-                    poster = biliPoster
-                    ratingStr = biliRating
-                } else if (coreTitle.isNotBlank() && coreTitle != query) {
-                    val (biliCorePoster, biliCoreRating) = fetchPosterFromBilibili(coreTitle)
-                    if (biliCorePoster.isNotBlank()) {
-                        poster = biliCorePoster
-                        ratingStr = biliCoreRating
-                    }
-                }
-            }
-
-            if (poster.isBlank()) {
-                val (maoyanPoster, maoyanRating) = fetchPosterFromMaoyan(query)
-                if (maoyanPoster.isNotBlank()) {
-                    poster = maoyanPoster
-                    ratingStr = maoyanRating
-                } else if (coreTitle.isNotBlank() && coreTitle != query) {
-                    val (maoyanCorePoster, maoyanCoreRating) = fetchPosterFromMaoyan(coreTitle)
-                    if (maoyanCorePoster.isNotBlank()) {
-                        poster = maoyanCorePoster
-                        ratingStr = maoyanCoreRating
-                    }
-                } else if (coreTitle.isNotBlank() && coreTitle != query) {
-                    val (maoyanCorePoster, maoyanCoreRating) = fetchPosterFromMaoyan(coreTitle)
-                    if (maoyanCorePoster.isNotBlank()) {
-                        poster = maoyanCorePoster
-                        ratingStr = maoyanCoreRating
-                    }
-                }
-            }
-
-            if (poster.isBlank()) {
-                poster = fetchPosterFromIqiyi(query)
-                if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
-                    poster = fetchPosterFromIqiyi(coreTitle)
-                }
-                if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
-                    poster = fetchPosterFromIqiyi(coreTitle)
-                }
-            }
-
-            if (poster.isBlank()) {
-                acquired = false
+                var acquired = false
                 if (System.currentTimeMillis() >= doubanCooldownUntil)
                 try {
                     doubanSemaphore.acquire()
                     acquired = true
                     runCatching {
                         poster = fetchPosterFromDoubanSuggest(query)
-                        if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
-                            poster = fetchPosterFromDoubanSuggest(coreTitle)
-                        }
                     }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
