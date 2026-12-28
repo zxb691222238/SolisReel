@@ -251,7 +251,7 @@ object SolisMediaEnricher {
             val referer = DOUBAN_HOST + "/search/"
             val searchStr = httpGet(url, referer, null, MOBILE_UA) ?: return@runCatching "" to ""
             val items = JSONObject(searchStr).let {
-                it.optJSONArray("items") ?: it.optJSONArray("subjects")
+                it.optJSONObject("subjects")?.optJSONArray("items") ?: it.optJSONArray("items") ?: it.optJSONArray("subjects")
             } ?: return@runCatching "" to ""; var fallback: Pair<String, String>? = null
             for (i in 0 until items.length()) {
                 val obj = items.optJSONObject(i) ?: continue
@@ -618,7 +618,7 @@ object SolisMediaEnricher {
             runCatching { fetchTmdbBundle(query) }.getOrNull()
         } else null
 
-        val baseMeta = runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull()
+        // 延迟到豆瓣主流程结束后仅在 enrichedCast.isEmpty() 时回退调用 MetadataScraper.fetchMetadata
         var backdrop = ""
         var poster = ""
         val stills = mutableListOf<String>()
@@ -647,9 +647,9 @@ object SolisMediaEnricher {
                 }
             }
             if (subject != null) {
-                val (type, id) = subject
+                var (type, id) = subject
                 var detailJson: JSONObject? = null
-                val detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", "$DOUBAN_HOST/")
+                var detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", "$DOUBAN_HOST/"); if (detailStr == null) { type = if (type == "movie") "tv" else "movie"; detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", "$DOUBAN_HOST/") }
                 if (detailStr != null) {
                     val dj = JSONObject(detailStr)
                     detailJson = dj
@@ -832,7 +832,7 @@ object SolisMediaEnricher {
             backdrop = stills.first()
         }
 
-        val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
         val finalBackdrop = tmdbBundle?.backdropUrl?.ifBlank { backdrop } ?: backdrop
         val finalSummary = tmdbBundle?.summary?.ifBlank { baseMeta?.summary.orEmpty() } ?: baseMeta?.summary.orEmpty()
         val finalYear = baseMeta?.year?.ifBlank { tmdbBundle?.year.orEmpty() } ?: tmdbBundle?.year.orEmpty()
@@ -922,7 +922,7 @@ object SolisMediaEnricher {
         private fun isAnimeDoubanItem(obj: JSONObject, target: JSONObject): Boolean { val s = listOf(target.optString("card_subtitle", obj.optString("card_subtitle", "")), target.optString("abstract", obj.optString("abstract", "")), target.optString("title", obj.optString("title", "")), target.optJSONArray("genres")?.toString().orEmpty()).joinToString(" "); return s.contains("动画") || s.contains("动漫") }
         
     private fun extractSubject(searchJson: JSONObject, preferAnime: Boolean = false): Pair<String, String>? {
-        val items = searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null; var fallback: Pair<String, String>? = null
+        val items = searchJson.optJSONObject("subjects")?.optJSONArray("items") ?: searchJson.optJSONArray("items") ?: searchJson.optJSONArray("subjects") ?: return null; var fallback: Pair<String, String>? = null
         for (i in 0 until items.length()) {
             val obj = items.optJSONObject(i) ?: continue
             val target = obj.optJSONObject("target") ?: obj
