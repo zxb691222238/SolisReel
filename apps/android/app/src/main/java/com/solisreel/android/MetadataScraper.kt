@@ -34,7 +34,7 @@ object MetadataScraper {
     private val cache = ConcurrentHashMap<String, ScrapedMeta>()
 
     private val BRACKET_NOISE_REGEX = Regex(
-        """[\(\[（【][^)\]）】]*(?:臻彩|4K|2160[Pp]|1080[Pp]|720[Pp]|HDR\d*\+?|杜比|Dolby|60帧|高帧率|高码率|国语|粤语|中字|双语|字幕|更新至|全\d+集|第[一二三四五六七八九十\d]+季|未删减|导演剪辑|重映|IMAX|REMUX|BluRay|WEB-DL|HEVC|H\.?265|H\.?264|x265|x264)[^)\]）】]*[\)\]）】]""",
+        """[\(\[（【][^)\]）】]*(?:臻彩|4K|2160[Pp]|1080[Pp]|720[Pp]|HDR\d*\+?|杜比|Dolby|60帧|高帧率|高码率|国语|粤语|中字|双语|字幕|更新至|全\d+集|未删减|导演剪辑|重映|IMAX|REMUX|BluRay|WEB-DL|HEVC|H\.?265|H\.?264|x265|x264)[^)\]）】]*[\)\]）】]""",
         RegexOption.IGNORE_CASE
     )
     private val STANDALONE_NOISE_REGEX = Regex(
@@ -42,7 +42,7 @@ object MetadataScraper {
         RegexOption.IGNORE_CASE
     )
     private val CN_NOISE_REGEX = Regex(
-        """(?:臻彩|杜比视界|60帧|高帧率|高码率|更新至\s*\d+\s*[集话期]?|全\s*\d+\s*[集话期]|第[一二三四五六七八九十\d]+季)"""
+        """(?:臻彩|杜比视界|60帧|高帧率|高码率|更新至\s*\d+\s*[集话期]?|全\s*\d+\s*[集话期])"""
     )
     private val EMPTY_BRACKETS_REGEX = Regex("""[\(\[（【]\s*[\)\]）】]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
