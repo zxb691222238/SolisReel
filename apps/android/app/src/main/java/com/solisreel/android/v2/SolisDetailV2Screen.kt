@@ -101,7 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject; private fun extractEpisodeBadge(rawName: String): String { val s = rawName.trim(); val special = listOf("预告", "先导", "番外", "特辑", "彩蛋", "花絮", "片花", "OVA", "SP").firstOrNull { s.contains(it, ignoreCase = true) }; if (special != null) return special; val m = Regex("(?:[Ss]\\d+[Ee]|[Ee][Pp]?|第)\\s*0*(\\d{1,4})").find(s); val num = m?.groupValues?.getOrNull(1)?.toIntOrNull(); return if (num != null && num > 0) "第${num}集" else "" }
+import org.json.JSONObject; private fun extractEpisodeNumber(raw: String): Int? { val s = raw.trim(); val patterns = listOf(Regex("""S\d+E(\d+)""", RegexOption.IGNORE_CASE), Regex("""E(\d+)""", RegexOption.IGNORE_CASE), Regex("""第\s*(\d+)\s*[集话期]"""), Regex("""^(\d{1,3})(?:\D|$)""")); for (p in patterns) { val n = p.find(s)?.groupValues?.getOrNull(1)?.toIntOrNull(); if (n != null && n > 0) return n }; return null }; private fun extractEpisodeBadge(rawName: String): String { val s = rawName.trim(); val special = listOf("预告", "先导", "番外", "特辑", "彩蛋", "花絮", "片花", "OVA", "SP").firstOrNull { s.contains(it, ignoreCase = true) }; if (special != null) return special; val m = Regex("(?:[Ss]\\d+[Ee]|[Ee][Pp]?|第)\\s*0*(\\d{1,4})").find(s); val num = m?.groupValues?.getOrNull(1)?.toIntOrNull(); return if (num != null && num > 0) "第${num}集" else "" }
 
 @Composable
 fun SolisDetailV2Screen(
@@ -1001,8 +1001,8 @@ item(key = "inline_preview_card") {
                                 val cleaned = remember(ep.name, origIdx) {
                                     SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
                                 }
-                                val thumbUrl = remember(stills, effectiveBackdrop, effectivePoster, origIdx) {
-                                    if (stills.isNotEmpty()) stills[origIdx % stills.size]
+                                val thumbUrl = remember(stills, effectiveBackdrop, effectivePoster, origIdx, ep.name) {
+                                    if (stills.isNotEmpty()) { val epIdx = (extractEpisodeNumber(ep.name)?.minus(1))?.takeIf { it >= 0 } ?: origIdx; stills[epIdx % stills.size] }
                                     else effectiveBackdrop.ifBlank { effectivePoster }
                                 }
                                 val isWatched = historyItem?.episodeName == ep.name
