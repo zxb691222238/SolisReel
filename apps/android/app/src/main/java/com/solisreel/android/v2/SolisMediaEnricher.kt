@@ -57,7 +57,7 @@ object SolisMediaEnricher {
     private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     private val missCache = ConcurrentHashMap<String, Long>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v1"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v2"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -425,7 +425,7 @@ object SolisMediaEnricher {
                     img.startsWith("//") -> "https:$img"
                     img.startsWith("http://") -> "https://" + img.removePrefix("http://")
                     else -> img
-                }.replace("/w.h/", "/464.644/")
+                }.replace("/w.h/", "/").replace("/464.644/", "/")
                 if (!img.startsWith("https://")) continue
                 val sc = obj.optDouble("sc", 0.0)
                 val ratingStr = if (sc > 0.0) String.format(Locale.US, "%.1f", sc) else ""
@@ -973,8 +973,8 @@ object SolisMediaEnricher {
 
     private fun upgradePosterUrl(url: String): String {
         if (url.isBlank()) return url
-        if (url.contains("meituan.net") && url.contains("/w.h/")) {
-            return url.replace("/w.h/", "/464.644/")
+        if (url.contains("meituan.net") && (url.contains("/w.h/") || url.contains("/464.644/"))) {
+            return url.replace("/w.h/", "/").replace("/464.644/", "/")
         }
         if (url.contains("doubanio.com")) {
             val m = Regex("""/(p\d+\.(?:jpg|jpeg|webp|png))""", RegexOption.IGNORE_CASE).find(url)
