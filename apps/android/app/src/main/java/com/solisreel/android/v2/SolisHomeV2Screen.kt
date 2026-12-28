@@ -231,13 +231,13 @@ fun SolisHomeV2Screen(
 
     // 非豆瓣线路列表前 30 部影片并发分批升级高清豆瓣海报
     LaunchedEffect(items, activeSource?.key) {
-        val needUpgrade = items.take(30).filter { vod ->
+        val needUpgrade = items.take(80).filter { vod ->
             vod.title.isNotBlank() &&
                 !heroMetaCache.containsKey(vod.title) &&
                 !vod.poster.contains("doubanio.com", ignoreCase = true) &&
                 !vod.poster.contains("image.tmdb.org", ignoreCase = true)
         }
-        needUpgrade.chunked(5).forEach { batch ->
+        needUpgrade.chunked(6).forEach { batch ->
             val results = withContext(Dispatchers.IO) {
                 coroutineScope {
                     batch.map { vod ->
@@ -1494,7 +1494,7 @@ private fun CinemaPosterCardV2(
     var healedPoster by remember(item.title, item.poster) { mutableStateOf<String?>(null) }
     LaunchedEffect(loadFailed, item.title) {
         if (loadFailed && healedPoster == null && item.title.isNotBlank()) {
-            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(item.title) }.getOrNull() }
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } ?: SolisMediaEnricher.enrich(item.title) }.getOrNull() }
             val found = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
             if (!found.isNullOrBlank()) {
                 healedPoster = found
