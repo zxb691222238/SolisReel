@@ -2577,33 +2577,100 @@ function renderHomeHeroCarousel(items) {
     </div>
   `;
 
-  // 异步拉取 16:9 原图高清电影剧照，无缝替换竖版缩略图，彻底告别大屏糊图
+  // 异步拉取 16:9 原图高清电影剧照；全部探测完毕后自动剔除无高清横版剧照的糊图项，确保大屏轮播 100% 影院超清
   const heroBatchToken = (_homeHeroCarousel._hdToken = (_homeHeroCarousel._hdToken || 0) + 1);
   if (typeof invoke === 'function') {
+    const hdResults = new Array(heroItems.length).fill(null);
+    let settledCount = 0;
+    const finalizeHdHeroList = () => {
+      if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
+      const hdOnly = [];
+      for (let i = 0; i < heroItems.length; i++) {
+        if (hdResults[i]) {
+          hdOnly.push({ item: heroItems[i], hdPic: hdResults[i] });
+        }
+      }
+      // 只要有 >= 2 部拿到真·16:9 超清横版剧照，就仅保留超清剧照项，彻底淘汰无横版剧照的糊图
+      if (hdOnly.length >= 2 && hdOnly.length < heroItems.length) {
+        _homeHeroCarousel.items = hdOnly.map((x) => x.item);
+        _homeHeroCarousel.index = 0;
+        const track = host.querySelector('.hero-carousel-track');
+        if (track) {
+          track.innerHTML = hdOnly.map(({ item: it, hdPic }, idx) => {
+            const title = escapeHtml(it.vod_name || '');
+            const remarks = escapeHtml(it.vod_remarks || '');
+            const srcName = escapeHtml(it.source_name || '精选推荐');
+            const vid = String(it.vod_id || '').trim();
+            const isDoubanSearch = /^msearch:/i.test(vid) || vid === 'no_data' || !vid;
+            const subtitle = isDoubanSearch
+              ? '豆瓣口碑热荐 · 点击立即全网聚合搜索播放源'
+              : '影院热门精选 · 点击进入详情页即刻选集播放';
+            const ctaLabel = isDoubanSearch ? '▶ 全网搜看' : '▶ 马上看';
+            return `
+              <div class="hero-carousel-slide v2-fullbleed-hero-slide is-hd-backdrop" data-hero-idx="${idx}">
+                <img class="v2-fullbleed-hero-img" src="${escapeHtml(hdPic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+                <div class="v2-fullbleed-hero-scrim"></div>
+                <div class="v2-fullbleed-hero-inner">
+                  <div class="v2-fullbleed-hero-content">
+                    <div class="hero-carousel-badges">
+                      <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
+                      ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
+                    </div>
+                    <div class="hero-carousel-title">${title}</div>
+                    <div class="hero-carousel-subtitle">${subtitle}</div>
+                    <div class="hero-carousel-actions">
+                      <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+          track.style.transform = 'translate3d(0, 0, 0)';
+        }
+        const dotsWrap = host.querySelector('.hero-carousel-dots');
+        if (dotsWrap) {
+          dotsWrap.innerHTML = hdOnly.map((_, i) => `<button type="button" class="hero-carousel-dot${i === 0 ? ' active' : ''}" data-hero-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join('');
+        }
+      }
+    };
+
     heroItems.forEach((it, idx) => {
       const name = String(it?.vod_name || '').trim();
-      if (!name) return;
+      const markSettled = () => {
+        settledCount++;
+        if (settledCount >= heroItems.length) finalizeHdHeroList();
+      };
+      if (!name) {
+        markSettled();
+        return;
+      }
       invoke('fetch_hero_backdrop', { title: name })
         .then((hdUrl) => {
           if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
           const clean = String(hdUrl || '').trim();
-          if (!clean) return;
-          const proxied = proxyPosterUrl(clean, true);
-          if (!proxied) return;
-          const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
-          const img = slide ? slide.querySelector('.v2-fullbleed-hero-img') : null;
-          if (!img) return;
+          const proxied = clean ? proxyPosterUrl(clean, true) : '';
+          if (!proxied) {
+            markSettled();
+            return;
+          }
           const pre = new Image();
           pre.referrerPolicy = 'no-referrer';
           pre.onload = () => {
-            if (_homeHeroCarousel._hdToken === heroBatchToken) {
+            if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
+            hdResults[idx] = proxied;
+            const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
+            const img = slide ? slide.querySelector('.v2-fullbleed-hero-img') : null;
+            if (img) {
               img.src = proxied;
               slide.classList.add('is-hd-backdrop');
             }
+            markSettled();
           };
+          pre.onerror = () => markSettled();
           pre.src = proxied;
         })
-        .catch(() => {});
+        .catch(() => markSettled());
     });
   }
 

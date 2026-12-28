@@ -563,7 +563,7 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
     };
     for t in try_types {
         let photos_url = format!(
-            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=15&type=S",
+            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=30&type=S",
             t, subj_id
         );
         if let Ok(r) = client
