@@ -87,7 +87,7 @@ object SolisMediaEnricher {
     }
 
     fun enrichPosterFast(rawTitle: String): EnrichedMediaMeta? {
-        val query = MetadataScraper.cleanTitleForSearch(rawTitle)
+        val sanitized = rawTitle.replace(Regex("""[（(\[【]\s*(臻彩|杜比|HDR10\+?|HDR|DV|4K|8K|2160P|1080P|720P|60帧|高码|国语|粤语|双语|中字|特效|蓝光|原盘|REMUX)\s*[）)\]】]""", RegexOption.IGNORE_CASE), " ").trim(); val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
         cache[query]?.let { return it }
         fastPosterCache[query]?.let { return it }
@@ -245,7 +245,7 @@ object SolisMediaEnricher {
     }
 
     private fun upgradePosterUrl(url: String): String {
-        if (url.isBlank()) return url
+        if (url.isBlank()) return url; if (url.contains("doubanio.com")) { val m = Regex("""/(p\d+\.(?:jpg|jpeg|webp|png))""", RegexOption.IGNORE_CASE).find(url); if (url.contains("/view/photo/") && m != null) return "https://img9.doubanio.com/view/photo/l_ratio_poster/public/${m.groupValues[1]}"; if (url.contains("imageView2")) return url.substringBefore("?imageView2").replace(Regex("""[?&]imageView2[^&]*"""), "").trimEnd('?', '&').replace("/s_ratio_poster/", "/l_ratio_poster/").replace("/m_ratio_poster/", "/l_ratio_poster/").replace("/view/photo/s/", "/view/photo/l/").replace("/view/photo/m/", "/view/photo/l/") }
         return url
             .replace("/s_ratio_poster/", "/l_ratio_poster/")
             .replace("/m_ratio_poster/", "/l_ratio_poster/")
