@@ -4,6 +4,7 @@ package com.solisreel.android
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.rounded.Movie
 import com.solisreel.android.v2.solisPosterEntrance
 import com.solisreel.android.tv.tvFocusHighlight
