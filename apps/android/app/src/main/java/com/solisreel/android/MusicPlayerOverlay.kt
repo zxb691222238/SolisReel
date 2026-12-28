@@ -2,6 +2,8 @@
 package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.rounded.Movie
 import com.solisreel.android.v2.solisPosterEntrance
 import com.solisreel.android.tv.tvFocusHighlight
@@ -3181,7 +3183,13 @@ fun MusicHubScreen(
                 list
             }.getOrDefault(emptyList())
         }
-        musicSources = loaded
+        val savedOrder = hubPrefs.getString("music_source_order", "").orEmpty().split("\n").filter { it.isNotBlank() }
+        musicSources = if (savedOrder.isNotEmpty()) {
+            val orderMap = savedOrder.withIndex().associate { it.value to it.index }
+            loaded.sortedBy { orderMap[it.id] ?: Int.MAX_VALUE }
+        } else {
+            loaded
+        }
         val savedSrcId = hubPrefs.getString("last_source_id", "").orEmpty()
         val chosenSrcId = when {
             selectedSourceId.isNotBlank() && loaded.any { it.id == selectedSourceId } -> selectedSourceId
@@ -4463,7 +4471,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                             Text("我喜欢的音乐", color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 text = if (libState.favorites.isEmpty()) "点击红心收藏歌曲，随时一键连播" else "${libState.favorites.size} 首收藏歌曲 · 点击立即播放",
-                                color = mt.textPrimary,
+                                color = if (v2Theme.isLight) v2Theme.textSecondary else Color.White.copy(alpha = 0.78f),
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
@@ -5352,91 +5360,181 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                         }
                         var draggingMusicSrcId by remember { mutableStateOf<String?>(null) }
                         var musicDragAccY by remember { mutableFloatStateOf(0f) }
-                        DropdownMenu(
-                            expanded = showSourceMenu,
-                            onDismissRequest = { showSourceMenu = false },
-                            modifier = Modifier.background(mt.surfaceElevated)
-                        ) {
-                            musicSources.forEach { src ->
-                                val isCurSrc = src.id == selectedSourceId
-                                val isDraggingMusic = draggingMusicSrcId == src.id
-                                DropdownMenuItem(
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        if (showSourceMenu) {
+                            Dialog(
+                                onDismissRequest = { showSourceMenu = false },
+                                properties = DialogProperties(usePlatformDefaultWidth = false)
+                            ) {
+                                val latestSources by rememberUpdatedState(musicSources)
+                                fun persistOrder(list: List<MusicSourceItem>) {
+                                    hubPrefs.edit().putString("music_source_order", list.joinToString("\n") { it.id }).apply()
+                                    scope.launch(Dispatchers.IO) {
+                                        SolisNative.call("reorder_sources", JSONObject().put("ids", JSONArray(list.map { it.id })))
+                                    }
+                                }
+                                Surface(
                                     modifier = Modifier
-                                        .zIndex(if (isDraggingMusic) 10f else 0f)
-                                        .graphicsLayer {
-                                            if (isDraggingMusic) {
-                                                scaleX = 1.04f
-                                                scaleY = 1.04f
-                                                translationY = musicDragAccY
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .navigationBarsPadding(),
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = if (v2Theme.isLight) Color(0xFFF8FAFC).copy(alpha = 0.97f) else Color(0xFF0C1426).copy(alpha = 0.96f),
+                                    border = BorderStroke(1.1.dp, v2Theme.accentPrimary.copy(alpha = 0.35f))
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "切换与排序音源（${musicSources.size}）",
+                                                    color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "长按自由连续拖动排序 · 点 ↑ 一键置顶",
+                                                    color = if (v2Theme.isLight) v2Theme.textSecondary else Color.White.copy(alpha = 0.68f),
+                                                    fontSize = 11.5.sp,
+                                                    modifier = Modifier.padding(top = 2.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (v2Theme.isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f),
+                                                modifier = Modifier.size(32.dp).clickable { showSourceMenu = false }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "关闭",
+                                                        tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                             }
                                         }
-                                        .pointerInput(src.id) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    draggingMusicSrcId = src.id
-                                                    musicDragAccY = 0f
-                                                },
-                                                onDragEnd = {
-                                                    val ids = musicSources.map { it.id }
-                                                    draggingMusicSrcId = null
-                                                    musicDragAccY = 0f
-                                                    scope.launch(Dispatchers.IO) {
-                                                        SolisNative.call("reorder_sources", JSONObject().put("ids", JSONArray(ids)))
-                                                    }
-                                                },
-                                                onDragCancel = {
-                                                    draggingMusicSrcId = null
-                                                    musicDragAccY = 0f
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    musicDragAccY += dragAmount.y
-                                                    val curPos = musicSources.indexOfFirst { it.id == src.id }
-                                                    if (curPos < 0) return@detectDragGesturesAfterLongPress
-                                                    val step = 64f
-                                                    if (musicDragAccY > step && curPos + 1 < musicSources.size) {
-                                                        val m = musicSources.toMutableList()
-                                                        val mv = m.removeAt(curPos)
-                                                        m.add(curPos + 1, mv)
-                                                        musicSources = m
-                                                        musicDragAccY -= step
-                                                    } else if (musicDragAccY < -step && curPos - 1 >= 0) {
-                                                        val m = musicSources.toMutableList()
-                                                        val mv = m.removeAt(curPos)
-                                                        m.add(curPos - 1, mv)
-                                                        musicSources = m
-                                                        musicDragAccY += step
+                                        LazyColumn(
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                                            contentPadding = PaddingValues(bottom = 20.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            itemsIndexed(musicSources, key = { _, it -> it.id }) { idx, src ->
+                                                val isCurSrc = src.id == selectedSourceId
+                                                val isDraggingMusic = draggingMusicSrcId == src.id
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (isCurSrc) mt.accent.copy(alpha = if (v2Theme.isLight) 0.18f else 0.24f) else if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.06f),
+                                                    border = if (isDraggingMusic) BorderStroke(1.6.dp, mt.accent) else if (isCurSrc) BorderStroke(1.dp, mt.accent.copy(alpha = 0.65f)) else BorderStroke(0.8.dp, if (v2Theme.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .zIndex(if (isDraggingMusic) 10f else 0f)
+                                                        .graphicsLayer {
+                                                            if (isDraggingMusic) {
+                                                                scaleX = 1.03f
+                                                                scaleY = 1.03f
+                                                                translationY = musicDragAccY
+                                                            }
+                                                        }
+                                                        .pointerInput(src.id) {
+                                                            detectDragGesturesAfterLongPress(
+                                                                onDragStart = {
+                                                                    draggingMusicSrcId = src.id
+                                                                    musicDragAccY = 0f
+                                                                },
+                                                                onDragEnd = {
+                                                                    draggingMusicSrcId = null
+                                                                    musicDragAccY = 0f
+                                                                    persistOrder(latestSources)
+                                                                },
+                                                                onDragCancel = {
+                                                                    draggingMusicSrcId = null
+                                                                    musicDragAccY = 0f
+                                                                },
+                                                                onDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    musicDragAccY += dragAmount.y
+                                                                    val curList = latestSources
+                                                                    var curPos = curList.indexOfFirst { it.id == src.id }
+                                                                    if (curPos < 0) return@detectDragGesturesAfterLongPress
+                                                                    val step = 64f
+                                                                    var nextList = curList
+                                                                    while (musicDragAccY > step && curPos + 1 < nextList.size) {
+                                                                        val m = nextList.toMutableList()
+                                                                        val mv = m.removeAt(curPos)
+                                                                        m.add(curPos + 1, mv)
+                                                                        nextList = m
+                                                                        curPos += 1
+                                                                        musicDragAccY -= step
+                                                                    }
+                                                                    while (musicDragAccY < -step && curPos - 1 >= 0) {
+                                                                        val m = nextList.toMutableList()
+                                                                        val mv = m.removeAt(curPos)
+                                                                        m.add(curPos - 1, mv)
+                                                                        nextList = m
+                                                                        curPos -= 1
+                                                                        musicDragAccY += step
+                                                                    }
+                                                                    if (nextList !== curList) {
+                                                                        musicSources = nextList
+                                                                    }
+                                                                }
+                                                            )
+                                                        }
+                                                        .clickable {
+                                                            if (draggingMusicSrcId != null) return@clickable
+                                                            showSourceMenu = false
+                                                            selectedSourceId = src.id
+                                                        }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = src.name,
+                                                            color = if (isCurSrc) mt.accent else if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
+                                                            fontSize = 13.5.sp,
+                                                            fontWeight = if (isCurSrc) FontWeight.Bold else FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (idx > 0) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = if (v2Theme.isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.12f),
+                                                                border = BorderStroke(0.8.dp, if (v2Theme.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.18f)),
+                                                                modifier = Modifier.size(28.dp).clickable {
+                                                                    val m = latestSources.toMutableList()
+                                                                    val curIdx = m.indexOfFirst { it.id == src.id }
+                                                                    if (curIdx > 0) {
+                                                                        val item = m.removeAt(curIdx)
+                                                                        m.add(0, item)
+                                                                        musicSources = m
+                                                                        persistOrder(m)
+                                                                    }
+                                                                }
+                                                            ) {
+                                                                Box(contentAlignment = Alignment.Center) {
+                                                                    Text(
+                                                                        text = "↑",
+                                                                        color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
+                                                                        fontSize = 13.sp,
+                                                                        fontWeight = FontWeight.Bold
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
-                                            )
+                                            }
                                         }
-                                        .musicTvFocusRing(cornerRadius = 999.dp, focusedScale = 1.03f),
-                                    text = {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (isCurSrc) mt.accent else mt.surfaceSubtle,
-                                            border = if (isDraggingMusic) BorderStroke(1.6.dp, mt.accent)
-                                            else if (isCurSrc) null else BorderStroke(0.8.dp, mt.borderSubtle),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                text = src.name,
-                                                color = if (isCurSrc) Color(0xFF0A0A0C) else mt.textPrimary,
-                                                fontSize = 13.sp,
-                                                fontWeight = if (isCurSrc) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        if (draggingMusicSrcId != null) return@DropdownMenuItem
-                                        showSourceMenu = false
-                                        selectedSourceId = src.id
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -6008,11 +6106,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                         .matchParentSize()
                                                         .background(
                                                             Brush.horizontalGradient(
-                                                                listOf(
-                                                                    Color(0xFF0B1120).copy(alpha = 0.90f),
-                                                                    Color(0xFF0E172A).copy(alpha = 0.72f),
-                                                                    mt.accent.copy(alpha = 0.22f)
-                                                                )
+                                                                if (v2Theme.isLight) listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.78f), mt.accent.copy(alpha = 0.14f)) else listOf(Color(0xFF0B1120).copy(alpha = 0.90f), Color(0xFF0E172A).copy(alpha = 0.72f), mt.accent.copy(alpha = 0.22f))
                                                             )
                                                         )
                                                 )
@@ -6049,7 +6143,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                             ) {
                                                 Text(
                                                     text = boardCard.title,
-                                                            color = mt.textPrimary,
+                                                            color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                                             fontSize = 14.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
@@ -6060,7 +6154,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                 } else ""
                                                 Text(
                                                     text = "共 $inlineTotal 首 · 第 ${safeInlinePage + 1}/${inlineTotalPages} 页",
-                                                    color = mt.textSecondary,
+                                                    color = if (v2Theme.isLight) v2Theme.textSecondary else Color.White.copy(alpha = 0.72f),
                                                     fontSize = 10.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -6114,7 +6208,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                             val isNowPlaying = musicPlayState.session?.vodId == boardCard.id && musicPlayState.currentIndex == idx
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = if (isNowPlaying) mt.accent.copy(alpha = 0.22f) else Color(0xFF12192B).copy(alpha = 0.78f),
+                                                color = if (isNowPlaying) mt.accent.copy(alpha = 0.22f) else if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color(0xFF0D1526).copy(alpha = 0.72f),
                                                 border = BorderStroke(0.8.dp, if (isNowPlaying) mt.accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.08f)),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
