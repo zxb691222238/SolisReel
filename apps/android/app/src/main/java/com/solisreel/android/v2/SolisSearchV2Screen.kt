@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -587,7 +588,7 @@ fun SolisSearchV2Content(
 
         Spacer(Modifier.height(10.dp))
 
-        val siblingPosterMap = remember(filteredResults) { filteredResults.filter { it.poster.isNotBlank() }.groupBy { it.title.lowercase().replace(Regex("[\s\p{P}]+"), "") }.mapValues { it.value.first().poster } }; val cols = posterColumns.coerceIn(2, 3)
+        val siblingPosterMap = remember(filteredResults) { filteredResults.filter { it.poster.isNotBlank() }.groupBy { it.title.lowercase().replace(Regex("[\\s\\p{P}]+"), "") }.mapValues { it.value.first().poster } }; val cols = posterColumns.coerceIn(2, 3)
         LazyVerticalGrid(
             columns = GridCells.Fixed(cols),
             modifier = Modifier.weight(1f),
@@ -606,7 +607,7 @@ fun SolisSearchV2Content(
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                     label = "searchCardScale"
                 )
-                val normTitle = item.title.lowercase().replace(Regex("[\s\p{P}]+"), ""); var loadFailed by remember(item.poster, item.title) { mutableStateOf(false) }; var fallbackPoster by remember(item.title, item.poster) { mutableStateOf("") }; val activePoster = if (fallbackPoster.isNotBlank()) fallbackPoster else if (!loadFailed && item.poster.isNotBlank()) item.poster else ""; androidx.compose.runtime.LaunchedEffect(item.title, item.poster, loadFailed) { if ((item.poster.isBlank() || loadFailed) && fallbackPoster.isBlank() && item.title.isNotBlank()) { val sibling = siblingPosterMap[normTitle]?.takeIf { it.isNotBlank() && it != item.poster }; if (sibling != null) { fallbackPoster = sibling; loadFailed = false } else { val enriched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.solisreel.android.v2.SolisMediaEnricher.enrichPosterFast(item.title)?.posterUrl }.getOrNull() }; if (!enriched.isNullOrBlank() && enriched != item.poster) { fallbackPoster = enriched; loadFailed = false } } } }; val posterReq = remember(activePoster) { buildHighResImageRequest(ctx, activePoster, isHero = false) }
+                val normTitle = item.title.lowercase().replace(Regex("[\\s\\p{P}]+"), ""); var loadFailed by remember(item.poster, item.title) { mutableStateOf(false) }; var fallbackPoster by remember(item.title, item.poster) { mutableStateOf("") }; val activePoster = if (fallbackPoster.isNotBlank()) fallbackPoster else if (!loadFailed && item.poster.isNotBlank()) item.poster else ""; androidx.compose.runtime.LaunchedEffect(item.title, item.poster, loadFailed) { if ((item.poster.isBlank() || loadFailed) && fallbackPoster.isBlank() && item.title.isNotBlank()) { val sibling = siblingPosterMap[normTitle]?.takeIf { it.isNotBlank() && it != item.poster }; if (sibling != null) { fallbackPoster = sibling; loadFailed = false } else { val enriched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.solisreel.android.v2.SolisMediaEnricher.enrichPosterFast(item.title)?.posterUrl }.getOrNull() }; if (!enriched.isNullOrBlank() && enriched != item.poster) { fallbackPoster = enriched; loadFailed = false } } } }; val posterReq = remember(activePoster) { buildHighResImageRequest(ctx, activePoster, isHero = false) }
                 val radius = theme.cardRadius
 
                 Column(
