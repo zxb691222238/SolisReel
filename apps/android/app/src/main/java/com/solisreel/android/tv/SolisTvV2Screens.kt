@@ -1760,9 +1760,107 @@ fun SolisTvV2DetailScreen(
                 }
 
                 if (pageEpisodes.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    var epThumbMode by remember {
+                        mutableStateOf(
+                            context.getSharedPreferences("solis_tv_pin_prefs", android.content.Context.MODE_PRIVATE)
+                                .getBoolean("tv_ep_thumb_mode", true)
+                        )
+                    }
+                    val detailStills = remember(enriched, detail.poster) {
+                        val s = enriched?.stills.orEmpty().filter { it.isNotBlank() }
+                        if (s.isNotEmpty()) s else listOfNotNull(
+                            enriched?.backdropUrl?.takeIf { it.isNotBlank() },
+                            detail.poster.takeIf { it.isNotBlank() }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "选集列表（共 ${allEpisodes.size} 集）",
+                            color = v2Theme.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TvCategoryCapsule(
+                            label = if (epThumbMode) "缩略图模式" else "精简网格",
+                            selected = epThumbMode,
+                            onClick = {
+                                epThumbMode = !epThumbMode
+                                context.getSharedPreferences("solis_tv_pin_prefs", android.content.Context.MODE_PRIVATE)
+                                    .edit().putBoolean("tv_ep_thumb_mode", epThumbMode).apply()
+                            }
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(pageEpisodes) { localIdx, ep ->
                             val realIdx = pageStart + localIdx
+                            if (epThumbMode) {
+                                val thumbUrl = if (detailStills.isNotEmpty()) detailStills[realIdx % detailStills.size] else detail.poster
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                    modifier = Modifier
+                                        .width(184.dp)
+                                        .height(106.dp)
+                                        .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.08f)
+                                        .clickable {
+                                            if (activeRoute != null) {
+                                                onPlayEpisode(activeRoute.name, allEpisodes, realIdx)
+                                            }
+                                        }
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        if (thumbUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = buildHighResImageRequest(context, thumbUrl, isHero = false),
+                                                contentDescription = ep.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        0.0f to Color.Transparent,
+                                                        0.45f to Color(0x55060912),
+                                                        1.0f to Color(0xE6050810)
+                                                    )
+                                                )
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xAA080D18),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                tint = v2Theme.accentPrimary,
+                                                modifier = Modifier.padding(4.dp).size(14.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = ep.name.ifBlank { "第 ${realIdx + 1} 集" },
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            } else {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color(0xFF0F172A).copy(alpha = 0.82f),
@@ -1805,6 +1903,7 @@ fun SolisTvV2DetailScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }

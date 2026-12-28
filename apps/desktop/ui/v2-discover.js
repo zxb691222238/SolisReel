@@ -7,6 +7,8 @@
     oled: 'solis_v2_oled',
     entrance: 'solis_v2_entrance',
     entranceMs: 'solis_v2_entrance_ms',
+    transition: 'solis_v2_transition',
+    epThumbMode: 'solis_v2_ep_thumb_mode',
     trendingMode: 'solis_v2_trending_mode',
     settingsTab: 'solis_v2_settings_tab',
   };
@@ -217,7 +219,7 @@
     document.documentElement.dataset.v2Theme = themeObj.id;
     document.documentElement.dataset.v2Light = themeObj.light ? '1' : '0';
     document.documentElement.dataset.theme = themeObj.light ? 'light' : 'dark';
-    document.documentElement.dataset.v2Transition = themeObj.pageTransition || 'slide_fade';
+    document.documentElement.dataset.v2Transition = localStorage.getItem(LS.transition) || themeObj.pageTransition || 'slide_fade';
     document.documentElement.dataset.v2Entrance = entrance;
     document.documentElement.dataset.v2TrendingMode = trendingMode;
 
@@ -303,6 +305,8 @@
     if (activeEl.id === 'view-player') {
       showLaunchOverlayIfNeeded();
       mountPlayerDrawerButton();
+    } else if (activeEl.id === 'view-detail') {
+      enhanceDetailEpisodeThumbs();
     } else if (activeEl.id === 'view-settings') {
       mountV2SettingsHub();
       mountLiveScopeTabInSettings();
@@ -492,8 +496,38 @@
             ${[0, 5, 6, 7, 8].map((col) => `<button type="button" class="v2-pill-btn ${Number(localStorage.getItem('solis_v2_cols') || 0) === col ? 'active' : ''}" data-grid-cols="${col}">${col === 0 ? '自动' : `${col}列`}</button>`).join('')}
           </div>
         </div>
+
+        <div class="v2-control-box">
+          <div>
+            <strong>页面过渡特效</strong>
+            <small>同步手机端 2.0 切换页面过渡动效（立即生效）</small>
+          </div>
+          <div class="v2-chip-row">
+            ${[
+              ['slide_fade', '丝滑推移'],
+              ['scale_bloom', '景深绽放'],
+              ['cyber_snap', '赛博瞬切'],
+              ['editorial_dissolve', '胶片溶入'],
+              ['none', '关闭'],
+            ]
+              .map(
+                ([tid, tlbl]) =>
+                  `<button type="button" class="v2-pill-btn ${(localStorage.getItem(LS.transition) || getCurrentThemeObj().transition || 'slide_fade') === tid ? 'active' : ''}" data-pick-tx="${tid}">${tlbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
       </div>
     `;
+
+    box.querySelectorAll('[data-pick-tx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tx = btn.dataset.pickTx || 'slide_fade';
+        localStorage.setItem(LS.transition, tx);
+        document.documentElement.dataset.v2Transition = tx;
+        renderAppearanceStudioInner();
+      });
+    });
 
     box.querySelectorAll('[data-pick-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1607,7 +1641,103 @@
       }).observe(heroEl, { attributes: true, attributeFilter: ['class'], childList: true });
     }
 
+    // 监听详情页选集网格更新，自动挂载「缩略图 / 网格」切换胶囊与 16:9 剧照缩略图卡片
+    const detailEpGrid = document.getElementById('detail-episode-grid');
+    if (detailEpGrid) {
+      new MutationObserver(() => safe('enhanceDetailEpisodeThumbs', enhanceDetailEpisodeThumbs)).observe(detailEpGrid, { childList: true });
+    }
+
     safe('renderContinueWatchingShelf', renderContinueWatchingShelf);
+  }
+
+  let detailStillsCache = { title: '', stills: [] };
+  let detailStillsReqSeq = 0;
+
+  function enhanceDetailEpisodeThumbs() {
+    const epGrid = document.getElementById('detail-episode-grid');
+    const tools = document.getElementById('detail-ep-tools');
+    if (!epGrid) return;
+
+    const isThumbMode = localStorage.getItem(LS.epThumbMode) !== '0';
+    epGrid.classList.toggle('v2-ep-thumb-mode', isThumbMode);
+
+    if (tools && !document.getElementById('v2-btn-ep-thumb-mode')) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.id = 'v2-btn-ep-thumb-mode';
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn-glass btn-sm v2-ep-mode-pill';
+      toggleBtn.textContent = isThumbMode ? '🖼️ 缩略图' : '▦ 网格';
+      toggleBtn.addEventListener('click', () => {
+        const next = localStorage.getItem(LS.epThumbMode) === '0' ? '1' : '0';
+        localStorage.setItem(LS.epThumbMode, next);
+        toggleBtn.textContent = next === '1' ? '🖼️ 缩略图' : '▦ 网格';
+        enhanceDetailEpisodeThumbs();
+      });
+      tools.prepend(toggleBtn);
+    } else {
+      const btn = document.getElementById('v2-btn-ep-thumb-mode');
+      if (btn) btn.textContent = isThumbMode ? '🖼️ 缩略图' : '▦ 网格';
+    }
+
+    const buttons = Array.from(epGrid.querySelectorAll('button.ep-btn'));
+    if (!buttons.length) return;
+
+    const titleEl = document.getElementById('detail-title');
+    const title = (titleEl?.textContent || '').trim();
+    const fallbackPoster = document.getElementById('detail-poster')?.getAttribute('src') || '';
+
+    const paintThumbs = (stillsList) => {
+      const pool = Array.isArray(stillsList) && stillsList.length ? stillsList : (fallbackPoster ? [fallbackPoster] : []);
+      buttons.forEach((btn, idx) => {
+        if (!isThumbMode) {
+          btn.querySelector('.v2-ep-thumb-box')?.remove();
+          return;
+        }
+        const rawUrl = pool.length ? pool[idx % pool.length] : '';
+        const src = rawUrl && typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawUrl, true) : rawUrl;
+        let box = btn.querySelector('.v2-ep-thumb-box');
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'v2-ep-thumb-box';
+          box.innerHTML = `<img class="v2-ep-thumb-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><div class="v2-ep-thumb-grad"></div><span class="v2-ep-thumb-play">▶</span>`;
+          btn.prepend(box);
+        }
+        const img = box.querySelector('.v2-ep-thumb-img');
+        if (img && src && img.getAttribute('src') !== src) {
+          img.setAttribute('src', src);
+        }
+      });
+    };
+
+    if (!isThumbMode) {
+      paintThumbs([]);
+      return;
+    }
+
+    if (title && detailStillsCache.title === title && detailStillsCache.stills.length) {
+      paintThumbs(detailStillsCache.stills);
+      return;
+    }
+
+    paintThumbs([]);
+    if (title) {
+      const seq = ++detailStillsReqSeq;
+      tauriInvoke('fetch_media_stills', { title })
+        .then((stills) => {
+          if (seq !== detailStillsReqSeq) return;
+          const arr = Array.isArray(stills) ? stills.filter(Boolean) : [];
+          detailStillsCache = { title, stills: arr };
+          if (arr.length) {
+            paintThumbs(arr);
+            const backdropEl = document.getElementById('detail-backdrop');
+            if (backdropEl) {
+              const bd = typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(arr[0], true) : arr[0];
+              backdropEl.style.backgroundImage = `url("${bd}")`;
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   if (document.readyState === 'loading') {

@@ -1897,6 +1897,118 @@ html[data-v2-theme] #view-settings .settings-pane .card {
   display: none !important;
 }
 
+/* 彻底消除视频播放页左右两侧露出的动态背景两竖条 */
+html[data-v2-theme] #view-player.view.active {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 260 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: #000000 !important;
+}
+
+/* 同步手机端 2.0：详情页剧集 16:9 缩略图模式 */
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)) !important;
+  gap: 12px !important;
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  padding: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  border-radius: 14px !important;
+  overflow: hidden !important;
+  background: var(--v2-surface) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  text-align: left !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease !important;
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn:hover {
+  transform: translateY(-3px) scale(1.02) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 70%, #ffffff) !important;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38) !important;
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode .v2-ep-thumb-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0b1120;
+  overflow: hidden;
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode .v2-ep-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s ease;
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn:hover .v2-ep-thumb-img {
+  transform: scale(1.06);
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode .v2-ep-thumb-grad {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 40%, rgba(5, 9, 18, 0.78) 100%);
+  pointer-events: none;
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode .v2-ep-thumb-play {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(8px);
+}
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn .episode-label,
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn > span:not(.v2-ep-thumb-play) {
+  padding: 8px 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: block !important;
+}
+
+/* 同步手机端 2.0：4 套页面过渡特效 */
+@keyframes v2PageSlideFade {
+  from { opacity: 0; transform: translate3d(26px, 0, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes v2PageScaleBloom {
+  from { opacity: 0; transform: scale(0.94); filter: blur(6px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes v2PageCyberSnap {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) skewX(-1.2deg); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) skewX(0); }
+}
+@keyframes v2PageEditorialDissolve {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+html[data-v2-theme] .view.v2-tx-slide_fade { animation: v2PageSlideFade 300ms cubic-bezier(0.22, 1, 0.36, 1) both !important; }
+html[data-v2-theme] .view.v2-tx-scale_bloom { animation: v2PageScaleBloom 320ms cubic-bezier(0.22, 1, 0.36, 1) both !important; }
+html[data-v2-theme] .view.v2-tx-cyber_snap { animation: v2PageCyberSnap 190ms cubic-bezier(0.16, 1, 0.3, 1) both !important; }
+html[data-v2-theme] .view.v2-tx-editorial_dissolve { animation: v2PageEditorialDissolve 360ms ease both !important; }
+html[data-v2-theme] .view.v2-tx-none { animation: none !important; }
+
 /* 2. 首页通顶全宽大屏海报（无边框、无圆角、直抵窗口最顶部与左右边缘，0 虚化高清显示） */
 body.v2-home-hero-immersive .main-shell,
 body.v2-home-hero-immersive #main-stage {

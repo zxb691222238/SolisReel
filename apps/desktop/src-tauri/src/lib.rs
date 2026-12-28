@@ -563,7 +563,7 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
     };
     for t in try_types {
         let photos_url = format!(
-            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=30&type=S",
+            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=15&type=S",
             t, subj_id
         );
         if let Ok(r) = client
@@ -618,6 +618,242 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
         guard.insert(cleaned, best_url.clone());
     }
     Ok(best_url)
+}
+
+#[tauri::command]
+async fn fetch_media_stills(title: String) -> Result<Vec<String>, String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static STILLS_CACHE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    let cleaned = title
+        .split(['(', '（', '[', '【', '·', ':', '：'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if cleaned.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cache = STILLS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&cleaned) {
+            return Ok(hit.clone());
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(7))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let search_url = reqwest::Url::parse_with_params(
+        "https://movie.douban.com/j/subject_suggest",
+        &[("q", cleaned.as_str())],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let search_json: serde_json::Value = match client
+        .get(search_url)
+        .header("Referer", "https://movie.douban.com/")
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
+        _ => return Ok(Vec::new()),
+    };
+
+    let mut subj_type = String::new();
+    let mut subj_id = String::new();
+    if let Some(items) = search_json.as_array() {
+        for it in items {
+            let t = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let id_str = it
+                .get("id")
+                .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string())))
+                .unwrap_or_default();
+            if (t == "movie" || t == "tv") && !id_str.is_empty() {
+                subj_type = t.to_string();
+                subj_id = id_str;
+                break;
+            }
+        }
+    }
+
+    if subj_id.is_empty() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(cleaned, Vec::new());
+        }
+        return Ok(Vec::new());
+    }
+
+    let mobile_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+    let mut out = Vec::new();
+    let try_types: Vec<&str> = if subj_type == "tv" {
+        vec!["tv", "movie"]
+    } else {
+        vec!["movie", "tv"]
+    };
+    for t in try_types {
+        let photos_url = format!(
+            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=15&type=S",
+            t, subj_id
+        );
+        if let Ok(r) = client
+            .get(&photos_url)
+            .header("User-Agent", mobile_ua)
+            .header("Referer", format!("https://m.douban.com/movie/subject/{}/", subj_id))
+            .header("Accept", "application/json, text/plain, */*")
+            .send()
+            .await
+        {
+            if r.status().is_success() {
+                if let Ok(v) = r.json::<serde_json::Value>().await {
+                    if let Some(arr) = v.get("photos").and_then(|a| a.as_array()) {
+                        for p in arr {
+                            let img = match p.get("image") { Some(x) => x, None => continue };
+                            let large = img.get("large").or_else(|| img.get("normal"));
+                            let url = large.and_then(|l| l.get("url")).and_then(|u| u.as_str()).unwrap_or("");
+                            let w = large.and_then(|l| l.get("width")).and_then(|n| n.as_i64()).unwrap_or(0);
+                            let h = large.and_then(|l| l.get("height")).and_then(|n| n.as_i64()).unwrap_or(0);
+                            if url.starts_with("http") && w > h && w >= 600 {
+                                out.push(url.to_string());
+                                if out.len() >= 12 { break; }
+                            }
+                        }
+                        if !out.is_empty() { break; }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cleaned, out.clone());
+    }
+    Ok(out)
+}
+
+#[derive(serde::Serialize, Clone)]
+struct CinemaHeroItem {
+    vod_id: String,
+    vod_name: String,
+    vod_pic: String,
+    vod_remarks: String,
+    source_name: String,
+}
+
+#[tauri::command]
+async fn fetch_cinema_hero_feed() -> Result<Vec<CinemaHeroItem>, String> {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static HERO_CACHE: OnceLock<Mutex<Option<(Instant, Vec<CinemaHeroItem>)>>> = OnceLock::new();
+    let cache = HERO_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((ts, items)) = guard.as_ref() {
+            if ts.elapsed() < Duration::from_secs(900) && items.len() >= 4 {
+                return Ok(items.clone());
+            }
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(7))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let list_url = "https://movie.douban.com/j/search_subjects?type=movie&tag=%E7%83%AD%E9%97%A8&page_limit=14&page_start=0";
+    let list_json: serde_json::Value = match client
+        .get(list_url)
+        .header("Referer", "https://movie.douban.com/")
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
+        _ => return Ok(Vec::new()),
+    };
+
+    let subjects = list_json
+        .get("subjects")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mobile_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+    let mut handles = Vec::new();
+    for s in subjects.into_iter().take(12) {
+        let sid = s.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let title = s.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let rate = s.get("rate").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if sid.is_empty() || title.is_empty() {
+            continue;
+        }
+        let c = client.clone();
+        handles.push(tokio::spawn(async move {
+            let photos_url = format!(
+                "https://m.douban.com/rexxar/api/v2/movie/{}/photos?count=12&type=S",
+                sid
+            );
+            let resp = c
+                .get(&photos_url)
+                .header("User-Agent", mobile_ua)
+                .header("Referer", format!("https://m.douban.com/movie/subject/{}/", sid))
+                .header("Accept", "application/json, text/plain, */*")
+                .send()
+                .await
+                .ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let pj: serde_json::Value = resp.json().await.ok()?;
+            let mut best_url = String::new();
+            let mut best_score: i64 = -1;
+            for ph in pj.get("photos").and_then(|v| v.as_array())? {
+                let large = ph.get("image").and_then(|i| i.get("large").or_else(|| i.get("normal")))?;
+                let u = large.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                let w = large.get("width").and_then(|v| v.as_i64()).unwrap_or(0);
+                let h = large.get("height").and_then(|v| v.as_i64()).unwrap_or(0);
+                if u.starts_with("http") && w > h && w >= 1000 {
+                    let ratio_bonus = if h > 0 && (w as f64 / h as f64) >= 1.55 { 10000 } else { 0 };
+                    let score = w + ratio_bonus;
+                    if score > best_score {
+                        best_score = score;
+                        best_url = u.to_string();
+                    }
+                }
+            }
+            if best_url.is_empty() {
+                return None;
+            }
+            Some(CinemaHeroItem {
+                vod_id: format!("msearch:{}", title),
+                vod_name: title,
+                vod_pic: best_url,
+                vod_remarks: if !rate.is_empty() { format!("豆瓣 {}", rate) } else { "影院热映".to_string() },
+                source_name: "曜影超清大片".to_string(),
+            })
+        }));
+    }
+
+    let mut result = Vec::new();
+    for h in handles {
+        if let Ok(Some(item)) = h.await {
+            result.push(item);
+            if result.len() >= 8 {
+                break;
+            }
+        }
+    }
+
+    if !result.is_empty() {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), result.clone()));
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -4428,6 +4664,8 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
         })
         .invoke_handler(tauri::generate_handler![
             fetch_hero_backdrop,
+            fetch_media_stills,
+            fetch_cinema_hero_feed,
             get_engine_status,
             reload_mpv_engine,
             download_libmpv,
