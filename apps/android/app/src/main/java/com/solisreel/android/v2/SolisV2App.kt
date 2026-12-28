@@ -171,7 +171,7 @@ fun SolisV2App(
     var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
     val scope = rememberCoroutineScope()
 
-    var showQuickSubDialog by remember { mutableStateOf(false) }
+    var showQuickSubDialog by remember { mutableStateOf(false) }; var requestedSettingsPanel by remember { mutableStateOf<Int?>(null) }; var openMediaServerNonce by remember { mutableIntStateOf(0) }
     var quickSubName by remember { mutableStateOf("") }
     var quickSubUrl by remember { mutableStateOf("") }
     var importingQuickSub by remember { mutableStateOf(false) }
@@ -459,7 +459,7 @@ fun SolisV2App(
                                     posterColumns = posterColumns,
                                     onThemeChange = onThemeChange,
                                     onFontScaleChange = onFontScaleChange,
-                                    onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it },
+                                    onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it }, requestedPanel = requestedSettingsPanel, openMediaServerNonce = openMediaServerNonce, onPanelRequestHandled = { requestedSettingsPanel = null },
                                     settingsSectionContent = { section, onBack ->
                                         SettingsScreen(
                                             themeName = themeName,
@@ -734,7 +734,7 @@ fun SolisV2App(
                                     .clickable(enabled = !importingQuickSub) {
                                         showQuickSubDialog = false
                                         selectedTab = 4
-                                        Toast.makeText(context, "请在「片源与网盘」中连接 Emby / Jellyfin / WebDAV", Toast.LENGTH_SHORT).show()
+                                        requestedSettingsPanel = 3; openMediaServerNonce += 1
                                     },
                                 shape = RoundedCornerShape(16.dp),
                                 color = Color(0xFF8B5CF6).copy(alpha = 0.12f),
