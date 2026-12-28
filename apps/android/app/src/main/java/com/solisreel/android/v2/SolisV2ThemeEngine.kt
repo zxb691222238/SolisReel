@@ -598,18 +598,21 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
         val targetWidth = if (isHero) "original" else "w780"
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true)) {
-        // 豆瓣缩略图 s_ratio_poster / m_ratio_poster 统一升级为高清 l_ratio_poster
+        // 卡片使用兼容性 100% 的 m_ratio_poster（540px 已满足 TV 卡片 3x 清晰度，避免冷门片 l_ratio_poster 404）；大屏 Hero 使用 l_ratio_poster
+        val targetRatio = if (isHero) "/l_ratio_poster/" else "/m_ratio_poster/"
+        val targetPhoto = if (isHero) "/view/photo/l/" else "/view/photo/m/"
         base = base
-            .replace("/s_ratio_poster/", "/l_ratio_poster/")
-            .replace("/m_ratio_poster/", "/l_ratio_poster/")
-            .replace("/xs_ratio_poster/", "/l_ratio_poster/")
-            .replace("/sqxs_ratio_poster/", "/l_ratio_poster/")
-            .replace("/view/photo/sqxs/", "/view/photo/l/")
-            .replace("/view/photo/xs/", "/view/photo/l/")
-            .replace("/view/photo/s/", "/view/photo/l/")
-            .replace("/view/photo/m/", "/view/photo/l/")
-            .replace("/view/subject/s/", "/view/subject/l/")
-            .replace("/view/subject/m/", "/view/subject/l/")
+            .replace("/s_ratio_poster/", targetRatio)
+            .replace("/xs_ratio_poster/", targetRatio)
+            .replace("/sqxs_ratio_poster/", targetRatio)
+            .replace("/view/photo/sqxs/", targetPhoto)
+            .replace("/view/photo/xs/", targetPhoto)
+            .replace("/view/photo/s/", targetPhoto)
+        if (isHero) {
+            base = base
+                .replace("/m_ratio_poster/", "/l_ratio_poster/")
+                .replace("/view/photo/m/", "/view/photo/l/")
+        }
     }
     return base + suffix
 }
@@ -620,7 +623,7 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd5_hero" else "${upgraded}#hd5_card"
+    val cacheTag = if (isHero) "${upgraded}#hd6_hero" else "${upgraded}#hd6_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
         .size(if (isHero) coil.size.Size(1280, 1920) else coil.size.Size(600, 900))
@@ -1652,17 +1655,17 @@ private fun CompactHardwareBadge(
 ) {
     Box(
         modifier = Modifier
-            .height(18.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(bgColor)
-            .border(0.75.dp, borderColor, RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp),
+            .border(0.75.dp, borderColor, RoundedCornerShape(5.dp))
+            .padding(horizontal = 6.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = textColor,
-            fontSize = 9.sp,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.4.sp,
             maxLines = 1
@@ -1674,8 +1677,7 @@ private fun CompactHardwareBadge(
 private fun DualSegmentGoldBadge(left: String, right: String) {
     Row(
         modifier = Modifier
-            .height(18.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(Color(0xCC141108))
             .border(0.8.dp, Color(0xFFF59E0B).copy(alpha = 0.85f), RoundedCornerShape(4.dp)),
         verticalAlignment = Alignment.CenterVertically

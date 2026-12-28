@@ -234,12 +234,21 @@ fun SolisTvV2HomeScreen(
     }
 
     fun openVodItem(vod: VodItem, autoPlay: Boolean = false) {
+        val isDoubanOrSearchOnly = activeSource?.name?.contains("豆瓣") == true ||
+            vod.id.isBlank() ||
+            vod.id.startsWith("msearch:", ignoreCase = true) ||
+            vod.id == "no_data"
+        if (isDoubanOrSearchOnly) {
+            Toast.makeText(context, "正在全站搜索《${vod.title}》...", Toast.LENGTH_SHORT).show()
+            onOpenSearch(vod.title)
+            return
+        }
         scope.launch {
             onDetailLoadingChange(true)
             val detail = withContext(Dispatchers.IO) { fetchVodDetailV2(vod) }
             onDetailLoadingChange(false)
-            if (detail != null) {
-                if (autoPlay && detail.routes.isNotEmpty() && detail.routes.first().episodes.isNotEmpty()) {
+            if (detail != null && detail.routes.isNotEmpty()) {
+                if (autoPlay && detail.routes.first().episodes.isNotEmpty()) {
                     val r = detail.routes.first()
                     val ep = r.episodes.first()
                     onPlayVod(
@@ -1098,9 +1107,27 @@ private fun TvSitePickerDialog(
     val groups = remember(sources) {
         listOf("全部") + sources.map { it.group.ifBlank { "默认分组" } }.distinct()
     }
-    var selectedGroup by remember { mutableStateOf("全部") }
+    // 自动记住并定位到当前正在使用的源所在分组
+    val initialGroup = remember(sources, activeSourceKey) {
+        val cur = sources.firstOrNull { it.key == activeSourceKey }
+        cur?.group?.ifBlank { "默认分组" }?.takeIf { it in groups } ?: "全部"
+    }
+    var selectedGroup by remember(initialGroup) { mutableStateOf(initialGroup) }
     val filtered = remember(sources, selectedGroup) {
         if (selectedGroup == "全部") sources else sources.filter { it.group.ifBlank { "默认分组" } == selectedGroup }
+    }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val activeItemFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val activeIndexInFiltered = remember(filtered, activeSourceKey) {
+        filtered.indexOfFirst { it.key == activeSourceKey }.coerceAtLeast(0)
+    }
+
+    LaunchedEffect(Unit) {
+        if (filtered.isNotEmpty()) {
+            runCatching { gridState.scrollToItem(activeIndexInFiltered) }
+            kotlinx.coroutines.delay(90)
+            runCatching { activeItemFocusRequester.requestFocus() }
+        }
     }
 
     Dialog(
@@ -1146,13 +1173,16 @@ private fun TvSitePickerDialog(
                 }
 
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(4),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(filtered, key = { it.key }) { src ->
+                    items(filtered.size, key = { idx -> filtered[idx].key }) { idx ->
+                        val src = filtered[idx]
                         val active = src.key == activeSourceKey
+                        val isFocusTarget = idx == activeIndexInFiltered
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (active) v2Theme.accentPrimary.copy(alpha = 0.24f) else v2Theme.cardBg,
@@ -1161,6 +1191,7 @@ private fun TvSitePickerDialog(
                                 if (active) v2Theme.accentPrimary else v2Theme.borderColor
                             ),
                             modifier = Modifier
+                                .then(if (isFocusTarget) Modifier.focusRequester(activeItemFocusRequester) else Modifier)
                                 .tvFocusHighlight(cornerRadius = 12.dp, focusedScale = 1.05f)
                                 .clickable { onSelect(src) }
                         ) {
@@ -2170,34 +2201,56 @@ fun SolisTvV2SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // TV 版订阅源管理与遥控器删除（支持影视 / 直播 / 音乐分类筛选与单条删除）
+                    // TV 版订阅源管理与遥控器删除（兼容 list_sources 与 list_lives 直接返回 JSONArray）
                     var managedSources by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
                     var sourceFilter by remember { mutableStateOf("all") } // all / vod / live / music
                     var manageReloadTick by remember { mutableIntStateOf(0) }
                     LaunchedEffect(manageReloadTick) {
                         managedSources = withContext(Dispatchers.IO) {
+                            val out = ArrayList<Triple<String, String, String>>()
+                            // 1. 影视源与音乐源（SolisNative.call("list_sources") 直接返回 JSONArray）
                             runCatching {
-                                val raw = SolisNative.call("list_sources", JSONObject())
-                                val root = (raw as? JSONObject) ?: runCatching { JSONObject(raw?.toString().orEmpty()) }.getOrNull() ?: JSONObject()
-                                val arr = root.optJSONArray("sources") ?: root.optJSONArray("items") ?: org.json.JSONArray()
-                                val out = ArrayList<Triple<String, String, String>>(arr.length())
+                                val raw = SolisNative.call("list_sources")
+                                val arr = (raw as? org.json.JSONArray)
+                                    ?: (raw as? JSONObject)?.optJSONArray("sources")
+                                    ?: (raw as? JSONObject)?.optJSONArray("items")
+                                    ?: runCatching { org.json.JSONArray(raw?.toString().orEmpty()) }.getOrNull()
+                                    ?: org.json.JSONArray()
                                 for (i in 0 until arr.length()) {
                                     val obj = arr.optJSONObject(i) ?: continue
                                     val id = obj.optString("id").ifBlank { obj.optString("key") }
                                     val name = obj.optString("name").ifBlank { id }
-                                    val kind = obj.optString("kind").ifBlank { obj.optString("type", "vod") }.lowercase()
+                                    val group = obj.optString("group_name").ifBlank { obj.optString("group") }
+                                    val stype = obj.optString("source_type").ifBlank { obj.optString("kind").ifBlank { obj.optString("type", "vod") } }
+                                    val isMusic = com.solisreel.android.isAudioMusicSource(name, group, id, stype)
+                                    val kind = if (isMusic) "music" else "vod"
                                     if (id.isNotBlank()) out.add(Triple(id, name, kind))
                                 }
-                                out
-                            }.getOrDefault(emptyList())
+                            }
+                            // 2. 直播源（SolisNative.call("list_lives") 直接返回 JSONArray）
+                            runCatching {
+                                val rawL = SolisNative.call("list_lives")
+                                val arrL = (rawL as? org.json.JSONArray)
+                                    ?: (rawL as? JSONObject)?.optJSONArray("lives")
+                                    ?: (rawL as? JSONObject)?.optJSONArray("items")
+                                    ?: runCatching { org.json.JSONArray(rawL?.toString().orEmpty()) }.getOrNull()
+                                    ?: org.json.JSONArray()
+                                for (i in 0 until arrL.length()) {
+                                    val obj = arrL.optJSONObject(i) ?: continue
+                                    val id = obj.optString("id").ifBlank { obj.optString("key") }
+                                    val name = obj.optString("name").ifBlank { id }
+                                    if (id.isNotBlank()) out.add(Triple(id, name, "live"))
+                                }
+                            }
+                            out
                         }
                         sourceCount = managedSources.size
                     }
                     val filteredManaged = remember(managedSources, sourceFilter) {
                         when (sourceFilter) {
-                            "live" -> managedSources.filter { it.third.contains("live") || it.third.contains("iptv") }
-                            "music" -> managedSources.filter { it.third.contains("music") || it.third.contains("audio") }
-                            "vod" -> managedSources.filter { !it.third.contains("live") && !it.third.contains("iptv") && !it.third.contains("music") && !it.third.contains("audio") }
+                            "live" -> managedSources.filter { it.third == "live" }
+                            "music" -> managedSources.filter { it.third == "music" }
+                            "vod" -> managedSources.filter { it.third == "vod" }
                             else -> managedSources
                         }
                     }
@@ -2280,7 +2333,8 @@ fun SolisTvV2SettingsScreen(
                                                     scope.launch {
                                                         withContext(Dispatchers.IO) {
                                                             runCatching {
-                                                                SolisNative.call("remove_source", JSONObject().put("id", sid))
+                                                                val cmd = if (skind == "live") "remove_live" else "remove_source"
+                                                                SolisNative.call(cmd, JSONObject().put("id", sid))
                                                             }
                                                         }
                                                         manageReloadTick++

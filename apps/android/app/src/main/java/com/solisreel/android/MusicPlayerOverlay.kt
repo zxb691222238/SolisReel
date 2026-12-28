@@ -1298,6 +1298,7 @@ fun MusicPlayerScreen(
         val frLyrics = remember { FocusRequester() }
         val frQuality = remember { FocusRequester() }
         val frViz = remember { FocusRequester() }
+        val frCover = remember { FocusRequester() }
         val frFav = remember { FocusRequester() }
         val frPlaylist = remember { FocusRequester() }
         val frMode = remember { FocusRequester() }
@@ -1487,7 +1488,7 @@ fun MusicPlayerScreen(
                                 .focusProperties {
                                     up = frLyrics
                                     left = if (hasQualityBtn) frQuality else FocusRequester.Cancel
-                                    right = FocusRequester.Cancel
+                                    right = frCover
                                     down = if (hasFavRow) frPlaylist else frPlay
                                 } else Modifier
                         )
@@ -1510,11 +1511,22 @@ fun MusicPlayerScreen(
                 shape = RoundedCornerShape(999.dp),
                 color = Color(0x24FFFFFF),
                 border = BorderStroke(0.8.dp, Color(0x44FFFFFF)),
-                modifier = Modifier.musicTvFocusable(cornerRadius = 999.dp) {
-                    val next = coverStyle.next()
-                    coverStyle = next
-                    saveCoverStyle(context, next)
-                }
+                modifier = Modifier
+                    .then(
+                        if (isTvPlayer) Modifier
+                            .focusRequester(frCover)
+                            .focusProperties {
+                                up = frLyrics
+                                left = frViz
+                                right = FocusRequester.Cancel
+                                down = if (hasFavRow) frPlaylist else frPlay
+                            } else Modifier
+                    )
+                    .musicTvFocusable(cornerRadius = 999.dp) {
+                        val next = coverStyle.next()
+                        coverStyle = next
+                        saveCoverStyle(context, next)
+                    }
             ) {
                 Text(
                     text = "封面·${coverStyle.label}",
