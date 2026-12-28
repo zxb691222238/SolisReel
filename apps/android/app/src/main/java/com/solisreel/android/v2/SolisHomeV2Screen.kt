@@ -1669,14 +1669,14 @@ private fun CinemaPosterCardV2(
         label = "posterScale"
     )
     // displayPoster moved above
-    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }; val displayPoster = hdPosterOverride?.takeIf { it.isNotBlank() } ?: healedPoster?.takeIf { it.isNotBlank() } ?: item.poster; var loadFailed by remember(displayPoster) { mutableStateOf(false) }
+    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }; val candidates = remember(item.poster, hdPosterOverride, healedPoster) { buildList { val primary = hdPosterOverride?.takeIf { it.isNotBlank() }; val healed = healedPoster?.takeIf { it.isNotBlank() }; if (primary != null) add(primary); if (healed != null) add(healed); listOfNotNull(primary, healed).filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u -> add(u.replace(Regex("https?://img[1239]\.doubanio\.com", RegexOption.IGNORE_CASE), "https://img3.doubanio.com")); add(u.replace(Regex("https?://img[1239]\.doubanio\.com", RegexOption.IGNORE_CASE), "https://img1.doubanio.com")) }; if (item.poster.isNotBlank()) add(item.poster) }.filter { it.isNotBlank() }.distinct() }; var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster) { mutableIntStateOf(0) }; val activePoster = candidates.getOrNull(candidateIdx); val loadFailed = candidateIdx >= candidates.size
     LaunchedEffect(item.title, loadFailed) {
-        if (hdPosterOverride.isNullOrBlank() && (displayPoster.isBlank() || loadFailed) && healedPoster == null && item.title.isNotBlank()) { if (loadFailed && displayPoster.contains("img9.doubanio.com", ignoreCase = true)) { healedPoster = displayPoster.replace("img9.doubanio.com", "img3.doubanio.com", ignoreCase = true); return@LaunchedEffect }
+        if (loadFailed && healedPoster == null && item.title.isNotBlank()) {
             val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } ?: SolisMediaEnricher.enrich(item.title) }.getOrNull() }
             val found = meta?.posterUrl?.takeIf { it.isNotBlank() } ?: meta?.backdropUrl?.takeIf { it.isNotBlank() }
             if (!found.isNullOrBlank()) {
                 healedPoster = found
-                loadFailed = false
+                candidateIdx = 0
             }
         }
     }
@@ -1703,12 +1703,12 @@ private fun CinemaPosterCardV2(
                 .background(v2Theme.cardBg)
                 .border(v2Theme.borderWidth, v2Theme.posterBorderBrush, RoundedCornerShape(v2Theme.cardRadius))
         ) {
-            if (displayPoster.isNotBlank() && !loadFailed) {
+            if (activePoster != null) {
                 AsyncImage(
-                    model = buildHighResImageRequest(context, displayPoster, isHero = false),
+                    model = buildHighResImageRequest(context, activePoster, isHero = false),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    onError = { if (healedPoster == null) loadFailed = true },
+                    onError = { candidateIdx += 1 },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
