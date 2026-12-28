@@ -318,7 +318,7 @@
       const parts = filename.includes(' - ') ? filename.split(' - ') : [item.singername || '', item.songname || filename];
       const singer = String(item.singername || parts[0] || '').trim();
       const name = String(item.songname || parts.slice(1).join(' - ') || filename).trim();
-      const rawPic = item.album_sizable_cover || (item.authors && item.authors[0] && item.authors[0].sizable_avatar) || '';
+      const rawPic = item.album_sizable_cover || (item.trans_param && item.trans_param.union_cover) || (item.authors && item.authors[0] && item.authors[0].sizable_avatar) || '';
       const pic = String(rawPic).replace('{size}', '400').replace(/^http:\/\//i, 'https://');
       const secs = Number(item.duration || 0);
       const interval = secs > 0 ? String(Math.floor(secs / 60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0') : '';
@@ -960,7 +960,7 @@
           if (item.hash) musicInfo.hash = item.hash;
           if (item.albumId) musicInfo.albumId = item.albumId;
           if (item.copyrightId) musicInfo.copyrightId = item.copyrightId;
-          if (item._types) musicInfo._types = item._types;
+          if (item._types) musicInfo._types = item._types; if (item.pic) musicInfo.pic = item.pic;
           const payload = SolisBuffer.from(JSON.stringify({
             source: itemPlat,
             quality: q,
