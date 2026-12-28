@@ -2300,14 +2300,14 @@ fun SolisTvV2SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // TV 版订阅源管理与遥控器删除（兼容 list_sources 与 list_lives 直接返回 JSONArray）
-                    var managedSources by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
-                    var sourceFilter by remember { mutableStateOf("all") } // all / vod / live / music
+                    // TV 版订阅源管理：按分组/订阅源折叠展示全部源（默认全部收起，按需点击展开，支持整组删除与单条删除）
+                    var managedSources by remember { mutableStateOf<List<List<String>>>(emptyList()) } // [id, name, kind, group]
+                    var sourceFilter by remember { mutableStateOf("vod") } // all / vod / live / music
+                    var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
                     var manageReloadTick by remember { mutableIntStateOf(0) }
                     LaunchedEffect(manageReloadTick) {
                         managedSources = withContext(Dispatchers.IO) {
-                            val out = ArrayList<Triple<String, String, String>>()
-                            // 1. 影视源与音乐源（SolisNative.call("list_sources") 直接返回 JSONArray）
+                            val out = ArrayList<List<String>>()
                             runCatching {
                                 val raw = SolisNative.call("list_sources")
                                 val arr = (raw as? org.json.JSONArray)
@@ -2319,14 +2319,13 @@ fun SolisTvV2SettingsScreen(
                                     val obj = arr.optJSONObject(i) ?: continue
                                     val id = obj.optString("id").ifBlank { obj.optString("key") }
                                     val name = obj.optString("name").ifBlank { id }
-                                    val group = obj.optString("group_name").ifBlank { obj.optString("group") }
+                                    val group = obj.optString("group_name").ifBlank { obj.optString("group").ifBlank { "默认订阅" } }
                                     val stype = obj.optString("source_type").ifBlank { obj.optString("kind").ifBlank { obj.optString("type", "vod") } }
                                     val isMusic = com.solisreel.android.isAudioMusicSource(name, group, id, stype)
                                     val kind = if (isMusic) "music" else "vod"
-                                    if (id.isNotBlank()) out.add(Triple(id, name, kind))
+                                    if (id.isNotBlank()) out.add(listOf(id, name, kind, group))
                                 }
                             }
-                            // 2. 直播源（SolisNative.call("list_lives") 直接返回 JSONArray）
                             runCatching {
                                 val rawL = SolisNative.call("list_lives")
                                 val arrL = (rawL as? org.json.JSONArray)
@@ -2338,7 +2337,8 @@ fun SolisTvV2SettingsScreen(
                                     val obj = arrL.optJSONObject(i) ?: continue
                                     val id = obj.optString("id").ifBlank { obj.optString("key") }
                                     val name = obj.optString("name").ifBlank { id }
-                                    if (id.isNotBlank()) out.add(Triple(id, name, "live"))
+                                    val group = obj.optString("group_name").ifBlank { "IPTV 直播源" }
+                                    if (id.isNotBlank()) out.add(listOf(id, name, "live", group))
                                 }
                             }
                             out
@@ -2347,11 +2347,14 @@ fun SolisTvV2SettingsScreen(
                     }
                     val filteredManaged = remember(managedSources, sourceFilter) {
                         when (sourceFilter) {
-                            "live" -> managedSources.filter { it.third == "live" }
-                            "music" -> managedSources.filter { it.third == "music" }
-                            "vod" -> managedSources.filter { it.third == "vod" }
+                            "live" -> managedSources.filter { it[2] == "live" }
+                            "music" -> managedSources.filter { it[2] == "music" }
+                            "vod" -> managedSources.filter { it[2] == "vod" }
                             else -> managedSources
                         }
+                    }
+                    val groupedManaged = remember(filteredManaged) {
+                        filteredManaged.groupBy { it[3] }.entries.toList()
                     }
 
                     Row(
@@ -2360,67 +2363,96 @@ fun SolisTvV2SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "已导入订阅管理（${filteredManaged.size} / ${managedSources.size} 条）",
+                            text = "已导入订阅管理（${groupedManaged.size} 个订阅源 · 共 ${filteredManaged.size} 条线路）",
                             color = v2Theme.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
-                                Triple("all", "全部", Icons.Rounded.Home),
                                 Triple("vod", "影视", Icons.Rounded.Explore),
                                 Triple("live", "直播", Icons.Rounded.LiveTv),
-                                Triple("music", "音乐", Icons.Rounded.MusicNote)
+                                Triple("music", "音乐", Icons.Rounded.MusicNote),
+                                Triple("all", "全部", Icons.Rounded.Home)
                             ).forEach { (k, lbl, ic) ->
                                 TvGlassPill(
                                     text = lbl,
                                     icon = ic,
                                     accent = v2Theme.accentPrimary,
                                     highlighted = sourceFilter == k,
-                                    onClick = { sourceFilter = k }
+                                    onClick = {
+                                        sourceFilter = k
+                                        expandedGroups = emptySet()
+                                    }
                                 )
                             }
                         }
                     }
 
-                    if (filteredManaged.isEmpty()) {
+                    if (groupedManaged.isEmpty()) {
                         Text(
                             text = "当前分类暂无已导入订阅源，可点击上方「手机扫码推送订阅源」导入。",
                             color = v2Theme.textSecondary,
                             fontSize = 13.sp
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            filteredManaged.take(40).forEach { (sid, sname, skind) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            groupedManaged.forEach { (grpName, grpItems) ->
+                                val isExpanded = grpName in expandedGroups
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = v2Theme.cardBg,
-                                    border = BorderStroke(1.dp, v2Theme.borderColor),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isExpanded) v2Theme.accentPrimary.copy(alpha = 0.12f) else v2Theme.cardBg,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isExpanded) v2Theme.accentPrimary.copy(alpha = 0.55f) else v2Theme.borderColor
+                                    ),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                            Text(
-                                                text = sname,
-                                                color = v2Theme.textPrimary,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "类型：$skind · ID：$sid",
-                                                color = v2Theme.textSecondary,
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color.Transparent,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 12.dp)
+                                                .tvFocusHighlight(cornerRadius = 10.dp, focusedScale = 1.02f)
+                                                .clickable {
+                                                    expandedGroups = if (isExpanded) expandedGroups - grpName else expandedGroups + grpName
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isExpanded) "▾" else "▸",
+                                                    color = v2Theme.accentPrimary,
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = grpName,
+                                                        color = v2Theme.textPrimary,
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "包含 ${grpItems.size} 条线路 · 点击${if (isExpanded) "收起" else "展开查看"}",
+                                                        color = v2Theme.textSecondary,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                            }
                                         }
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
@@ -2431,19 +2463,22 @@ fun SolisTvV2SettingsScreen(
                                                 .clickable {
                                                     scope.launch {
                                                         withContext(Dispatchers.IO) {
-                                                            runCatching {
-                                                                val cmd = if (skind == "live") "remove_live" else "remove_source"
-                                                                SolisNative.call(cmd, JSONObject().put("id", sid))
+                                                            grpItems.forEach { item ->
+                                                                runCatching {
+                                                                    val cmd = if (item[2] == "live") "remove_live" else "remove_source"
+                                                                    SolisNative.call(cmd, JSONObject().put("id", item[0]))
+                                                                }
                                                             }
                                                         }
+                                                        expandedGroups = expandedGroups - grpName
                                                         manageReloadTick++
                                                         onRefreshSources()
-                                                        Toast.makeText(context, "已删除：$sname", Toast.LENGTH_SHORT).show()
+                                                        Toast.makeText(context, "已删除整个订阅：$grpName（${grpItems.size} 条）", Toast.LENGTH_SHORT).show()
                                                     }
                                                 }
                                         ) {
                                             Text(
-                                                text = "删除",
+                                                text = "整组删除",
                                                 color = Color(0xFFFCA5A5),
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -2452,13 +2487,71 @@ fun SolisTvV2SettingsScreen(
                                         }
                                     }
                                 }
-                            }
-                            if (filteredManaged.size > 40) {
-                                Text(
-                                    text = "已展示前 40 条（共 ${filteredManaged.size} 条），可切换上方分类筛选查看",
-                                    color = v2Theme.textSecondary,
-                                    fontSize = 12.sp
-                                )
+
+                                if (isExpanded) {
+                                    Column(
+                                        modifier = Modifier.padding(start = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        grpItems.forEach { item ->
+                                            val sid = item[0]
+                                            val sname = item[1]
+                                            val skind = item[2]
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = v2Theme.cardBg.copy(alpha = 0.78f),
+                                                border = BorderStroke(1.dp, v2Theme.borderColor),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = sname,
+                                                        color = v2Theme.textPrimary,
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                                    )
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = Color(0xFFEF4444).copy(alpha = 0.18f),
+                                                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+                                                        modifier = Modifier
+                                                            .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
+                                                            .clickable {
+                                                                scope.launch {
+                                                                    withContext(Dispatchers.IO) {
+                                                                        runCatching {
+                                                                            val cmd = if (skind == "live") "remove_live" else "remove_source"
+                                                                            SolisNative.call(cmd, JSONObject().put("id", sid))
+                                                                        }
+                                                                    }
+                                                                    manageReloadTick++
+                                                                    onRefreshSources()
+                                                                    Toast.makeText(context, "已删除：$sname", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                    ) {
+                                                        Text(
+                                                            text = "删除",
+                                                            color = Color(0xFFFCA5A5),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

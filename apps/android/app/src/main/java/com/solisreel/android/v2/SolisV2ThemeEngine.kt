@@ -1653,21 +1653,40 @@ private fun CompactHardwareBadge(
     textColor: Color,
     bgColor: Color = Color(0xCC0B101B)
 ) {
-    Box(
+    val brush = Brush.linearGradient(
+        colors = listOf(
+            borderColor.copy(alpha = 0.24f),
+            bgColor.copy(alpha = 0.90f),
+            borderColor.copy(alpha = 0.14f)
+        )
+    )
+    Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(bgColor)
-            .border(0.75.dp, borderColor, RoundedCornerShape(5.dp))
-            .padding(horizontal = 6.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center
+            .height(23.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(brush)
+            .border(
+                width = 0.9.dp,
+                brush = Brush.linearGradient(listOf(borderColor.copy(alpha = 0.92f), Color.White.copy(alpha = 0.35f), borderColor.copy(alpha = 0.65f))),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(borderColor)
+        )
         Text(
             text = text,
             color = textColor,
             fontSize = 10.sp,
             lineHeight = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.4.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.6.sp,
             maxLines = 1
         )
     }
@@ -1677,38 +1696,52 @@ private fun CompactHardwareBadge(
 private fun DualSegmentGoldBadge(left: String, right: String) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color(0xCC141108))
-            .border(0.8.dp, Color(0xFFF59E0B).copy(alpha = 0.85f), RoundedCornerShape(4.dp)),
+            .height(23.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xEE181207), Color(0xEE2B1F0B))
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFFEF08A))),
+                shape = RoundedCornerShape(6.dp)
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .background(Color(0xFFF59E0B))
-                .padding(horizontal = 5.dp),
+                .background(
+                    Brush.linearGradient(listOf(Color(0xFFFEF08A), Color(0xFFF59E0B), Color(0xFFD97706)))
+                )
+                .padding(horizontal = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = left,
-                color = Color(0xFF1A1204),
-                fontSize = 9.sp,
-                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF1A1002),
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.4.sp,
                 maxLines = 1
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(horizontal = 5.dp),
+                .padding(horizontal = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = right,
-                color = Color(0xFFFDE68A),
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
+                color = Color(0xFFFEF08A),
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
                 maxLines = 1
             )
         }
@@ -1719,21 +1752,30 @@ private fun DualSegmentGoldBadge(left: String, right: String) {
 private fun DolbyBadge(label: String, accent: Color) {
     Row(
         modifier = Modifier
-            .height(18.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xCC0D0A18))
-            .border(0.75.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp),
+            .height(23.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(accent.copy(alpha = 0.34f), Color(0xE60D0A1B), accent.copy(alpha = 0.22f))
+                )
+            )
+            .border(
+                width = 0.95.dp,
+                brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.55f), accent.copy(alpha = 0.95f))),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         DolbyDoubleDIcon(color = Color.White)
         Text(
             text = label,
-            color = accent,
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.5.sp,
+            color = Color.White,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.8.sp,
             maxLines = 1
         )
     }
@@ -1744,23 +1786,24 @@ private fun BitDepthBadge(text: String) {
     Column(
         modifier = Modifier
             .width(IntrinsicSize.Max)
-            .height(18.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xCC0B111C))
-            .border(0.75.dp, Color(0xFF34D399).copy(alpha = 0.72f), RoundedCornerShape(4.dp)),
+            .height(23.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xE60A101C))
+            .border(0.9.dp, Color(0xFF34D399).copy(alpha = 0.78f), RoundedCornerShape(6.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 5.dp),
+                .padding(horizontal = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = text,
                 color = Color(0xFFD1FAE5),
-                fontSize = 8.5.sp,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.4.sp,
                 maxLines = 1
