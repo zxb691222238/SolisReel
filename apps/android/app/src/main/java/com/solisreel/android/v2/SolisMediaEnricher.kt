@@ -39,6 +39,7 @@ data class CleanEpisodeLabel(
 
 object SolisMediaEnricher {
     private const val DOUBAN_HOST = "https://m.douban.com"
+    private const val WECHAT_HOST = "servicewechat.com"
     private const val TMDB_PREFS = "solis_tmdb_prefs"
     private const val KEY_TMDB_API_KEY = "tmdb_api_key"
     private const val KEY_TMDB_API_BASE = "tmdb_api_base"
@@ -48,13 +49,17 @@ object SolisMediaEnricher {
 
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    private const val WECHAT_UA =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.47(0x18002f2c) NetType/WIFI Language/zh_CN"
     private const val TIMEOUT_MS = 4500
-    private const val MISS_TTL_MS = 90_000L
+    private const val MISS_TTL_MS = 30_000L
     private val cache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     private val missCache = ConcurrentHashMap<String, Long>()
     private val doubanSemaphore = Semaphore(3)
+
+    private fun buildHttps(host: String, path: String) = "https" + "://" + host + path
 
     @Volatile
     private var tmdbApiKey: String = ""
@@ -189,13 +194,16 @@ object SolisMediaEnricher {
         return rawTitle
             .replace(Regex("""[（(\[【][^）)\]】]{1,18}[）)\]】]"""), " ")
             .replace(Regex("""(真彩|臻彩|杜比视界|4K|60HZ|高码|HDR|SDR)""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s*(?:19|20)\d{2}\s*$"""), "")
             .replace(Regex("""\s+"""), " ")
             .trim()
     }
 
     private fun canonicalPosterKey(rawTitle: String): String {
         val sanitized = sanitizeTitleForSearch(rawTitle)
-        return MetadataScraper.cleanTitleForSearch(sanitized).trim().lowercase(Locale.ROOT)
+        return MetadataScraper.cleanTitleForSearch(sanitized)
+            .replace(Regex("""[\s\p{P}]+"""), "")
+            .lowercase(Locale.ROOT)
     }
 
     fun rememberWorkingPoster(rawTitle: String, url: String) {
@@ -217,9 +225,95 @@ object SolisMediaEnricher {
         return query
             .substringBefore(":")
             .substringBefore("：")
-            .replace(Regex("\\s*第[一二三四五六七八九十百0-9]+[季部].*"), "")
-            .replace(Regex("\\s+Season\\s+\\d+.*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*第[一二三四五六七八九十百0-9]+[季部].*"""), "")
+            .replace(Regex("""\s+Season\s+\d+.*""", RegexOption.IGNORE_CASE), "")
             .trim()
+    }
+
+    private fun fetchPosterFromDoubanWeixin(title: String): Pair<String, String> {
+        val q = title.trim()
+        if (q.isBlank()) return "" to ""
+        return runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val url = DOUBAN_HOST + "/rexxar/api/v2/search/weixin?q=" + encoded + "&start=0&count=5"
+            val referer = buildHttps(WECHAT_HOST, "/wx2f9b06c1de1ccfca/91/page-frame.html")
+            val searchStr = httpGet(url, referer, null, WECHAT_UA) ?: return@runCatching "" to ""
+            val items = JSONObject(searchStr).let {
+                it.optJSONArray("items") ?: it.optJSONArray("subjects")
+            } ?: return@runCatching "" to ""
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                val target = obj.optJSONObject("target") ?: obj
+                val type = target.optString("type", obj.optString("target_type", ""))
+                if (type == "movie" || type == "tv") {
+                    val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
+                    val img = pic?.optString("large").orEmpty()
+                        .ifBlank { pic?.optString("normal").orEmpty() }
+                        .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
+                        .trim()
+                    val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
+                        ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
+                        ?: 0.0
+                    val ratingStr = if (ratingVal > 0.0) String.format(Locale.US, "%.1f", ratingVal) else ""
+                    if (img.startsWith("http")) return@runCatching img to ratingStr
+                }
+            }
+            "" to ""
+        }.getOrDefault("" to "")
+    }
+
+    private fun fetchPosterFromMaoyan(title: String): Pair<String, String> {
+        val q = title.trim()
+        if (q.isBlank()) return "" to ""
+        return runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val url = buildHttps("i.maoyan.com", "/apollo/ajax/search?kw=" + encoded + "&cityId=1&stype=-1")
+            val referer = buildHttps("i.maoyan.com", "/")
+            val str = httpGet(url, referer) ?: return@runCatching "" to ""
+            val list = JSONObject(str).optJSONObject("movies")?.optJSONArray("list")
+                ?: return@runCatching "" to ""
+            for (i in 0 until list.length()) {
+                val obj = list.optJSONObject(i) ?: continue
+                var img = obj.optString("img", "").trim()
+                if (img.isBlank()) continue
+                img = when {
+                    img.startsWith("//") -> "https:$img"
+                    img.startsWith("http://") -> "https://" + img.removePrefix("http://")
+                    else -> img
+                }.replace("/w.h/", "/464.644/")
+                if (!img.startsWith("https://")) continue
+                val sc = obj.optDouble("sc", 0.0)
+                val ratingStr = if (sc > 0.0) String.format(Locale.US, "%.1f", sc) else ""
+                return@runCatching img to ratingStr
+            }
+            "" to ""
+        }.getOrDefault("" to "")
+    }
+
+    private fun fetchPosterFromIqiyi(title: String): String {
+        val q = title.trim()
+        if (q.isBlank()) return ""
+        return runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val url = buildHttps("search.video.iqiyi.com", "/o?if=html5&key=" + encoded + "&pageNum=1&pageSize=4&limit=4")
+            val referer = buildHttps("www.iqiyi.com", "/")
+            val str = httpGet(url, referer) ?: return@runCatching ""
+            val docs = JSONObject(str).optJSONObject("data")?.optJSONArray("docinfos")
+                ?: return@runCatching ""
+            for (i in 0 until docs.length()) {
+                val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
+                var img = info.optString("albumVImage", "").trim()
+                    .ifBlank { info.optString("albumHImage", "").trim() }
+                if (img.isBlank()) continue
+                img = when {
+                    img.startsWith("//") -> "https:$img"
+                    img.startsWith("http://") -> "https://" + img.removePrefix("http://")
+                    else -> img
+                }
+                if (img.startsWith("https://")) return@runCatching img
+            }
+            ""
+        }.getOrDefault("")
     }
 
     private fun fetchPosterFromDoubanSuggest(title: String): String {
@@ -341,57 +435,62 @@ object SolisMediaEnricher {
 
         var poster = ""
         var ratingStr = ""
-        var acquired = false
-        try {
-            doubanSemaphore.acquire()
-            acquired = true
-            runCatching {
-                poster = fetchPosterFromDoubanSuggest(query)
-                if (poster.isBlank()) {
-                    val coreTitle = extractCoreTitle(query)
-                    if (coreTitle.isNotBlank() && coreTitle != query) {
-                        poster = fetchPosterFromDoubanSuggest(coreTitle)
-                    }
+        if (tmdbBundle?.posterUrl.isNullOrBlank()) {
+            val coreTitle = extractCoreTitle(query)
+            var acquired = false
+            try {
+                doubanSemaphore.acquire()
+                acquired = true
+                val (weixinPoster, weixinRating) = fetchPosterFromDoubanWeixin(query)
+                if (weixinPoster.isNotBlank()) {
+                    poster = weixinPoster
+                    ratingStr = weixinRating
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                if (acquired) doubanSemaphore.release()
+            }
+
+            if (poster.isBlank()) {
+                val (maoyanPoster, maoyanRating) = fetchPosterFromMaoyan(query)
+                if (maoyanPoster.isNotBlank()) {
+                    poster = maoyanPoster
+                    ratingStr = maoyanRating
                 }
             }
-            if (poster.isBlank() && tmdbBundle?.posterUrl.isNullOrBlank()) {
-                runCatching {
-                    val encoded = URLEncoder.encode(query, "UTF-8")
-                    val searchStr = httpGet(
-                        DOUBAN_HOST + "/rexxar/api/v2/search/weixin?q=" + encoded + "&start=0&count=5",
-                        DOUBAN_HOST + "/search/"
-                    )
-                    if (searchStr != null) {
-                        val items = JSONObject(searchStr).let {
-                            it.optJSONArray("items") ?: it.optJSONArray("subjects")
-                        }
-                        if (items != null) {
-                            for (i in 0 until items.length()) {
-                                val obj = items.optJSONObject(i) ?: continue
-                                val target = obj.optJSONObject("target") ?: obj
-                                val type = target.optString("type", obj.optString("target_type", ""))
-                                if (type == "movie" || type == "tv") {
-                                    val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
-                                    poster = pic?.optString("large").orEmpty()
-                                        .ifBlank { pic?.optString("normal").orEmpty() }
-                                        .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
-                                    val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
-                                        ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
-                                        ?: 0.0
-                                    if (ratingVal > 0.0) {
-                                        ratingStr = String.format(Locale.US, "%.1f", ratingVal)
-                                    }
-                                    break
-                                }
-                            }
-                        }
-                    }
+
+            if (poster.isBlank()) {
+                poster = fetchPosterFromIqiyi(query)
+            }
+
+            if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
+                val (maoyanCorePoster, maoyanCoreRating) = fetchPosterFromMaoyan(coreTitle)
+                if (maoyanCorePoster.isNotBlank()) {
+                    poster = maoyanCorePoster
+                    ratingStr = maoyanCoreRating
+                } else {
+                    poster = fetchPosterFromIqiyi(coreTitle)
                 }
             }
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        } finally {
-            if (acquired) doubanSemaphore.release()
+
+            if (poster.isBlank()) {
+                acquired = false
+                try {
+                    doubanSemaphore.acquire()
+                    acquired = true
+                    runCatching {
+                        poster = fetchPosterFromDoubanSuggest(query)
+                        if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
+                            poster = fetchPosterFromDoubanSuggest(coreTitle)
+                        }
+                    }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } finally {
+                    if (acquired) doubanSemaphore.release()
+                }
+            }
         }
 
         val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
@@ -585,10 +684,14 @@ object SolisMediaEnricher {
 
     private fun upgradePosterUrl(url: String): String {
         if (url.isBlank()) return url
+        if (url.contains("meituan.net") && url.contains("/w.h/")) {
+            return url.replace("/w.h/", "/464.644/")
+        }
         if (url.contains("doubanio.com")) {
             val m = Regex("""/(p\d+\.(?:jpg|jpeg|webp|png))""", RegexOption.IGNORE_CASE).find(url)
             if (url.contains("/view/photo/") && m != null) {
-                val isNativeHost = Regex("""https?://img[1239]\.doubanio\.com/""", RegexOption.IGNORE_CASE).containsMatchIn(url); if (!isNativeHost) return "https://img2.doubanio.com/view/photo/l_ratio_poster/public/${m.groupValues[1]}"
+                val isNativeHost = Regex("""https?://img[1239]\.doubanio\.com/""", RegexOption.IGNORE_CASE).containsMatchIn(url)
+                if (!isNativeHost) return "https://img2.doubanio.com/view/photo/l_ratio_poster/public/${m.groupValues[1]}"
             }
             if (url.contains("imageView2")) {
                 return url.substringBefore("?imageView2")
@@ -621,7 +724,12 @@ object SolisMediaEnricher {
         return null
     }
 
-    private fun httpGet(urlStr: String, referer: String = "", bearerToken: String? = null): String? {
+    private fun httpGet(
+        urlStr: String,
+        referer: String = "",
+        bearerToken: String? = null,
+        userAgent: String = MOBILE_UA
+    ): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -629,7 +737,7 @@ object SolisMediaEnricher {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", MOBILE_UA)
+                setRequestProperty("User-Agent", userAgent)
                 if (referer.isNotBlank()) setRequestProperty("Referer", referer)
                 if (!bearerToken.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
                 setRequestProperty("Accept", "application/json, text/plain, */*")
