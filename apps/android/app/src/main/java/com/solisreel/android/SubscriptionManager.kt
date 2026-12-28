@@ -354,6 +354,7 @@ fun LocalImportModeDialog(
 enum class SourceFilterMode {
     ALL,
     VIDEO,
+    LIVE,
     MUSIC
 }
 
@@ -483,6 +484,7 @@ fun SubscriptionManagerSection(
         when (filterMode) {
             SourceFilterMode.ALL -> sources
             SourceFilterMode.VIDEO -> sources.filterNot { isAudioMusicSource(it.name, it.groupName, it.id, it.sourceType) }
+            SourceFilterMode.LIVE -> emptyList()
             SourceFilterMode.MUSIC -> sources.filter { isAudioMusicSource(it.name, it.groupName, it.id, it.sourceType) }
         }
     }
@@ -498,6 +500,8 @@ fun SubscriptionManagerSection(
         var healthProgress by remember { mutableStateOf("") }
         var deadSourceKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+        if (filterMode != SourceFilterMode.LIVE) {
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -505,8 +509,9 @@ fun SubscriptionManagerSection(
         ) {
             Text(
                 text = when (filterMode) {
-                    SourceFilterMode.VIDEO -> "已导入视频源 (${groupedSources.size})"
+                    SourceFilterMode.VIDEO -> "已导入影视源 (${groupedSources.size})"
                     SourceFilterMode.MUSIC -> "已导入音乐音源 (${groupedSources.size})"
+                    SourceFilterMode.LIVE -> ""
                     SourceFilterMode.ALL -> "已导入订阅 (${groupedSources.size})"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -799,10 +804,14 @@ fun SubscriptionManagerSection(
             }
         }
 
-        if (filterMode != SourceFilterMode.MUSIC) {
-        Spacer(modifier = Modifier.height(4.dp))
-        HorizontalDivider()
-        Spacer(modifier = Modifier.height(4.dp))
+        }
+
+        if (filterMode == SourceFilterMode.LIVE || filterMode == SourceFilterMode.ALL) {
+            if (filterMode != SourceFilterMode.LIVE) {
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(4.dp))
+            }
 
         Text(
             text = "已导入直播源 (${lives.size})",
