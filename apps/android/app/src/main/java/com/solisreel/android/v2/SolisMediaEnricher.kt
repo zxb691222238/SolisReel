@@ -48,10 +48,11 @@ object SolisMediaEnricher {
 
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-    private const val TIMEOUT_MS = 2800
-    private const val MISS_TTL_MS = 10 * 60 * 1000L
+    private const val TIMEOUT_MS = 4500
+    private const val MISS_TTL_MS = 90_000L
     private val cache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
+    private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     private val missCache = ConcurrentHashMap<String, Long>()
     private val doubanSemaphore = Semaphore(3)
 
@@ -192,6 +193,52 @@ object SolisMediaEnricher {
             .trim()
     }
 
+    private fun canonicalPosterKey(rawTitle: String): String {
+        val sanitized = sanitizeTitleForSearch(rawTitle)
+        return MetadataScraper.cleanTitleForSearch(sanitized).trim().lowercase(Locale.ROOT)
+    }
+
+    fun rememberWorkingPoster(rawTitle: String, url: String) {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http")) return
+        val key = canonicalPosterKey(rawTitle)
+        if (key.isBlank()) return
+        if (workingPosterByTitle.size >= 1200) workingPosterByTitle.clear()
+        workingPosterByTitle[key] = cleanUrl
+    }
+
+    fun lookupWorkingPoster(rawTitle: String): String? {
+        val key = canonicalPosterKey(rawTitle)
+        if (key.isBlank()) return null
+        return workingPosterByTitle[key]?.takeIf { it.startsWith("http") }
+    }
+
+    private fun extractCoreTitle(query: String): String {
+        return query
+            .substringBefore(":")
+            .substringBefore("：")
+            .replace(Regex("\\s*第[一二三四五六七八九十百0-9]+[季部].*"), "")
+            .replace(Regex("\\s+Season\\s+\\d+.*", RegexOption.IGNORE_CASE), "")
+            .trim()
+    }
+
+    private fun fetchPosterFromDoubanSuggest(title: String): String {
+        val q = title.trim()
+        if (q.isBlank()) return ""
+        val encoded = URLEncoder.encode(q, "UTF-8")
+        val host = "movie.douban.com"
+        val suggestStr = httpGet("https://" + host + "/j/subject_suggest?q=" + encoded, "https://" + host + "/")
+        if (!suggestStr.isNullOrBlank()) {
+            val arr = JSONArray(suggestStr)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val img = obj.optString("img", "").trim()
+                if (img.startsWith("http")) return img
+            }
+        }
+        return ""
+    }
+
     private fun fetchTmdbBundle(cleanTitle: String): TmdbBundle? {
         val key = tmdbApiKey.trim()
         if (key.isBlank() || cleanTitle.isBlank()) return null
@@ -281,6 +328,7 @@ object SolisMediaEnricher {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
+        lookupWorkingPoster(rawTitle)?.let { return EnrichedMediaMeta(posterUrl = it) }
         cache[query]?.let { return it }
         fastPosterCache[query]?.let { return it }
         val now = System.currentTimeMillis()
@@ -298,50 +346,43 @@ object SolisMediaEnricher {
             doubanSemaphore.acquire()
             acquired = true
             runCatching {
-                val encoded = URLEncoder.encode(query, "UTF-8")
-                val searchStr = httpGet(
-                    "$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5",
-                    "$DOUBAN_HOST/search/"
-                )
-                if (searchStr != null) {
-                    val items = JSONObject(searchStr).let {
-                        it.optJSONArray("items") ?: it.optJSONArray("subjects")
-                    }
-                    if (items != null) {
-                        for (i in 0 until items.length()) {
-                            val obj = items.optJSONObject(i) ?: continue
-                            val target = obj.optJSONObject("target") ?: obj
-                            val type = target.optString("type", obj.optString("target_type", ""))
-                            if (type == "movie" || type == "tv") {
-                                val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
-                                poster = pic?.optString("large").orEmpty()
-                                    .ifBlank { pic?.optString("normal").orEmpty() }
-                                    .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
-                                val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
-                                    ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
-                                    ?: 0.0
-                                if (ratingVal > 0.0) {
-                                    ratingStr = String.format(Locale.US, "%.1f", ratingVal)
-                                }
-                                break
-                            }
-                        }
+                poster = fetchPosterFromDoubanSuggest(query)
+                if (poster.isBlank()) {
+                    val coreTitle = extractCoreTitle(query)
+                    if (coreTitle.isNotBlank() && coreTitle != query) {
+                        poster = fetchPosterFromDoubanSuggest(coreTitle)
                     }
                 }
             }
             if (poster.isBlank() && tmdbBundle?.posterUrl.isNullOrBlank()) {
                 runCatching {
                     val encoded = URLEncoder.encode(query, "UTF-8")
-                    val host = "movie.douban.com"
-                    val suggestStr = httpGet("https://$host/j/subject_suggest?q=$encoded", "https://$host/")
-                    if (!suggestStr.isNullOrBlank()) {
-                        val arr = JSONArray(suggestStr)
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.optJSONObject(i) ?: continue
-                            val img = obj.optString("img", "").trim()
-                            if (img.startsWith("http")) {
-                                poster = img
-                                break
+                    val searchStr = httpGet(
+                        DOUBAN_HOST + "/rexxar/api/v2/search/weixin?q=" + encoded + "&start=0&count=5",
+                        DOUBAN_HOST + "/search/"
+                    )
+                    if (searchStr != null) {
+                        val items = JSONObject(searchStr).let {
+                            it.optJSONArray("items") ?: it.optJSONArray("subjects")
+                        }
+                        if (items != null) {
+                            for (i in 0 until items.length()) {
+                                val obj = items.optJSONObject(i) ?: continue
+                                val target = obj.optJSONObject("target") ?: obj
+                                val type = target.optString("type", obj.optString("target_type", ""))
+                                if (type == "movie" || type == "tv") {
+                                    val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
+                                    poster = pic?.optString("large").orEmpty()
+                                        .ifBlank { pic?.optString("normal").orEmpty() }
+                                        .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
+                                    val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
+                                        ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
+                                        ?: 0.0
+                                    if (ratingVal > 0.0) {
+                                        ratingStr = String.format(Locale.US, "%.1f", ratingVal)
+                                    }
+                                    break
+                                }
                             }
                         }
                     }
