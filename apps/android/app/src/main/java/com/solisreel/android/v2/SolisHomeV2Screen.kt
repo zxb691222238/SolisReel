@@ -289,7 +289,7 @@ fun SolisHomeV2Screen(
             val results = withContext(Dispatchers.IO) {
                 coroutineScope {
                     batch.map { vod ->
-                        async { vod.title to runCatching { SolisMediaEnricher.enrichPosterFast(vod.title) }.getOrNull() }
+                        async { vod.title to runCatching { SolisMediaEnricher.enrichPosterFast(vod.title, preferAnime = (Regex("""(\d+)\s*集""").find(vod.remarks)?.groupValues?.get(1)?.toIntOrNull()?.let { it > 45 } == true || categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty().let { it.contains("动漫") || it.contains("番剧") || it.contains("动画") })) }.getOrNull() }
                     }.awaitAll()
                 }
             }
@@ -299,19 +299,7 @@ fun SolisHomeV2Screen(
                 }
             }
         }
-        val fullTargets = heroItems.take(8)
-        val fullResults = withContext(Dispatchers.IO) {
-            coroutineScope {
-                fullTargets.map { vod ->
-                    async { vod.title to runCatching { SolisMediaEnricher.enrich(vod.title) }.getOrNull() }
-                }.awaitAll()
-            }
-        }
-        fullResults.forEach { (title, enriched) ->
-            if (enriched != null) {
-                heroMetaCache[title] = enriched
-            }
-        }
+      
     }
 
     // 已移除切分类时对前 80 部影片批量请求豆瓣的逻辑，避免触发豆瓣限流
@@ -685,7 +673,7 @@ private fun SwipeableCinemaHeroCarousel(
         ) { page ->
             val vod = heroItems[page]
             val meta = metaCache[vod.title]
-           val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { val raw = listOfNotNull(meta?.posterUrl, vod.poster, meta?.backdropUrl).filter { it.isNotBlank() }; val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); buildList { raw.forEach { add(it) }; raw.filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u -> add(u.replace(re, "https://img3.doubanio.com")); add(u.replace(re, "https://img1.doubanio.com")) } }.distinct() }
+           val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { val raw = (if (meta?.logoUrl.isNullOrBlank() && vod.poster.isNotBlank()) listOfNotNull(vod.poster, meta?.posterUrl, meta?.backdropUrl) else listOfNotNull(meta?.posterUrl, vod.poster, meta?.backdropUrl)).filter { it.isNotBlank() }; val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); buildList { raw.forEach { add(it) }; raw.filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u -> add(u.replace(re, "https://img3.doubanio.com")); add(u.replace(re, "https://img1.doubanio.com")) } }.distinct() }
             var heroCandidateIdx by remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { mutableIntStateOf(0) }
             val imageUrl = heroCandidates.getOrNull(heroCandidateIdx).orEmpty()
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
