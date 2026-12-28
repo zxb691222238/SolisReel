@@ -2577,27 +2577,35 @@ function renderHomeHeroCarousel(items) {
     </div>
   `;
 
-  // 智能检测每张图原始宽高比与分辨率：高清横版图全宽锐利铺满，竖版/低清图用氛围背景 + 右侧高清原生比例海报
-  host.querySelectorAll('.v2-fullbleed-hero-slide').forEach((slide) => {
-    const bgImg = slide.querySelector('.v2-fullbleed-hero-img');
-    if (!bgImg) return;
-    const classify = () => {
-      const nw = bgImg.naturalWidth || 0;
-      const nh = bgImg.naturalHeight || 0;
-      if (nw >= 900 && nh > 0 && nw / nh >= 1.25) {
-        slide.classList.remove('is-portrait-safe');
-        slide.classList.add('is-landscape-hd');
-      } else {
-        slide.classList.add('is-portrait-safe');
-        slide.classList.remove('is-landscape-hd');
-      }
-    };
-    if (bgImg.complete && bgImg.naturalWidth > 0) {
-      classify();
-    } else {
-      bgImg.addEventListener('load', classify, { once: true });
-    }
-  });
+  // 异步拉取 16:9 原图高清电影剧照，无缝替换竖版缩略图，彻底告别大屏糊图
+  const heroBatchToken = (_homeHeroCarousel._hdToken = (_homeHeroCarousel._hdToken || 0) + 1);
+  if (typeof invoke === 'function') {
+    heroItems.forEach((it, idx) => {
+      const name = String(it?.vod_name || '').trim();
+      if (!name) return;
+      invoke('fetch_hero_backdrop', { title: name })
+        .then((hdUrl) => {
+          if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
+          const clean = String(hdUrl || '').trim();
+          if (!clean) return;
+          const proxied = proxyPosterUrl(clean, true);
+          if (!proxied) return;
+          const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
+          const img = slide ? slide.querySelector('.v2-fullbleed-hero-img') : null;
+          if (!img) return;
+          const pre = new Image();
+          pre.referrerPolicy = 'no-referrer';
+          pre.onload = () => {
+            if (_homeHeroCarousel._hdToken === heroBatchToken) {
+              img.src = proxied;
+              slide.classList.add('is-hd-backdrop');
+            }
+          };
+          pre.src = proxied;
+        })
+        .catch(() => {});
+    });
+  }
 
   if (!host.dataset.heroBound) {
     host.dataset.heroBound = '1';

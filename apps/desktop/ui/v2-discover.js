@@ -585,14 +585,9 @@
       shell.className = 'v2-settings-shell';
       shell.innerHTML = `
         <div class="v2-settings-hero">
-          <div class="v2-settings-hero-left">
-            <button type="button" id="v2-settings-back-btn" class="v2-settings-back-btn" title="返回上一页">
-              <span>←</span><span>返回</span>
-            </button>
-            <div>
-              <h2 class="v2-settings-hero-title">SolisReel 曜影 2.0 设置中心</h2>
-              <p class="v2-settings-hero-sub">对标手机端 2.0 液态玻璃工作台 · 4 大分区直达 · 所有更改实时生效</p>
-            </div>
+          <div>
+            <h2 class="v2-settings-hero-title">SolisReel 曜影 2.0 设置中心</h2>
+            <p class="v2-settings-hero-sub">与手机端 2.0 同步的 4 分区液态玻璃工作台 · 所有更改实时生效</p>
           </div>
           <div class="v2-telemetry-row">
             <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>主题：<span id="v2-tel-theme">曜石黑</span></span>
@@ -620,16 +615,17 @@
             <button type="button" class="v2-pill-btn" data-shader="fsrcnnx">FSRCNNX x2 (电影写实)</button>
           </div>
         </div>
-        <div id="v2-sources-quick-box" class="v2-studio-card" style="display:none;">
+        <div id="v2-sources-quick-box" class="v2-studio-card v2-studio-card-compact" style="display:none;">
           <div class="v2-studio-sec-title">
-            <span>🌐 私人媒体库与一键接入</span>
-            <span class="v2-studio-sec-sub">点击下方品牌图标快速挂载私人影视库</span>
+            <span>🌐 私人媒体库与五大网盘快捷接入</span>
+            <span class="v2-studio-sec-sub">与手机端 2.0 同步 · 点击一键挂载或授权</span>
           </div>
           <div class="v2-chip-row">
-            <button type="button" class="v2-pill-btn" data-v2-emby-quick="emby">🎬 Emby 媒体库</button>
-            <button type="button" class="v2-pill-btn" data-v2-emby-quick="jellyfin">🧊 Jellyfin 媒体库</button>
-            <button type="button" class="v2-pill-btn" data-v2-emby-quick="plex">🟡 Plex 媒体库</button>
-            <button type="button" class="v2-pill-btn" data-v2-emby-quick="webdav">☁️ WebDAV / Alist</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="emby">🎬 Emby</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="jellyfin">🧊 Jellyfin</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="plex">🟡 Plex</button>
+            <button type="button" class="v2-pill-btn" data-v2-emby-quick="webdav">☁️ WebDAV</button>
+            <button type="button" class="v2-pill-btn" data-v2-drive-quick="1">🔑 网盘扫码与 Cookie 授权</button>
           </div>
         </div>
       `;
@@ -675,6 +671,14 @@
             }
           }, 80);
         });
+      });
+      shell.querySelector('[data-v2-drive-quick]')?.addEventListener('click', () => {
+        const driveBtn = document.getElementById('btn-open-drive-modal') || document.getElementById('btn-open-quark-login');
+        if (driveBtn) {
+          driveBtn.click();
+        } else {
+          switchSettingsTab('system');
+        }
       });
     }
 
@@ -1033,25 +1037,36 @@
           </div>
         `;
 
+        const viewport = wrap.querySelector('.v2-cw-3d-viewport');
         const cards = Array.from(wrap.querySelectorAll('.v2-cw-3d-card'));
         const total = cards.length;
+        let tiltX = 0;
+        let tiltY = 0;
+        let dragStartX = null;
+        let dragSuppressClickUntil = 0;
+
         const apply3d = (nextIdx) => {
           if (!total) return;
           cwStageIdx = ((nextIdx % total) + total) % total;
+          const vw = (viewport && viewport.clientWidth) || window.innerWidth || 1280;
+          // 响应式大宽幅步距：全屏/宽屏下向左右充分铺开（最多同时展开 9 张卡片）
+          const step = Math.max(220, Math.min(350, vw * 0.195));
+          const maxVisible = vw >= 1360 ? 4 : 3;
           cards.forEach((card, i) => {
             let diff = i - cwStageIdx;
             if (diff > total / 2) diff -= total;
             if (diff < -total / 2) diff += total;
             const abs = Math.abs(diff);
-            const visible = abs <= 3;
-            const tx = diff * 205;
-            const tz = -abs * 110;
-            const ry = diff * -24;
-            const sc = Math.max(0.68, 1 - abs * 0.12);
-            const op = visible ? Math.max(0.28, 1 - abs * 0.24) : 0;
-            card.style.transform = `translate3d(calc(-50% + ${tx}px), -50%, ${tz}px) rotateY(${ry}deg) scale(${sc})`;
+            const visible = abs <= maxVisible;
+            const tx = diff * step;
+            const tz = -abs * 95;
+            const ry = diff * -20 + (diff === 0 ? tiltY : 0);
+            const rx = diff === 0 ? tiltX : 0;
+            const sc = Math.max(0.66, 1 - abs * 0.105);
+            const op = visible ? Math.max(0.32, 1 - abs * 0.18) : 0;
+            card.style.transform = `translate3d(calc(-50% + ${tx}px), -50%, ${tz}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})`;
             card.style.opacity = String(op);
-            card.style.zIndex = String(20 - abs);
+            card.style.zIndex = String(30 - abs);
             card.style.pointerEvents = visible ? 'auto' : 'none';
             card.classList.toggle('is-center', diff === 0);
           });
@@ -1059,11 +1074,70 @@
 
         apply3d(0);
 
+        if (viewport) {
+          // 鼠标实时 3D 视差倾斜 + 跟随光标镜面光斑
+          viewport.addEventListener('mousemove', (e) => {
+            const rect = viewport.getBoundingClientRect();
+            const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+            const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+            tiltY = nx * 8;
+            tiltX = -ny * 6;
+            const centerCard = cards[cwStageIdx];
+            if (centerCard) {
+              const cr = centerCard.getBoundingClientRect();
+              const mx = ((e.clientX - cr.left) / Math.max(1, cr.width)) * 100;
+              const my = ((e.clientY - cr.top) / Math.max(1, cr.height)) * 100;
+              centerCard.style.setProperty('--mx', `${mx.toFixed(1)}%`);
+              centerCard.style.setProperty('--my', `${my.toFixed(1)}%`);
+              centerCard.style.transform = `translate3d(-50%, -50%, 16px) rotateX(${tiltX.toFixed(2)}deg) rotateY(${tiltY.toFixed(2)}deg) scale(1.03)`;
+            }
+          });
+          viewport.addEventListener('mouseleave', () => {
+            tiltX = 0;
+            tiltY = 0;
+            apply3d(cwStageIdx);
+          });
+          // 鼠标滚轮横向丝滑切卡
+          viewport.addEventListener('wheel', (e) => {
+            if (Math.abs(e.deltaY) > 6 || Math.abs(e.deltaX) > 6) {
+              e.preventDefault();
+              const dir = (e.deltaY + e.deltaX) > 0 ? 1 : -1;
+              apply3d(cwStageIdx + dir);
+            }
+          }, { passive: false });
+          // 按住鼠标左右拖拽切卡
+          viewport.addEventListener('pointerdown', (e) => {
+            dragStartX = e.clientX;
+          });
+          viewport.addEventListener('pointerup', (e) => {
+            if (dragStartX !== null) {
+              const dx = e.clientX - dragStartX;
+              dragStartX = null;
+              if (Math.abs(dx) >= 42) {
+                dragSuppressClickUntil = Date.now() + 260;
+                apply3d(cwStageIdx + (dx < 0 ? 1 : -1));
+              }
+            }
+          });
+        }
+
+        if (!window.__v2CwResizeBound) {
+          window.__v2CwResizeBound = true;
+          window.addEventListener('resize', () => {
+            const w = document.getElementById('v2-continue-wrap');
+            if (w && w.style.display !== 'none' && typeof w._reapply3d === 'function') {
+              w._reapply3d();
+            }
+          });
+        }
+        wrap._reapply3d = () => apply3d(cwStageIdx);
+
         wrap.querySelectorAll('[data-cw-nav]').forEach((btn) => {
           btn.addEventListener('click', () => apply3d(cwStageIdx + Number(btn.dataset.cwNav || 1)));
         });
         cards.forEach((card) => {
           card.addEventListener('click', () => {
+            if (Date.now() < dragSuppressClickUntil) return;
             const idx = Number(card.dataset.cwIdx || 0);
             if (idx !== cwStageIdx) {
               apply3d(idx);

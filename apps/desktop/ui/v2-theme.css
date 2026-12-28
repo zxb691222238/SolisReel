@@ -1862,17 +1862,18 @@ body.v2-home-hero-immersive .main-shell,
 body.v2-home-hero-immersive #main-stage {
   position: relative;
 }
-/* 拆掉顶部大长条外框，改为各自独立的 80% 透明精致小胶囊，互不重叠 */
-body.v2-home-hero-immersive #topbar {
+/* 拆掉顶部大长条外框（高优先级覆盖旧 #topbar.topbar），改为各自独立的几乎透明精致小胶囊，互不重叠 */
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar {
   position: fixed !important;
-  top: 12px !important;
-  left: 22px !important;
-  right: 22px !important;
+  top: 10px !important;
+  left: 20px !important;
+  right: 20px !important;
   z-index: 90 !important;
   margin: 0 !important;
   padding: 0 !important;
   height: auto !important;
   min-height: 0 !important;
+  border-radius: 0 !important;
   background: transparent !important;
   border: none !important;
   backdrop-filter: none !important;
@@ -1884,44 +1885,53 @@ body.v2-home-hero-immersive #topbar {
   justify-content: space-between !important;
   gap: 12px !important;
 }
-body.v2-home-hero-immersive #topbar .topbar-left,
-body.v2-home-hero-immersive #topbar .topbar-right-actions {
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-left,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-right-actions {
   display: flex !important;
   align-items: center !important;
   gap: 10px !important;
   pointer-events: none !important;
 }
-body.v2-home-hero-immersive #topbar .brand-title,
-body.v2-home-hero-immersive #topbar .engine-pill,
-body.v2-home-hero-immersive #topbar .topbar-pill-btn {
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .brand-title,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .engine-pill,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-pill-btn {
   pointer-events: auto !important;
-  background: rgba(10, 14, 24, 0.20) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  backdrop-filter: blur(12px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  background: rgba(10, 14, 24, 0.10) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(8px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(125%) !important;
   border-radius: 999px !important;
-  padding: 5px 13px !important;
-  min-height: 32px !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18) !important;
+  padding: 4px 12px !important;
+  min-height: 30px !important;
+  font-size: 12.5px !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12) !important;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease !important;
 }
-body.v2-home-hero-immersive #topbar #btn-topbar-add-sub {
-  background: color-mix(in srgb, var(--v2-accent-1) 24%, rgba(10, 14, 24, 0.20)) !important;
-  border-color: color-mix(in srgb, var(--v2-accent-1) 55%, rgba(255, 255, 255, 0.28)) !important;
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .brand-title:hover,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .engine-pill:hover,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-pill-btn:hover {
+  background: rgba(10, 14, 24, 0.28) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar #btn-topbar-add-sub {
+  background: color-mix(in srgb, var(--v2-accent-1) 16%, rgba(10, 14, 24, 0.10)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 45%, rgba(255, 255, 255, 0.22)) !important;
   color: #ffffff !important;
 }
 
-body.v2-home-hero-immersive #view-home {
+html[data-v2-theme] body.v2-home-hero-immersive #view-home {
   padding-top: 0 !important;
   position: relative !important;
+  overflow-x: hidden !important;
 }
-body.v2-home-hero-immersive #view-home > #home-search-bar {
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > #home-search-bar {
   display: none !important;
 }
-body.v2-home-hero-immersive #view-home > .section-header {
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header {
   position: absolute !important;
   top: 56px !important;
-  left: 22px !important;
-  right: 22px !important;
+  left: 20px !important;
+  right: 20px !important;
   z-index: 45 !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -1931,27 +1941,34 @@ body.v2-home-hero-immersive #view-home > .section-header {
   align-items: center !important;
   justify-content: space-between !important;
 }
-body.v2-home-hero-immersive #view-home > .section-header h2 {
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header h2 {
   display: none !important;
 }
-body.v2-home-hero-immersive #view-home > .section-header .site-picker-trigger,
-body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home {
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .site-picker-trigger,
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home {
   pointer-events: auto;
-  background: rgba(10, 14, 24, 0.20) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  backdrop-filter: blur(12px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  background: rgba(10, 14, 24, 0.10) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(8px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(125%) !important;
   color: #ffffff !important;
   border-radius: 999px !important;
-  padding: 5px 13px !important;
-  min-height: 32px !important;
-  font-size: 12.5px !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18) !important;
+  padding: 4px 12px !important;
+  min-height: 30px !important;
+  font-size: 12px !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12) !important;
+  transition: background 0.2s ease, border-color 0.2s ease !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .site-picker-trigger:hover,
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home:hover {
+  background: rgba(10, 14, 24, 0.28) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
 }
 
-/* 大屏海报容器通顶通边，彻底解除旧高度截断 */
-body.v2-home-hero-immersive #home-hero-carousel {
-  margin: 0 -24px 18px -24px !important;
+/* 大屏海报容器通顶通边（覆盖左右不对称 padding 与右侧滚动条缝隙，0 像素空隙） */
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel {
+  margin: 0 -32px 18px -28px !important;
+  width: calc(100% + 60px) !important;
   padding: 0 !important;
   border-radius: 0 !important;
   height: auto !important;
@@ -2077,12 +2094,22 @@ html[data-v2-theme] #home-hero-carousel .hero-carousel-dots {
   background: color-mix(in srgb, var(--v2-accent-1) 30%, rgba(255, 255, 255, 0.1));
   transform: scale(1.08);
 }
+.v2-studio-card-compact {
+  padding: 16px 20px !important;
+  gap: 12px !important;
+  min-height: 0 !important;
+}
 .v2-cw-3d-viewport {
   position: relative;
-  height: 186px;
+  height: 218px;
   width: 100%;
   overflow: hidden;
-  perspective: 1100px;
+  perspective: 1350px;
+  cursor: grab;
+  user-select: none;
+}
+.v2-cw-3d-viewport:active {
+  cursor: grabbing;
 }
 .v2-cw-3d-track {
   position: relative;
@@ -2094,21 +2121,38 @@ html[data-v2-theme] #home-hero-carousel .hero-carousel-dots {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 286px;
-  height: 162px;
-  border-radius: 18px;
+  width: clamp(280px, 21vw, 350px);
+  height: clamp(160px, 12vw, 196px);
+  border-radius: 20px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   background: #0b1120;
   padding: 0;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-  transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.48);
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.v2-cw-3d-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle 180px at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.28), transparent 72%);
+  transition: opacity 0.25s ease;
+  z-index: 4;
+}
+.v2-cw-3d-card:hover {
+  border-color: color-mix(in srgb, var(--v2-accent-1) 65%, #ffffff);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.62), 0 0 22px color-mix(in srgb, var(--v2-accent-1) 35%, transparent);
+}
+.v2-cw-3d-card.is-center:hover::after {
+  opacity: 1;
 }
 .v2-cw-3d-card.is-center {
-  border-color: color-mix(in srgb, var(--v2-accent-1) 75%, #ffffff);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.62), 0 0 26px color-mix(in srgb, var(--v2-accent-1) 35%, transparent);
+  border-color: color-mix(in srgb, var(--v2-accent-1) 80%, #ffffff);
+  box-shadow: 0 26px 56px rgba(0, 0, 0, 0.68), 0 0 32px color-mix(in srgb, var(--v2-accent-1) 42%, transparent);
 }
 .v2-cw-3d-card img {
   width: 100%;

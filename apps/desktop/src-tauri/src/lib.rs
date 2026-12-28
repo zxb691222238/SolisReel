@@ -485,6 +485,136 @@ async fn flush_active_history(state: &AppState) {
 // ---------- 引擎与窗口控制 Commands ----------
 
 #[tauri::command]
+async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let cleaned = title
+        .split(['(', '（', '[', '【', '·', ':', '：'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if cleaned.is_empty() {
+        return Ok(String::new());
+    }
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&cleaned) {
+            return Ok(hit.clone());
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .user_agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.45")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let search_url = reqwest::Url::parse_with_params(
+        "https://m.douban.com/rexxar/api/v2/search/weixin",
+        &[("q", cleaned.as_str()), ("start", "0"), ("count", "5")],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let search_json: serde_json::Value = match client
+        .get(search_url)
+        .header("Referer", "https://m.douban.com/search/")
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
+        _ => return Ok(String::new()),
+    };
+
+    let mut subj_type = String::new();
+    let mut subj_id = String::new();
+    if let Some(items) = search_json
+        .get("subjects")
+        .and_then(|s| s.get("items"))
+        .and_then(|v| v.as_array())
+        .or_else(|| search_json.get("items").and_then(|v| v.as_array()))
+    {
+        for it in items {
+            let target = it.get("target").unwrap_or(it);
+            let t = target
+                .get("type")
+                .and_then(|v| v.as_str())
+                .or_else(|| it.get("target_type").and_then(|v| v.as_str()))
+                .unwrap_or("");
+            let id_str = target
+                .get("id")
+                .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string())))
+                .unwrap_or_default();
+            if (t == "movie" || t == "tv") && !id_str.is_empty() {
+                subj_type = t.to_string();
+                subj_id = id_str;
+                break;
+            }
+        }
+    }
+
+    if subj_id.is_empty() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(cleaned, String::new());
+        }
+        return Ok(String::new());
+    }
+
+    let photos_url = format!(
+        "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=20&type=S",
+        subj_type, subj_id
+    );
+    let photos_json: serde_json::Value = match client
+        .get(&photos_url)
+        .header(
+            "Referer",
+            format!("https://m.douban.com/{}/{}/", subj_type, subj_id),
+        )
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
+        _ => return Ok(String::new()),
+    };
+
+    let mut best_url = String::new();
+    let mut best_score: i64 = -1;
+    if let Some(arr) = photos_json.get("photos").and_then(|v| v.as_array()) {
+        for p in arr {
+            let img = match p.get("image") {
+                Some(v) => v,
+                None => continue,
+            };
+            let large = img.get("large").or_else(|| img.get("normal"));
+            let url = large
+                .and_then(|l| l.get("url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !url.starts_with("http") {
+                continue;
+            }
+            let w = large.and_then(|l| l.get("width")).and_then(|v| v.as_i64()).unwrap_or(0);
+            let h = large.and_then(|l| l.get("height")).and_then(|v| v.as_i64()).unwrap_or(0);
+            if w > h && w >= 800 {
+                let ratio_bonus = if h > 0 && (w as f64 / h as f64) >= 1.55 { 10000 } else { 0 };
+                let score = w + ratio_bonus;
+                if score > best_score {
+                    best_score = score;
+                    best_url = url.to_string();
+                }
+            }
+        }
+    }
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cleaned, best_url.clone());
+    }
+    Ok(best_url)
+}
+
+#[tauri::command]
 async fn get_engine_status(state: State<'_, AppState>) -> Result<EngineStatus, String> {
     Ok(state.mpv.status())
 }
@@ -4291,6 +4421,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
         }
         })
         .invoke_handler(tauri::generate_handler![
+            fetch_hero_backdrop,
             get_engine_status,
             reload_mpv_engine,
             download_libmpv,
