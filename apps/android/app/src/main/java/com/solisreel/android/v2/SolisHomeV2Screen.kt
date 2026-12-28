@@ -674,8 +674,8 @@ private fun SwipeableCinemaHeroCarousel(
         ) { page ->
             val vod = heroItems[page]
             val meta = metaCache[vod.title]
-           val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { val vodIsNativeHd = vod.poster.contains("doubanio.com", ignoreCase = true) || vod.poster.contains("tmdb.org", ignoreCase = true) || vod.poster.contains("hdslb.com", ignoreCase = true); val raw = (if (meta?.logoUrl.isNullOrBlank() && vodIsNativeHd) listOfNotNull(vod.poster, meta?.posterUrl, meta?.backdropUrl) else listOfNotNull(meta?.posterUrl, vod.poster, meta?.backdropUrl)).filter { it.isNotBlank() }; val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); buildList { raw.forEach { add(it) }; raw.filter { it.contains("doubanio.com", ignoreCase = true) }.forEach { u -> add(u.replace(re, "https://img3.doubanio.com")); add(u.replace(re, "https://img1.doubanio.com")) } }.distinct() }
-            var heroCandidateIdx by remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl) { mutableIntStateOf(0) }
+           val wpVer = SolisMediaEnricher.workingPosterVersion.intValue; val workingCached = remember(vod.title, wpVer) { SolisMediaEnricher.lookupWorkingPoster(vod.title)?.takeIf { it.isNotBlank() } }; val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl, workingCached) { val vodIsNativeHd = vod.poster.contains("doubanio.com", ignoreCase = true) || vod.poster.contains("tmdb.org", ignoreCase = true) || vod.poster.contains("hdslb.com", ignoreCase = true); val raw = (if (meta?.logoUrl.isNullOrBlank() && vodIsNativeHd) listOfNotNull(vod.poster, workingCached, meta?.posterUrl, meta?.backdropUrl) else listOfNotNull(meta?.posterUrl, workingCached, vod.poster, meta?.backdropUrl)).filter { it.isNotBlank() }; val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); val doubanRaw = raw.filter { it.contains("doubanio.com", ignoreCase = true) }; buildList { raw.forEach { add(it) }; doubanRaw.forEach { u -> add(u.replace(re, "https://img3.doubanio.com")); add(u.replace(re, "https://img1.doubanio.com")) }; doubanRaw.forEach { u -> if (u.contains("/l/", ignoreCase = true) || u.contains("/l_ratio_poster/", ignoreCase = true) || u.contains("view/photo/", ignoreCase = true)) { val m = u.replace(szRe, "/m_ratio_poster/"); if (m != u) { add(m); add(m.replace(re, "https://img3.doubanio.com")); add(m.replace(re, "https://img1.doubanio.com")) } } } }.distinct() }
+            var heroCandidateIdx by remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl, workingCached) { mutableIntStateOf(0) }
             val imageUrl = heroCandidates.getOrNull(heroCandidateIdx).orEmpty()
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
 
@@ -691,7 +691,7 @@ private fun SwipeableCinemaHeroCarousel(
                     .clickable { onDetail(vod) }
             ) {
                 AsyncImage(
-                    model = buildHighResImageRequest(context, imageUrl, isHero = true),
+                    model = if (imageUrl.contains("/m_ratio_poster/", ignoreCase = true)) buildPosterRequest(context, imageUrl) else buildHighResImageRequest(context, imageUrl, isHero = true),
                     contentDescription = vod.title,
                     onError = { if (heroCandidateIdx + 1 < heroCandidates.size) heroCandidateIdx += 1 },
                     contentScale = ContentScale.Crop,
@@ -1638,7 +1638,7 @@ private fun CinemaPosterCardV2(
     )
     // displayPoster moved above
     var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }
-    val workingCached = remember(item.title) { SolisMediaEnricher.lookupWorkingPoster(item.title)?.takeIf { it.isNotBlank() } }
+    val wpVer = SolisMediaEnricher.workingPosterVersion.intValue; val workingCached = remember(item.title, wpVer) { SolisMediaEnricher.lookupWorkingPoster(item.title)?.takeIf { it.isNotBlank() } }
     val candidates = remember(item.poster, hdPosterOverride, healedPoster, workingCached) {
         buildList {
             val primary = hdPosterOverride?.takeIf { it.isNotBlank() }
@@ -1653,7 +1653,7 @@ private fun CinemaPosterCardV2(
                add(u.replace(shardRegex, "https://img2.doubanio.com"))
                add(u.replace(shardRegex, "https://img9.doubanio.com"))
             }
-            if (item.poster.isNotBlank()) add(item.poster)
+            if (item.poster.isNotBlank()) add(item.poster); val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); val srRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); listOfNotNull(primary, healed, workingCached, item.poster.takeIf { it.isNotBlank() }).filter { it.contains("doubanio.com", ignoreCase = true) && (it.contains("/l/", ignoreCase = true) || it.contains("/l_ratio_poster/", ignoreCase = true) || it.contains("view/photo/", ignoreCase = true)) }.forEach { u -> val m = u.replace(szRe, "/m_ratio_poster/"); if (m != u) { add(m); add(m.replace(srRe, "https://img3.doubanio.com")); add(m.replace(srRe, "https://img1.doubanio.com")) } }
         }.filter { it.isNotBlank() }.distinct()
     }
     var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster, workingCached) { mutableIntStateOf(0) }
@@ -1697,7 +1697,7 @@ private fun CinemaPosterCardV2(
         ) {
             if (activePoster != null) {
                 AsyncImage(
-                    model = buildHighResImageRequest(context, activePoster, isHero = false),
+                    model = if (activePoster.contains("/m_ratio_poster/", ignoreCase = true)) buildPosterRequest(context, activePoster) else buildHighResImageRequest(context, activePoster, isHero = false),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     onSuccess = { SolisMediaEnricher.rememberWorkingPoster(item.title, activePoster) },
