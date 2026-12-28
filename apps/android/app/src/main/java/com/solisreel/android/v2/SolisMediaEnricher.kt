@@ -8,6 +8,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 
 data class EnrichedMediaMeta(
     val rating: String = "",
@@ -31,8 +32,11 @@ object SolisMediaEnricher {
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     private const val TIMEOUT_MS = 2800
+    private const val MISS_TTL_MS = 10 * 60 * 1000L
     private val cache = ConcurrentHashMap<String, EnrichedMediaMeta>()
     private val fastPosterCache = ConcurrentHashMap<String, EnrichedMediaMeta>()
+    private val missCache = ConcurrentHashMap<String, Long>()
+    private val doubanSemaphore = Semaphore(3)
 
     private val SIZE_TAG_REGEX = Regex("""^\s*[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]\s*""", RegexOption.IGNORE_CASE)
     private val INLINE_SIZE_REGEX = Regex("""[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]""", RegexOption.IGNORE_CASE)
@@ -87,51 +91,73 @@ object SolisMediaEnricher {
     }
 
     fun enrichPosterFast(rawTitle: String): EnrichedMediaMeta? {
-        val sanitized = rawTitle.replace(Regex("""[（(\[【]\s*(臻彩|杜比|HDR10\+?|HDR|DV|4K|8K|2160P|1080P|720P|60帧|高码|国语|粤语|双语|中字|特效|蓝光|原盘|REMUX)\s*[）)\]】]""", RegexOption.IGNORE_CASE), " ").trim(); val query = MetadataScraper.cleanTitleForSearch(sanitized)
+        val sanitized = rawTitle
+            .replace(Regex("""[（(\[【][^）)\]】]{1,18}[）)\]】]"""), " ")
+            .replace(Regex("""(真彩|臻彩|杜比视界|4K|60HZ|高码|HDR|SDR)""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
         cache[query]?.let { return it }
         fastPosterCache[query]?.let { return it }
+        val now = System.currentTimeMillis()
+        val missedAt = missCache[query]
+        if (missedAt != null && now - missedAt < MISS_TTL_MS) return null
 
         var poster = ""
         var ratingStr = ""
-        runCatching {
-            val encoded = URLEncoder.encode(query, "UTF-8")
-            val searchStr = httpGet(
-                "$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5",
-                "$DOUBAN_HOST/search/"
-            )
-            if (searchStr != null) {
-                val items = JSONObject(searchStr).let {
-                    it.optJSONArray("items") ?: it.optJSONArray("subjects")
-                }
-                if (items != null) {
-                    for (i in 0 until items.length()) {
-                        val obj = items.optJSONObject(i) ?: continue
-                        val target = obj.optJSONObject("target") ?: obj
-                        val type = target.optString("type", obj.optString("target_type", ""))
-                        if (type == "movie" || type == "tv") {
-                            val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
-                            poster = pic?.optString("large").orEmpty()
-                                .ifBlank { pic?.optString("normal").orEmpty() }
-                                .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
-                            val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
-                                ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
-                                ?: 0.0
-                            if (ratingVal > 0.0) {
-                                ratingStr = String.format(Locale.US, "%.1f", ratingVal)
+        var acquired = false
+        try {
+            doubanSemaphore.acquire()
+            acquired = true
+            runCatching {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val searchStr = httpGet(
+                    "$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5",
+                    "$DOUBAN_HOST/search/"
+                )
+                if (searchStr != null) {
+                    val items = JSONObject(searchStr).let {
+                        it.optJSONArray("items") ?: it.optJSONArray("subjects")
+                    }
+                    if (items != null) {
+                        for (i in 0 until items.length()) {
+                            val obj = items.optJSONObject(i) ?: continue
+                            val target = obj.optJSONObject("target") ?: obj
+                            val type = target.optString("type", obj.optString("target_type", ""))
+                            if (type == "movie" || type == "tv") {
+                                val pic = target.optJSONObject("pic") ?: obj.optJSONObject("pic")
+                                poster = pic?.optString("large").orEmpty()
+                                    .ifBlank { pic?.optString("normal").orEmpty() }
+                                    .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
+                                val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
+                                    ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
+                                    ?: 0.0
+                                if (ratingVal > 0.0) {
+                                    ratingStr = String.format(Locale.US, "%.1f", ratingVal)
+                                }
+                                break
                             }
-                            break
                         }
                     }
                 }
             }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            if (acquired) doubanSemaphore.release()
         }
 
-        if (poster.isBlank()) return null
+        if (poster.isBlank()) {
+            if (missCache.size >= 300) missCache.clear()
+            missCache[query] = System.currentTimeMillis()
+            return null
+        }
         val hdPoster = upgradePosterUrl(poster)
         val result = EnrichedMediaMeta(rating = ratingStr, posterUrl = hdPoster)
         if (fastPosterCache.size >= 240) fastPosterCache.clear()
         fastPosterCache[query] = result
+        missCache.remove(query)
         return result
     }
 
