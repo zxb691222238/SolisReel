@@ -281,7 +281,7 @@ private fun Modifier.musicTvFocusRing(
     }
 }
 
-private data class MusicThemePalette(
+private fun extractLxTrackPic(epUrl: String): String { if (!epUrl.startsWith("lxplay://")) return ""; return try { val payload = epUrl.removePrefix("lxplay://").trim(); val decoded = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING), Charsets.UTF_8); val pic = org.json.JSONObject(decoded).optJSONObject("musicInfo")?.optString("pic").orEmpty().trim(); pic.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://") } catch (_: Exception) { "" } } private data class MusicThemePalette(
     val isDark: Boolean,
     val bgTop: Color,
     val bgMid: Color,
@@ -1975,7 +1975,7 @@ if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.Black.copy(alpha = 0.24f),
-                    border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.12f)),
+                    border = BorderStroke(0.7.dp, mt.borderSubtle),
                     modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     Column(
@@ -3421,7 +3421,7 @@ fun MusicHubScreen(
             episodes = route.episodes,
             currentIndex = epIdx,
             directUrl = ep.url,
-            poster = inlineBoardPoster.ifBlank { card.pic },
+            poster = extractLxTrackPic(ep.url).ifBlank { inlineBoardPoster.ifBlank { card.pic } },
             routes = inlineBoardRoutes
         )
         MusicPlaybackManager.startSession(context, session)
@@ -3835,7 +3835,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                             .fillMaxWidth()
                             .height(46.dp)
                             .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF101728).copy(alpha = 0.84f))
+                            .background(mt.surfaceCard)
                             .border(
                                 1.dp,
                                 Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.65f), Color.White.copy(alpha = 0.16f), Color(0xFFA855F7).copy(alpha = 0.55f))),
@@ -3865,7 +3865,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                             }
                             if (searchQuery.isNotEmpty()) {
                                 Box(
-                                    modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable { searchQuery = "" },
+                                    modifier = Modifier.size(24.dp).clip(CircleShape).background(mt.surfaceSubtle).clickable { searchQuery = "" },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Rounded.Close, contentDescription = "清除", tint = mt.textSecondary, modifier = Modifier.size(13.dp))
@@ -3883,7 +3883,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                     .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("搜索", color = Color(0xFF04101C), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("搜索", color = mt.onAccent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
@@ -3891,8 +3891,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                         items(listOf("周杰伦", "林俊杰", "陈奕迅", "邓紫棋", "毛不易", "薛之谦", "刀郎", "王菲", "陶喆", "凤凰传奇")) { hotTag ->
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = Color(0xFF131B2E).copy(alpha = 0.78f),
-                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.12f)),
+                                color = mt.surfaceSubtle,
+                                border = BorderStroke(0.7.dp, mt.borderSubtle),
                                 modifier = Modifier.clickable {
                                     searchQuery = hotTag
                                     activeArtist = ""
@@ -4318,7 +4318,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                     var hubCoverStyle by remember { mutableStateOf(loadCoverStyle(context)) }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF101728).copy(alpha = 0.84f),
+                        color = mt.surfaceCard,
                         border = BorderStroke(
                             1.dp,
                             Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.55f), Color.White.copy(alpha = 0.14f), Color(0xFFA855F7).copy(alpha = 0.45f)))
@@ -4336,8 +4336,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                     val active = hubVizStyle == style
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (active) mt.accent else Color(0xFF1A2236).copy(alpha = 0.85f),
-                                        border = BorderStroke(0.7.dp, if (active) mt.accent else Color.White.copy(alpha = 0.10f)),
+                                        color = if (active) mt.accent else mt.surfaceSubtle,
+                                        border = BorderStroke(0.7.dp, if (active) mt.accent else mt.borderSubtle),
                                         modifier = Modifier.musicTvFocusable {
                                             hubVizStyle = style
                                             saveVisualizerStyle(context, style)
@@ -4359,8 +4359,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                     val active = hubCoverStyle == cStyle
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (active) Color(0xFFA855F7) else Color(0xFF1A2236).copy(alpha = 0.85f),
-                                        border = BorderStroke(0.7.dp, if (active) Color(0xFFD8B4FE) else Color.White.copy(alpha = 0.10f)),
+                                        color = if (active) Color(0xFFA855F7) else mt.surfaceSubtle,
+                                        border = BorderStroke(0.7.dp, if (active) Color(0xFFD8B4FE) else mt.borderSubtle),
                                         modifier = Modifier.musicTvFocusable {
                                             hubCoverStyle = cStyle
                                             saveCoverStyle(context, cStyle)
@@ -4380,7 +4380,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                     }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF101728).copy(alpha = 0.84f),
+                        color = mt.surfaceCard,
                         border = BorderStroke(
                             1.dp,
                             Brush.horizontalGradient(listOf(mt.accent.copy(alpha = 0.55f), Color(0xFF38BDF8).copy(alpha = 0.35f)))
@@ -4401,7 +4401,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                     .background(Brush.linearGradient(listOf(mt.accent, Color(0xFF38BDF8)))),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF04101C), modifier = Modifier.size(21.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = mt.onAccent, modifier = Modifier.size(21.dp))
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("导入在线 / 本地洛雪音源 (.js)", color = mt.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
@@ -4411,8 +4411,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                     }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF0F1626).copy(alpha = 0.78f),
-                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                        color = mt.surfaceCard,
+                        border = BorderStroke(0.8.dp, mt.borderSubtle),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(modifier = Modifier.padding(12.dp)) {
@@ -6262,7 +6262,7 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.width(24.dp)
                                             )
-                                            val rowMiniPic = inlineBoardPoster.ifBlank { boardCard.pic }
+                                            val epPic = remember(ep.url) { extractLxTrackPic(ep.url) }; val rowMiniPic = epPic.ifBlank { inlineBoardPoster.ifBlank { boardCard.pic } }
                                             Box(
                                                 modifier = Modifier
                                                     .padding(end = 8.dp)
