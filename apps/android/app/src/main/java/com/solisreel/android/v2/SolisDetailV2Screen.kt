@@ -112,6 +112,7 @@ fun SolisDetailV2Screen(
     onQuickSearch: (String) -> Unit
 ) {
     val ctx = LocalContext.current
+    remember(ctx) { SolisMediaEnricher.init(ctx); true }
     val v2Theme = LocalSolisV2Theme.current; val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
