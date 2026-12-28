@@ -230,6 +230,18 @@ object SolisMediaEnricher {
             .trim()
     }
 
+    private fun isTitleRelevant(candidate: String, query: String): Boolean {
+        val htmlTagRegex = Regex("""<[^>]+>""")
+        val stripRegex = Regex("""[\s\p{P}]+""")
+        val c = candidate.replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
+        val q = query.replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
+        if (c.isBlank() || q.isBlank()) return false
+        if (c.contains(q) || q.contains(c)) return true
+        val core = extractCoreTitle(query).replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
+        if (core.length >= 2 && c.contains(core)) return true
+        return false
+    }
+
     private fun fetchPosterFromDoubanWeixin(title: String): Pair<String, String> {
         val q = title.trim()
         if (q.isBlank()) return "" to ""
@@ -274,6 +286,8 @@ object SolisMediaEnricher {
                 ?: return@runCatching "" to ""
             for (i in 0 until list.length()) {
                 val obj = list.optJSONObject(i) ?: continue
+                val nm = obj.optString("nm", "").trim()
+                if (nm.isNotBlank() && !isTitleRelevant(nm, q)) continue
                 var img = obj.optString("img", "").trim()
                 if (img.isBlank()) continue
                 img = when {
@@ -302,8 +316,12 @@ object SolisMediaEnricher {
                 ?: return@runCatching ""
             for (i in 0 until docs.length()) {
                 val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
+                val albumTitle = info.optString("albumTitle", "").trim()
+                if (!isTitleRelevant(albumTitle, q)) continue
+                val ch = info.optString("channel", "").trim()
+                val allowedChannels = listOf("电影", "电视剧", "动漫", "综艺", "纪录片", "儿童", "少儿")
+                if (ch.isNotBlank() && allowedChannels.none { ch.contains(it) }) continue
                 var img = info.optString("albumVImage", "").trim()
-                    .ifBlank { info.optString("albumHImage", "").trim() }
                 if (img.isBlank()) continue
                 img = when {
                     img.startsWith("//") -> "https:$img"
@@ -314,6 +332,38 @@ object SolisMediaEnricher {
             }
             ""
         }.getOrDefault("")
+    }
+
+    private fun fetchPosterFromBilibili(title: String): Pair<String, String> {
+        val q = title.trim()
+        if (q.isBlank()) return "" to ""
+        val searchTypes = listOf("media_bangumi", "media_ft")
+        val referer = buildHttps("www.bilibili.com", "/")
+        return runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            for (st in searchTypes) {
+                val url = buildHttps("api.bilibili.com", "/x/web-interface/search/type?search_type=" + st + "&keyword=" + encoded)
+                val str = httpGet(url, referer) ?: continue
+                val results = JSONObject(str).optJSONObject("data")?.optJSONArray("result") ?: continue
+                for (i in 0 until results.length()) {
+                    val obj = results.optJSONObject(i) ?: continue
+                    val candTitle = obj.optString("title", "").trim()
+                    if (!isTitleRelevant(candTitle, q)) continue
+                    var cover = obj.optString("cover", "").trim()
+                    if (cover.isBlank()) continue
+                    cover = when {
+                        cover.startsWith("//") -> "https:$cover"
+                        cover.startsWith("http://") -> "https://" + cover.removePrefix("http://")
+                        else -> cover
+                    }
+                    if (!cover.startsWith("https://")) continue
+                    val score = obj.optJSONObject("media_score")?.optDouble("score", 0.0) ?: 0.0
+                    val ratingStr = if (score > 0.0) String.format(Locale.US, "%.1f", score) else ""
+                    return@runCatching cover to ratingStr
+                }
+            }
+            "" to ""
+        }.getOrDefault("" to "")
     }
 
     private fun fetchPosterFromDoubanSuggest(title: String): String {
@@ -445,6 +495,12 @@ object SolisMediaEnricher {
                 if (weixinPoster.isNotBlank()) {
                     poster = weixinPoster
                     ratingStr = weixinRating
+                } else if (coreTitle.isNotBlank() && coreTitle != query) {
+                    val (weixinCorePoster, weixinCoreRating) = fetchPosterFromDoubanWeixin(coreTitle)
+                    if (weixinCorePoster.isNotBlank()) {
+                        poster = weixinCorePoster
+                        ratingStr = weixinCoreRating
+                    }
                 }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -453,23 +509,59 @@ object SolisMediaEnricher {
             }
 
             if (poster.isBlank()) {
+                val (biliPoster, biliRating) = fetchPosterFromBilibili(query)
+                if (biliPoster.isNotBlank()) {
+                    poster = biliPoster
+                    ratingStr = biliRating
+                } else if (coreTitle.isNotBlank() && coreTitle != query) {
+                    val (biliCorePoster, biliCoreRating) = fetchPosterFromBilibili(coreTitle)
+                    if (biliCorePoster.isNotBlank()) {
+                        poster = biliCorePoster
+                        ratingStr = biliCoreRating
+                    }
+                }
+            }
+
+            if (poster.isBlank()) {
+                val (biliPoster, biliRating) = fetchPosterFromBilibili(query)
+                if (biliPoster.isNotBlank()) {
+                    poster = biliPoster
+                    ratingStr = biliRating
+                } else if (coreTitle.isNotBlank() && coreTitle != query) {
+                    val (biliCorePoster, biliCoreRating) = fetchPosterFromBilibili(coreTitle)
+                    if (biliCorePoster.isNotBlank()) {
+                        poster = biliCorePoster
+                        ratingStr = biliCoreRating
+                    }
+                }
+            }
+
+            if (poster.isBlank()) {
                 val (maoyanPoster, maoyanRating) = fetchPosterFromMaoyan(query)
                 if (maoyanPoster.isNotBlank()) {
                     poster = maoyanPoster
                     ratingStr = maoyanRating
+                } else if (coreTitle.isNotBlank() && coreTitle != query) {
+                    val (maoyanCorePoster, maoyanCoreRating) = fetchPosterFromMaoyan(coreTitle)
+                    if (maoyanCorePoster.isNotBlank()) {
+                        poster = maoyanCorePoster
+                        ratingStr = maoyanCoreRating
+                    }
+                } else if (coreTitle.isNotBlank() && coreTitle != query) {
+                    val (maoyanCorePoster, maoyanCoreRating) = fetchPosterFromMaoyan(coreTitle)
+                    if (maoyanCorePoster.isNotBlank()) {
+                        poster = maoyanCorePoster
+                        ratingStr = maoyanCoreRating
+                    }
                 }
             }
 
             if (poster.isBlank()) {
                 poster = fetchPosterFromIqiyi(query)
-            }
-
-            if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
-                val (maoyanCorePoster, maoyanCoreRating) = fetchPosterFromMaoyan(coreTitle)
-                if (maoyanCorePoster.isNotBlank()) {
-                    poster = maoyanCorePoster
-                    ratingStr = maoyanCoreRating
-                } else {
+                if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
+                    poster = fetchPosterFromIqiyi(coreTitle)
+                }
+                if (poster.isBlank() && coreTitle.isNotBlank() && coreTitle != query) {
                     poster = fetchPosterFromIqiyi(coreTitle)
                 }
             }
@@ -530,21 +622,33 @@ object SolisMediaEnricher {
         var poster = ""
         val stills = mutableListOf<String>()
         val enrichedCast = mutableListOf<CastAvatar>()
+        val coreTitle = extractCoreTitle(query)
+        val wechatReferer = buildHttps(WECHAT_HOST, "/wx2f9b06c1de1ccfca/91/page-frame.html")
 
         runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
             var subject: Pair<String, String>? = null
-            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", "$DOUBAN_HOST/search/")
+            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=5", wechatReferer, null, WECHAT_UA)
             if (searchStr != null) {
                 subject = extractSubject(JSONObject(searchStr))
             }
             if (subject == null) {
                 subject = fetchSubjectFromSuggest(encoded)
             }
+            if (subject == null && coreTitle.isNotBlank() && coreTitle != query) {
+                val coreEncoded = URLEncoder.encode(coreTitle, "UTF-8")
+                val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", wechatReferer, null, WECHAT_UA)
+                if (coreSearchStr != null) {
+                    subject = extractSubject(JSONObject(coreSearchStr))
+                }
+                if (subject == null) {
+                    subject = fetchSubjectFromSuggest(coreEncoded)
+                }
+            }
             if (subject != null) {
                 val (type, id) = subject
                 var detailJson: JSONObject? = null
-                val detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", "$DOUBAN_HOST/")
+                val detailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id", wechatReferer, null, WECHAT_UA)
                 if (detailStr != null) {
                     val dj = JSONObject(detailStr)
                     detailJson = dj
@@ -560,7 +664,7 @@ object SolisMediaEnricher {
                         }
                     }
                 }
-                val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/photos?count=20&type=S", "$DOUBAN_HOST/$type/$id/")
+                val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/photos?count=20&type=S", wechatReferer, null, WECHAT_UA)
                 if (photosStr != null) {
                     val arr = JSONObject(photosStr).optJSONArray("photos")
                     if (arr != null) {
@@ -581,7 +685,7 @@ object SolisMediaEnricher {
                         }
                     }
                 }
-                val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/credits", "$DOUBAN_HOST/$type/$id/")
+                val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$type/$id/credits", wechatReferer, null, WECHAT_UA)
                 if (creditsStr != null) {
                     val cArr = JSONObject(creditsStr).optJSONArray("items")
                     if (cArr != null) {
@@ -616,6 +720,110 @@ object SolisMediaEnricher {
                     appendDetailCast(detailJson.optJSONArray("directors"), "导演", enrichedCast)
                     appendDetailCast(detailJson.optJSONArray("actors"), "主演", enrichedCast)
                 }
+            }
+        }
+
+        if ((enrichedCast.isEmpty() || stills.isEmpty()) && coreTitle.isNotBlank() && coreTitle != query) {
+            runCatching {
+                val coreEncoded = URLEncoder.encode(coreTitle, "UTF-8")
+                var coreSubject: Pair<String, String>? = null
+                val coreSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$coreEncoded&start=0&count=5", wechatReferer, null, WECHAT_UA)
+                if (coreSearchStr != null) {
+                    coreSubject = extractSubject(JSONObject(coreSearchStr))
+                }
+                if (coreSubject == null) {
+                    coreSubject = fetchSubjectFromSuggest(coreEncoded)
+                }
+                if (coreSubject != null) {
+                    val (cType, cId) = coreSubject
+                    var coreDetailJson: JSONObject? = null
+                    val coreDetailStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId", wechatReferer, null, WECHAT_UA)
+                    if (coreDetailStr != null) {
+                        val dj = JSONObject(coreDetailStr)
+                        coreDetailJson = dj
+                        if (poster.isBlank()) {
+                            val pic = dj.optJSONObject("pic")
+                            poster = pic?.optString("large").orEmpty().ifBlank { pic?.optString("normal").orEmpty() }
+                            if (poster.isBlank()) poster = dj.optString("cover_url", "")
+                        }
+                        if (stills.isEmpty()) {
+                            val photosArr = dj.optJSONArray("photos")
+                            if (photosArr != null) {
+                                for (i in 0 until photosArr.length()) {
+                                    val u = photosArr.optString(i, "")
+                                    if (u.startsWith("http")) stills.add(u)
+                                }
+                            }
+                        }
+                    }
+                    if (stills.isEmpty()) {
+                        val photosStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId/photos?count=20&type=S", wechatReferer, null, WECHAT_UA)
+                        if (photosStr != null) {
+                            val arr = JSONObject(photosStr).optJSONArray("photos")
+                            if (arr != null) {
+                                for (i in 0 until arr.length()) {
+                                    val pObj = arr.optJSONObject(i) ?: continue
+                                    val img = pObj.optJSONObject("image")
+                                    val largeUrl = img?.optJSONObject("large")?.optString("url").orEmpty()
+                                    val normalUrl = img?.optJSONObject("normal")?.optString("url").orEmpty()
+                                    val url = largeUrl.ifBlank { normalUrl }
+                                    val w = img?.optJSONObject("large")?.optInt("width", 0) ?: 0
+                                    val h = img?.optJSONObject("large")?.optInt("height", 0) ?: 0
+                                    if (url.startsWith("http")) {
+                                        if (backdrop.isBlank() && (w > h || w == 0)) {
+                                            backdrop = url
+                                        }
+                                        if (!stills.contains(url)) stills.add(url)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (enrichedCast.isEmpty()) {
+                        val creditsStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/$cType/$cId/credits", wechatReferer, null, WECHAT_UA)
+                        if (creditsStr != null) {
+                            val cArr = JSONObject(creditsStr).optJSONArray("items")
+                            if (cArr != null) {
+                                for (i in 0 until minOf(cArr.length(), 16)) {
+                                    val cObj = cArr.optJSONObject(i) ?: continue
+                                    val cName = cObj.optString("name", "").trim()
+                                    if (cName.isBlank()) continue
+                                    val cAvatar = cObj.optString("cover_url", "").ifBlank {
+                                        cObj.optJSONObject("avatar")?.optString("normal").orEmpty()
+                                    }
+                                    val charRaw = cObj.optString("character", "").trim()
+                                    val rolesArr = cObj.optJSONArray("roles")
+                                    val rolesList = mutableListOf<String>()
+                                    if (rolesArr != null) {
+                                        for (j in 0 until rolesArr.length()) {
+                                            val r = rolesArr.optString(j, "").trim()
+                                            if (r.isNotBlank()) rolesList.add(r)
+                                        }
+                                    }
+                                    val titleField = cObj.optString("title", "").trim()
+                                    val roleText = when {
+                                        charRaw.isNotBlank() -> charRaw
+                                        rolesList.isNotEmpty() -> rolesList.firstOrNull { it.contains("饰") } ?: rolesList.joinToString(" / ")
+                                        titleField.isNotBlank() -> titleField
+                                        else -> cObj.optString("abstract", "").trim()
+                                    }
+                                    enrichedCast.add(CastAvatar(name = cName, avatarUrl = cAvatar, role = roleText))
+                                }
+                            }
+                        }
+                        if (enrichedCast.isEmpty() && coreDetailJson != null) {
+                            appendDetailCast(coreDetailJson.optJSONArray("directors"), "导演", enrichedCast)
+                            appendDetailCast(coreDetailJson.optJSONArray("actors"), "主演", enrichedCast)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (poster.isBlank() && tmdbBundle?.posterUrl.isNullOrBlank()) {
+            val fastMeta = runCatching { enrichPosterFast(rawTitle) }.getOrNull()
+            if (fastMeta != null && fastMeta.posterUrl.isNotBlank()) {
+                poster = fastMeta.posterUrl
             }
         }
 
