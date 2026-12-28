@@ -3,7 +3,7 @@ package com.solisreel.android.v2
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-
+import androidx.compose.foundation.horizontalScroll; import androidx.compose.foundation.rememberScrollState
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -225,7 +225,7 @@ fun SolisV2SettingsHub(
                         val tabs = listOf(
                             Pair("外观手感", Icons.Rounded.Palette),
                             Pair("播放引擎", Icons.Rounded.PlayCircle),
-                            Pair("片源网盘", Icons.Rounded.RssFeed),
+                            Pair("订阅片源", Icons.Rounded.RssFeed), Pair("网盘配置", Icons.Rounded.Cloud),
                             Pair("同步系统", Icons.Rounded.CloudSync)
                         )
                         Row(
@@ -233,12 +233,12 @@ fun SolisV2SettingsHub(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(v2Theme.cardRadius))
                                 .background(if (v2Theme.isLight) Color.White.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.06f))
-                                .border(0.8.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                                .border(0.8.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)).horizontalScroll(rememberScrollState())
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             tabs.forEachIndexed { idx, (label, icon) ->
-                                val selected = activePanel == idx
+                                val selected = activePanel == idx; val tabScale by animateFloatAsState(targetValue = if (selected) 1.03f else 0.97f, animationSpec = tween(220), label = "tabScale")
                                 val bg by animateColorAsState(
                                     targetValue = if (selected) (if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.14f) else v2Theme.accentPrimary.copy(alpha = 0.24f)) else Color.Transparent,
                                     animationSpec = tween(220),
@@ -251,13 +251,13 @@ fun SolisV2SettingsHub(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .graphicsLayer { scaleX = tabScale; scaleY = tabScale }.width(74.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(bg)
                                         .then(
                                             if (selected) Modifier.border(
                                                 0.9.dp,
-                                                v2Theme.accentPrimary.copy(alpha = 0.55f),
+                                                Brush.linearGradient(listOf(v2Theme.accentPrimary.copy(alpha = 0.72f), v2Theme.accentSecondary.copy(alpha = 0.52f))),
                                                 RoundedCornerShape(16.dp)
                                             ) else Modifier
                                         )
@@ -288,7 +288,7 @@ fun SolisV2SettingsHub(
                         AnimatedContent(
                             targetState = activePanel,
                             transitionSpec = {
-                                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { if (targetState > initialState) it / 14 else -it / 14 }) togetherWith (fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { if (targetState > initialState) -it / 14 else it / 14 })
                             },
                             label = "settingsTabSwitch"
                         ) { panel ->
@@ -347,7 +347,7 @@ fun SolisV2SettingsHub(
                                 2 -> SourcesAndDrivesPanel(
                                     settingsSectionContent = settingsSectionContent
                                 )
-
+                                3 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { androidx.compose.runtime.key("embed_sec_2") { settingsSectionContent(2) {} } }
                                 else -> SyncAndSystemPanel(
                                     cacheSizeMb = cacheSizeLabel.replace(Regex("[^0-9.]"), "").toDoubleOrNull() ?: 0.0,
                                     onCleanCache = {
@@ -989,7 +989,7 @@ private fun SourcesAndDrivesPanel(
             settingsSectionContent(1) {}
         }
 
-        androidx.compose.runtime.key("embed_sec_2") {
+        if (false) androidx.compose.runtime.key("embed_sec_2") {
             settingsSectionContent(2) {}
         }
 
