@@ -144,7 +144,7 @@ fun SolisDetailV2Screen(
     LaunchedEffect(detail.title) {
         if (detail.title.isBlank()) return@LaunchedEffect
         val fetched = withContext(Dispatchers.IO) {
-            runCatching { SolisMediaEnricher.enrich(detail.title) }.getOrNull()
+            val isAnimeDetail = detail.routes.any { it.episodes.size >= 45 } || Regex("""(动画|动漫|番剧|年番|慕兰之战)""").containsMatchIn(detail.title); var res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = isAnimeDetail) }.getOrNull(); if (res == null || (res.cast.isEmpty() && res.stills.isEmpty())) { kotlinx.coroutines.delay(700L); res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = isAnimeDetail) }.getOrNull() ?: res }; res
         }
         if (fetched != null) {
             enriched = fetched
