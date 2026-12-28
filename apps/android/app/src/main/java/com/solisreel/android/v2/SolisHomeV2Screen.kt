@@ -475,7 +475,7 @@ fun SolisHomeV2Screen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = errorMsg ?: "当前片源暂无数据",
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = LocalSolisV2Theme.current.textSecondary,
                                 fontSize = 14.sp
                             )
                             Spacer(Modifier.height(14.dp))
@@ -906,7 +906,7 @@ private fun FloatingTopSourceBar(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "sourceCapsuleScale"
     )
-    val infinite = rememberInfiniteTransition(label = "sourceGlow")
+    val v2Theme = LocalSolisV2Theme.current; val infinite = rememberInfiniteTransition(label = "sourceGlow")
     val glowAlpha by infinite.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.9f,
@@ -933,8 +933,8 @@ private fun FloatingTopSourceBar(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            Color(0xFF0E1629).copy(alpha = 0.84f),
-                            Color(0xFF14223B).copy(alpha = 0.78f)
+                            if (v2Theme.isLight) Color.White.copy(alpha = 0.40f) else Color(0xFF0B1222).copy(alpha = 0.30f),
+                            if (v2Theme.isLight) Color.White.copy(alpha = 0.26f) else Color(0xFF14223B).copy(alpha = 0.22f)
                         )
                     )
                 )
@@ -969,7 +969,7 @@ private fun FloatingTopSourceBar(
                 )
                 Text(
                     text = sourceName,
-                    color = Color.White,
+                    color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -979,7 +979,7 @@ private fun FloatingTopSourceBar(
                 if (sourceCount > 0) {
                     Text(
                         text = "$sourceCount", maxLines = 1, softWrap = false,
-                        color = Color(0xFF7DD3FC),
+                        color = if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF7DD3FC),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
@@ -991,7 +991,7 @@ private fun FloatingTopSourceBar(
                 Icon(
                     Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "切换片源",
-                    tint = Color.White.copy(alpha = 0.82f),
+                    tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.82f),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -1007,7 +1007,7 @@ private fun GlassCircleAction(
     contentDescription: String,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val v2Theme = LocalSolisV2Theme.current; val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
@@ -1022,8 +1022,8 @@ private fun GlassCircleAction(
                 scaleY = scale
             }
             .clip(CircleShape)
-            .background(Color(0xFF0E1629).copy(alpha = 0.78f))
-            .border(0.85.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .background(if (v2Theme.isLight) Color.White.copy(alpha = 0.40f) else Color(0xFF0B1222).copy(alpha = 0.30f))
+            .border(0.85.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1034,7 +1034,7 @@ private fun GlassCircleAction(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = 0.92f),
+            tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.92f),
             modifier = Modifier.size(18.dp)
         )
     }
