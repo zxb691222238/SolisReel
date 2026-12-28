@@ -1,6 +1,10 @@
 @file:kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.solisreel.android
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
