@@ -547,7 +547,7 @@ object SolisMediaEnricher {
         if (url.contains("doubanio.com")) {
             val m = Regex("""/(p\d+\.(?:jpg|jpeg|webp|png))""", RegexOption.IGNORE_CASE).find(url)
             if (url.contains("/view/photo/") && m != null) {
-                return "https://img9.doubanio.com/view/photo/l_ratio_poster/public/${m.groupValues[1]}"
+                val isNativeHost = Regex("""https?://img[1239]\.doubanio\.com/""", RegexOption.IGNORE_CASE).containsMatchIn(url); if (!isNativeHost) return "https://img2.doubanio.com/view/photo/l_ratio_poster/public/${m.groupValues[1]}"
             }
             if (url.contains("imageView2")) {
                 return url.substringBefore("?imageView2")
