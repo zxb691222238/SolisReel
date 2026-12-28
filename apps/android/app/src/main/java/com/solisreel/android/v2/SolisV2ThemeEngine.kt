@@ -600,8 +600,8 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true)) {
         // 卡片使用兼容性 100% 的 m_ratio_poster（540px 已满足 TV 卡片 3x 清晰度，避免冷门片 l_ratio_poster 404）；大屏 Hero 使用 l_ratio_poster
-        val targetRatio = if (isHero) "/l_ratio_poster/" else "/m_ratio_poster/"
-        val targetPhoto = if (isHero) "/view/photo/l/" else "/view/photo/m/"
+        val targetRatio = "/l_ratio_poster/"
+        val targetPhoto = "/view/photo/l/"
         base = base
             .replace("/s_ratio_poster/", targetRatio)
             .replace("/xs_ratio_poster/", targetRatio)
@@ -609,10 +609,10 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
             .replace("/view/photo/sqxs/", targetPhoto)
             .replace("/view/photo/xs/", targetPhoto)
             .replace("/view/photo/s/", targetPhoto)
-        if (isHero) {
+        run {
             base = base
                 .replace("/m_ratio_poster/", "/l_ratio_poster/")
-                .replace("/view/photo/m/", "/view/photo/l/")
+                .replace("/view/photo/m/", "/view/photo/l/").replace("/view/subject/s/", "/view/subject/l/").replace("/view/subject/m/", "/view/subject/l/")
         }
     }
     return base + suffix
@@ -624,10 +624,10 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd6_hero" else "${upgraded}#hd6_card"
+    val cacheTag = if (isHero) "${upgraded}#hd7_hero" else "${upgraded}#hd7_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
-        .size(if (isHero) coil.size.Size(1280, 1920) else coil.size.Size(600, 900))
+        .size(if (isHero) coil.size.Size(1280, 1920) else coil.size.Size(720, 1080))
         .precision(coil.size.Precision.INEXACT)
         .allowRgb565(false).apply { if (!rawUrl.contains("@User-Agent=", ignoreCase = true) && !rawUrl.contains("@UA=", ignoreCase = true)) setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"); val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
         .memoryCacheKey(cacheTag)
