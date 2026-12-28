@@ -1,5 +1,6 @@
 package com.solisreel.android.v2
 
+import android.content.Context
 import com.solisreel.android.CastAvatar
 import com.solisreel.android.MetadataScraper
 import org.json.JSONArray
@@ -20,7 +21,15 @@ data class EnrichedMediaMeta(
     val cast: List<CastAvatar> = emptyList(),
     val backdropUrl: String = "",
     val posterUrl: String = "",
-    val stills: List<String> = emptyList()
+    val stills: List<String> = emptyList(),
+    val logoUrl: String = "",
+    val tmdbRating: String = ""
+)
+
+data class TmdbConfig(
+    val apiKey: String = "",
+    val apiBase: String = "api.themoviedb.org",
+    val imageBase: String = "image.tmdb.org"
 )
 
 data class CleanEpisodeLabel(
@@ -30,6 +39,13 @@ data class CleanEpisodeLabel(
 
 object SolisMediaEnricher {
     private const val DOUBAN_HOST = "https://m.douban.com"
+    private const val TMDB_PREFS = "solis_tmdb_prefs"
+    private const val KEY_TMDB_API_KEY = "tmdb_api_key"
+    private const val KEY_TMDB_API_BASE = "tmdb_api_base"
+    private const val KEY_TMDB_IMAGE_BASE = "tmdb_image_base"
+    const val DEFAULT_TMDB_API_BASE = "api.themoviedb.org"
+    const val DEFAULT_TMDB_IMAGE_BASE = "image.tmdb.org"
+
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     private const val TIMEOUT_MS = 2800
@@ -39,12 +55,89 @@ object SolisMediaEnricher {
     private val missCache = ConcurrentHashMap<String, Long>()
     private val doubanSemaphore = Semaphore(3)
 
+    @Volatile
+    private var tmdbApiKey: String = ""
+
+    @Volatile
+    private var tmdbApiBase: String = DEFAULT_TMDB_API_BASE
+
+    @Volatile
+    private var tmdbImageBase: String = DEFAULT_TMDB_IMAGE_BASE
+
     private val SIZE_TAG_REGEX = Regex("""^\s*[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]\s*""", RegexOption.IGNORE_CASE)
     private val INLINE_SIZE_REGEX = Regex("""[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]""", RegexOption.IGNORE_CASE)
     private val QUALITY_REGEX = Regex("""\b(8K|4K|2160P|1080P|720P|HDR10\+?|HDR|DV|Dolby|HEVC|REMUX|BluRay|60FPS|60帧)\b""", RegexOption.IGNORE_CASE)
     private val EXT_REGEX = Regex("""\.(mp4|mkv|avi|mov|ts|flv|m3u8|webm)$""", RegexOption.IGNORE_CASE)
     private val TRAILING_BRACKET_NOISE = Regex("""\s*[\[\(【（][^\]\)】）]{2,40}[\]\)】）]\s*$""")
     private val LEADING_SITE_TAG = Regex("""^\s*[\[\(【（][^\]\)】）]{1,18}[\]\)】）]\s*""")
+
+    private data class TmdbBundle(
+        val posterUrl: String = "",
+        val backdropUrl: String = "",
+        val logoUrl: String = "",
+        val rating: String = "",
+        val summary: String = "",
+        val year: String = ""
+    )
+
+    private fun normalizeHost(raw: String, fallback: String): String {
+        val cleaned = raw.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+        return cleaned.ifBlank { fallback }
+    }
+
+    fun loadTmdbConfig(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
+        tmdbApiKey = prefs.getString(KEY_TMDB_API_KEY, "").orEmpty().trim()
+        tmdbApiBase = normalizeHost(
+            prefs.getString(KEY_TMDB_API_BASE, DEFAULT_TMDB_API_BASE).orEmpty(),
+            DEFAULT_TMDB_API_BASE
+        )
+        tmdbImageBase = normalizeHost(
+            prefs.getString(KEY_TMDB_IMAGE_BASE, DEFAULT_TMDB_IMAGE_BASE).orEmpty(),
+            DEFAULT_TMDB_IMAGE_BASE
+        )
+    }
+
+    fun saveTmdbConfig(
+        context: Context,
+        apiKey: String,
+        apiBase: String = DEFAULT_TMDB_API_BASE,
+        imageBase: String = DEFAULT_TMDB_IMAGE_BASE
+    ) {
+        val cleanKey = apiKey.trim()
+        val cleanApiBase = normalizeHost(apiBase, DEFAULT_TMDB_API_BASE)
+        val cleanImageBase = normalizeHost(imageBase, DEFAULT_TMDB_IMAGE_BASE)
+        context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_TMDB_API_KEY, cleanKey)
+            .putString(KEY_TMDB_API_BASE, cleanApiBase)
+            .putString(KEY_TMDB_IMAGE_BASE, cleanImageBase)
+            .apply()
+        tmdbApiKey = cleanKey
+        tmdbApiBase = cleanApiBase
+        tmdbImageBase = cleanImageBase
+        cache.clear()
+        fastPosterCache.clear()
+        missCache.clear()
+    }
+
+    fun getTmdbConfig(context: Context): TmdbConfig {
+        val prefs = context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
+        return TmdbConfig(
+            apiKey = prefs.getString(KEY_TMDB_API_KEY, "").orEmpty().trim(),
+            apiBase = normalizeHost(
+                prefs.getString(KEY_TMDB_API_BASE, DEFAULT_TMDB_API_BASE).orEmpty(),
+                DEFAULT_TMDB_API_BASE
+            ),
+            imageBase = normalizeHost(
+                prefs.getString(KEY_TMDB_IMAGE_BASE, DEFAULT_TMDB_IMAGE_BASE).orEmpty(),
+                DEFAULT_TMDB_IMAGE_BASE
+            )
+        )
+    }
 
     fun cleanEpisodeLabel(raw: String, index: Int): CleanEpisodeLabel {
         var text = raw.trim()
@@ -99,6 +192,91 @@ object SolisMediaEnricher {
             .trim()
     }
 
+    private fun fetchTmdbBundle(cleanTitle: String): TmdbBundle? {
+        val key = tmdbApiKey.trim()
+        if (key.isBlank() || cleanTitle.isBlank()) return null
+
+        val isBearer = key.startsWith("eyJ")
+        val apiBase = normalizeHost(tmdbApiBase, DEFAULT_TMDB_API_BASE)
+        val imgBase = "https://${normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE)}/t/p"
+        val encoded = URLEncoder.encode(cleanTitle, "UTF-8")
+        val keyQuery = if (isBearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
+        val bearer = if (isBearer) key else null
+
+        val searchUrl = "https://$apiBase/3/search/multi?language=zh-CN&query=$encoded$keyQuery"
+        val searchStr = httpGet(searchUrl, "https://www.themoviedb.org/", bearer) ?: return null
+        val results = JSONObject(searchStr).optJSONArray("results") ?: return null
+
+        var mediaType = ""
+        var mediaId = 0
+        for (i in 0 until results.length()) {
+            val obj = results.optJSONObject(i) ?: continue
+            val mt = obj.optString("media_type", "")
+            val id = obj.optInt("id", 0)
+            if ((mt == "movie" || mt == "tv") && id > 0) {
+                mediaType = mt
+                mediaId = id
+                break
+            }
+        }
+        if (mediaType.isBlank() || mediaId <= 0) return null
+
+        val detailUrl =
+            "https://$apiBase/3/$mediaType/$mediaId?language=zh-CN&append_to_response=images&include_image_language=zh,zh-CN,zh-TW,en,null$keyQuery"
+        val detailStr = httpGet(detailUrl, "https://www.themoviedb.org/", bearer) ?: return null
+        val dj = JSONObject(detailStr)
+
+        val posterPath = dj.optString("poster_path", "").trim()
+        val posterUrl = if (posterPath.isNotBlank() && posterPath != "null") "$imgBase/w780$posterPath" else ""
+
+        val backdropPath = dj.optString("backdrop_path", "").trim()
+        val backdropUrl = if (backdropPath.isNotBlank() && backdropPath != "null") "$imgBase/w1280$backdropPath" else ""
+
+        val voteAvg = dj.optDouble("vote_average", 0.0)
+        val ratingStr = if (voteAvg > 0.0) String.format(Locale.US, "%.1f", voteAvg) else ""
+
+        val summary = dj.optString("overview", "").trim()
+        val rawDate = dj.optString("release_date", dj.optString("first_air_date", "")).trim()
+        val year = if (rawDate.length >= 4) rawDate.substring(0, 4) else ""
+
+        var logoUrl = ""
+        val logosArr = dj.optJSONObject("images")?.optJSONArray("logos")
+        if (logosArr != null && logosArr.length() > 0) {
+            val priority = listOf("zh", "zh-CN", "zh-TW", "en", "null")
+            var chosenPath = ""
+            for (lang in priority) {
+                for (i in 0 until logosArr.length()) {
+                    val logoObj = logosArr.optJSONObject(i) ?: continue
+                    val filePath = logoObj.optString("file_path", "").trim()
+                    if (filePath.isBlank() || filePath == "null") continue
+                    val isoRaw = if (logoObj.isNull("iso_639_1")) "null" else logoObj.optString("iso_639_1", "").trim()
+                    val iso = isoRaw.ifBlank { "null" }
+                    if (iso.equals(lang, ignoreCase = true)) {
+                        chosenPath = filePath
+                        break
+                    }
+                }
+                if (chosenPath.isNotBlank()) break
+            }
+            if (chosenPath.isBlank()) {
+                val firstPath = logosArr.optJSONObject(0)?.optString("file_path", "").orEmpty().trim()
+                if (firstPath.isNotBlank() && firstPath != "null") chosenPath = firstPath
+            }
+            if (chosenPath.isNotBlank()) {
+                logoUrl = "$imgBase/w500$chosenPath"
+            }
+        }
+
+        return TmdbBundle(
+            posterUrl = posterUrl,
+            backdropUrl = backdropUrl,
+            logoUrl = logoUrl,
+            rating = ratingStr,
+            summary = summary,
+            year = year
+        )
+    }
+
     fun enrichPosterFast(rawTitle: String): EnrichedMediaMeta? {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
@@ -108,6 +286,10 @@ object SolisMediaEnricher {
         val now = System.currentTimeMillis()
         val missedAt = missCache[query]
         if (missedAt != null && now - missedAt < MISS_TTL_MS) return null
+
+        val tmdbBundle = if (tmdbApiKey.isNotBlank()) {
+            runCatching { fetchTmdbBundle(query) }.getOrNull()
+        } else null
 
         var poster = ""
         var ratingStr = ""
@@ -147,7 +329,7 @@ object SolisMediaEnricher {
                     }
                 }
             }
-            if (poster.isBlank()) {
+            if (poster.isBlank() && tmdbBundle?.posterUrl.isNullOrBlank()) {
                 runCatching {
                     val encoded = URLEncoder.encode(query, "UTF-8")
                     val host = "movie.douban.com"
@@ -171,13 +353,22 @@ object SolisMediaEnricher {
             if (acquired) doubanSemaphore.release()
         }
 
-        if (poster.isBlank()) {
+        val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        if (finalPoster.isBlank() && tmdbBundle?.backdropUrl.isNullOrBlank() && tmdbBundle?.logoUrl.isNullOrBlank()) {
             if (missCache.size >= 300) missCache.clear()
             missCache[query] = System.currentTimeMillis()
             return null
         }
-        val hdPoster = upgradePosterUrl(poster)
-        val result = EnrichedMediaMeta(rating = ratingStr, posterUrl = hdPoster)
+
+        val result = EnrichedMediaMeta(
+            rating = ratingStr,
+            year = tmdbBundle?.year.orEmpty(),
+            summary = tmdbBundle?.summary.orEmpty(),
+            backdropUrl = tmdbBundle?.backdropUrl.orEmpty(),
+            posterUrl = finalPoster,
+            logoUrl = tmdbBundle?.logoUrl.orEmpty(),
+            tmdbRating = tmdbBundle?.rating.orEmpty()
+        )
         if (fastPosterCache.size >= 240) fastPosterCache.clear()
         fastPosterCache[query] = result
         missCache.remove(query)
@@ -189,6 +380,10 @@ object SolisMediaEnricher {
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
         cache[query]?.let { if (it.cast.isNotEmpty()) return it }
+
+        val tmdbBundle = if (tmdbApiKey.isNotBlank()) {
+            runCatching { fetchTmdbBundle(query) }.getOrNull()
+        } else null
 
         val baseMeta = runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull()
         var backdrop = ""
@@ -288,20 +483,27 @@ object SolisMediaEnricher {
             backdrop = stills.first()
         }
 
+        val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        val finalBackdrop = tmdbBundle?.backdropUrl?.ifBlank { backdrop } ?: backdrop
+        val finalSummary = tmdbBundle?.summary?.ifBlank { baseMeta?.summary.orEmpty() } ?: baseMeta?.summary.orEmpty()
+        val finalYear = baseMeta?.year?.ifBlank { tmdbBundle?.year.orEmpty() } ?: tmdbBundle?.year.orEmpty()
         val finalCast = if (enrichedCast.isNotEmpty()) enrichedCast.take(14) else baseMeta?.cast.orEmpty()
+
         val result = EnrichedMediaMeta(
             rating = baseMeta?.rating.orEmpty(),
-            year = baseMeta?.year.orEmpty(),
+            year = finalYear,
             area = baseMeta?.area.orEmpty(),
             genres = baseMeta?.genres.orEmpty(),
-            summary = baseMeta?.summary.orEmpty(),
+            summary = finalSummary,
             cast = finalCast,
-            backdropUrl = backdrop,
-            posterUrl = poster,
-            stills = stills.take(20)
+            backdropUrl = finalBackdrop,
+            posterUrl = finalPoster,
+            stills = stills.take(20),
+            logoUrl = tmdbBundle?.logoUrl.orEmpty(),
+            tmdbRating = tmdbBundle?.rating.orEmpty()
         )
         val existing = cache[query]
-        val shouldCache = finalCast.isNotEmpty() || (existing == null && (backdrop.isNotBlank() || poster.isNotBlank()))
+        val shouldCache = finalCast.isNotEmpty() || (existing == null && (finalBackdrop.isNotBlank() || finalPoster.isNotBlank() || result.logoUrl.isNotBlank()))
         if (shouldCache) {
             if (cache.size >= 120) cache.clear()
             cache[query] = result
@@ -378,7 +580,7 @@ object SolisMediaEnricher {
         return null
     }
 
-    private fun httpGet(urlStr: String, referer: String): String? {
+    private fun httpGet(urlStr: String, referer: String = "", bearerToken: String? = null): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -387,7 +589,8 @@ object SolisMediaEnricher {
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", MOBILE_UA)
-                setRequestProperty("Referer", referer)
+                if (referer.isNotBlank()) setRequestProperty("Referer", referer)
+                if (!bearerToken.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
                 setRequestProperty("Accept", "application/json, text/plain, */*")
             }
             if (conn.responseCode in 200..299) {
