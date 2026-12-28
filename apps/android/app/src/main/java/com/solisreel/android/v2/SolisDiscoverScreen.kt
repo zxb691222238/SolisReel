@@ -1061,7 +1061,7 @@ private fun DiscoverCollectionPosterPage(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "影单加载失败，请检查网络后重试",
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = LocalSolisV2Theme.current.textSecondary,
                         fontSize = 14.sp
                     )
                     Spacer(Modifier.height(12.dp))
