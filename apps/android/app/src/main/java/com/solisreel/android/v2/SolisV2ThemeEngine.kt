@@ -590,17 +590,17 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
     if (trimmed.isEmpty()) return trimmed
     val atIdx = trimmed.indexOf('@')
     var base = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
-    val rawSuffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""; val isHdrSuffix = Regex("^@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).containsMatchIn(rawSuffix); val suffix = if (base.contains("hdslb.com", ignoreCase = true) && rawSuffix.isNotEmpty() && !isHdrSuffix) { val hm = Regex("@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).find(rawSuffix); if (hm != null) rawSuffix.substring(hm.range.first) else "" } else rawSuffix
+    val rawSuffix = if (atIdx >= 0) trimmed.substring(atIdx) else ""; val isHdrSuffix = Regex("^@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).containsMatchIn(rawSuffix); val suffix = if (base.contains("hdslb.com", ignoreCase = true) && rawSuffix.isNotEmpty() && !isHdrSuffix) { val hm = Regex("@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).find(rawSuffix); if (hm != null) rawSuffix.substring(hm.range.first) else rawSuffix.replace(Regex("""@\d+w.*$"""), "") } else rawSuffix
     if (base.startsWith("http://", ignoreCase = true) && listOf("doubanio.com", "image.tmdb.org", "gtimg.com", "qpic.cn", "ykimg.com", "meituan.net", "iqiyipic.com", "hdslb.com").any { base.contains(it, ignoreCase = true) }) {
         base = "https://" + base.substring(7)
     }
-    if (base.contains("meituan.net", ignoreCase = true)) { base = base.replace("/w.h/", "/").replace("/960.1344/", "/").replace("/464.644/", "/"); if (!isHdrSuffix && Regex("^@\\d+w", RegexOption.IGNORE_CASE).containsMatchIn(suffix)) { val hm = Regex("@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).find(suffix); return base + (if (hm != null) suffix.substring(hm.range.first) else "") } }; if (base.contains("iqiyipic.com", ignoreCase = true)) { base = base.replace("_180_236.", "_480_640.").replace("_220_300.", "_480_640.").replace("_260_360.", "_480_640.").replace("_300_400.", "_480_640.") }
+    if (base.contains("meituan.net", ignoreCase = true)) { base = base.replace("/w.h/", "/").replace("/960.1344/", "/").replace("/464.644/", "/"); if (!isHdrSuffix && Regex("^@\\d+w", RegexOption.IGNORE_CASE).containsMatchIn(suffix)) { val hm = Regex("@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).find(suffix); return base + (if (hm != null) suffix.substring(hm.range.first) else "") } }; if (base.contains("iqiyipic.com", ignoreCase = true)) { base = if (isHero) base.replace(Regex("""_(180_236|220_300|260_360|300_400|480_640)(?=\.(jpg|jpeg|webp|png))""", RegexOption.IGNORE_CASE), "") else base.replace("_180_236.", "_480_640.").replace("_220_300.", "_480_640.").replace("_260_360.", "_480_640.").replace("_300_400.", "_480_640.") }
     if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
         val targetWidth = if (isHero) "original" else "w780"
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
-    } else if (base.contains("doubanio.com", ignoreCase = true)) {
+    } else if (base.contains("doubanio.com", ignoreCase = true) || base.contains("douban.com", ignoreCase = true)) {
         // 卡片使用兼容性 100% 的 m_ratio_poster（540px 已满足 TV 卡片 3x 清晰度，避免冷门片 l_ratio_poster 404）；大屏 Hero 使用 l_ratio_poster
-        val qIdx = base.indexOf("?imageView2", ignoreCase = true); if (qIdx >= 0) { base = base.substring(0, qIdx) }; val targetRatio = "/l_ratio_poster/"
+        val qIdx = base.indexOf("?imageView2", ignoreCase = true); if (qIdx >= 0) { base = base.substring(0, qIdx) }; val targetRatio = "/l/"
         val targetPhoto = "/view/photo/l/"
         base = base
             .replace("/s_ratio_poster/", targetRatio)
@@ -611,7 +611,7 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
             .replace("/view/photo/s/", targetPhoto)
         run {
             base = base
-                .replace("/m_ratio_poster/", "/l_ratio_poster/")
+                .replace("/m_ratio_poster/", "/l/").replace("/l_ratio_poster/", "/l/")
                 .replace("/view/photo/m/", "/view/photo/l/").replace("/view/subject/s/", "/view/subject/l/").replace("/view/subject/m/", "/view/subject/l/")
         }
     }
@@ -624,7 +624,7 @@ fun buildHighResImageRequest(
     isHero: Boolean = false
 ): coil.request.ImageRequest {
     val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd9_hero" else "${upgraded}#hd9_card"
+    val cacheTag = if (isHero) "${upgraded}#hd10_hero" else "${upgraded}#hd10_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
         .size(if (isHero) coil.size.Size(1440, 2160) else coil.size.Size(720, 1080))
