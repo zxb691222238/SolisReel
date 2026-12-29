@@ -7927,19 +7927,19 @@ if (showDownloaderPickerDialog) {
                     session.title.substringAfter(" - ", "").takeIf { it.isNotBlank() },
                     session.routeName.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
-                Row(
+                Column(
                     modifier = Modifier
                         
                         .fillMaxWidth()
                         .background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(Color(0xBB000000), Color.Transparent)
+                                listOf(Color(0xCC000000), Color.Transparent)
                             )
                         )
                         .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TvPlayerIconButton(
                         icon = androidx.compose.material.icons.Icons.Filled.ArrowBack,
                         contentDescription = "返回",
@@ -7966,7 +7966,7 @@ if (showDownloaderPickerDialog) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        }; val liveVideoFmt = exoPlayer.videoFormat; val liveAudioFmt = exoPlayer.audioFormat; val colorInfo = liveVideoFmt?.colorInfo; val isHdrStream = colorInfo != null && (colorInfo.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || colorInfo.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG); val isDvStream = detectedDolbyVisionStream || (liveVideoFmt?.sampleMimeType?.contains("dolby-vision", true) == true); val bitDepth = if (isHdrStream || isDvStream || (liveVideoFmt?.codecs?.contains("hev1.2", true) == true) || (liveVideoFmt?.codecs?.contains("hvc1.2", true) == true)) 10 else 8; com.solisreel.android.v2.SolisPlayerMediaBadges(width = if (videoWidth > 0) videoWidth else (liveVideoFmt?.width ?: 0), height = if (videoHeight > 0) videoHeight else (liveVideoFmt?.height ?: 0), videoMime = liveVideoFmt?.sampleMimeType, videoCodecs = liveVideoFmt?.codecs, frameRate = liveVideoFmt?.frameRate ?: 0f, audioMime = liveAudioFmt?.sampleMimeType, channelCount = liveAudioFmt?.channelCount ?: 0, isHdr = isHdrStream, isDolbyVision = isDvStream, bitDepth = bitDepth, titleHint = "$mainTitle $subTitle ${session.routeName}", containerHint = "${exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()} ${liveVideoFmt?.containerMimeType.orEmpty()}", modifier = Modifier.padding(top = 4.dp))
+                        } 
                     }
                     var liveSpeedLabel by remember { mutableStateOf("") }
                     LaunchedEffect(Unit) {
@@ -8000,14 +8000,14 @@ if (showDownloaderPickerDialog) {
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    TvPlayerIconButton(icon = androidx.compose.material.icons.Icons.Filled.Info, contentDescription = "实时详情", tint = if (showStatsHud) Color(0xFF38BDF8) else Color.White, onClick = { showStatsHud = !showStatsHud }); Spacer(modifier = Modifier.width(6.dp))
+                    TvPlayerIconButton(icon = androidx.compose.material.icons.Icons.Filled.Info, contentDescription = "实时详情", tint = if (showStatsHud) Color(0xFF38BDF8) else Color.White, onClick = { showStatsHud = !showStatsHud }); Spacer(modifier = Modifier.width(2.dp))
                     TvPlayerIconButton(
                         icon = androidx.compose.material.icons.Icons.Filled.DarkMode,
                         contentDescription = "睡眠定时",
                         tint = if (sleepMinutes != 0) Color(0xFFF6C453) else Color.White,
                         onClick = { showSleepDialog = true }
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                     // 顶部右上角 2：选集 / 频道列表（列表图标）
                     TvPlayerIconButton(
                         icon = androidx.compose.material.icons.Icons.Filled.FormatListBulleted,
@@ -8020,6 +8020,34 @@ if (showDownloaderPickerDialog) {
                             }
                         }
                     )
+                    }
+                    val liveVideoFmt = exoPlayer.videoFormat
+                    val liveAudioFmt = exoPlayer.audioFormat
+                    val colorInfo = liveVideoFmt?.colorInfo
+                    val isHdrStream = colorInfo != null && (colorInfo.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || colorInfo.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG)
+                    val isDvStream = detectedDolbyVisionStream || (liveVideoFmt?.sampleMimeType?.contains("dolby-vision", true) == true)
+                    val bitDepth = if (isHdrStream || isDvStream || (liveVideoFmt?.codecs?.contains("hev1.2", true) == true) || (liveVideoFmt?.codecs?.contains("hvc1.2", true) == true)) 10 else 8
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 44.dp, end = 4.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.solisreel.android.v2.SolisPlayerMediaBadges(
+                            width = if (videoWidth > 0) videoWidth else (liveVideoFmt?.width ?: 0),
+                            height = if (videoHeight > 0) videoHeight else (liveVideoFmt?.height ?: 0),
+                            videoMime = liveVideoFmt?.sampleMimeType,
+                            videoCodecs = liveVideoFmt?.codecs,
+                            frameRate = liveVideoFmt?.frameRate ?: 0f,
+                            audioMime = liveAudioFmt?.sampleMimeType,
+                            channelCount = liveAudioFmt?.channelCount ?: 0,
+                            isHdr = isHdrStream,
+                            isDolbyVision = isDvStream,
+                            bitDepth = bitDepth,
+                            titleHint = "$mainTitle $subTitle ${session.routeName}",
+                            containerHint = "${exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()} ${liveVideoFmt?.containerMimeType.orEmpty()}"
+                        )
+                    }
                 }
             }
 
