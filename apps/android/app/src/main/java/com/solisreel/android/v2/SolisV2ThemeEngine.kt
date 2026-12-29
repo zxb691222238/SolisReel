@@ -604,7 +604,7 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
         base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true) || base.contains("douban.com", ignoreCase = true)) {
         // 卡片使用兼容性 100% 的 m_ratio_poster（540px 已满足 TV 卡片 3x 清晰度，避免冷门片 l_ratio_poster 404）；大屏 Hero 使用 l_ratio_poster
-        val qIdx = base.indexOf("?imageView2", ignoreCase = true); if (qIdx >= 0) { base = base.substring(0, qIdx) }; val targetRatio = "/l/"
+        val qIdx = base.indexOf("?imageView2", ignoreCase = true); if (qIdx >= 0) { base = base.substring(0, qIdx) }; val targetRatio = "/l_ratio_poster/"
         val targetPhoto = "/view/photo/l/"
         base = base
             .replace("/s_ratio_poster/", targetRatio)
@@ -615,7 +615,7 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
             .replace("/view/photo/s/", targetPhoto)
         run {
             base = base
-                .replace("/m_ratio_poster/", "/l/").replace("/l_ratio_poster/", "/l/")
+                .replace("/m_ratio_poster/", "/l_ratio_poster/")
                 .replace("/view/photo/m/", "/view/photo/l/").replace("/view/subject/s/", "/view/subject/l/").replace("/view/subject/m/", "/view/subject/l/")
         }
     }
@@ -625,10 +625,11 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
 fun buildHighResImageRequest(
     context: Context,
     rawUrl: String,
-    isHero: Boolean = false
+    isHero: Boolean = false,
+    skipUrlUpgrade: Boolean = false
 ): coil.request.ImageRequest {
-    val upgraded = upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd10_hero" else "${upgraded}#hd10_card"
+    val upgraded = if (skipUrlUpgrade) rawUrl.trim() else upgradePosterUrl(rawUrl, isHero = isHero)
+    val cacheTag = if (isHero) "${upgraded}#hd11_hero" else "${upgraded}#hd11_card"
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
         .size(if (isHero) coil.size.Size(1440, 2160) else coil.size.Size(720, 1080))
