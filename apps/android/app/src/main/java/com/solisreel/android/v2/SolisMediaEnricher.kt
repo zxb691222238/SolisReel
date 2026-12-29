@@ -851,7 +851,12 @@ object SolisMediaEnricher {
             fun tryMaoyan() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (mp, mr) = fetchPosterFromMaoyan(q); if (mp.isNotBlank()) { poster = mp; ratingStr = mr; return } } }
             if (isAnime) { tryBilibili(); tryIqiyi(); tryMaoyan() } else { tryMaoyan(); tryIqiyi(); tryBilibili() }
 
-
+            if (poster.isBlank()) {
+                runCatching {
+                    val aytPoster = fetchAiyouTengEpisodeMeta(query, isAnime).first
+                    if (aytPoster.isNotBlank()) poster = aytPoster
+                }
+            }
 
 
 
@@ -917,6 +922,7 @@ object SolisMediaEnricher {
         if (fastPosterCache.size >= 240) fastPosterCache.clear()
         fastPosterCache[query] = result
         writeDiskMeta("fp_", query, result)
+        if (finalPoster.isNotBlank()) rememberWorkingPoster(rawTitle, finalPoster)
         missCache.remove(query)
         return result
     }
