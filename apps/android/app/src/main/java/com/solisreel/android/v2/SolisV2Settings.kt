@@ -303,7 +303,7 @@ fun SolisV2SettingsHub(
                                     onFontScaleChange = onFontScaleChange,
                                     onMotionModeChange = { mode ->
                                         motionMode = mode
-                                        motionPrefs.edit().putString("motion_mode", mode).apply()
+                                        motionPrefs.edit().putString("motion_mode", mode).commit(); com.solisreel.android.SolisMotionPrefs.setEnabled(context, mode != "minimal")
                                     },
                                     customBgPath = customBgPath,
                                     bgScrimAlpha = bgScrimAlpha,
@@ -549,7 +549,7 @@ LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 items(darkThemes, key = { it.id }) { item ->
 val active = themeName == item.id
 Column(
-modifier = Modifier.width(96.dp).clip(RoundedCornerShape(v2Theme.cardRadius)).background(if (active) item.accentPrimary.copy(alpha = 0.16f) else v2Theme.capsuleBg).border(width = if (active) 1.6.dp else v2Theme.borderWidth, color = if (active) item.accentPrimary else v2Theme.borderColor, shape = RoundedCornerShape(v2Theme.cardRadius)).clickable { onThemeChange(item.id); SolisEntrancePrefs.setStyle(ctx, SolisEntrancePrefs.fromId(item.defaultEntranceId)) }.padding(10.dp),
+modifier = Modifier.width(96.dp).clip(RoundedCornerShape(v2Theme.cardRadius)).background(if (active) item.accentPrimary.copy(alpha = 0.16f) else v2Theme.capsuleBg).border(width = if (active) 1.6.dp else v2Theme.borderWidth, color = if (active) item.accentPrimary else v2Theme.borderColor, shape = RoundedCornerShape(v2Theme.cardRadius)).clickable { onThemeChange(item.id) }.padding(10.dp),
 verticalArrangement = Arrangement.spacedBy(4.dp)
 ) {
 Box(modifier = Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(Brush.horizontalGradient(listOf(item.accentPrimary, item.accentSecondary))), contentAlignment = Alignment.CenterEnd) {
@@ -565,7 +565,7 @@ LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 items(lightThemes, key = { it.id }) { item ->
 val active = themeName == item.id
 Column(
-modifier = Modifier.width(96.dp).clip(RoundedCornerShape(v2Theme.cardRadius)).background(if (active) item.accentPrimary.copy(alpha = 0.16f) else v2Theme.capsuleBg).border(width = if (active) 1.6.dp else v2Theme.borderWidth, color = if (active) item.accentPrimary else v2Theme.borderColor, shape = RoundedCornerShape(v2Theme.cardRadius)).clickable { onThemeChange(item.id); SolisEntrancePrefs.setStyle(ctx, SolisEntrancePrefs.fromId(item.defaultEntranceId)) }.padding(10.dp),
+modifier = Modifier.width(96.dp).clip(RoundedCornerShape(v2Theme.cardRadius)).background(if (active) item.accentPrimary.copy(alpha = 0.16f) else v2Theme.capsuleBg).border(width = if (active) 1.6.dp else v2Theme.borderWidth, color = if (active) item.accentPrimary else v2Theme.borderColor, shape = RoundedCornerShape(v2Theme.cardRadius)).clickable { onThemeChange(item.id) }.padding(10.dp),
 verticalArrangement = Arrangement.spacedBy(4.dp)
 ) {
 Box(modifier = Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(Brush.horizontalGradient(listOf(item.accentPrimary, item.accentSecondary))), contentAlignment = Alignment.CenterEnd) {
@@ -812,7 +812,7 @@ SettingsOptionPill(label = "恢复动态特效", selected = customBgPath.isBlank
 }
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 listOf(0.58f to "通透 58%", 0.76f to "均衡 76%", 0.88f to "沉浸 88%").forEach { (alpha, label) ->
-SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.04f, modifier = Modifier.weight(1f), onClick = { onBgScrimAlphaChange(alpha) })
+SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.04f, modifier = Modifier.weight(1f), onClick = { SolisBgPrefs.setBgScrimAlpha(ctx, alpha); onBgScrimAlphaChange(alpha) })
 }
 }
        }
