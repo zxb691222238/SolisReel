@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v16"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v17"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -948,6 +948,7 @@ object SolisMediaEnricher {
                 ?: return@runCatching "" to emptyList()
             var bestScore = Int.MIN_VALUE
             var bestPoster = ""
+            var bestAlbumId = ""
             var bestStills: List<String> = emptyList()
             for (i in 0 until docs.length()) {
                 val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
@@ -979,6 +980,9 @@ object SolisMediaEnricher {
                 if (ch.contains("电影")) {
                     score -= 40
                 }
+                if ((albumTitle.contains("动态漫画") || albumTitle.contains("合集") || albumTitle.contains("精编")) && !q.contains("动态漫画") && !q.contains("合集")) {
+                    score -= 80
+                }
                 val videos = info.optJSONArray("videoinfos")
                 val epItems = mutableListOf<Pair<Int, String>>()
                 if (videos != null) {
@@ -1007,8 +1011,39 @@ object SolisMediaEnricher {
                         vImg.startsWith("http://") -> "https://" + vImg.removePrefix("http://")
                         else -> vImg
                     }
+                    bestAlbumId = info.optString("albumId", "").trim()
                     bestPoster = if (vImg.startsWith("https://")) vImg else ""
                     bestStills = epItems.sortedBy { it.first }.map { it.second }
+                }
+            }
+            if (bestScore > 0 && bestAlbumId.isNotBlank()) {
+                val fullEps = mutableListOf<Pair<Int, String>>()
+                val seenOrders = HashSet<Int>()
+                val skipRe = Regex("""(预告|花絮|先导|特辑|彩蛋|幕后|抢先|片段)""")
+                for (page in 1..3) {
+                    val avUrl = buildHttps("pcw-api.iqiyi.com", "/albums/album/avlistinfo?aid=$bestAlbumId&page=$page&size=100")
+                    val avStr = runCatching { httpGet(avUrl, referer) }.getOrNull() ?: break
+                    val epsArr = runCatching { JSONObject(avStr).optJSONObject("data")?.optJSONArray("epsodelist") }.getOrNull() ?: break
+                    if (epsArr.length() == 0) break
+                    for (k in 0 until epsArr.length()) {
+                        val ep = epsArr.optJSONObject(k) ?: continue
+                        val epName = ep.optString("name", "")
+                        if (skipRe.containsMatchIn(epName)) continue
+                        var img = ep.optString("imageUrl", "").trim()
+                        if (img.isBlank()) continue
+                        img = when {
+                            img.startsWith("//") -> "https:$img"
+                            img.startsWith("http://") -> "https://${img.removePrefix("http://")}"
+                            else -> img
+                        }
+                        if (!img.startsWith("https://")) continue
+                        val ord = ep.optInt("order", (page - 1) * 100 + k + 1)
+                        if (seenOrders.add(ord)) fullEps.add(ord to img)
+                    }
+                    if (epsArr.length() < 100) break
+                }
+                if (fullEps.size > bestStills.size) {
+                    bestStills = fullEps.sortedBy { it.first }.map { it.second }
                 }
             }
             if (bestScore > 0) bestPoster to bestStills else "" to emptyList()
