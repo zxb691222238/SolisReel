@@ -1547,17 +1547,17 @@ private fun ContinueWatchingGlassCard(
 
     Box(
         modifier = Modifier
-            .width(116.dp)
+            .width(118.dp).height(144.dp)
             .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .background(v2Theme.cardBg)
             .border(v2Theme.borderWidth, v2Theme.posterBorderBrush, RoundedCornerShape(v2Theme.cardRadius))
             .clickable(onClick = onClick)
     ) {
-        Column {
+        Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .weight(3f)
             ) {
                 AsyncImage(
                     model = buildHighResImageRequest(context, item.poster, isHero = false),
@@ -1570,7 +1570,7 @@ private fun ContinueWatchingGlassCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, v2Theme.bgBase.copy(alpha = 0.78f))
+                                listOf(Color.Transparent, if (v2Theme.isLight) v2Theme.bgBase.copy(alpha = 0.25f) else v2Theme.bgBase.copy(alpha = 0.65f))
                             )
                         )
                 )
@@ -1585,25 +1585,25 @@ private fun ContinueWatchingGlassCard(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .height(2.5.dp)
-                            .background(Color(0xFF38BDF8))
+                            .background(v2Theme.accentPrimary)
                     )
                 }
             }
-            Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)) {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 7.dp, vertical = 3.dp), verticalArrangement = Arrangement.Center) {
                 Text(
                     text = cleanTitle,
                     color = v2Theme.textPrimary,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (cleanSub.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     Text(
                         text = cleanSub,
                         color = v2Theme.accentPrimary,
-                        fontSize = 9.5.sp,
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
