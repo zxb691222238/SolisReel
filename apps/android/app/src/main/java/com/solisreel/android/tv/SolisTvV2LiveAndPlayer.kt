@@ -78,6 +78,7 @@ import com.solisreel.android.LiveSource
 import com.solisreel.android.SolisMpvView
 import com.solisreel.android.core.SolisNative
 import com.solisreel.android.v2.LocalSolisV2Theme
+import com.solisreel.android.v2.SolisVideoLaunchOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -393,7 +394,13 @@ fun SolisTvV2LiveScreen(
         }
 
         // 2. 缓冲提示
-        if (isBuffering || isLoadingList) {
+        if (isBuffering) {
+            SolisVideoLaunchOverlay(
+                title = currentChannel?.name ?: "正在连接直播流",
+                subtitle = "正在缓冲高清流...",
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (isLoadingList) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color.Black.copy(alpha = 0.65f),
@@ -406,7 +413,7 @@ fun SolisTvV2LiveScreen(
                 ) {
                     CircularProgressIndicator(color = v2Theme.accentPrimary, strokeWidth = 2.5.dp, modifier = Modifier.size(18.dp))
                     Text(
-                        text = if (isLoadingList) "正在加载直播频道..." else "正在缓冲 ${currentChannel?.name.orEmpty()}...",
+                        text = "正在加载直播频道...",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
