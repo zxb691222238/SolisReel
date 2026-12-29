@@ -63,6 +63,8 @@ object SolisMediaEnricher {
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
     private val doubanSemaphore = Semaphore(2)
+    private val directCdnSemaphore = Semaphore(4)
+    private val directMissSet = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var lastDoubanReqAt = 0L
     @Volatile private var doubanCooldownUntil = 0L
 
@@ -819,6 +821,73 @@ object SolisMediaEnricher {
             summary = summary,
             year = year
         )
+    }
+
+    fun enrichPosterDirectOnly(rawTitle: String, preferAnime: Boolean = false): String? {
+        val sanitized = sanitizeTitleForSearch(rawTitle)
+        val query = MetadataScraper.cleanTitleForSearch(sanitized)
+        if (query.isBlank()) return null
+        lookupWorkingPoster(rawTitle)?.let { return it }
+        cache[query]?.posterUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        fastPosterCache[query]?.posterUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        readDiskMeta("fp_", query)?.let {
+            if (fastPosterCache.size >= 240) fastPosterCache.clear()
+            fastPosterCache[query] = it
+            if (it.posterUrl.isNotBlank()) return it.posterUrl
+        }
+        if (directMissSet.contains(query)) return null
+
+        val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
+        var poster = ""
+        var ratingStr = ""
+        var acquired = false
+        try {
+            directCdnSemaphore.acquire()
+            acquired = true
+            if (isAnime) {
+                val (bp, br) = runCatching { fetchPosterFromBilibili(query) }.getOrDefault("" to "")
+                if (bp.isNotBlank()) {
+                    poster = bp
+                    ratingStr = br
+                } else {
+                    val ap = runCatching { fetchAiyouTengEpisodeMeta(query, true).first }.getOrDefault("")
+                    if (ap.isNotBlank()) poster = ap
+                }
+            } else {
+                val (mp, mr) = runCatching { fetchPosterFromMaoyan(query) }.getOrDefault("" to "")
+                if (mp.isNotBlank()) {
+                    poster = mp
+                    ratingStr = mr
+                } else {
+                    val ap = runCatching { fetchAiyouTengEpisodeMeta(query, false).first }.getOrDefault("")
+                    if (ap.isNotBlank()) {
+                        poster = ap
+                    } else {
+                        val (bp, br) = runCatching { fetchPosterFromBilibili(query) }.getOrDefault("" to "")
+                        if (bp.isNotBlank()) {
+                            poster = bp
+                            ratingStr = br
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            if (acquired) directCdnSemaphore.release()
+        }
+
+        if (poster.isNotBlank()) {
+            val finalPoster = upgradePosterUrl(poster)
+            val result = EnrichedMediaMeta(posterUrl = finalPoster, rating = ratingStr)
+            if (fastPosterCache.size >= 240) fastPosterCache.clear()
+            fastPosterCache[query] = result
+            writeDiskMeta("fp_", query, result)
+            rememberWorkingPoster(rawTitle, finalPoster)
+            return finalPoster
+        }
+        if (directMissSet.size >= 600) directMissSet.clear()
+        directMissSet.add(query)
+        return null
     }
 
     fun enrichPosterFast(rawTitle: String, preferAnime: Boolean = false): EnrichedMediaMeta? {
