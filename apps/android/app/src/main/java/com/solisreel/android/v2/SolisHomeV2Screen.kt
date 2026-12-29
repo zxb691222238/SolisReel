@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1531,6 +1532,7 @@ private fun SourceGlassGridCard(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ContinueWatchingGlassCard(
     item: LocalHistoryItem,
     onClick: () -> Unit
@@ -1596,7 +1598,8 @@ private fun ContinueWatchingGlassCard(
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 28.dp)
                 )
                 if (cleanSub.isNotBlank()) {
                     Spacer(Modifier.height(1.dp))
@@ -1605,7 +1608,8 @@ private fun ContinueWatchingGlassCard(
                         color = v2Theme.accentPrimary,
                         fontSize = 9.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false,
+modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 24.dp)
                     )
                 }
             }
