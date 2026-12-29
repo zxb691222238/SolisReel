@@ -624,114 +624,69 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
 async fn fetch_media_stills(title: String) -> Result<Vec<String>, String> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-
     static STILLS_CACHE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
-    let cleaned = title
-        .split(['(', '（', '[', '【', '·', ':', '：'])
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if cleaned.is_empty() {
-        return Ok(Vec::new());
-    }
+    let short_kw = ["短剧", "红果", "微剧", "河马剧场", "点众", "番茄短剧", "快手短剧", "抖音短剧", "星芽"];
+    if short_kw.iter().any(|k| title.contains(k)) { return Ok(Vec::new()); }
+    let cleaned = title.split(['(', '（', '[', '【', '·', ':', '：']).next().unwrap_or("").trim().to_string();
+    if cleaned.is_empty() { return Ok(Vec::new()); }
     let cache = STILLS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(hit) = guard.get(&cleaned) {
-            return Ok(hit.clone());
-        }
+    if let Ok(g) = cache.lock() { if let Some(hit) = g.get(&cleaned) { return Ok(hit.clone()); } }
+    fn norm(s: &str) -> String {
+        let mut o = String::new(); let mut tag = false;
+        for ch in s.chars() { if ch == '<' { tag = true; continue; } if ch == '>' { tag = false; continue; } if !tag && ch.is_alphanumeric() { for lc in ch.to_lowercase() { o.push(lc); } } }
+        o
     }
-
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(7))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let search_url = reqwest::Url::parse_with_params(
-        "https://movie.douban.com/j/subject_suggest",
-        &[("q", cleaned.as_str())],
-    )
-    .map_err(|e| e.to_string())?;
-
-    let search_json: serde_json::Value = match client
-        .get(search_url)
-        .header("Referer", "https://movie.douban.com/")
-        .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
-        _ => return Ok(Vec::new()),
-    };
-
-    let mut subj_type = String::new();
-    let mut subj_id = String::new();
-    if let Some(items) = search_json.as_array() {
-        for it in items {
-            let t = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
-            let id_str = it
-                .get("id")
-                .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string())))
-                .unwrap_or_default();
-            if (t == "movie" || t == "tv") && !id_str.is_empty() {
-                subj_type = t.to_string();
-                subj_id = id_str;
-                break;
-            }
-        }
+    fn relevant(cand: &str, q: &str) -> bool {
+        let (c, qn) = (norm(cand), norm(q));
+        if c.is_empty() || qn.is_empty() { return false; }
+        if c == qn { return true; }
+        let (cl, ql) = (c.chars().count(), qn.chars().count());
+        (ql >= 2 && c.starts_with(&qn) && cl <= (ql * 2 + 4).max(ql + 8))
+            || (cl >= 3 && qn.starts_with(&c) && cl * 10 >= ql * 6)
+            || (cl >= 4 && qn.contains(&c) && cl * 10 >= ql * 7)
     }
-
-    if subj_id.is_empty() {
-        if let Ok(mut guard) = cache.lock() {
-            guard.insert(cleaned, Vec::new());
-        }
-        return Ok(Vec::new());
-    }
-
-    let mobile_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-    let mut out = Vec::new();
-    let try_types: Vec<&str> = if subj_type == "tv" {
-        vec!["tv", "movie"]
-    } else {
-        vec!["movie", "tv"]
-    };
-    for t in try_types {
-        let photos_url = format!(
-            "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=15&type=S",
-            t, subj_id
-        );
-        if let Ok(r) = client
-            .get(&photos_url)
-            .header("User-Agent", mobile_ua)
-            .header("Referer", format!("https://m.douban.com/movie/subject/{}/", subj_id))
-            .header("Accept", "application/json, text/plain, */*")
-            .send()
-            .await
-        {
-            if r.status().is_success() {
-                if let Ok(v) = r.json::<serde_json::Value>().await {
-                    if let Some(arr) = v.get("photos").and_then(|a| a.as_array()) {
-                        for p in arr {
-                            let img = match p.get("image") { Some(x) => x, None => continue };
-                            let large = img.get("large").or_else(|| img.get("normal"));
-                            let url = large.and_then(|l| l.get("url")).and_then(|u| u.as_str()).unwrap_or("");
-                            let w = large.and_then(|l| l.get("width")).and_then(|n| n.as_i64()).unwrap_or(0);
-                            let h = large.and_then(|l| l.get("height")).and_then(|n| n.as_i64()).unwrap_or(0);
-                            if url.starts_with("http") && w > h && w >= 600 {
-                                out.push(url.to_string());
-                                if out.len() >= 12 { break; }
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(7))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36")
+        .build().map_err(|e| e.to_string())?;
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(u) = reqwest::Url::parse_with_params("https://api.bilibili.com/x/web-interface/search/type", &[("search_type", "media_bangumi"), ("keyword", cleaned.as_str())]) {
+        if let Ok(r) = client.get(u).header("Referer", "https://www.bilibili.com/").header("Cookie", "buvid3=solisreel_desktop_v2_8888infoc").send().await {
+            if let Ok(j) = r.json::<serde_json::Value>().await {
+                if let Some(sid) = j.pointer("/data/result").and_then(|v| v.as_array()).and_then(|arr| arr.iter().find(|it| relevant(it.get("title").and_then(|v| v.as_str()).unwrap_or(""), &cleaned)).and_then(|it| it.get("season_id").and_then(|v| v.as_u64()))) {
+                    if let Ok(er) = client.get(format!("https://api.bilibili.com/pgc/view/web/season?season_id={}", sid)).header("Referer", "https://www.bilibili.com/").header("Cookie", "buvid3=solisreel_desktop_v2_8888infoc").send().await {
+                        if let Ok(ej) = er.json::<serde_json::Value>().await {
+                            if let Some(eps) = ej.pointer("/result/episodes").and_then(|v| v.as_array()) {
+                                for ep in eps { if let Some(cov) = ep.get("cover").and_then(|v| v.as_str()) { if cov.starts_with("http") { out.push(cov.replace("http://", "https://")); } } }
                             }
                         }
-                        if !out.is_empty() { break; }
                     }
                 }
             }
         }
     }
-
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(cleaned, out.clone());
+    if out.len() < 2 {
+        if let Ok(u) = reqwest::Url::parse_with_params("https://openapi.youku.com/v2/searches/show/by_keyword.json", &[("client_id", "53e6cc67237fc59a"), ("keyword", cleaned.as_str()), ("count", "8")]) {
+            if let Ok(r) = client.get(u).send().await {
+                if let Ok(j) = r.json::<serde_json::Value>().await {
+                    if let Some(id) = j.get("shows").and_then(|v| v.as_array()).and_then(|arr| arr.iter().find(|sh| relevant(sh.get("name").and_then(|v| v.as_str()).unwrap_or(""), &cleaned)).and_then(|sh| sh.get("id").and_then(|v| v.as_str()))) {
+                        if let Ok(vu) = reqwest::Url::parse_with_params("https://openapi.youku.com/v2/shows/videos.json", &[("client_id", "53e6cc67237fc59a"), ("show_id", id), ("show_videotype", "正片"), ("count", "100"), ("page", "1")]) {
+                            if let Ok(vr) = client.get(vu).send().await {
+                                if let Ok(vj) = vr.json::<serde_json::Value>().await {
+                                    if let Some(vids) = vj.get("videos").and_then(|v| v.as_array()) {
+                                        for vd in vids {
+                                            let pic = vd.get("bigThumbnail").and_then(|v| v.as_str()).or_else(|| vd.get("thumbnail").and_then(|v| v.as_str())).unwrap_or("");
+                                            if pic.starts_with("http") { out.push(pic.replace("http://", "https://")); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+    if let Ok(mut g) = cache.lock() { g.insert(cleaned, out.clone()); }
     Ok(out)
 }
 
