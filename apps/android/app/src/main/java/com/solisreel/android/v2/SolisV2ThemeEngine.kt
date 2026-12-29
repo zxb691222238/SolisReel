@@ -1,6 +1,7 @@
 package com.solisreel.android.v2
 
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.TextStyle
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -1989,7 +1990,7 @@ fun SolisPlayerMediaBadges(
 
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when {
@@ -1997,29 +1998,32 @@ fun SolisPlayerMediaBadges(
                 top = "4K",
                 bottom = "ULTRA HD",
                 shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor,
-                topFontSize = 13.5f,
+                topColor = Color.White,
+                bottomColor = Color(0xFFF5B731),
+                topFontSize = 14.5f,
                 topFontWeight = FontWeight.Black,
-                topLetterSpacing = -0.4f,
+                topLetterSpacing = 0.6f,
                 bottomFontSize = 5.5f,
-                bottomLetterSpacing = 0.8f
+                bottomLetterSpacing = 0.9f
             )
             is1080p -> CinemaStackedBadge(
                 top = "1080P",
                 bottom = "FULL HD",
                 shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor,
-                topFontSize = 12f
+                topColor = Color.White,
+                bottomColor = Color(0xFF7DD3FC),
+                topFontSize = 12.5f,
+                topFontWeight = FontWeight.Black,
+                bottomFontSize = 5.5f,
+                bottomLetterSpacing = 0.8f
             )
             is720p -> CinemaStackedBadge(
                 top = "720P",
                 bottom = "HD",
                 shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor,
-                topFontSize = 12f
+                topColor = Color.White,
+                bottomColor = Color(0xFFCBD5E1),
+                topFontSize = 12.5f
             )
         }
 
@@ -2027,34 +2031,29 @@ fun SolisPlayerMediaBadges(
             dvHit -> CinemaDolbyBadge(
                 label = "VISION",
                 shadow = emblemShadow,
-                accentColor = Color(0xFFE9DCC2)
+                accentColor = Color(0xFFFDE68A)
             )
-            hdrHit -> CinemaStackedBadge(
+            hdrHit -> CinemaDynamicRangeBadge(
                 top = "HDR",
-                bottom = bitDepthLabel ?: "10",
-                shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor,
-                topFontSize = 12f
+                bottom = if (bitDepthLabel == "10BIT") "HIGH DYNAMIC · 10BIT" else "HIGH DYNAMIC RANGE",
+                topColor = Color(0xFFFBBF24),
+                lineColor = Color(0xFFF59E0B),
+                shadow = emblemShadow
             )
-            else -> CinemaStackedBadge(
+            else -> CinemaDynamicRangeBadge(
                 top = "SDR",
-                bottom = bitDepthLabel ?: "8BIT",
-                shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor,
-                topFontSize = 11.5f,
-                topFontWeight = FontWeight.Bold
+                bottom = "STANDARD DYNAMIC RANGE",
+                topColor = Color.White,
+                lineColor = Color.White.copy(alpha = 0.78f),
+                shadow = emblemShadow
             )
         }
 
         if (videoCodecPair != null) {
-            CinemaStackedBadge(
+            CinemaCornerBracketBadge(
                 top = videoCodecPair.first,
                 bottom = videoCodecPair.second,
-                shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor
+                shadow = emblemShadow
             )
         }
 
@@ -2062,15 +2061,12 @@ fun SolisPlayerMediaBadges(
             CinemaDolbyBadge(
                 label = "ATMOS",
                 shadow = emblemShadow,
-                accentColor = primaryColor
+                accentColor = Color.White
             )
         } else if (audioCodecLabel != null) {
-            CinemaStackedBadge(
-                top = audioCodecLabel,
-                bottom = "AUDIO",
-                shadow = emblemShadow,
-                topColor = primaryColor,
-                bottomColor = secondaryColor
+            CinemaAudioWaveBadge(
+                label = audioCodecLabel,
+                shadow = emblemShadow
             )
         }
 
@@ -2080,7 +2076,7 @@ fun SolisPlayerMediaBadges(
                 bottom = "CH",
                 shadow = emblemShadow,
                 topColor = primaryColor,
-                bottomColor = secondaryColor
+                bottomColor = Color(0xFF94A3B8)
             )
         }
 
@@ -2090,7 +2086,7 @@ fun SolisPlayerMediaBadges(
                 bottom = "FPS",
                 shadow = emblemShadow,
                 topColor = primaryColor,
-                bottomColor = secondaryColor
+                bottomColor = Color(0xFF94A3B8)
             )
         }
 
@@ -2199,36 +2195,178 @@ private fun CinemaDolbyBadge(
 }
 
 @Composable
-private fun CinemaContainerBadge(
-    label: String,
+private fun CinemaDynamicRangeBadge(
+    top: String,
+    bottom: String,
+    topColor: Color,
+    lineColor: Color,
     shadow: Shadow
 ) {
-    Box(
-        modifier = Modifier
-            .background(
-                color = Color.Black.copy(alpha = 0.22f),
-                shape = RoundedCornerShape(3.dp)
-            )
-            .border(
-                width = 0.85.dp,
-                color = Color.White.copy(alpha = 0.68f),
-                shape = RoundedCornerShape(3.dp)
-            )
-            .padding(horizontal = 5.dp, vertical = 1.5.dp),
-        contentAlignment = Alignment.Center
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
         Text(
-            text = label,
+            text = top,
             style = TextStyle(
-                color = Color.White.copy(alpha = 0.94f),
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.ExtraBold,
+                color = topColor,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Black,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                 letterSpacing = 0.8.sp,
+                lineHeight = 14.sp,
+                shadow = shadow
+            ),
+            maxLines = 1
+        )
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(1.dp)
+                .background(lineColor)
+        )
+        Text(
+            text = bottom,
+            style = TextStyle(
+                color = Color.White.copy(alpha = 0.82f),
+                fontSize = 4.2.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.35.sp,
+                lineHeight = 5.sp,
                 shadow = shadow
             ),
             maxLines = 1
         )
     }
+}
+
+@Composable
+private fun CinemaCornerBracketBadge(
+    top: String,
+    bottom: String,
+    shadow: Shadow,
+    accentColor: Color = Color(0xFF38BDF8)
+) {
+    Box(
+        modifier = Modifier
+            .drawBehind {
+                val sw = 1.4.dp.toPx()
+                val arm = 4.2.dp.toPx()
+                val w = size.width
+                val h = size.height
+                // 左上
+                drawLine(accentColor, Offset(0f, 0f), Offset(arm, 0f), sw, StrokeCap.Square)
+                drawLine(accentColor, Offset(0f, 0f), Offset(0f, arm), sw, StrokeCap.Square)
+                // 右上
+                drawLine(accentColor, Offset(w - arm, 0f), Offset(w, 0f), sw, StrokeCap.Square)
+                drawLine(accentColor, Offset(w, 0f), Offset(w, arm), sw, StrokeCap.Square)
+                // 左下
+                drawLine(accentColor, Offset(0f, h), Offset(arm, h), sw, StrokeCap.Square)
+                drawLine(accentColor, Offset(0f, h - arm), Offset(0f, h), sw, StrokeCap.Square)
+                // 右下
+                drawLine(accentColor, Offset(w - arm, h), Offset(w, h), sw, StrokeCap.Square)
+                drawLine(accentColor, Offset(w, h - arm), Offset(w, h), sw, StrokeCap.Square)
+            }
+            .padding(horizontal = 5.5.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            Text(
+                text = top,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.3.sp,
+                    lineHeight = 11.sp,
+                    shadow = shadow
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = bottom,
+                style = TextStyle(
+                    color = accentColor,
+                    fontSize = 6.8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp,
+                    lineHeight = 7.5.sp,
+                    shadow = shadow
+                ),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CinemaAudioWaveBadge(
+    label: String,
+    shadow: Shadow,
+    waveColor: Color = Color(0xFF2DD4BF)
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Canvas(modifier = Modifier.size(width = 14.dp, height = 13.dp)) {
+            val ratios = listOf(0.36f, 0.72f, 1.0f, 0.68f, 0.34f)
+            val barW = 1.6.dp.toPx()
+            val gap = (size.width - barW * ratios.size) / (ratios.size - 1).coerceAtLeast(1)
+            val cy = size.height / 2f
+            ratios.forEachIndexed { idx, r ->
+                val x = idx * (barW + gap) + barW / 2f
+                val halfH = (size.height * r) / 2f
+                drawLine(
+                    color = waveColor,
+                    start = Offset(x, cy - halfH),
+                    end = Offset(x, cy + halfH),
+                    strokeWidth = barW,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = TextStyle(
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.4.sp,
+                shadow = shadow
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CinemaContainerBadge(
+    label: String,
+    shadow: Shadow
+) {
+    val subLabel = when (label.uppercase()) {
+        "MKV" -> "MATROSKA"
+        "MP4" -> "MPEG-4"
+        "HLS" -> "M3U8"
+        "TS" -> "MPEG-TS"
+        else -> "MEDIA"
+    }
+    CinemaStackedBadge(
+        top = label,
+        bottom = subLabel,
+        shadow = shadow,
+        topColor = Color.White,
+        bottomColor = Color(0xFF38BDF8),
+        topFontSize = 11.5f,
+        topFontWeight = FontWeight.Black,
+        topLetterSpacing = 0.4f,
+        bottomFontSize = 5.2f,
+        bottomLetterSpacing = 0.7f
+    )
 }
 data class SolisPlayerStatsSnapshot(
     val engineName: String = "ExoPlayer · Media3",
