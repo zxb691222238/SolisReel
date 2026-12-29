@@ -4037,8 +4037,8 @@ fun HistoryScreen(
         Spacer(modifier = Modifier.height(12.dp))
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF0A1020).copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            color = if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color(0xFF0A1020).copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -4055,8 +4055,8 @@ fun HistoryScreen(
                                 brush = if (active) {
                                     Brush.horizontalGradient(
                                         listOf(
-                                            Color(0xFF06B6D4).copy(alpha = 0.34f),
-                                            Color(0xFF38BDF8).copy(alpha = 0.22f)
+                                            if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF06B6D4).copy(alpha = 0.34f),
+                                            if (v2Theme.isLight) v2Theme.accentSecondary else Color(0xFF38BDF8).copy(alpha = 0.22f)
                                         )
                                     )
                                 } else {
@@ -4070,7 +4070,7 @@ fun HistoryScreen(
                     ) {
                         Text(
                             text = label,
-                            color = if (active) Color(0xFFE0F2FE) else Color.White.copy(alpha = 0.62f),
+                            color = if (active) { if (v2Theme.isLight) Color.White else Color(0xFFE0F2FE) } else v2Theme.textSecondary,
                             fontSize = 13.5.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                         )
@@ -4097,14 +4097,14 @@ fun HistoryScreen(
                 val latestProgress = if (latest.durationMs > 0L) (latest.positionMs.toFloat() / latest.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = Color(0xFF0C1426).copy(alpha = 0.88f),
+                    color = if (v2Theme.isLight) Color.White.copy(alpha = 0.92f) else Color(0xFF0C1426).copy(alpha = 0.88f),
                     border = BorderStroke(
                         1.1.dp,
                         Brush.linearGradient(
                             listOf(
-                                Color(0xFF38BDF8).copy(alpha = 0.58f),
-                                Color(0xFF8B5CF6).copy(alpha = 0.42f),
-                                Color.White.copy(alpha = 0.14f)
+                                if (v2Theme.isLight) v2Theme.borderColor else Color(0xFF38BDF8).copy(alpha = 0.58f),
+                                if (v2Theme.isLight) v2Theme.borderColor else Color(0xFF8B5CF6).copy(alpha = 0.42f),
+                                if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.14f)
                             )
                         )
                     ),
@@ -4130,9 +4130,9 @@ fun HistoryScreen(
                                 .background(
                                     Brush.horizontalGradient(
                                         listOf(
-                                            Color(0xFF091020).copy(alpha = 0.92f),
-                                            Color(0xFF0B1426).copy(alpha = 0.78f),
-                                            Color(0xFF0F1A33).copy(alpha = 0.88f)
+                                            if (v2Theme.isLight) Color.White.copy(alpha = 0.94f) else Color(0xFF091020).copy(alpha = 0.92f),
+                                            if (v2Theme.isLight) Color.White.copy(alpha = 0.94f) else Color(0xFF0B1426).copy(alpha = 0.78f),
+                                            if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.08f) else Color(0xFF0F1A33).copy(alpha = 0.88f)
                                         )
                                     )
                                 )
@@ -4179,7 +4179,7 @@ fun HistoryScreen(
                                 }.ifBlank { "点击立即续播" }
                                 Text(
                                     text = resumeSub,
-                                    color = Color.White.copy(alpha = 0.68f),
+                                    color = v2Theme.textSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -4189,7 +4189,7 @@ fun HistoryScreen(
                                         .fillMaxWidth()
                                         .height(3.dp)
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .background(if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.14f))
                                 ) {
                                     if (latestProgress > 0f) {
                                         Box(
@@ -4237,8 +4237,8 @@ fun HistoryScreen(
                     val pct = if (hasProgress && item.positionMs > 0L) ((item.positionMs * 100L) / item.durationMs).coerceIn(0L, 100L) else 0L
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF0E1628).copy(alpha = 0.76f),
-                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.12f)),
+                        color = if (v2Theme.isLight) Color.White.copy(alpha = 0.92f) else Color(0xFF0E1628).copy(alpha = 0.76f),
+                        border = BorderStroke(0.9.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
@@ -4301,7 +4301,7 @@ fun HistoryScreen(
                                 }
                             }
                             Column(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                modifier = Modifier.fillMaxWidth().background(if (v2Theme.isLight) v2Theme.cardBg else Color.Transparent).padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
@@ -4319,7 +4319,7 @@ fun HistoryScreen(
                                 }
                                 Text(
                                     text = sub,
-                                    color = Color.White.copy(alpha = 0.58f),
+                                    color = v2Theme.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontSize = 11.sp
