@@ -459,7 +459,7 @@ fun SolisV2App(
                                     posterColumns = posterColumns,
                                     onThemeChange = onThemeChange,
                                     onFontScaleChange = onFontScaleChange,
-                                    onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it }, requestedPanel = requestedSettingsPanel, openMediaServerNonce = openMediaServerNonce, onPanelRequestHandled = { requestedSettingsPanel = null },
+                                    onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it; SolisBgPrefs.setBgScrimAlpha(context, it) }, requestedPanel = requestedSettingsPanel, openMediaServerNonce = openMediaServerNonce, onPanelRequestHandled = { requestedSettingsPanel = null },
                                     settingsSectionContent = { section, onBack ->
                                         SettingsScreen(
                                             themeName = themeName,
@@ -471,7 +471,7 @@ fun SolisV2App(
                                             customBgPath = customBgPath,
                                             bgScrimAlpha = bgScrimAlpha,
                                             onCustomBgPathChange = { customBgPath = it },
-                                            onBgScrimAlphaChange = { bgScrimAlpha = it },
+                                            onBgScrimAlphaChange = { bgScrimAlpha = it; SolisBgPrefs.setBgScrimAlpha(context, it) },
                                             onSourcesUpdated = { homeRefreshTick++ },
                                             forcedSection = section,
                                             onBackFromForcedSection = onBack, embedded = true
