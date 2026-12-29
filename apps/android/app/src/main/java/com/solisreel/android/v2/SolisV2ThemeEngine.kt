@@ -825,12 +825,12 @@ fun SolisV2DynamicBackdrop(
                         center = Offset(w * 0.18f, h * (0.14f + drift * 0.08f))
                     )
                     for (ring in 0 until 4) {
-                        val phase = (slowSpin + ring * 0.33f) % 1f
+                        val phase = (slowSpin + ring * 0.25f) % 1f
                         drawCircle(
-                            color = theme.accentSecondary.copy(alpha = (1f - phase) * 0.18f),
+                            color = theme.accentSecondary.copy(alpha = (1f - phase) * 0.28f),
                             radius = w * (0.18f + phase * 0.72f),
                             center = Offset(w * 0.78f, h * 0.26f),
-                            style = Stroke(width = 2f)
+                            style = Stroke(width = 2.8f)
                         )
                     }
                 }
