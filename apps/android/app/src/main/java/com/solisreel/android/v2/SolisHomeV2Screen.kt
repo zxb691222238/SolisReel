@@ -761,18 +761,18 @@ private fun SwipeableCinemaHeroCarousel(
                         .padding(start = 22.dp, end = 22.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val logoUrl = meta?.logoUrl?.trim().orEmpty()
-                    if (logoUrl.isNotBlank()) {
+                    val logoUrl = meta?.logoUrl?.trim().orEmpty(); var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }
+                    if (logoUrl.isNotBlank() && !logoLoadFailed) {
                         AsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(logoUrl)
                                 .crossfade(420)
                                 .build(),
                             contentDescription = vod.title,
-                            contentScale = ContentScale.Fit,
+                            contentScale = ContentScale.Fit, onError = { logoLoadFailed = true },
                             modifier = Modifier
-                                .heightIn(max = 72.dp)
-                                .widthIn(max = 260.dp)
+                                .heightIn(max = 80.dp)
+                                .widthIn(max = 280.dp)
                                 .padding(bottom = 8.dp)
                         )
                     } else {
