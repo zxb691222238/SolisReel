@@ -998,8 +998,8 @@ item(key = "inline_preview_card") {
                                     SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
                                 }
                                 val thumbUrl = remember(stills, effectiveBackdrop, effectivePoster, origIdx, cleaned.title, commonEpPrefix) {
-                                    if (stills.isNotEmpty()) { val epIdx = (extractEpisodeNumber(cleaned.title, origIdx, commonEpPrefix) - 1).takeIf { it >= 0 } ?: origIdx; stills[epIdx % stills.size] }
-                                    else effectiveBackdrop.ifBlank { effectivePoster }
+                                    val epIdx = (extractEpisodeNumber(cleaned.title, origIdx, commonEpPrefix) - 1).takeIf { it >= 0 } ?: origIdx
+                                    stills.getOrNull(epIdx)?.takeIf { it.isNotBlank() } ?: effectiveBackdrop.ifBlank { effectivePoster }
                                 }
                                 val isWatched = historyItem?.episodeName == ep.name
 
