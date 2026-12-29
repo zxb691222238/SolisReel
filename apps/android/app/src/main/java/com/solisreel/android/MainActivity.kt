@@ -6244,7 +6244,7 @@ fun Media3PlayerOverlay(
     
     var showEpisodePicker by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
-    var showSleepDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }; var showStatsHud by remember { mutableStateOf(false) }; var statsSnapshot by remember { mutableStateOf(com.solisreel.android.v2.SolisPlayerStatsSnapshot()) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showCastDialog by remember { mutableStateOf(false) }
     var activeBottomPanel by remember { mutableStateOf("") } // "", "volume", "speed", "info"
@@ -6380,7 +6380,7 @@ fun Media3PlayerOverlay(
     var playerEngine by remember(session.directUrl, session.currentIndex) { mutableStateOf(if (preferredEngineMode == "auto") { if (isLikelyDolbyVision && !TvMode.isTv(context)) "mpv" else "exo" } else preferredEngineMode) }
     var autoFallbackUsedForEp by remember(session.directUrl, session.currentIndex) { mutableStateOf(false) }
     var detectedDolbyVisionStream by remember(session.directUrl, session.currentIndex) { mutableStateOf(false) }
-    val useMpv = playerEngine == "mpv"
+    val useMpv = playerEngine == "mpv"; LaunchedEffect(showStatsHud, useMpv) { if (showStatsHud) { val uid = android.os.Process.myUid(); var prevRx = android.net.TrafficStats.getUidRxBytes(uid); var lastSpeed = "0B/s"; while (true) { val vf = exoPlayer.videoFormat; val vParts = mutableListOf<String>(); if (vf != null) { val mime = vf.sampleMimeType ?: ""; val codec = when { mime.contains("hevc", true) || mime.contains("hvc", true) || mime.contains("h265", true) -> "HEVC/H.265"; mime.contains("avc", true) || mime.contains("h264", true) -> "H.264"; mime.contains("av01", true) || mime.contains("av1", true) -> "AV1"; mime.contains("vp9", true) || mime.contains("vp09", true) -> "VP9"; mime.isNotBlank() -> mime.substringAfter("/"); else -> "" }; if (codec.isNotBlank()) vParts.add(codec); if (vf.width > 0 && vf.height > 0) vParts.add("${vf.width}x${vf.height}"); if (vf.frameRate > 0f) vParts.add(String.format(java.util.Locale.US, "%.1ffps", vf.frameRate)); vf.codecs?.takeIf { it.isNotBlank() }?.let { vParts.add(it) }; val ci = vf.colorInfo; if (ci != null) { val bd = when { ci.lumaBitdepth >= 10 -> "10bit"; ci.lumaBitdepth > 0 -> "${ci.lumaBitdepth}bit"; ci.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || ci.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG -> "10bit"; else -> "8bit" }; vParts.add(bd); val cs = when (ci.colorSpace) { androidx.media3.common.C.COLOR_SPACE_BT2020 -> "BT.2020"; androidx.media3.common.C.COLOR_SPACE_BT709 -> "BT.709"; androidx.media3.common.C.COLOR_SPACE_BT601 -> "BT.601"; else -> "" }; if (cs.isNotBlank()) vParts.add(cs) } }; val af = exoPlayer.audioFormat; val aParts = mutableListOf<String>(); if (af != null) { af.sampleMimeType?.takeIf { it.isNotBlank() }?.let { aParts.add(it) }; if (af.channelCount > 0) aParts.add("${af.channelCount}ch"); if (af.sampleRate > 0) aParts.add("${af.sampleRate}Hz") }; val curRx = android.net.TrafficStats.getUidRxBytes(uid); if (prevRx >= 0L && curRx >= prevRx) { val bps = curRx - prevRx; lastSpeed = when { bps >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1fMB/s", bps / (1024.0 * 1024.0)); bps >= 1024L -> "${bps / 1024L}KB/s"; else -> "${bps}B/s" } }; prevRx = curRx; val br = vf?.bitrate ?: 0; val pos = exoPlayer.currentPosition.coerceAtLeast(0L); statsSnapshot = com.solisreel.android.v2.SolisPlayerStatsSnapshot(engineName = if (useMpv) "MPV · libmpv" else "ExoPlayer · Media3", videoInfo = if (vParts.isEmpty()) "-" else vParts.joinToString(" · "), decoderInfo = if (useMpv) "MPV 硬解/自动" else "Media3 硬解 · Surface", audioInfo = if (aParts.isEmpty()) "-" else aParts.joinToString(" · "), networkSpeed = lastSpeed, bitrateLabel = if (br > 0) String.format(java.util.Locale.US, "%.1fMbps", br / 1_000_000.0) else "", isPlaying = exoPlayer.isPlaying, isBuffering = exoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING, positionMs = pos, durationMs = exoPlayer.duration.coerceAtLeast(0L), bufferedMs = (exoPlayer.bufferedPosition - pos).coerceAtLeast(0L), droppedFrames = exoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0, renderedFrames = exoPlayer.videoDecoderCounters?.renderedOutputBufferCount ?: 0); kotlinx.coroutines.delay(1000L) } } }
     var mpvViewRef by remember { mutableStateOf<SolisMpvView?>(null) }
     var activeWebviewLiveUrl by remember(session.directUrl, session.currentIndex, reloadNonce) { mutableStateOf<String?>(null) }
     var liveWebViewRef by remember { mutableStateOf<android.webkit.WebView?>(null) }
@@ -7989,7 +7989,7 @@ if (showDownloaderPickerDialog) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = Color.Black.copy(alpha = 0.45f),
-                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f)),
+                        onClick = { showStatsHud = !showStatsHud }, border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f)),
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
                         Text(
@@ -8000,7 +8000,7 @@ if (showDownloaderPickerDialog) {
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    // 顶部右上角 1：睡眠定时（月亮图标）
+                    TvPlayerIconButton(icon = androidx.compose.material.icons.Icons.Filled.Info, contentDescription = "实时详情", tint = if (showStatsHud) Color(0xFF38BDF8) else Color.White, onClick = { showStatsHud = !showStatsHud }); Spacer(modifier = Modifier.width(6.dp))
                     TvPlayerIconButton(
                         icon = androidx.compose.material.icons.Icons.Filled.DarkMode,
                         contentDescription = "睡眠定时",
@@ -8540,7 +8540,7 @@ if (showDownloaderPickerDialog) {
                 )
             }
 
-            // 睡眠定时弹窗
+            if (showStatsHud) { com.solisreel.android.v2.SolisPlayerStatsHud(snapshot = statsSnapshot, onDismiss = { showStatsHud = false }, modifier = Modifier.align(Alignment.TopStart)) }
             if (showSleepDialog) {
                 val sleepOptions = listOf(
                     0 to "关闭定时",
