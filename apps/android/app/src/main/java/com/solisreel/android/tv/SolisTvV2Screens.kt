@@ -134,6 +134,11 @@ import com.solisreel.android.v2.fetchCategoryPageV2
 import com.solisreel.android.v2.fetchHomeBundleV2
 import com.solisreel.android.v2.fetchVodDetailV2
 import com.solisreel.android.v2.fetchVodSourcesV2
+import androidx.compose.foundation.basicMarquee
+import com.solisreel.android.v2.SolisEntrancePrefs
+import com.solisreel.android.v2.SolisHomeLayoutState
+import com.solisreel.android.v2.SolisLaunchEffectOption
+import com.solisreel.android.v2.SolisLaunchEffectPrefs
 import com.solisreel.android.v2.resolveSolisV2VisualTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -245,6 +250,8 @@ fun SolisTvV2HomeScreen(
     val tvPinPrefs = remember(context) { context.getSharedPreferences("solis_tv_pin_prefs", android.content.Context.MODE_PRIVATE) }
     val heroEnrichCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
     val tvHeroSeedCache = remember { mutableStateMapOf<String, Int>() }
+    val tvHomeLayoutVer = SolisHomeLayoutState.version
+    val tvImmersiveHomeEnabled = remember(tvHomeLayoutVer) { PlayerPrefs.isImmersiveHomeEnabled(context) }
     var tvAmbientSeed by remember { mutableStateOf<Int?>(null) }
     val tvAmbientBgTarget = tvAmbientSeed?.let {
         lerp(v2Theme.bgBase, tvSurfaceFromSeed(it, v2Theme.isLight), if (v2Theme.isLight) 0.72f else 0.82f)
@@ -538,7 +545,7 @@ fun SolisTvV2HomeScreen(
             }
 
             // C. 全幅影院 Hero 焦点影片详情带（1:1 同步手机/电脑端 2.0：左侧评分简介操作 + 右侧清晰 2:3 高清主视觉海报卡）
-            item(key = "tv_hero_stage") {
+            if (tvImmersiveHomeEnabled) item(key = "tv_hero_stage") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -811,7 +818,8 @@ fun SolisTvV2HomeScreen(
                                     color = v2Theme.cardBg,
                                     border = BorderStroke(1.dp, v2Theme.borderColor),
                                     modifier = Modifier
-                                        .width(220.dp)
+                                        .width(216.dp)
+                                        .height(168.dp)
                                         .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.07f)
                                         .clickable {
                                             onPlayVod(
@@ -829,51 +837,21 @@ fun SolisTvV2HomeScreen(
                                             )
                                         }
                                 ) {
-                                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                                        if (h.poster.isNotBlank()) {
-                                            AsyncImage(
-                                                model = buildHighResImageRequest(context, h.poster, isHero = false),
-                                                contentDescription = h.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0.35f to Color.Transparent,
-                                                        1.0f to Color.Black.copy(alpha = 0.88f)
-                                                    )
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        Box(modifier = Modifier.fillMaxWidth().weight(3f)) {
+                                            if (h.poster.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = buildHighResImageRequest(context, h.poster, isHero = false),
+                                                    contentDescription = h.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
-                                        )
-                                        Column(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomStart)
-                                                .fillMaxWidth()
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = h.title,
-                                                color = Color.White,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = h.episodeName.ifBlank { "继续播放" },
-                                                color = Color.White.copy(alpha = 0.72f),
-                                                fontSize = 11.sp,
-                                                maxLines = 1
-                                            )
+                                            }
                                             Box(
                                                 modifier = Modifier
+                                                    .align(Alignment.BottomStart)
                                                     .fillMaxWidth()
                                                     .height(3.dp)
-                                                    .clip(RoundedCornerShape(99.dp))
                                                     .background(Color.White.copy(alpha = 0.25f))
                                             ) {
                                                 Box(
@@ -883,6 +861,30 @@ fun SolisTvV2HomeScreen(
                                                         .background(v2Theme.accentPrimary)
                                                 )
                                             }
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .background(v2Theme.cardBg)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = h.title,
+                                                color = v2Theme.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                            )
+                                            Text(
+                                                text = h.episodeName.ifBlank { "继续播放" },
+                                                color = v2Theme.textSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                            )
                                         }
                                     }
                                 }
@@ -1602,9 +1604,21 @@ fun SolisTvV2DetailScreen(
     var isFav by remember(detail.id, detail.sourceKey) {
         mutableStateOf(PlayerPrefs.isFavorite(context, detail.sourceKey, detail.id))
     }
+    val isShortDrama = remember(detail.sourceKey, detail.title, detail.routes, detail.description) {
+        val shortRe = Regex("""(短剧|红果|微剧|河马剧场|点众|番茄短剧|快手短剧|抖音短剧|星芽|九州短剧|麦芽短剧)""")
+        shortRe.containsMatchIn(detail.sourceKey) ||
+            shortRe.containsMatchIn(detail.title) ||
+            detail.routes.any { shortRe.containsMatchIn(it.name) } ||
+            ((detail.routes.maxOfOrNull { it.episodes.size } ?: 0) >= 60 && detail.routes.any { it.name.contains("短") })
+    }
+    val detailPreferAnime = !isShortDrama && ((detail.routes.maxOfOrNull { it.episodes.size } ?: 0) > 45 || detail.title.contains("动画") || detail.title.contains("动漫") || detail.description.contains("动画") || detail.description.contains("动漫") || Regex("""(番剧|年番|慕兰之战)""").containsMatchIn(detail.title))
     var enriched by remember(detail.id) { mutableStateOf<EnrichedMediaMeta?>(null) }
-    LaunchedEffect(detail.id, detail.title) {
-        enriched = withContext(Dispatchers.IO) { SolisMediaEnricher.enrich(detail.title) }
+    LaunchedEffect(detail.id, detail.title, detailPreferAnime, isShortDrama) {
+        if (detail.title.isBlank() || isShortDrama) {
+            enriched = null
+            return@LaunchedEffect
+        }
+        enriched = withContext(Dispatchers.IO) { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }
     }
 
     val safeRouteIndex = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
@@ -1624,7 +1638,7 @@ fun SolisTvV2DetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF060911))
+            .background(v2Theme.bgBase)
     ) {
         // 全屏高清剧照背景
         if (detail.poster.isNotBlank()) {
@@ -1939,13 +1953,7 @@ fun SolisTvV2DetailScreen(
                                 .getBoolean("tv_ep_thumb_mode", true)
                         )
                     }
-                    val detailStills = remember(enriched, detail.poster) {
-                        val s = enriched?.stills.orEmpty().filter { it.isNotBlank() }
-                        if (s.isNotEmpty()) s else listOfNotNull(
-                            enriched?.backdropUrl?.takeIf { it.isNotBlank() },
-                            detail.poster.takeIf { it.isNotBlank() }
-                        )
-                    }
+                    val detailStills = remember(enriched) { enriched?.stills.orEmpty().filter { it.isNotBlank() } }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1971,11 +1979,11 @@ fun SolisTvV2DetailScreen(
                         itemsIndexed(pageEpisodes) { localIdx, ep ->
                             val realIdx = pageStart + localIdx
                             if (epThumbMode) {
-                                val thumbUrl = if (detailStills.isNotEmpty()) detailStills[realIdx % detailStills.size] else detail.poster
+                                val thumbUrl = detailStills.getOrNull(realIdx)?.takeIf { it.isNotBlank() } ?: (enriched?.backdropUrl?.takeIf { it.isNotBlank() } ?: detail.poster)
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF0F172A).copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                    color = v2Theme.cardBg,
+                                    border = BorderStroke(1.dp, v2Theme.borderColor),
                                     modifier = Modifier
                                         .width(184.dp)
                                         .height(106.dp)
@@ -2285,15 +2293,34 @@ fun SolisTvV2SettingsScreen(
                     }
 
                     item {
-                        Text("影院起播转场动效（同步手机端 2.0 轻量化光效）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("入场动画时长", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     item {
+                        val entranceVer = SolisEntrancePrefs.version
+                        val currentDurationMs = remember(entranceVer) { SolisEntrancePrefs.getDurationMs(context) }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(SolisLaunchTransition.entries) { tx ->
+                            items(listOf(300, 500, 600, 800, 1000)) { ms ->
                                 TvCategoryCapsule(
-                                    label = tx.label,
-                                    selected = SolisV2Prefs.launchTransition == tx,
-                                    onClick = { SolisV2Prefs.setLaunchTransition(context, tx) }
+                                    label = "${ms}ms",
+                                    selected = currentDurationMs == ms,
+                                    onClick = { SolisEntrancePrefs.setDurationMs(context, ms) }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Text("起播加载特效（跟随主题 + 8 款手选特效）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    item {
+                        val launchEffectVer = SolisLaunchEffectPrefs.version
+                        val currentEffectId = remember(launchEffectVer) { SolisLaunchEffectPrefs.getEffectId(context) }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(SolisLaunchEffectOption.entries) { opt ->
+                                TvCategoryCapsule(
+                                    label = opt.label,
+                                    selected = currentEffectId == opt.id,
+                                    onClick = { SolisLaunchEffectPrefs.setEffectId(context, opt.id) }
                                 )
                             }
                         }
@@ -2351,6 +2378,22 @@ fun SolisTvV2SettingsScreen(
                                         else -> 1.0f
                                     }
                                     onFontScaleChange(next)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    item {
+                        val homeLayoutVer = SolisHomeLayoutState.version
+                        val immersiveHomeEnabled = remember(homeLayoutVer) { PlayerPrefs.isImmersiveHomeEnabled(context) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            TvToggleSettingCard(
+                                title = "沉浸式首页轮播",
+                                subtitle = if (immersiveHomeEnabled) "已开启 · 首页顶部展示巨幕轮播大图" else "已关闭 · 收起大卡直接展示继续观看与片库",
+                                checked = immersiveHomeEnabled,
+                                onToggle = {
+                                    PlayerPrefs.setImmersiveHomeEnabled(context, !immersiveHomeEnabled)
+                                    SolisHomeLayoutState.version += 1
                                 },
                                 modifier = Modifier.weight(1f)
                             )
