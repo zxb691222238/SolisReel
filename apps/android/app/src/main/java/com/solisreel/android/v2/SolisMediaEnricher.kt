@@ -59,12 +59,13 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v6"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v7"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
     private val doubanSemaphore = Semaphore(2)
     private val directCdnSemaphore = Semaphore(4)
+    private val doubanGridSemaphore = Semaphore(1)
     private val directMissSet = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var lastDoubanReqAt = 0L
     @Volatile private var doubanCooldownUntil = 0L
@@ -664,6 +665,8 @@ object SolisMediaEnricher {
                 val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
                 val albumTitle = info.optString("albumTitle", "").trim()
                 if (albumTitle.isBlank() || !isTitleRelevant(albumTitle, q)) continue
+                val ugcKeywords = listOf("解说", "深度解析", "深度解说", "一口气", "盘点", "速看", "讲解", "吐槽", "订阅")
+                if (ugcKeywords.any { albumTitle.contains(it) }) continue
                 var score = 0
                 val candSeason = extractSeasonNumber(albumTitle)
                 if (reqSeason != null) {
@@ -876,6 +879,22 @@ object SolisMediaEnricher {
         } catch (_: Throwable) {
         } finally {
             if (acquired) directCdnSemaphore.release()
+        }
+
+        if (poster.isBlank() && System.currentTimeMillis() >= doubanCooldownUntil) {
+            var dbAcquired = false
+            try {
+                doubanGridSemaphore.acquire()
+                dbAcquired = true
+                Thread.sleep(220L)
+                val dp = runCatching { fetchPosterFromDoubanSuggest(query) }.getOrDefault("")
+                if (dp.isNotBlank()) poster = dp
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: Throwable) {
+            } finally {
+                if (dbAcquired) doubanGridSemaphore.release()
+            }
         }
 
         if (poster.isNotBlank()) {
