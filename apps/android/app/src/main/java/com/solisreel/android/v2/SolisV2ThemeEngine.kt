@@ -24,6 +24,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -2158,5 +2160,239 @@ private fun CinemaContainerBadge(
             ),
             maxLines = 1
         )
+    }
+}
+data class SolisPlayerStatsSnapshot(
+    val engineName: String = "ExoPlayer · Media3",
+    val videoInfo: String = "-",
+    val decoderInfo: String = "硬解",
+    val audioInfo: String = "-",
+    val networkSpeed: String = "0B/s",
+    val bitrateLabel: String = "",
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val bufferedMs: Long = 0L,
+    val droppedFrames: Int = 0,
+    val renderedFrames: Int = 0
+)
+
+private fun formatSolisHudTime(ms: Long): String {
+    val totalSec = ms.coerceAtLeast(0L) / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", m, s)
+    }
+}
+
+private fun sampleSolisNetworkEnv(context: Context): String {
+    return runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            ?: return@runCatching "在线"
+        val active = cm.activeNetwork ?: return@runCatching "离线"
+        val caps = cm.getNetworkCapabilities(active) ?: return@runCatching "在线"
+        val transport = when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "WiFi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "蜂窝网络"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "以太网"
+            else -> "在线"
+        }
+        val flags = mutableListOf<String>()
+        if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            flags.add("validated")
+        }
+        if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+            flags.add("unmetered")
+        }
+        if (flags.isEmpty()) transport else "$transport (${flags.joinToString(", ")})"
+    }.getOrDefault("在线")
+}
+
+private fun sampleSolisScreenInfo(context: Context): String {
+    return runCatching {
+        val dm = context.resources.displayMetrics
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
+        val hz = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            runCatching { context.display?.refreshRate }.getOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            wm?.defaultDisplay?.refreshRate
+        } ?: 0f
+        if (hz > 0f) {
+            "${dm.widthPixels}x${dm.heightPixels} @ ${String.format(java.util.Locale.US, "%.0f", hz)}Hz"
+        } else {
+            "${dm.widthPixels}x${dm.heightPixels}"
+        }
+    }.getOrDefault("-")
+}
+
+@Composable
+private fun SolisPlayerStatsRow(
+    label: String,
+    value: String,
+    valueColor: Color = Color.White.copy(alpha = 0.94f)
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.5.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.56f),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(56.dp),
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun SolisPlayerStatsHud(
+    snapshot: SolisPlayerStatsSnapshot,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var pssMb by remember { mutableStateOf(0L) }
+    var heapUsedMb by remember { mutableStateOf(0L) }
+    var heapMaxMb by remember { mutableStateOf(0L) }
+    var networkEnv by remember { mutableStateOf("在线") }
+
+    val deviceInfo = remember {
+        "${android.os.Build.MODEL} / ${android.os.Build.DEVICE} / ${android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}"
+    }
+    val systemInfo = remember {
+        "Android ${android.os.Build.VERSION.RELEASE} / SDK ${android.os.Build.VERSION.SDK_INT}"
+    }
+    val chipInfo = remember {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            "${android.os.Build.SOC_MODEL} / ${android.os.Build.HARDWARE} / ${android.os.Build.BOARD}"
+        } else {
+            "${android.os.Build.HARDWARE} / ${android.os.Build.BOARD}"
+        }
+    }
+    val screenInfo = remember { sampleSolisScreenInfo(context) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            pssMb = runCatching { android.os.Debug.getPss() / 1024L }.getOrDefault(0L)
+            val rt = Runtime.getRuntime()
+            heapUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+            heapMaxMb = rt.maxMemory() / (1024L * 1024L)
+            networkEnv = sampleSolisNetworkEnv(context)
+            delay(1000L)
+        }
+    }
+
+    val totalFrames = snapshot.renderedFrames + snapshot.droppedFrames
+    val dropRate = if (totalFrames > 0) snapshot.droppedFrames * 100f / totalFrames else 0f
+    val dropRateLabel = String.format(java.util.Locale.US, "%.2f%%", dropRate)
+    val bufferAheadSec = ((snapshot.bufferedMs - snapshot.positionMs).coerceAtLeast(0L)) / 1000L
+    val progressLabel = "${formatSolisHudTime(snapshot.positionMs)} / ${formatSolisHudTime(snapshot.durationMs)} · 丢帧 ${snapshot.droppedFrames} ($dropRateLabel) · 缓冲 ${bufferAheadSec}s"
+    val networkLabel = if (snapshot.bitrateLabel.isNotBlank()) {
+        "${snapshot.networkSpeed} · ${snapshot.bitrateLabel}"
+    } else {
+        snapshot.networkSpeed
+    }
+
+    val (statusLabel, statusColor) = when {
+        snapshot.isBuffering -> "缓冲中 · 关注网络波动" to Color(0xFFFBBF24)
+        dropRate >= 5f -> "丢帧偏高 · 建议降码率" to Color(0xFFF87171)
+        dropRate >= 1f -> "轻微丢帧 · 基本稳定" to Color(0xFFFBBF24)
+        snapshot.isPlaying -> "流畅播放 · 状态健康" to Color(0xFF4ADE80)
+        else -> "已暂停 · 就绪" to Color(0xFF4ADE80)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth(0.76f)
+            .background(Color.Black.copy(alpha = 0.62f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "播放详情 · 实时统计",
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "×",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Light
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1.35f)) {
+                        SolisPlayerStatsRow(label = "内核", value = snapshot.engineName)
+                        SolisPlayerStatsRow(label = "视频", value = snapshot.videoInfo)
+                        SolisPlayerStatsRow(label = "解码器", value = snapshot.decoderInfo)
+                        SolisPlayerStatsRow(label = "音频", value = snapshot.audioInfo)
+                        SolisPlayerStatsRow(label = "网络", value = networkLabel)
+                        SolisPlayerStatsRow(label = "PSS", value = "${pssMb} MB")
+                        SolisPlayerStatsRow(label = "Java 堆", value = "${heapUsedMb} / ${heapMaxMb} MB")
+                        SolisPlayerStatsRow(label = "播放", value = progressLabel)
+                        SolisPlayerStatsRow(label = "结论", value = statusLabel, valueColor = statusColor)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        SolisPlayerStatsRow(label = "设备", value = deviceInfo)
+                        SolisPlayerStatsRow(label = "系统", value = systemInfo)
+                        SolisPlayerStatsRow(label = "芯片", value = chipInfo)
+                        SolisPlayerStatsRow(label = "屏幕", value = screenInfo)
+                        SolisPlayerStatsRow(label = "网络环境", value = networkEnv)
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .width(0.75.dp)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.12f))
+            )
+        }
     }
 }
