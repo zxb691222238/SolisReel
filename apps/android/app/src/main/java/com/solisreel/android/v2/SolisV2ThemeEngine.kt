@@ -1901,8 +1901,8 @@ fun SolisPlayerMediaBadges(
     val containerLabel = when {
         cHint.contains(".MKV") || Regex("\\bMKV\\b").containsMatchIn(cHint) || cHint.contains("MATROSKA") -> "MKV"
         cHint.contains(".MP4") || Regex("\\bMP4\\b").containsMatchIn(cHint) || cHint.contains("MPEG-4") -> "MP4"
-        cHint.contains(".M3U8") || Regex("\\bM3U8\\b").containsMatchIn(cHint) || Regex("\\bHLS\\b").containsMatchIn(cHint) -> "HLS"
-        cHint.contains(".TS") || Regex("\\bTS\\b").containsMatchIn(cHint) -> "TS"
+        cHint.contains(".M3U8") || Regex("\\bM3U8\\b").containsMatchIn(cHint) || Regex("\\bHLS\\b").containsMatchIn(cHint) || cHint.contains("MPEGURL") -> "HLS"
+        cHint.contains(".TS") || Regex("\\bTS\\b").containsMatchIn(cHint) || cHint.contains("MP2T") -> "TS"
         cHint.contains(".WEBM") || Regex("\\bWEBM\\b").containsMatchIn(cHint) -> "WEBM"
         cHint.contains(".FLV") || Regex("\\bFLV\\b").containsMatchIn(cHint) -> "FLV"
         cHint.contains(".MOV") || Regex("\\bMOV\\b").containsMatchIn(cHint) -> "MOV"
