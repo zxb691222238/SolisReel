@@ -142,10 +142,26 @@ fun SolisDetailV2Screen(
     var previewNonce by remember(detail.id) { mutableIntStateOf(0) }
     var activeEpisodeIdx by remember(detail.id) { mutableIntStateOf(0) }; var previewClipIndex by remember(detail.id) { mutableIntStateOf(0) }; var previewClipRemainingSec by remember(detail.id) { mutableIntStateOf(60) }; var previewSeekDone by remember(detail.id) { mutableStateOf(false) }
 
-    val detailPreferAnime = (detail.routes.maxOfOrNull { it.episodes.size } ?: 0) > 45 || detail.title.contains("动画") || detail.title.contains("动漫") || detail.description.contains("动画") || detail.description.contains("动漫") || Regex("""(番剧|年番|慕兰之战)""").containsMatchIn(detail.title); LaunchedEffect(detail.title, detailPreferAnime) {
-        if (detail.title.isBlank()) return@LaunchedEffect
+    val isShortDrama = remember(detail.sourceKey, detail.title, detail.routes, detail.description) {
+        val shortRe = Regex("""(短剧|红果|微剧|河马剧场|点众|番茄短剧|快手短剧|抖音短剧|星芽|九州短剧|麦芽短剧)""")
+        shortRe.containsMatchIn(detail.sourceKey) ||
+            shortRe.containsMatchIn(detail.title) ||
+            detail.routes.any { shortRe.containsMatchIn(it.name) } ||
+            ((detail.routes.maxOfOrNull { it.episodes.size } ?: 0) >= 60 && detail.routes.any { it.name.contains("短") })
+    }
+    val detailPreferAnime = !isShortDrama && ((detail.routes.maxOfOrNull { it.episodes.size } ?: 0) > 45 || detail.title.contains("动画") || detail.title.contains("动漫") || detail.description.contains("动画") || detail.description.contains("动漫") || Regex("""(番剧|年番|慕兰之战)""").containsMatchIn(detail.title))
+    LaunchedEffect(detail.title, detailPreferAnime, isShortDrama) {
+        if (detail.title.isBlank() || isShortDrama) {
+            enriched = null
+            return@LaunchedEffect
+        }
         val fetched = withContext(Dispatchers.IO) {
-            var res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }.getOrNull(); if (res == null || (res.cast.isEmpty() && res.stills.isEmpty())) { kotlinx.coroutines.delay(700L); res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }.getOrNull() ?: res }; res
+            var res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }.getOrNull()
+            if (res == null || (res.cast.isEmpty() && res.stills.isEmpty())) {
+                kotlinx.coroutines.delay(700L)
+                res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }.getOrNull() ?: res
+            }
+            res
         }
         if (fetched != null) {
             enriched = fetched
@@ -159,7 +175,7 @@ fun SolisDetailV2Screen(
         if (reverseOrder) rawEpisodes.reversed() else rawEpisodes
     }
 
-    val workingPoster = remember(detail.title) { SolisMediaEnricher.lookupWorkingPoster(detail.title).orEmpty() }
+    val workingPoster = remember(detail.title, isShortDrama) { if (isShortDrama) "" else SolisMediaEnricher.lookupWorkingPoster(detail.title).orEmpty() }
     val backdropCandidates = remember(enriched?.backdropUrl, enriched?.posterUrl, workingPoster, detail.poster) {
         val doubanRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
         buildList {
