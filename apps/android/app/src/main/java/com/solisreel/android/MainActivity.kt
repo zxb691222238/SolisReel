@@ -3971,7 +3971,7 @@ fun HistoryScreen(
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) { refresh() }; val v2Theme = com.solisreel.android.v2.LocalSolisV2Theme.current
 
     Column(
         modifier = Modifier
@@ -3989,18 +3989,18 @@ fun HistoryScreen(
             ) {
                 Text(
                     text = "观影记录",
-                    color = Color.White,
+                    color = v2Theme.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xFF0E1628).copy(alpha = 0.78f),
-                    border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.14f))
+                    color = if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.14f) else Color(0xFF0E1628).copy(alpha = 0.78f),
+                    border = BorderStroke(0.9.dp, if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f))
                 ) {
                     Text(
                         text = "${history.size} 部",
-                        color = Color(0xFF7DD3FC),
+                        color = if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF7DD3FC),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -4010,8 +4010,8 @@ fun HistoryScreen(
             if (history.isNotEmpty() && subTab == 0) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xFFF43F5E).copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color(0xFFFB7185).copy(alpha = 0.42f)),
+                    color = if (v2Theme.isLight) Color(0xFFFEE2E2) else Color(0xFFF43F5E).copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, if (v2Theme.isLight) Color(0xFFFCA5A5) else Color(0xFFFB7185).copy(alpha = 0.42f)),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable {
@@ -4026,7 +4026,7 @@ fun HistoryScreen(
                 ) {
                     Text(
                         text = "清空历史",
-                        color = Color(0xFFFDA4AF),
+                        color = if (v2Theme.isLight) Color(0xFFDC2626) else Color(0xFFFDA4AF),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
@@ -4157,14 +4157,14 @@ fun HistoryScreen(
                             ) {
                                 Text(
                                     text = "继续上次观看",
-                                    color = Color(0xFF7DD3FC),
+                                    color = if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF7DD3FC),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = latestCleanTitle,
-                                    color = Color.White,
+                                    color = v2Theme.textPrimary,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -4306,7 +4306,7 @@ fun HistoryScreen(
                             ) {
                                 Text(
                                     text = cleanTitle,
-                                    color = Color.White,
+                                    color = v2Theme.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontSize = 12.5.sp,
@@ -4682,8 +4682,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         val accentGrad = Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78BFA), Color(0xFFF472B6)))
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("选择影院氛围主题，立即应用全局液态玻璃配色", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
+                Text("外观排版", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textPrimary)
+                Text("选择影院氛围主题，立即应用全局液态玻璃配色", fontSize = 11.5.sp, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textSecondary)
             }
             SOLIS_THEMES.chunked(2).forEach { rowSpecs ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -4693,7 +4693,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         val cardBorder = if (selected) accentGrad else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f)))
                         Row(modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (selected) spec.previewColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).border(if (selected) 1.3.dp else 0.8.dp, cardBorder, RoundedCornerShape(16.dp)).clickable { onThemeChange(spec.id) }.tvFocusHighlight().padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(Brush.linearGradient(listOf(spec.previewColor, secondaryOrb))).border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape))
-                            Text(text = spec.name, color = Color.White, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, lineHeight = 16.sp, modifier = Modifier.weight(1f))
+                            Text(text = spec.name, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textPrimary, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, lineHeight = 16.sp, modifier = Modifier.weight(1f))
                             if (selected) {
                                 Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6)))), contentAlignment = Alignment.Center) {
                                     Icon(imageVector = androidx.compose.material.icons.Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
@@ -4707,8 +4707,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         }
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("自定义背景与动态极光", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("支持导入相册壁纸或一键恢复内置动态极光光晕", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
+                Text("自定义背景与动态极光", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textPrimary)
+                Text("支持导入相册壁纸或一键恢复内置动态极光光晕", fontSize = 11.5.sp, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textSecondary)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { bgPicker.launch("image/*") }, modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("选择相册背景图", fontSize = 13.sp, maxLines = 1) }
@@ -4717,15 +4717,15 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         }
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("背景通透度", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("调节前景毛玻璃与背景极光层的融合遮罩比例", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
+                Text("背景通透度", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textPrimary)
+                Text("调节前景毛玻璃与背景极光层的融合遮罩比例", fontSize = 11.5.sp, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textSecondary)
             }
             SolisUniformChipGrid(columns = 3, items = listOf(0.58f to "通透 58%", 0.76f to "均衡 76%", 0.88f to "沉浸 88%").map { (alpha, label) -> SolisUniformChipItem(label = label, selected = kotlin.math.abs(bgScrimAlpha - alpha) < 0.02f, onClick = { SolisBgPrefs.setBgScrimAlpha(context, alpha); onBgScrimAlphaChange(alpha) }) })
         }
         Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(glassBg).border(1.dp, glassBorder, RoundedCornerShape(20.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("全局字体缩放：" + "%.2f".format(fontScale) + "x", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("同步缩放界面正文与标题尺寸，适配手机与大屏", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.62f))
+                Text("全局字体缩放：" + "%.2f".format(fontScale) + "x", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textPrimary)
+                Text("同步缩放界面正文与标题尺寸，适配手机与大屏", fontSize = 11.5.sp, color = com.solisreel.android.v2.LocalSolisV2Theme.current.textSecondary)
             }
             SolisUniformChipGrid(columns = 4, items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.65f, 1.80f).map { scale -> SolisUniformChipItem(label = "%.2f".format(scale) + "x", selected = kotlin.math.abs(fontScale - scale) < 0.01f, onClick = { onFontScaleChange(scale) }) })
         }
