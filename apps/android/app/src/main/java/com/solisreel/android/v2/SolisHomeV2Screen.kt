@@ -782,8 +782,7 @@ private fun SwipeableCinemaHeroCarousel(
                             style = TextStyle(
                                 brush = Brush.linearGradient(
                                     colors = listOf(
-                                        Color.White,
-                                        Color(0xFFE2E8F0)
+                                        if (v2Theme.isLight) v2Theme.textPrimary else Color.White, if (v2Theme.isLight) v2Theme.textPrimary else Color(0xFFE2E8F0)
                                     )
                                 ),
                                 fontFamily = FontFamily.Serif,
@@ -885,7 +884,7 @@ private fun SwipeableCinemaHeroCarousel(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = summaryText,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = if (v2Theme.isLight) v2Theme.textSecondary else Color.White.copy(alpha = 0.78f),
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             textAlign = TextAlign.Center,
@@ -968,7 +967,7 @@ private fun AnimatedHeroActionPill(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "ctaScale"
     )
-    val infinite = rememberInfiniteTransition(label = "ctaShimmer")
+    val v2Theme = LocalSolisV2Theme.current; val infinite = rememberInfiniteTransition(label = "ctaShimmer")
     val shimmerX by infinite.animateFloat(
         initialValue = -120f,
         targetValue = 360f,
@@ -988,8 +987,7 @@ private fun AnimatedHeroActionPill(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.08f)
+                if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.16f), if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f)
             )
         )
     }
@@ -997,7 +995,7 @@ private fun AnimatedHeroActionPill(
     val borderColor = if (primary) {
         Color(0xFF7DD3FC).copy(alpha = 0.72f)
     } else {
-        Color.White.copy(alpha = 0.24f)
+        if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.24f)
     }
 
     Box(
@@ -1023,12 +1021,7 @@ private fun AnimatedHeroActionPill(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                color = Color.White,
+                tint = if (!primary && v2Theme.isLight) v2Theme.textPrimary else Color.White, modifier = Modifier.size(18.dp)); Text(text = label, color = if (!primary && v2Theme.isLight) v2Theme.textPrimary else Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1210,7 +1203,7 @@ private fun DynamicLiquidCapsule(
         )
     } else {
         Brush.horizontalGradient(
-            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))
+            listOf(if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.16f), if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f))
         )
     }
     val bgBrush = if (selected) {
