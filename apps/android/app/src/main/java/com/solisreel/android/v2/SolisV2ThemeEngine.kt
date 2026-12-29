@@ -1,5 +1,7 @@
 package com.solisreel.android.v2
 
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
@@ -1828,7 +1830,6 @@ private fun BitDepthBadge(text: String) {
         )
     }
 }
-
 @Composable
 fun SolisPlayerMediaBadges(
     width: Int,
@@ -1842,9 +1843,11 @@ fun SolisPlayerMediaBadges(
     isDolbyVision: Boolean,
     bitDepth: Int,
     titleHint: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerHint: String = ""
 ) {
     val hint = titleHint.uppercase()
+    val cHint = "$containerHint $titleHint".uppercase()
     val vMime = (videoMime ?: "").uppercase()
     val vCodec = (videoCodecs ?: "").uppercase()
     val aMime = (audioMime ?: "").uppercase()
@@ -1856,11 +1859,11 @@ fun SolisPlayerMediaBadges(
     val dvHit = isDolbyVision || vMime.contains("DOLBY-VISION") || vCodec.contains("DVHE") || vCodec.contains("DVH1") || hint.contains("DOLBY VISION") || hint.contains("DOVI") || Regex("\\bDV\\b").containsMatchIn(hint)
     val hdrHit = isHdr || hint.contains("HDR10") || hint.contains("HDR")
 
-    val videoCodecLabel = when {
-        vMime.contains("HEVC") || vCodec.contains("HVC") || vCodec.contains("HEV") || hint.contains("HEVC") || hint.contains("H265") || hint.contains("H.265") || hint.contains("X265") -> "HEVC"
-        vMime.contains("AVC") || vCodec.contains("AVC") || hint.contains("H264") || hint.contains("H.264") || hint.contains("X264") -> "H.264"
-        vMime.contains("AV01") || vCodec.contains("AV01") || hint.contains("AV1") -> "AV1"
-        vMime.contains("VP9") || vCodec.contains("VP09") || hint.contains("VP9") -> "VP9"
+    val videoCodecPair = when {
+        vMime.contains("HEVC") || vCodec.contains("HVC") || vCodec.contains("HEV") || hint.contains("HEVC") || hint.contains("H265") || hint.contains("H.265") || hint.contains("X265") -> "HEVC" to "H.265"
+        vMime.contains("AVC") || vCodec.contains("AVC") || hint.contains("H264") || hint.contains("H.264") || hint.contains("X264") -> "H.264" to "AVC"
+        vMime.contains("AV01") || vCodec.contains("AV01") || hint.contains("AV1") -> "AV1" to "CODEC"
+        vMime.contains("VP9") || vCodec.contains("VP09") || hint.contains("VP9") -> "VP9" to "CODEC"
         else -> null
     }
 
@@ -1875,16 +1878,16 @@ fun SolisPlayerMediaBadges(
     }
 
     val bitDepthLabel = when {
-        bitDepth >= 10 || hint.contains("10BIT") || hint.contains("10-BIT") || hint.contains("10 BIT") -> "10 BIT"
-        bitDepth in 1..9 || hint.contains("8BIT") || hint.contains("8-BIT") || hint.contains("8 BIT") -> "8 BIT"
+        bitDepth >= 10 || hint.contains("10BIT") || hint.contains("10-BIT") || hint.contains("10 BIT") -> "10BIT"
+        bitDepth in 1..9 || hint.contains("8BIT") || hint.contains("8-BIT") || hint.contains("8 BIT") -> "8BIT"
         else -> null
     }
 
-    val fpsLabel = when {
-        frameRate >= 55f || hint.contains("60FPS") || hint.contains("60 FPS") -> "60 FPS"
-        frameRate >= 29f || hint.contains("30FPS") || hint.contains("30 FPS") -> "30 FPS"
-        frameRate >= 24.5f || hint.contains("25FPS") || hint.contains("25 FPS") -> "25 FPS"
-        frameRate > 0f || hint.contains("24FPS") || hint.contains("24 FPS") -> "24 FPS"
+    val fpsValue = when {
+        frameRate >= 55f || hint.contains("60FPS") || hint.contains("60 FPS") -> "60"
+        frameRate >= 29f || hint.contains("30FPS") || hint.contains("30 FPS") -> "30"
+        frameRate >= 24.5f || hint.contains("25FPS") || hint.contains("25 FPS") -> "25"
+        frameRate > 0f || hint.contains("24FPS") || hint.contains("24 FPS") -> "24"
         else -> null
     }
 
@@ -1895,43 +1898,265 @@ fun SolisPlayerMediaBadges(
         else -> null
     }
 
+    val containerLabel = when {
+        cHint.contains(".MKV") || Regex("\\bMKV\\b").containsMatchIn(cHint) || cHint.contains("MATROSKA") -> "MKV"
+        cHint.contains(".MP4") || Regex("\\bMP4\\b").containsMatchIn(cHint) || cHint.contains("MPEG-4") -> "MP4"
+        cHint.contains(".M3U8") || Regex("\\bM3U8\\b").containsMatchIn(cHint) || Regex("\\bHLS\\b").containsMatchIn(cHint) -> "HLS"
+        cHint.contains(".TS") || Regex("\\bTS\\b").containsMatchIn(cHint) -> "TS"
+        cHint.contains(".WEBM") || Regex("\\bWEBM\\b").containsMatchIn(cHint) -> "WEBM"
+        cHint.contains(".FLV") || Regex("\\bFLV\\b").containsMatchIn(cHint) -> "FLV"
+        cHint.contains(".MOV") || Regex("\\bMOV\\b").containsMatchIn(cHint) -> "MOV"
+        else -> null
+    }
+
+    val primaryColor = Color.White.copy(alpha = 0.94f)
+    val secondaryColor = Color.White.copy(alpha = 0.68f)
+    val emblemShadow = Shadow(
+        color = Color.Black.copy(alpha = 0.72f),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 4f
+    )
+
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when {
-            is4k -> DualSegmentGoldBadge(left = "4K", right = "UHD")
-            is1080p -> CompactHardwareBadge("1080P", Color(0xFF38BDF8).copy(alpha = 0.72f), Color(0xFFE0F2FE))
-            is720p -> CompactHardwareBadge("720P", Color(0xFF60A5FA).copy(alpha = 0.65f), Color(0xFFDBEAFE))
+            is4k -> CinemaStackedBadge(
+                top = "4K",
+                bottom = "ULTRA HD",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor,
+                topFontSize = 13.5f,
+                topFontWeight = FontWeight.Black,
+                topLetterSpacing = -0.4f,
+                bottomFontSize = 5.5f,
+                bottomLetterSpacing = 0.8f
+            )
+            is1080p -> CinemaStackedBadge(
+                top = "1080P",
+                bottom = "FULL HD",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor,
+                topFontSize = 12f
+            )
+            is720p -> CinemaStackedBadge(
+                top = "720P",
+                bottom = "HD",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor,
+                topFontSize = 12f
+            )
         }
 
         when {
-            dvHit -> DolbyBadge(label = "VISION", accent = Color(0xFFC084FC))
-            hdrHit -> CompactHardwareBadge("HDR10", Color(0xFFF59E0B).copy(alpha = 0.80f), Color(0xFFFEF3C7))
-            else -> CompactHardwareBadge("SDR", Color(0xFF64748B).copy(alpha = 0.65f), Color(0xFFCBD5E1))
+            dvHit -> CinemaDolbyBadge(
+                label = "VISION",
+                shadow = emblemShadow,
+                accentColor = Color(0xFFE9DCC2)
+            )
+            hdrHit -> CinemaStackedBadge(
+                top = "HDR",
+                bottom = bitDepthLabel ?: "10",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor,
+                topFontSize = 12f
+            )
+            else -> CinemaStackedBadge(
+                top = "SDR",
+                bottom = bitDepthLabel ?: "8BIT",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor,
+                topFontSize = 11.5f,
+                topFontWeight = FontWeight.Bold
+            )
         }
 
-        if (videoCodecLabel != null) {
-            CompactHardwareBadge(videoCodecLabel, Color(0xFF22D3EE).copy(alpha = 0.70f), Color(0xFFCFFAFE))
+        if (videoCodecPair != null) {
+            CinemaStackedBadge(
+                top = videoCodecPair.first,
+                bottom = videoCodecPair.second,
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor
+            )
         }
 
         if (isAtmos) {
-            DolbyBadge(label = "ATMOS", accent = Color(0xFF818CF8))
+            CinemaDolbyBadge(
+                label = "ATMOS",
+                shadow = emblemShadow,
+                accentColor = primaryColor
+            )
         } else if (audioCodecLabel != null) {
-            CompactHardwareBadge(audioCodecLabel, Color(0xFF818CF8).copy(alpha = 0.70f), Color(0xFFE0E7FF))
+            CinemaStackedBadge(
+                top = audioCodecLabel,
+                bottom = "AUDIO",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor
+            )
         }
 
         if (channelLabel != null) {
-            CompactHardwareBadge(channelLabel, Color(0xFF94A3B8).copy(alpha = 0.62f), Color(0xFFE2E8F0))
+            CinemaStackedBadge(
+                top = channelLabel,
+                bottom = "CH",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor
+            )
         }
 
-        if (bitDepthLabel != null) {
-            BitDepthBadge(bitDepthLabel)
+        if (fpsValue != null) {
+            CinemaStackedBadge(
+                top = fpsValue,
+                bottom = "FPS",
+                shadow = emblemShadow,
+                topColor = primaryColor,
+                bottomColor = secondaryColor
+            )
         }
 
-        if (fpsLabel != null) {
-            CompactHardwareBadge(fpsLabel, Color(0xFFF472B6).copy(alpha = 0.70f), Color(0xFFFCE7F3))
+        if (containerLabel != null) {
+            CinemaContainerBadge(
+                label = containerLabel,
+                shadow = emblemShadow
+            )
         }
+    }
+}
+
+@Composable
+private fun CinemaStackedBadge(
+    top: String,
+    bottom: String,
+    shadow: Shadow,
+    topColor: Color = Color.White.copy(alpha = 0.94f),
+    bottomColor: Color = Color.White.copy(alpha = 0.68f),
+    topFontSize: Float = 12f,
+    topFontWeight: FontWeight = FontWeight.ExtraBold,
+    topLetterSpacing: Float = -0.3f,
+    bottomFontSize: Float = 5.5f,
+    bottomLetterSpacing: Float = 0.8f
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        Text(
+            text = top,
+            style = TextStyle(
+                color = topColor,
+                fontSize = topFontSize.sp,
+                fontWeight = topFontWeight,
+                letterSpacing = topLetterSpacing.sp,
+                lineHeight = (topFontSize + 1f).sp,
+                shadow = shadow
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = bottom,
+            style = TextStyle(
+                color = bottomColor,
+                fontSize = bottomFontSize.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = bottomLetterSpacing.sp,
+                lineHeight = (bottomFontSize + 1.5f).sp,
+                shadow = shadow
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CinemaDolbyBadge(
+    label: String,
+    shadow: Shadow,
+    accentColor: Color = Color.White.copy(alpha = 0.94f)
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Canvas(modifier = Modifier.size(width = 16.dp, height = 11.dp)) {
+            val w = size.width
+            val h = size.height
+            val barW = w * 0.44f
+            val r = h / 2f
+            val shadowColor = Color.Black.copy(alpha = 0.55f)
+
+            val leftPath = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(barW - r * 0.55f, 0f)
+                cubicTo(barW + 0.5f, 0f, barW + 0.5f, h, barW - r * 0.55f, h)
+                lineTo(0f, h)
+                close()
+            }
+            val rightPath = Path().apply {
+                moveTo(w, 0f)
+                lineTo(w - barW + r * 0.55f, 0f)
+                cubicTo(w - barW - 0.5f, 0f, w - barW - 0.5f, h, w - barW + r * 0.55f, h)
+                lineTo(w, h)
+                close()
+            }
+
+            drawPath(path = leftPath, color = shadowColor, style = Fill)
+            drawPath(path = rightPath, color = shadowColor, style = Fill)
+            drawPath(path = leftPath, color = accentColor, style = Fill)
+            drawPath(path = rightPath, color = accentColor, style = Fill)
+        }
+        Text(
+            text = label,
+            style = TextStyle(
+                color = accentColor,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.0.sp,
+                shadow = shadow
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CinemaContainerBadge(
+    label: String,
+    shadow: Shadow
+) {
+    Box(
+        modifier = Modifier
+            .background(
+                color = Color.Black.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(3.dp)
+            )
+            .border(
+                width = 0.85.dp,
+                color = Color.White.copy(alpha = 0.68f),
+                shape = RoundedCornerShape(3.dp)
+            )
+            .padding(horizontal = 5.dp, vertical = 1.5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(
+                color = Color.White.copy(alpha = 0.94f),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+                shadow = shadow
+            ),
+            maxLines = 1
+        )
     }
 }
