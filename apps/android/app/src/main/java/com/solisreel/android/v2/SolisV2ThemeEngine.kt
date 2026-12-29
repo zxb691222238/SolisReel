@@ -1181,6 +1181,68 @@ object SolisEntrancePrefs {
     }
 }
 
+object SolisHomeLayoutState {
+    var version by mutableStateOf(0)
+}
+
+data class SolisLaunchEffectOption(val id: String, val label: String) {
+    companion object {
+        val FOLLOW_THEME = SolisLaunchEffectOption("follow_theme", "跟随主题")
+        val AURORA_RINGS = SolisLaunchEffectOption("aurora_rings", "极光星环")
+        val SUNLIGHT_BLOOM = SolisLaunchEffectOption("sunlight_bloom", "日光绽放")
+        val SAKURA_VORTEX = SolisLaunchEffectOption("sakura_vortex", "樱瓣旋涡")
+        val SONAR_PULSE = SolisLaunchEffectOption("sonar_pulse", "清波声呐")
+        val FILM_CLAPPER = SolisLaunchEffectOption("film_clapper", "胶片场记")
+        val CYBER_RADAR = SolisLaunchEffectOption("cyber_radar", "赛博雷达")
+        val IMAX_SPOTLIGHT = SolisLaunchEffectOption("imax_spotlight", "IMAX聚光")
+        val MINIMAL_DOT = SolisLaunchEffectOption("minimal_dot", "极简光点")
+        val entries = listOf(
+            FOLLOW_THEME, AURORA_RINGS, SUNLIGHT_BLOOM,
+            SAKURA_VORTEX, SONAR_PULSE, FILM_CLAPPER,
+            CYBER_RADAR, IMAX_SPOTLIGHT, MINIMAL_DOT
+        )
+    }
+}
+
+object SolisLaunchEffectPrefs {
+    private const val PREF_NAME = "solis_v2_launch_effect_prefs"
+    private const val KEY_EFFECT = "effect_id"
+
+    var version by mutableStateOf(0)
+        private set
+
+    fun getEffectId(context: Context): String {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return sp.getString(KEY_EFFECT, SolisLaunchEffectOption.FOLLOW_THEME.id)
+            ?: SolisLaunchEffectOption.FOLLOW_THEME.id
+    }
+
+    fun setEffectId(context: Context, effectId: String) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_EFFECT, effectId)
+            .apply()
+        version += 1
+    }
+
+    fun resolveEffectiveId(context: Context, theme: SolisV2VisualTheme): String {
+        val saved = getEffectId(context)
+        return if (saved == SolisLaunchEffectOption.FOLLOW_THEME.id || saved.isBlank()) {
+            theme.launchEffect
+        } else {
+            saved
+        }
+    }
+
+    fun resolveEffectiveLabel(context: Context, theme: SolisV2VisualTheme): String {
+        val saved = getEffectId(context)
+        if (saved == SolisLaunchEffectOption.FOLLOW_THEME.id || saved.isBlank()) {
+            return theme.launchLabel
+        }
+        return SolisLaunchEffectOption.entries.firstOrNull { it.id == saved }?.label ?: theme.launchLabel
+    }
+}
+
 fun Modifier.solisPosterEntrance(
     index: Int,
     columns: Int = 3,
@@ -1314,6 +1376,11 @@ fun SolisVideoLaunchOverlay(
         label = "core_pulse_scale"
     )
 
+    val launchCtx = LocalContext.current
+    val launchVer = SolisLaunchEffectPrefs.version
+    val effectiveLaunchEffect = remember(launchVer, theme.launchEffect) {
+        SolisLaunchEffectPrefs.resolveEffectiveId(launchCtx, theme)
+    }
     val overlayBg = if (theme.isLight) theme.bgBase.copy(alpha = 0.90f) else Color(0xD605070F)
     val titleColor = if (theme.isLight) theme.textPrimary else Color.White
     val subtitleColor = if (theme.isLight) theme.textSecondary else Color(0xCC94A3B8)
@@ -1333,7 +1400,7 @@ fun SolisVideoLaunchOverlay(
                 modifier = Modifier.size(92.dp),
                 contentAlignment = Alignment.Center
             ) {
-                when (theme.launchEffect) {
+                when (effectiveLaunchEffect) {
                     "sonar_pulse" -> {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val c = Offset(size.width / 2f, size.height / 2f)
