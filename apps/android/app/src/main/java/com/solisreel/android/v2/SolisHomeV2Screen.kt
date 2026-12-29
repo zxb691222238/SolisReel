@@ -761,7 +761,7 @@ private fun SwipeableCinemaHeroCarousel(
                         .padding(start = 22.dp, end = 22.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val logoUrl = meta?.logoUrl?.trim().orEmpty(); var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }
+                    var heroLogoUrl by remember(vod.title) { mutableStateOf(meta?.logoUrl?.trim().orEmpty()) }; LaunchedEffect(vod.title, meta?.logoUrl) { val fromMeta = meta?.logoUrl?.trim().orEmpty(); if (fromMeta.isNotBlank()) { heroLogoUrl = fromMeta } else if (heroLogoUrl.isBlank() && vod.title.isNotBlank()) { val fetched = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.fetchClearLogo(vod.title) }.getOrNull().orEmpty() }; if (fetched.isNotBlank()) heroLogoUrl = fetched } }; val logoUrl = heroLogoUrl; var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }
                     if (logoUrl.isNotBlank() && !logoLoadFailed) {
                         AsyncImage(
                             model = ImageRequest.Builder(context)
