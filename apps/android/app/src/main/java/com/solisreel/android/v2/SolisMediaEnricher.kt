@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v11"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v12"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -604,7 +604,7 @@ object SolisMediaEnricher {
                         ?: obj.optString("season_id", "").trim()
                     if (seasonId.isBlank() || seasonId == "0") continue
                     var score = 0
-                    if (preferAnime && st == "media_bangumi") score += 30
+                    if (preferAnime && st == "media_bangumi") score += 30; if (preferAnime && reqSeason == null && rawCandTitle.contains("年番")) score += 25
                     val candNorm = rawCandTitle.replace(Regex("""[\s\p{P}]+"""), "").lowercase(Locale.ROOT)
                     val qNorm = q.replace(Regex("""[\s\p{P}]+"""), "").lowercase(Locale.ROOT)
                     if (candNorm == qNorm) score += 60
@@ -1251,7 +1251,7 @@ object SolisMediaEnricher {
         val finalStills = when {
             biliEpisodeStills.size >= 2 -> biliEpisodeStills
             aiyouTeng.second.size >= 2 -> aiyouTeng.second
-            else -> stills.take(20)
+            else -> emptyList()
         }
         val finalBackdrop = tmdbBundle?.backdropUrl?.ifBlank { backdrop } ?: backdrop
         val finalSummary = tmdbBundle?.summary?.ifBlank { baseMeta?.summary.orEmpty() } ?: baseMeta?.summary.orEmpty()
