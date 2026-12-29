@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v12"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v13"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -580,6 +580,102 @@ object SolisMediaEnricher {
             }
             "" to ""
         }.getOrDefault("" to "")
+    }
+
+    private fun fetchTmdbEpisodeStills(query: String, preferAnime: Boolean): List<String> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        val reqSeason = extractSeasonNumber(q)
+        val encoded = URLEncoder.encode(q, "UTF-8")
+        val key = tmdbApiKey.trim()
+        val tmdbReferer = buildHttps("www.themoviedb.org", "/")
+        return if (key.isNotBlank()) {
+            runCatching {
+                val isBearer = key.startsWith("eyJ")
+                val apiBase = normalizeHost(tmdbApiBase, DEFAULT_TMDB_API_BASE)
+                val imgBase = buildHttps(normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE), "/t/p")
+                val keyQuery = if (isBearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
+                val bearer = if (isBearer) key else null
+                val searchUrl = buildHttps(apiBase, "/3/search/tv?language=zh-CN&query=$encoded$keyQuery")
+                val searchStr = httpGet(searchUrl, tmdbReferer, bearer) ?: return emptyList()
+                val results = JSONObject(searchStr).optJSONArray("results") ?: return emptyList()
+                if (results.length() == 0) return emptyList()
+                var chosenId = 0
+                if (preferAnime) {
+                    for (i in 0 until results.length()) {
+                        val obj = results.optJSONObject(i) ?: continue
+                        val genreIds = obj.optJSONArray("genre_ids")
+                        var isAnim = false
+                        if (genreIds != null) {
+                            for (g in 0 until genreIds.length()) {
+                                if (genreIds.optInt(g) == 16) {
+                                    isAnim = true
+                                    break
+                                }
+                            }
+                        }
+                        if (isAnim) {
+                            val id = obj.optInt("id", 0)
+                            if (id > 0) {
+                                chosenId = id
+                                break
+                            }
+                        }
+                    }
+                }
+                if (chosenId <= 0) {
+                    for (i in 0 until results.length()) {
+                        val obj = results.optJSONObject(i) ?: continue
+                        val id = obj.optInt("id", 0)
+                        if (id > 0) {
+                            chosenId = id
+                            break
+                        }
+                    }
+                }
+                if (chosenId <= 0) return emptyList()
+                val detailUrl = buildHttps(apiBase, "/3/tv/$chosenId?language=zh-CN$keyQuery")
+                val detailStr = httpGet(detailUrl, tmdbReferer, bearer) ?: return emptyList()
+                val seasonsArr = JSONObject(detailStr).optJSONArray("seasons") ?: return emptyList()
+                val validSeasons = mutableListOf<Int>()
+                for (i in 0 until seasonsArr.length()) {
+                    val s = seasonsArr.optJSONObject(i) ?: continue
+                    val sNum = s.optInt("season_number", 0)
+                    if (sNum > 0) validSeasons.add(sNum)
+                }
+                val targetSeasons = if (reqSeason != null && validSeasons.contains(reqSeason)) listOf(reqSeason) else validSeasons.take(3)
+                val out = LinkedHashSet<String>()
+                for (seasonNum in targetSeasons) {
+                    val seasonUrl = buildHttps(apiBase, "/3/tv/$chosenId/season/$seasonNum?language=zh-CN$keyQuery")
+                    val seasonStr = httpGet(seasonUrl, tmdbReferer, bearer) ?: continue
+                    val episodes = JSONObject(seasonStr).optJSONArray("episodes") ?: continue
+                    for (i in 0 until episodes.length()) {
+                        val ep = episodes.optJSONObject(i) ?: continue
+                        val stillPath = ep.optString("still_path", "").trim()
+                        if (stillPath.isNotBlank() && stillPath != "null") out.add("$imgBase/w500$stillPath")
+                    }
+                }
+                out.toList()
+            }.getOrDefault(emptyList())
+        } else {
+            runCatching {
+                val searchUrl = buildHttps("www.themoviedb.org", "/search/tv?query=$encoded&language=zh-CN")
+                val searchHtml = httpGet(searchUrl, tmdbReferer) ?: return emptyList()
+                val tvIdMatch = Regex("""/tv/(\d+)""").find(searchHtml) ?: return emptyList()
+                val tvId = tvIdMatch.groupValues[1]
+                val seasonNum = reqSeason ?: 1
+                val seasonUrl = buildHttps("www.themoviedb.org", "/tv/$tvId/season/$seasonNum?language=zh-CN")
+                val seasonHtml = httpGet(seasonUrl, tmdbReferer) ?: return emptyList()
+                val imgRegex = Regex("""/t/p/w\d+_and_h\d+_[^"'\s]+?/([^/"'\s]+\.(?:jpg|jpeg|png|webp))""", RegexOption.IGNORE_CASE)
+                val host = normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE)
+                val out = LinkedHashSet<String>()
+                for (m in imgRegex.findAll(seasonHtml)) {
+                    val fileName = m.groupValues[1]
+                    if (fileName.isNotBlank()) out.add(buildHttps(host, "/t/p/w500/$fileName"))
+                }
+                out.toList()
+            }.getOrDefault(emptyList())
+        }
     }
 
     private fun fetchBilibiliEpisodeStills(query: String, preferAnime: Boolean): List<String> {
@@ -1239,6 +1335,7 @@ object SolisMediaEnricher {
         } else {
             "" to emptyList()
         }
+        val tmdbEpisodeStills = if (biliEpisodeStills.size < 2 && aiyouTeng.second.size < 2) runCatching { fetchTmdbEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
         val safePoster = if (isDoubanDefaultPlaceholder(poster)) "" else poster; val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(safePoster) } ?: upgradePosterUrl(safePoster)
         val finalPoster = if (rawFinalPoster.isBlank() && aiyouTeng.first.isNotBlank()) {
             upgradePosterUrl(aiyouTeng.first)
@@ -1251,6 +1348,7 @@ object SolisMediaEnricher {
         val finalStills = when {
             biliEpisodeStills.size >= 2 -> biliEpisodeStills
             aiyouTeng.second.size >= 2 -> aiyouTeng.second
+            tmdbEpisodeStills.size >= 2 -> tmdbEpisodeStills
             else -> emptyList()
         }
         val finalBackdrop = tmdbBundle?.backdropUrl?.ifBlank { backdrop } ?: backdrop
@@ -1443,6 +1541,9 @@ object SolisMediaEnricher {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", userAgent)
                 if (referer.isNotBlank()) setRequestProperty("Referer", referer)
+                if (urlStr.contains("bilibili.com", ignoreCase = true)) {
+                    setRequestProperty("Cookie", "buvid3=7064307C-9CF6-82C1-034D-EB590CB30A5A46441infoc; innersign=0; b_ut=7")
+                }
                 if (!bearerToken.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
                 setRequestProperty("Accept", "application/json, text/plain, */*")
             }
