@@ -702,7 +702,7 @@ private fun SwipeableCinemaHeroCarousel(
                         } else {
                             val drawable = state.result.drawable
                             val bmp = (drawable as? BitmapDrawable)?.bitmap
-                            if (bmp != null) { if (heroHealedPoster == null && (bmp.width < 550 || bmp.height < 680)) { needsHdUpgrade = true }; 
+                            if (bmp != null) { if (heroHealedPoster == null && (isLowResOrTextPlaceholderBitmap(bmp, 600, 750))) { needsHdUpgrade = true }; 
                                 scope.launch {
                                     val seed = withContext(Dispatchers.Default) {
                                         extractHeroSeedArgb(bmp)
@@ -1619,7 +1619,7 @@ private fun ContinueWatchingGlassCard(
         }
     }
 }
-private fun isPlaceholderPoster(url: String): Boolean { val u = url.lowercase(); return listOf("default_large", "default_medium", "tv_default", "movie_default", "nopic", "no_pic", "noposter", "placeholder", "default.png", "default.jpg", "cover_default", "pic.php", "text_cover", "noimage").any { u.contains(it) } }
+private fun isLowResOrTextPlaceholderBitmap(bmp: android.graphics.Bitmap?, minW: Int, minH: Int): Boolean { if (bmp == null) return false; if (bmp.width < minW || bmp.height < minH) return true; if (bmp.config != android.graphics.Bitmap.Config.HARDWARE && bmp.width >= 16 && bmp.height >= 16) { return runCatching { val w = bmp.width; val h = bmp.height; val pts = arrayOf(Pair(6, 6), Pair(w - 7, 6), Pair(6, h - 7), Pair(w - 7, h - 7), Pair(w / 2, 6), Pair(w / 2, h - 7), Pair(6, h / 2), Pair(w - 7, h / 2)); var minR = 255; var maxR = 0; var minG = 255; var maxG = 0; var minB = 255; var maxB = 0; for ((x, y) in pts) { val px = bmp.getPixel(x, y); val r = (px shr 16) and 0xFF; val g = (px shr 8) and 0xFF; val b = px and 0xFF; if (r < minR) minR = r; if (r > maxR) maxR = r; if (g < minG) minG = g; if (g > maxG) maxG = g; if (b < minB) minB = b; if (b > maxB) maxB = b }; (maxR - minR) < 22 && (maxG - minG) < 22 && (maxB - minB) < 22 }.getOrDefault(false) }; return false }; private fun isPlaceholderPoster(url: String): Boolean { val u = url.lowercase(); return listOf("default_large", "default_medium", "tv_default", "movie_default", "nopic", "no_pic", "noposter", "placeholder", "default.png", "default.jpg", "cover_default", "pic.php", "text_cover", "noimage").any { u.contains(it) } }
 
 @Composable
 private fun CinemaPosterCardV2(
@@ -1638,7 +1638,7 @@ private fun CinemaPosterCardV2(
         label = "posterScale"
     )
     // displayPoster moved above
-    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }
+    var healedPoster by remember(item.title) { mutableStateOf<String?>(null) }; var needsGridUpgrade by remember(item.title, item.poster) { mutableStateOf(false) }
     val wpVer = SolisMediaEnricher.workingPosterVersion.intValue; val workingCached = remember(item.title, wpVer) { SolisMediaEnricher.lookupWorkingPoster(item.title)?.takeIf { it.isNotBlank() } }
     val candidates = remember(item.poster, hdPosterOverride, healedPoster, workingCached) {
         buildList {
@@ -1660,8 +1660,8 @@ private fun CinemaPosterCardV2(
     var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster, workingCached) { mutableIntStateOf(0) }
     val activePoster = candidates.getOrNull(candidateIdx)
     val loadFailed = candidateIdx >= candidates.size
-    LaunchedEffect(item.title, loadFailed) {
-        if ((item.poster.isBlank() || isPlaceholderPoster(item.poster) || loadFailed) && healedPoster == null && item.title.isNotBlank()) {
+    LaunchedEffect(item.title, loadFailed, needsGridUpgrade) {
+        if ((item.poster.isBlank() || isPlaceholderPoster(item.poster) || loadFailed || needsGridUpgrade) && healedPoster == null && item.title.isNotBlank()) {
             kotlinx.coroutines.delay((item.title.hashCode().and(7)) * 120L)
             val meta = withContext(Dispatchers.IO) {
                 runCatching { SolisMediaEnricher.enrichPosterFast(item.title)?.takeIf { it.posterUrl.isNotBlank() } }.getOrNull()
@@ -1701,7 +1701,7 @@ private fun CinemaPosterCardV2(
                     model = if (activePoster.contains("/m_ratio_poster/", ignoreCase = true)) buildPosterRequest(context, activePoster) else buildHighResImageRequest(context, activePoster, isHero = false),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    onSuccess = { if (activePoster != item.poster) SolisMediaEnricher.rememberWorkingPoster(item.title, activePoster) },
+                    onSuccess = { state -> val bmp = (state.result.drawable as? BitmapDrawable)?.bitmap; val isBad = isLowResOrTextPlaceholderBitmap(bmp, 360, 480); if (healedPoster == null && workingCached == null && isBad) { needsGridUpgrade = true }; if (activePoster != item.poster && !isBad) SolisMediaEnricher.rememberWorkingPoster(item.title, activePoster) },
                     onError = { candidateIdx += 1 },
                     modifier = Modifier.fillMaxSize()
                 )
