@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v8"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v9"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -683,6 +683,7 @@ object SolisMediaEnricher {
                     }
                 }
                 val ch = info.optString("channel", "").trim()
+                if (ch.isNotBlank() && !listOf("动漫", "电视剧", "电影", "综艺", "纪录片", "儿童", "少儿", "剧集", "番剧", "动画").any { ch.contains(it) }) continue
                 if (preferAnime && (ch.contains("电视剧") || ch.contains("电影") || ch.contains("综艺") || (!ch.contains("动漫") && !ch.contains("动画") && !ch.contains("少儿")))) continue
                 if (preferAnime && (ch.contains("动漫") || ch.contains("动画"))) {
                     score += 60
@@ -845,21 +846,7 @@ object SolisMediaEnricher {
         val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
         var poster = ""
         var ratingStr = ""
-        if (System.currentTimeMillis() >= doubanCooldownUntil) {
-            var dbAcquired = false
-            try {
-                doubanGridSemaphore.acquire()
-                dbAcquired = true
-                Thread.sleep(150L)
-                val dp = runCatching { fetchPosterFromDoubanSuggest(query) }.getOrDefault("")
-                if (dp.isNotBlank()) poster = dp
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            } catch (_: Throwable) {
-            } finally {
-                if (dbAcquired) doubanGridSemaphore.release()
-            }
-        }
+      
 
         if (poster.isBlank()) {
             var acquired = false
