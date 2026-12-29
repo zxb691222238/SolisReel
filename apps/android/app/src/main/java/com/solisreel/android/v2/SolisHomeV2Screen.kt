@@ -225,9 +225,13 @@ fun SolisHomeV2Screen(
 
     val heroMetaCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
     var heroAmbientSeed by remember { mutableStateOf<Int?>(null) }
-    val targetDynamicBg = heroAmbientSeed?.let {
-        lerp(v2Theme.bgBase, heroSurfaceFromSeed(it, v2Theme.isLight), if (v2Theme.isLight) 0.55f else 0.78f)
-    } ?: v2Theme.bgBase
+    val targetDynamicBg = if (v2Theme.isLight) {
+        v2Theme.bgBase
+    } else {
+        heroAmbientSeed?.let {
+            lerp(v2Theme.bgBase, heroSurfaceFromSeed(it, false), 0.26f)
+        } ?: v2Theme.bgBase
+    }
     val dynamicPageBg by animateColorAsState(
         targetValue = targetDynamicBg,
         animationSpec = tween(550),
@@ -749,11 +753,11 @@ private fun SwipeableCinemaHeroCarousel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(130.dp)
+                        .height(84.dp)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    v2Theme.bgBase.copy(alpha = 0.78f),
+                                    v2Theme.bgBase.copy(alpha = if (v2Theme.isLight) 0.26f else 0.48f),
                                     Color.Transparent
                                 )
                             )
@@ -764,15 +768,14 @@ private fun SwipeableCinemaHeroCarousel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .height(210.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.22f to dynamicBg.copy(alpha = 0.14f),
-                                0.45f to dynamicBg.copy(alpha = 0.42f),
-                                0.68f to dynamicBg.copy(alpha = 0.72f),
-                                0.86f to dynamicBg.copy(alpha = 0.92f),
+                                0.42f to Color.Transparent,
+                                0.66f to dynamicBg.copy(alpha = 0.36f),
+                                0.86f to dynamicBg.copy(alpha = 0.82f),
                                 1.0f to dynamicBg
                             )
                         )
