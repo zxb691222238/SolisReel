@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v15"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v16"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -365,6 +365,7 @@ object SolisMediaEnricher {
             .substringBefore("：")
             .replace(Regex("""\s*第[一二三四五六七八九十百0-9]+[季部].*"""), "")
             .replace(Regex("""\s+Season\s+\d+.*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""(动画版|动漫版|动画|动漫|年番|番剧|剧场版|电影版|真人版|国语版|粤语版|未删减版?)$"""), "")
             .trim()
     }
 
@@ -374,9 +375,17 @@ object SolisMediaEnricher {
         val c = candidate.replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
         val q = query.replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
         if (c.isBlank() || q.isBlank()) return false
-        if (c.contains(q) || q.contains(c)) return true
-        val core = extractCoreTitle(query).replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
-        if (core.length >= 2 && c.contains(core)) return true
+       if (c == q) return true
+        val cCore = extractCoreTitle(candidate).replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
+        val qCore = extractCoreTitle(query).replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
+        if (cCore.isNotBlank() && qCore.isNotBlank() && cCore == qCore) return true
+        // 正向包含：候选标题以查询标题开头或高度覆盖，防止极短词泛匹配
+        if (q.length >= 2 && c.startsWith(q) && c.length <= maxOf(q.length * 2 + 4, q.length + 8)) return true
+        if (qCore.length >= 3 && cCore.startsWith(qCore) && cCore.length <= qCore.length * 2 + 4) return true
+        if (qCore.length >= 4 && cCore.contains(qCore) && qCore.length * 10 >= cCore.length * 6) return true
+        // 严格反向包含：禁止长片名反向匹配 2 字泛词（要求候选核心标题 >= 3 字且占查询核心长度 >= 60%）
+        if (cCore.length >= 3 && qCore.startsWith(cCore) && cCore.length * 10 >= qCore.length * 6) return true
+        if (c.length >= 4 && q.contains(c) && c.length * 10 >= q.length * 7) return true
         return false
     }
 
