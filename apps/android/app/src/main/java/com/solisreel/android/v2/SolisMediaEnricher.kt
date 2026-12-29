@@ -58,7 +58,7 @@ object SolisMediaEnricher {
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v4"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v5"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -642,6 +642,82 @@ object SolisMediaEnricher {
         }.getOrDefault(emptyList())
     }
 
+    private fun fetchAiyouTengEpisodeMeta(query: String, preferAnime: Boolean): Pair<String, List<String>> {
+        val q = query.trim()
+        if (q.isBlank()) return "" to emptyList()
+        val reqSeason = extractSeasonNumber(q)
+        return runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val url = buildHttps("search.video.iqiyi.com", "/o?if=html5&key=" + encoded + "&pageNum=1&pageSize=6")
+            val referer = buildHttps("www.iqiyi.com", "/")
+            val str = httpGet(url, referer) ?: return@runCatching "" to emptyList()
+            val docs = JSONObject(str).optJSONObject("data")?.optJSONArray("docinfos")
+                ?: return@runCatching "" to emptyList()
+            var bestScore = Int.MIN_VALUE
+            var bestPoster = ""
+            var bestStills: List<String> = emptyList()
+            for (i in 0 until docs.length()) {
+                val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
+                val albumTitle = info.optString("albumTitle", "").trim()
+                if (albumTitle.isBlank() || !isTitleRelevant(albumTitle, q)) continue
+                var score = 0
+                val candSeason = extractSeasonNumber(albumTitle)
+                if (reqSeason != null) {
+                    score += when {
+                        candSeason == reqSeason -> 120
+                        candSeason != null && candSeason != reqSeason -> -120
+                        else -> 0
+                    }
+                } else {
+                    score += when {
+                        candSeason != null && candSeason > 1 -> -120
+                        candSeason == null || candSeason == 1 -> 60
+                        else -> 0
+                    }
+                }
+                val ch = info.optString("channel", "").trim()
+                if (preferAnime && (ch.contains("动漫") || ch.contains("动画"))) {
+                    score += 60
+                }
+                if (ch.contains("电影")) {
+                    score -= 40
+                }
+                val videos = info.optJSONArray("videoinfos")
+                val epItems = mutableListOf<Pair<Int, String>>()
+                if (videos != null) {
+                    for (j in 0 until videos.length()) {
+                        val v = videos.optJSONObject(j) ?: continue
+                        var hImg = v.optString("itemHImage", "").trim()
+                        if (hImg.isBlank()) continue
+                        hImg = when {
+                            hImg.startsWith("//") -> "https:" + hImg
+                            hImg.startsWith("http://") -> "https://" + hImg.removePrefix("http://")
+                            else -> hImg
+                        }
+                        if (!hImg.startsWith("https://")) continue
+                        val epNum = v.optInt("itemNumber", j + 1)
+                        epItems.add(epNum to hImg)
+                    }
+                }
+                if (epItems.size >= 2) {
+                    score += 40
+                }
+                if (score > bestScore && score > 0) {
+                    bestScore = score
+                    var vImg = info.optString("albumVImage", "").trim()
+                    vImg = when {
+                        vImg.startsWith("//") -> "https:" + vImg
+                        vImg.startsWith("http://") -> "https://" + vImg.removePrefix("http://")
+                        else -> vImg
+                    }
+                    bestPoster = if (vImg.startsWith("https://")) vImg else ""
+                    bestStills = epItems.sortedBy { it.first }.map { it.second }
+                }
+            }
+            if (bestScore > 0) bestPoster to bestStills else "" to emptyList()
+        }.getOrDefault("" to emptyList())
+    }
+
     private fun fetchPosterFromDoubanSuggest(title: String): String {
         val q = title.trim()
         if (q.isBlank()) return ""
@@ -1086,12 +1162,27 @@ object SolisMediaEnricher {
             backdrop = stills.first()
         }
 
-        val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; val finalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; 
+        val biliEpisodeStills = runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList())
+        val aiyouTeng = if (biliEpisodeStills.size < 2) {
+            runCatching { fetchAiyouTengEpisodeMeta(query, isAnime) }.getOrDefault("" to emptyList())
+        } else {
+            "" to emptyList()
+        }
+        val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        val finalPoster = if (rawFinalPoster.isBlank() && aiyouTeng.first.isNotBlank()) {
+            upgradePosterUrl(aiyouTeng.first)
+        } else {
+            rawFinalPoster
+        }
         if (finalPoster.isNotBlank()) {
             rememberWorkingPoster(rawTitle, finalPoster)
         }
-        val biliEpisodeStills = runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList())
-        val finalStills = if (biliEpisodeStills.size >= 2) biliEpisodeStills else stills.take(20)
+        val finalStills = when {
+            biliEpisodeStills.size >= 2 -> biliEpisodeStills
+            aiyouTeng.second.size >= 2 -> aiyouTeng.second
+            else -> stills.take(20)
+        }
         val finalBackdrop = tmdbBundle?.backdropUrl?.ifBlank { backdrop } ?: backdrop
         val finalSummary = tmdbBundle?.summary?.ifBlank { baseMeta?.summary.orEmpty() } ?: baseMeta?.summary.orEmpty()
         val finalYear = baseMeta?.year?.ifBlank { tmdbBundle?.year.orEmpty() } ?: tmdbBundle?.year.orEmpty()
