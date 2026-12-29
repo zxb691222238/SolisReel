@@ -195,7 +195,7 @@ fun SolisDetailV2Screen(
     val effectiveBackdrop = backdropCandidates.getOrNull(backdropIdx).orEmpty()
     val effectivePoster = posterCandidates.getOrNull(posterIdx).orEmpty()
     val effectivePlot = remember(enriched?.summary, detail.description) { val raw = enriched?.summary.orEmpty().ifBlank { detail.description }; raw.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace(Regex("\\s+"), " ").trim() }
-    val stills = enriched?.stills.orEmpty(); var episodePage by remember(selectedRouteIndex, reverseOrder) { mutableIntStateOf(0) }; val pageSize = 50; val pageCount = (displayEpisodes.size + pageSize - 1) / pageSize; val safePage = episodePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)); val pageEpisodes = displayEpisodes.drop(safePage * pageSize).take(pageSize); val commonEpPrefix = remember(rawEpisodes) { computeCommonEpisodePrefix(rawEpisodes.map { it.name }) }
+    val stills = enriched?.stills.orEmpty(); var episodePage by remember(selectedRouteIndex, reverseOrder) { mutableIntStateOf(0) }; val pageSize = 50; val pageCount = (displayEpisodes.size + pageSize - 1) / pageSize; val safePage = episodePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)); val pageEpisodes = displayEpisodes.drop(safePage * pageSize).take(pageSize); val commonEpPrefix = remember(rawEpisodes) { computeCommonEpisodePrefix(rawEpisodes.mapIndexed { idx, ep -> SolisMediaEnricher.cleanEpisodeLabel(ep.name, idx).title }) }
 
     val heroParallax by remember {
         derivedStateOf {
@@ -1001,15 +1001,15 @@ item(key = "inline_preview_card") {
                                 val cleaned = remember(ep.name, origIdx) {
                                     SolisMediaEnricher.cleanEpisodeLabel(ep.name, origIdx)
                                 }
-                                val thumbUrl = remember(stills, effectiveBackdrop, effectivePoster, origIdx, ep.name) {
-                                    if (stills.isNotEmpty()) { val epIdx = (extractEpisodeNumber(ep.name, origIdx, commonEpPrefix) - 1).takeIf { it >= 0 } ?: origIdx; stills[epIdx % stills.size] }
+                                val thumbUrl = remember(stills, effectiveBackdrop, effectivePoster, origIdx, cleaned.title, commonEpPrefix) {
+                                    if (stills.isNotEmpty()) { val epIdx = (extractEpisodeNumber(cleaned.title, origIdx, commonEpPrefix) - 1).takeIf { it >= 0 } ?: origIdx; stills[epIdx % stills.size] }
                                     else effectiveBackdrop.ifBlank { effectivePoster }
                                 }
                                 val isWatched = historyItem?.episodeName == ep.name
 
                                 EpisodeThumbCard(
                                     modifier = Modifier.weight(1f).solisPosterEntrance(index = rIdx * 2 + cIdx, columns = 2, triggerKey = "${selectedRouteIndex}_${safePage}_$reverseOrder"),
-                                    epNumber = extractEpisodeBadge(ep.name, origIdx, commonEpPrefix),
+                                    epNumber = extractEpisodeBadge(cleaned.title, origIdx, commonEpPrefix),
                                     title = cleaned.title,
                                     badge = cleaned.badge,
                                     thumbUrl = thumbUrl,
