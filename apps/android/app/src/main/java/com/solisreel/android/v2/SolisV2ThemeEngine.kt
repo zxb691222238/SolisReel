@@ -710,7 +710,7 @@ fun SolisV2DynamicBackdrop(
                 SolisBackdropEffect.CYBER_GRID -> {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentPrimary.copy(alpha = 0.22f), Color.Transparent),
+                            colors = listOf(theme.accentPrimary.copy(alpha = 0.29f), Color.Transparent),
                             center = Offset(w * (0.2f + drift * 0.15f), h * 0.12f),
                             radius = w * 0.85f
                         ),
@@ -719,7 +719,7 @@ fun SolisV2DynamicBackdrop(
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentSecondary.copy(alpha = 0.20f), Color.Transparent),
+                            colors = listOf(theme.accentSecondary.copy(alpha = 0.26f), Color.Transparent),
                             center = Offset(w * (0.85f - drift * 0.12f), h * 0.68f),
                             radius = w * 0.90f
                         ),
@@ -730,7 +730,7 @@ fun SolisV2DynamicBackdrop(
                     var y = drift * step
                     while (y < h) {
                         drawLine(
-                            color = theme.accentPrimary.copy(alpha = 0.045f),
+                            color = theme.accentPrimary.copy(alpha = 0.065f),
                             start = Offset(0f, y),
                             end = Offset(w, y),
                             strokeWidth = 1f
@@ -743,8 +743,8 @@ fun SolisV2DynamicBackdrop(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                theme.accentPrimary.copy(alpha = 0.24f),
-                                theme.accentSecondary.copy(alpha = 0.08f),
+                                theme.accentPrimary.copy(alpha = 0.32f),
+                                theme.accentSecondary.copy(alpha = 0.12f),
                                 Color.Transparent
                             ),
                             center = Offset(w * 0.5f, h * 0.05f),
@@ -755,12 +755,12 @@ fun SolisV2DynamicBackdrop(
                     )
                 }
 
-                SolisBackdropEffect.SUNLIGHT_MIST -> {
+                SolisBackdropEffect.SUNLIGHT_MIST -> { drawLine(brush = Brush.linearGradient(colors = listOf(Color(0xFFFFFFFF).copy(alpha = 0.34f), theme.accentPrimary.copy(alpha = 0.26f), Color.Transparent)), start = Offset(w * 0.14f, 0f), end = Offset(w * 0.78f, h * 0.88f), strokeWidth = w * 0.28f);
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color(0xFFFFFFFF).copy(alpha = 0.90f),
-                                theme.accentPrimary.copy(alpha = 0.14f),
+                                theme.accentPrimary.copy(alpha = 0.28f),
                                 Color.Transparent
                             ),
                             center = Offset(w * (0.22f + drift * 0.18f), h * 0.08f),
@@ -772,7 +772,7 @@ fun SolisV2DynamicBackdrop(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                theme.accentSecondary.copy(alpha = 0.16f),
+                                theme.accentSecondary.copy(alpha = 0.32f),
                                 Color.Transparent
                             ),
                             center = Offset(w * (0.86f - drift * 0.16f), h * 0.58f),
@@ -786,7 +786,7 @@ fun SolisV2DynamicBackdrop(
                 SolisBackdropEffect.SAKURA_PETALS -> {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentSecondary.copy(alpha = 0.16f), Color.Transparent),
+                            colors = listOf(theme.accentSecondary.copy(alpha = 0.28f), Color.Transparent),
                             center = Offset(w * (0.20f + drift * 0.20f), h * 0.14f),
                             radius = w * 0.85f
                         ),
@@ -795,19 +795,19 @@ fun SolisV2DynamicBackdrop(
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentPrimary.copy(alpha = 0.10f), Color.Transparent),
+                            colors = listOf(theme.accentPrimary.copy(alpha = 0.24f), Color.Transparent),
                             center = Offset(w * (0.82f - drift * 0.18f), h * 0.72f),
                             radius = w * 0.90f
                         ),
                         radius = w * 0.90f,
                         center = Offset(w * (0.82f - drift * 0.18f), h * 0.72f)
                     )
-                    for (i in 0 until 10) {
+                    for (i in 0 until 16) {
                         val px = ((i * 0.13f + slowSpin * (0.25f + (i % 3) * 0.08f)) % 1.1f) * w
                         val py = ((i * 0.19f + slowSpin * (0.65f + (i % 4) * 0.12f)) % 1.1f) * h
                         val r = 6f + (i % 3) * 3f
                         drawOval(
-                            color = Color(0xFFF472B6).copy(alpha = 0.24f),
+                            color = Color(0xFFF472B6).copy(alpha = 0.32f + (i % 3) * 0.07f),
                             topLeft = Offset(px, py),
                             size = Size(r * 1.4f, r * 0.85f)
                         )
@@ -817,14 +817,14 @@ fun SolisV2DynamicBackdrop(
                 SolisBackdropEffect.MINT_RIPPLE -> {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentPrimary.copy(alpha = 0.15f), Color.Transparent),
+                            colors = listOf(theme.accentPrimary.copy(alpha = 0.26f), Color.Transparent),
                             center = Offset(w * 0.18f, h * (0.14f + drift * 0.08f)),
                             radius = w * 0.90f
                         ),
                         radius = w * 0.90f,
                         center = Offset(w * 0.18f, h * (0.14f + drift * 0.08f))
                     )
-                    for (ring in 0 until 3) {
+                    for (ring in 0 until 4) {
                         val phase = (slowSpin + ring * 0.33f) % 1f
                         drawCircle(
                             color = theme.accentSecondary.copy(alpha = (1f - phase) * 0.18f),
@@ -860,7 +860,7 @@ fun SolisV2DynamicBackdrop(
                 else -> {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentPrimary.copy(alpha = 0.19f), Color.Transparent),
+                            colors = listOf(theme.accentPrimary.copy(alpha = 0.25f), Color.Transparent),
                             center = Offset(w * (0.18f + drift * 0.22f), h * 0.10f),
                             radius = w * 0.92f
                         ),
@@ -869,7 +869,7 @@ fun SolisV2DynamicBackdrop(
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(theme.accentSecondary.copy(alpha = 0.16f), Color.Transparent),
+                            colors = listOf(theme.accentSecondary.copy(alpha = 0.21f), Color.Transparent),
                             center = Offset(w * (0.86f - drift * 0.20f), h * 0.72f),
                             radius = w * 0.95f
                         ),
