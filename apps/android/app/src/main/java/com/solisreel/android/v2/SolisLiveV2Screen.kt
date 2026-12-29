@@ -323,7 +323,7 @@ fun SolisLiveV2Screen(
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "live_dot_pulse")
-    val liveDotAlpha by pulseTransition.animateFloat(
+    val v2Theme = LocalSolisV2Theme.current; val liveDotAlpha by pulseTransition.animateFloat(
         initialValue = 1f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
@@ -333,7 +333,7 @@ fun SolisLiveV2Screen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SolisV2Colors.PureBlack)
+            .background(v2Theme.bgBase)
             .statusBarsPadding()
     ) {
         // 1. TOP BROADCAST HEADER
@@ -349,12 +349,12 @@ fun SolisLiveV2Screen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Rounded.LiveTv, null, tint = Color(0xFFFF4D6D), modifier = Modifier.size(21.dp))
-                Text("直播演播厅", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("直播演播厅", color = v2Theme.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color.White.copy(alpha = 0.08f),
-                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                color = if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f),
+                border = BorderStroke(0.8.dp, v2Theme.borderColor),
                 modifier = Modifier.clickable { showSourceSheet = true }
             ) {
                 Row(
@@ -623,7 +623,7 @@ fun SolisLiveV2Screen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                        textStyle = TextStyle(color = v2Theme.textPrimary, fontSize = 13.sp),
                         cursorBrush = SolidColor(SolisV2Colors.AccentCyan),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -696,11 +696,11 @@ fun SolisLiveV2Screen(
                         Surface(
                             shape = RoundedCornerShape(13.dp),
                             color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.18f)
-                            else Color.White.copy(alpha = 0.055f),
+                            else if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else v2Theme.cardBg,
                             border = BorderStroke(
                                 width = if (isSelected) 1.1.dp else 0.7.dp,
                                 color = if (isSelected) SolisV2Colors.AccentCyan.copy(alpha = 0.78f)
-                                else Color.White.copy(alpha = 0.09f)
+                                else v2Theme.borderColor
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -733,7 +733,7 @@ fun SolisLiveV2Screen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = ch.name,
-                                        color = if (isSelected) SolisV2Colors.AccentCyan else Color.White,
+                                        color = if (isSelected) SolisV2Colors.AccentCyan else v2Theme.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -750,7 +750,7 @@ fun SolisLiveV2Screen(
                                 Icon(
                                     imageVector = Icons.Rounded.Fullscreen,
                                     contentDescription = "全屏",
-                                    tint = if (isSelected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.55f),
+                                    tint = if (isSelected) SolisV2Colors.AccentCyan else v2Theme.textSecondary,
                                     modifier = Modifier
                                         .size(19.dp)
                                         .clickable { launchFullscreenCleanly(ch) }
@@ -767,8 +767,8 @@ fun SolisLiveV2Screen(
         ModalBottomSheet(
             onDismissRequest = { showSourceSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF0E121C),
-            contentColor = Color.White
+            containerColor = if (v2Theme.isLight) v2Theme.cardBg else Color(0xFF0E121C),
+            contentColor = v2Theme.textPrimary
         ) {
             Column(
                 modifier = Modifier
@@ -776,7 +776,7 @@ fun SolisLiveV2Screen(
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("切换直播源 (${sources.size})", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text("切换直播源 (${sources.size})", color = v2Theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                 LazyColumn(
                     modifier = Modifier.height(320.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -786,10 +786,10 @@ fun SolisLiveV2Screen(
                         val selected = activeSource?.key == src.key
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.18f) else if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.06f),
                             border = BorderStroke(
                                 if (selected) 1.dp else 0.7.dp,
-                                if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.1f)
+                                if (selected) SolisV2Colors.AccentCyan else v2Theme.borderColor
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -805,7 +805,7 @@ fun SolisLiveV2Screen(
                             ) {
                                 Text(
                                     text = src.name,
-                                    color = if (selected) SolisV2Colors.AccentCyan else Color.White,
+                                    color = if (selected) SolisV2Colors.AccentCyan else v2Theme.textPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -822,13 +822,13 @@ fun SolisLiveV2Screen(
 }
 
 @Composable
-private fun LiveLeftGroupTile(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun LiveLeftGroupTile(label: String, selected: Boolean, onClick: () -> Unit) { val v2Theme = LocalSolisV2Theme.current
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+        color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.05f),
         border = BorderStroke(
             width = if (selected) 1.dp else 0.6.dp,
-            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.08f)
+            color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.8f) else v2Theme.borderColor
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -836,7 +836,7 @@ private fun LiveLeftGroupTile(label: String, selected: Boolean, onClick: () -> U
     ) {
         Text(
             text = label,
-            color = if (selected) SolisV2Colors.AccentCyan else SolisV2Colors.TextSecondary,
+            color = if (selected) SolisV2Colors.AccentCyan else v2Theme.textSecondary,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 2,
