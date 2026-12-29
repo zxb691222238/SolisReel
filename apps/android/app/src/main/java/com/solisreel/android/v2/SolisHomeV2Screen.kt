@@ -343,6 +343,13 @@ fun SolisHomeV2Screen(
         }
     }
 
+    val homeLayoutVersion = SolisHomeLayoutState.version
+    val immersiveHomeEnabled = remember(homeLayoutVersion) { PlayerPrefs.isImmersiveHomeEnabled(ctx) }
+    val isShortDramaFeed = remember(activeSource?.name, selectedCategoryId, categories) {
+        val shortRe = Regex("""(短剧|红果|微剧|河马剧场|点众)""")
+        shortRe.containsMatchIn(activeSource?.name.orEmpty()) ||
+            shortRe.containsMatchIn(categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty())
+    }
     val cols = posterColumns.coerceIn(2, 4)
 
     Box(
@@ -361,6 +368,7 @@ fun SolisHomeV2Screen(
         ) {
             // 1. 沉浸式可手动左右滑动 Hero 轮播画廊
             item(key = "hero_section") {
+                if (immersiveHomeEnabled) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (heroItems.isNotEmpty()) {
                         SwipeableCinemaHeroCarousel(
@@ -401,6 +409,22 @@ fun SolisHomeV2Screen(
                             .statusBarsPadding()
                             .padding(top = 10.dp, start = 16.dp, end = 165.dp)
                     )
+                }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(top = 10.dp, bottom = 10.dp, start = 16.dp, end = 165.dp)
+                    ) {
+                        FloatingTopSourceBar(
+                            sourceName = activeSource?.name ?: "选择片源",
+                            sourceCount = sources.size,
+                            onOpenSourcePicker = { showSourceSheet = true },
+                            onRefresh = { refreshNonce++ },
+                            onSearch = { onNavigateToSearch("") }
+                        )
+                    }
                 }
             }
 
@@ -563,7 +587,7 @@ fun SolisHomeV2Screen(
                         val itemIndex = rowIdx * cols + colIdx
                             CinemaPosterCardV2(
                                 item = vod,
-                                hdPosterOverride = heroMetaCache[vod.title]?.posterUrl, preferAnime = (categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty().let { it.contains("动漫") || it.contains("番剧") || it.contains("动画") } || Regex("""(\d+)\s*集""").find(vod.remarks)?.groupValues?.get(1)?.toIntOrNull()?.let { it > 45 } == true || vod.title.contains("动画") || vod.title.contains("动漫")),
+                                hdPosterOverride = heroMetaCache[vod.title]?.posterUrl, preferAnime = !isShortDramaFeed && (categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty().let { it.contains("动漫") || it.contains("番剧") || it.contains("动画") } || Regex("""(\d+)\s*集""").find(vod.remarks)?.groupValues?.get(1)?.toIntOrNull()?.let { it > 45 } == true || vod.title.contains("动画") || vod.title.contains("动漫")),
                                 modifier = Modifier.weight(1f).solisPosterEntrance(index = itemIndex, columns = cols, triggerKey = "${activeSource?.key}_${selectedCategoryId}_$refreshNonce"),
                                 onClick = { openVodDetail(vod) }
                             )
@@ -1657,7 +1681,7 @@ private fun CinemaPosterCardV2(
     var candidateIdx by remember(item.title, item.poster, hdPosterOverride, healedPoster, workingCached) { mutableIntStateOf(0) }
     val activePoster = candidates.getOrNull(candidateIdx)
     val loadFailed = candidateIdx >= candidates.size
-    val cardPreferAnime = preferAnime || Regex("""(\d+)\s*集""").find(item.remarks)?.groupValues?.get(1)?.toIntOrNull()?.let { it > 45 } == true || item.title.contains("动画") || item.title.contains("动漫"); LaunchedEffect(item.title, loadFailed, needsGridUpgrade, cardPreferAnime, workingCached) {
+    val isShortDramaItem = item.title.contains("短剧") || item.remarks.contains("短剧") || item.title.contains("红果"); val cardPreferAnime = !isShortDramaItem && (preferAnime || Regex("""(\d+)\s*集""").find(item.remarks)?.groupValues?.get(1)?.toIntOrNull()?.let { it > 45 } == true || item.title.contains("动画") || item.title.contains("动漫")); LaunchedEffect(item.title, loadFailed, needsGridUpgrade, cardPreferAnime, workingCached) {
         if ((item.poster.isBlank() || isPlaceholderPoster(item.poster) || loadFailed || needsGridUpgrade) && healedPoster == null && item.title.isNotBlank()) {
             kotlinx.coroutines.delay((item.title.hashCode().and(7)) * 120L)
             val meta = withContext(Dispatchers.IO) {
