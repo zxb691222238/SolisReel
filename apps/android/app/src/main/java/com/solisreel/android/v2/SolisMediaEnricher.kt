@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v7"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v8"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -665,8 +665,8 @@ object SolisMediaEnricher {
                 val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
                 val albumTitle = info.optString("albumTitle", "").trim()
                 if (albumTitle.isBlank() || !isTitleRelevant(albumTitle, q)) continue
-                val ugcKeywords = listOf("解说", "深度解析", "深度解说", "一口气", "盘点", "速看", "讲解", "吐槽", "订阅")
-                if (ugcKeywords.any { albumTitle.contains(it) }) continue
+                val ugcKeywords = listOf("解说", "深度解析", "深度解说", "一口气", "盘点", "速看", "讲解", "吐槽", "订阅", "复播", "开播", "花絮", "预告", "抢先", "片段", "名场面")
+                if (ugcKeywords.any { albumTitle.contains(it) } || Regex("""第\s*\d+\s*集|EP\s*\d+""", RegexOption.IGNORE_CASE).containsMatchIn(albumTitle)) continue
                 var score = 0
                 val candSeason = extractSeasonNumber(albumTitle)
                 if (reqSeason != null) {
@@ -845,48 +845,12 @@ object SolisMediaEnricher {
         val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
         var poster = ""
         var ratingStr = ""
-        var acquired = false
-        try {
-            directCdnSemaphore.acquire()
-            acquired = true
-            if (isAnime) {
-                val (bp, br) = runCatching { fetchPosterFromBilibili(query) }.getOrDefault("" to "")
-                if (bp.isNotBlank()) {
-                    poster = bp
-                    ratingStr = br
-                } else {
-                    val ap = runCatching { fetchAiyouTengEpisodeMeta(query, true).first }.getOrDefault("")
-                    if (ap.isNotBlank()) poster = ap
-                }
-            } else {
-                val (mp, mr) = runCatching { fetchPosterFromMaoyan(query) }.getOrDefault("" to "")
-                if (mp.isNotBlank()) {
-                    poster = mp
-                    ratingStr = mr
-                } else {
-                    val ap = runCatching { fetchAiyouTengEpisodeMeta(query, false).first }.getOrDefault("")
-                    if (ap.isNotBlank()) {
-                        poster = ap
-                    } else {
-                        val (bp, br) = runCatching { fetchPosterFromBilibili(query) }.getOrDefault("" to "")
-                        if (bp.isNotBlank()) {
-                            poster = bp
-                            ratingStr = br
-                        }
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        } finally {
-            if (acquired) directCdnSemaphore.release()
-        }
-
-        if (poster.isBlank() && System.currentTimeMillis() >= doubanCooldownUntil) {
+        if (System.currentTimeMillis() >= doubanCooldownUntil) {
             var dbAcquired = false
             try {
                 doubanGridSemaphore.acquire()
                 dbAcquired = true
-                Thread.sleep(220L)
+                Thread.sleep(150L)
                 val dp = runCatching { fetchPosterFromDoubanSuggest(query) }.getOrDefault("")
                 if (dp.isNotBlank()) poster = dp
             } catch (_: InterruptedException) {
@@ -894,6 +858,33 @@ object SolisMediaEnricher {
             } catch (_: Throwable) {
             } finally {
                 if (dbAcquired) doubanGridSemaphore.release()
+            }
+        }
+
+        if (poster.isBlank()) {
+            var acquired = false
+            try {
+                directCdnSemaphore.acquire()
+                acquired = true
+                val (bp, br) = runCatching { fetchPosterFromBilibili(query) }.getOrDefault("" to "")
+                if (bp.isNotBlank()) {
+                    poster = bp
+                    ratingStr = br
+                } else {
+                    val ap = runCatching { fetchAiyouTengEpisodeMeta(query, isAnime).first }.getOrDefault("")
+                    if (ap.isNotBlank()) {
+                        poster = ap
+                    } else {
+                        val (mp, mr) = runCatching { fetchPosterFromMaoyan(query) }.getOrDefault("" to "")
+                        if (mp.isNotBlank()) {
+                            poster = mp
+                            ratingStr = mr
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                if (acquired) directCdnSemaphore.release()
             }
         }
 
