@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v9"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v10"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -447,7 +447,7 @@ object SolisMediaEnricher {
         return runCatching {
             val reqSeason = extractSeasonNumber(q)
             val referer = DOUBAN_HOST + "/search/"
-            val queryAttempts = mutableListOf(q)
+            val queryAttempts = mutableListOf<String>(); if (preferAnime && !q.contains("动画") && !q.contains("动漫")) { queryAttempts.add("$q 动画") }; queryAttempts.add(q)
             val stripped = stripSeasonSuffix(q)
             if (reqSeason != null && stripped.isNotBlank() && stripped != q) {
                 queryAttempts.add(stripped)
@@ -461,7 +461,7 @@ object SolisMediaEnricher {
                 } ?: continue
                 var bestScore = Int.MIN_VALUE
                 var bestResult: Pair<String, String>? = null
-                val scoreSeason = if (attemptIdx == 0) reqSeason else null
+                val scoreSeason = if (attemptQ == q || attemptQ == "$q 动画") reqSeason else null
                 for (i in 0 until items.length()) {
                     val obj = items.optJSONObject(i) ?: continue
                     val target = obj.optJSONObject("target") ?: obj
@@ -472,7 +472,7 @@ object SolisMediaEnricher {
                             .ifBlank { pic?.optString("normal").orEmpty() }
                             .ifBlank { target.optString("cover_url", obj.optString("cover_url", "")) }
                             .trim()
-                        if (!img.startsWith("http")) continue
+                        if (!img.startsWith("http") || isDoubanDefaultPlaceholder(img)) continue
                         val ratingVal = target.optJSONObject("rating")?.optDouble("value", 0.0)
                             ?: obj.optJSONObject("rating")?.optDouble("value", 0.0)
                             ?: 0.0
@@ -727,18 +727,18 @@ object SolisMediaEnricher {
         }.getOrDefault("" to emptyList())
     }
 
-    private fun fetchPosterFromDoubanSuggest(title: String): String {
+    private fun fetchPosterFromDoubanSuggest(title: String, preferAnime: Boolean = false): String {
         val q = title.trim()
         if (q.isBlank()) return ""
         val encoded = URLEncoder.encode(q, "UTF-8")
         val host = "movie.douban.com"
-        val suggestStr = httpGet("https://" + host + "/j/subject_suggest?q=" + encoded, "https://" + host + "/")
+        val queryAttempts = if (preferAnime && !q.contains("动画") && !q.contains("动漫")) listOf("$q 动画", q) else listOf(q); var suggestStr: String? = null; for (attemptQ in queryAttempts) { val attemptEncoded = URLEncoder.encode(attemptQ, "UTF-8"); val resp = httpGet("https://" + host + "/j/subject_suggest?q=" + attemptEncoded, "https://" + host + "/"); if (!resp.isNullOrBlank()) { val arr = JSONArray(resp); var found = false; for (i in 0 until arr.length()) { val obj = arr.optJSONObject(i) ?: continue; val img = obj.optString("img", "").trim(); if (img.startsWith("http") && !isDoubanDefaultPlaceholder(img)) { found = true; break } }; if (found) { suggestStr = resp; break } } }
         if (!suggestStr.isNullOrBlank()) {
             val arr = JSONArray(suggestStr)
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val img = obj.optString("img", "").trim()
-                if (img.startsWith("http")) return img
+                if (img.startsWith("http") && !isDoubanDefaultPlaceholder(img)) return img
             }
         }
         return ""
@@ -833,12 +833,12 @@ object SolisMediaEnricher {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
-        lookupWorkingPoster(rawTitle)?.let { return it }
-        cache[query]?.posterUrl?.takeIf { it.isNotBlank() }?.let { return it }
-        fastPosterCache[query]?.posterUrl?.takeIf { it.isNotBlank() }?.let { return it }
-        readDiskMeta("fp_", query)?.let {
+        val cacheKey = if (preferAnime) "$query#anime" else query; lookupWorkingPoster(rawTitle)?.let { return it }
+        cache[cacheKey]?.posterUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        fastPosterCache[cacheKey]?.posterUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        readDiskMeta("fp_", cacheKey)?.let {
             if (fastPosterCache.size >= 240) fastPosterCache.clear()
-            fastPosterCache[query] = it
+            fastPosterCache[cacheKey] = it
             if (it.posterUrl.isNotBlank()) return it.posterUrl
         }
         if (directMissSet.contains(query)) return null
@@ -879,8 +879,8 @@ object SolisMediaEnricher {
             val finalPoster = upgradePosterUrl(poster)
             val result = EnrichedMediaMeta(posterUrl = finalPoster, rating = ratingStr)
             if (fastPosterCache.size >= 240) fastPosterCache.clear()
-            fastPosterCache[query] = result
-            writeDiskMeta("fp_", query, result)
+            fastPosterCache[cacheKey] = result
+            writeDiskMeta("fp_", cacheKey, result)
             rememberWorkingPoster(rawTitle, finalPoster)
             return finalPoster
         }
@@ -893,12 +893,12 @@ object SolisMediaEnricher {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
-        lookupWorkingPoster(rawTitle)?.let { return EnrichedMediaMeta(posterUrl = it) }
-        cache[query]?.let { return it }
-        fastPosterCache[query]?.let { return it }
-        readDiskMeta("fp_", query)?.let {
+        val cacheKey = if (preferAnime) "$query#anime" else query; lookupWorkingPoster(rawTitle)?.let { return EnrichedMediaMeta(posterUrl = it) }
+        cache[cacheKey]?.let { return it }
+        fastPosterCache[cacheKey]?.let { return it }
+        readDiskMeta("fp_", cacheKey)?.let {
             if (fastPosterCache.size >= 240) fastPosterCache.clear()
-            fastPosterCache[query] = it
+            fastPosterCache[cacheKey] = it
             return it
         }
         val now = System.currentTimeMillis()
@@ -939,7 +939,7 @@ object SolisMediaEnricher {
                     doubanSemaphore.acquire()
                     acquired = true
                     runCatching {
-                        poster = fetchPosterFromDoubanSuggest(query)
+                        poster = fetchPosterFromDoubanSuggest(query, isAnime)
                     }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
@@ -989,8 +989,8 @@ object SolisMediaEnricher {
             tmdbRating = tmdbBundle?.rating.orEmpty()
         )
         if (fastPosterCache.size >= 240) fastPosterCache.clear()
-        fastPosterCache[query] = result
-        writeDiskMeta("fp_", query, result)
+        fastPosterCache[cacheKey] = result
+        writeDiskMeta("fp_", cacheKey, result)
         if (finalPoster.isNotBlank()) rememberWorkingPoster(rawTitle, finalPoster)
         missCache.remove(query)
         return result
@@ -1000,11 +1000,11 @@ object SolisMediaEnricher {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
-        cache[query]?.let { if (it.cast.isNotEmpty()) return it }
-        readDiskMeta("dt_", query)?.let {
+        val cacheKey = if (preferAnime) "$query#anime" else query; cache[cacheKey]?.let { if (it.cast.isNotEmpty()) return it }
+        readDiskMeta("dt_", cacheKey)?.let {
             if (it.cast.isNotEmpty() || it.stills.isNotEmpty()) {
                 if (cache.size >= 120) cache.clear()
-                cache[query] = it
+                cache[cacheKey] = it
                 return it
             }
         }
@@ -1027,7 +1027,7 @@ object SolisMediaEnricher {
             var subject: Pair<String, String>? = null
             val reqSeason = extractSeasonNumber(query)
             val strippedQuery = stripSeasonSuffix(query)
-            val searchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=10", "$DOUBAN_HOST/search/")
+            if (isAnime && !query.contains("动画") && !query.contains("动漫")) { val animeQuery = "$query 动画"; val animeEncoded = URLEncoder.encode(animeQuery, "UTF-8"); val animeSearchStr = httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$animeEncoded&start=0&count=10", "$DOUBAN_HOST/search/"); if (animeSearchStr != null) { subject = extractSubject(JSONObject(animeSearchStr), isAnime, animeQuery) }; if (subject == null) { subject = fetchSubjectFromSuggest(animeEncoded) } }; val searchStr = if (subject == null) httpGet("$DOUBAN_HOST/rexxar/api/v2/search/weixin?q=$encoded&start=0&count=10", "$DOUBAN_HOST/search/") else null
             if (searchStr != null) {
                 subject = extractSubject(JSONObject(searchStr), isAnime, query)
             }
@@ -1227,7 +1227,7 @@ object SolisMediaEnricher {
         }
 
         if (poster.isBlank() && tmdbBundle?.posterUrl.isNullOrBlank()) {
-            val fastMeta = runCatching { enrichPosterFast(rawTitle) }.getOrNull()
+            val fastMeta = runCatching { enrichPosterFast(rawTitle, preferAnime) }.getOrNull()
             if (fastMeta != null && fastMeta.posterUrl.isNotBlank()) {
                 poster = fastMeta.posterUrl
             }
@@ -1244,7 +1244,7 @@ object SolisMediaEnricher {
         } else {
             "" to emptyList()
         }
-        val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(poster) } ?: upgradePosterUrl(poster)
+        val safePoster = if (isDoubanDefaultPlaceholder(poster)) "" else poster; val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(safePoster) } ?: upgradePosterUrl(safePoster)
         val finalPoster = if (rawFinalPoster.isBlank() && aiyouTeng.first.isNotBlank()) {
             upgradePosterUrl(aiyouTeng.first)
         } else {
@@ -1276,13 +1276,13 @@ object SolisMediaEnricher {
             logoUrl = tmdbBundle?.logoUrl.orEmpty(),
             tmdbRating = tmdbBundle?.rating.orEmpty()
         )
-        val existing = cache[query]
+        val existing = cache[cacheKey]
         val shouldCache = finalCast.isNotEmpty() || (existing == null && (finalBackdrop.isNotBlank() || finalPoster.isNotBlank() || result.logoUrl.isNotBlank()))
         if (shouldCache) {
             if (cache.size >= 120) cache.clear()
-            cache[query] = result
+            cache[cacheKey] = result
             if (finalCast.isNotEmpty() || stills.isNotEmpty() || result.logoUrl.isNotBlank()) {
-                writeDiskMeta("dt_", query, result)
+                writeDiskMeta("dt_", cacheKey, result)
             }
         }
         return result
@@ -1319,8 +1319,8 @@ object SolisMediaEnricher {
         }
     }
 
-    private fun upgradePosterUrl(url: String): String {
-        if (url.isBlank()) return url
+    private fun isDoubanDefaultPlaceholder(url: String): Boolean { return url.contains("default_large", ignoreCase = true) || url.contains("default_medium", ignoreCase = true) || url.contains("tv_default", ignoreCase = true) || url.contains("movie_default", ignoreCase = true) || url.contains("subject_default", ignoreCase = true) }; private fun upgradePosterUrl(url: String): String {
+        if (url.isBlank() || isDoubanDefaultPlaceholder(url)) return ""
         if (url.contains("meituan.net") && (url.contains("/w.h/") || url.contains("/464.644/"))) {
             return url.replace("/w.h/", "/").replace("/464.644/", "/")
         }
