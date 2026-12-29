@@ -2413,3 +2413,105 @@ html[data-v2-theme] .v2-fullbleed-hero-scrim {
   text-overflow: ellipsis;
 }
 
+/* ==================== 继续观看卡片 3/4 封面 + 1/4 跑马灯文字区 ==================== */
+.v2-continue-card {
+  flex: 0 0 220px;
+  height: 176px;
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--v2-surface-strong);
+}
+.v2-continue-cover {
+  flex: 3 0 0;
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.v2-continue-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.v2-continue-cover .v2-continue-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+.v2-continue-meta {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: 1 0 0;
+  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+.v2-continue-name {
+  color: var(--v2-text);
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v2-continue-ep {
+  color: var(--v2-text-muted);
+  font-size: 11px;
+  margin: 2px 0 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v2-continue-name.is-marquee,
+.v2-continue-ep.is-marquee {
+  text-overflow: clip;
+}
+.v2-continue-name.is-marquee > span,
+.v2-continue-ep.is-marquee > span {
+  display: inline-block;
+  padding-right: 24px;
+  animation: solisV2Marquee 8s linear infinite alternate;
+}
+@keyframes solisV2Marquee {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(min(0px, calc(-100% + 188px))); }
+}
+
+.v2-hero-disabled { display: none !important; }
+
+/* ==================== 浅色主题下音乐中心与设置页玻璃对比度强化 ==================== */
+html[data-v2-light="1"] #view-music .music-card,
+html[data-v2-light="1"] #view-music .music-track-row,
+html[data-v2-light="1"] #view-music .music-player-bar,
+html[data-v2-light="1"] #view-music .music-lyric-box,
+html[data-v2-light="1"] #view-settings .v2-control-box,
+html[data-v2-light="1"] #view-settings .v2-theme-orb-card {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: var(--v2-text, #0f172a) !important;
+  backdrop-filter: blur(22px) saturate(1.35) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06) !important;
+}
+html[data-v2-light="1"] #view-music .music-track-row:hover,
+html[data-v2-light="1"] #view-settings .v2-theme-orb-card:hover {
+  background: rgba(255, 255, 255, 0.92) !important;
+}
+html[data-v2-light="1"] #view-settings .v2-control-box strong,
+html[data-v2-light="1"] #view-settings .v2-theme-orb-name {
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] #view-settings .v2-control-box small,
+html[data-v2-light="1"] #view-settings .v2-theme-orb-tag {
+  color: rgba(15, 23, 42, 0.68) !important;
+}
+
