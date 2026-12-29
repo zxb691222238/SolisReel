@@ -331,7 +331,7 @@ fun SolisDetailV2Screen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SolisV2Colors.PureBlack)
+            .background(v2Theme.bgBase)
     ) {
         LazyColumn(
             state = listState,
@@ -384,11 +384,11 @@ fun SolisDetailV2Screen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to Color.Black.copy(alpha = 0.45f),
+                                    0.0f to Color.Black.copy(alpha = if (v2Theme.isLight) 0.32f else 0.45f),
                                     0.28f to Color.Black.copy(alpha = 0.14f),
-                                    0.64f to Color(0xFF06070B).copy(alpha = 0.78f),
-                                    0.88f to SolisV2Colors.PureBlack.copy(alpha = 0.96f),
-                                    1.0f to SolisV2Colors.PureBlack
+                                    0.64f to (if (v2Theme.isLight) Color.Black.copy(alpha = 0.42f) else Color(0xFF06070B).copy(alpha = 0.78f)),
+                                    0.88f to v2Theme.bgBase.copy(alpha = 0.94f),
+                                    1.0f to v2Theme.bgBase
                                 )
                             )
                     )
@@ -539,7 +539,7 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(SolisV2Colors.AccentCyan, Color(0xFF4F8BFF))
+                                        listOf(v2Theme.accentPrimary, v2Theme.accentSecondary)
                                     )
                                 ),
                             contentAlignment = Alignment.Center
@@ -552,12 +552,12 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                                 Icon(
                                     imageVector = if (hasPlayable) Icons.Rounded.PlayArrow else Icons.Rounded.Search,
                                     contentDescription = null,
-                                    tint = Color(0xFF04101C),
+                                    tint = if (v2Theme.isLight) Color.White else Color(0xFF04101C),
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
                                     text = if (hasPlayable) resumeLabel else "全网聚搜",
-                                    color = Color(0xFF04101C),
+                                    color = if (v2Theme.isLight) Color.White else Color(0xFF04101C),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
@@ -577,9 +577,11 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                                 else startInlinePreview(activeEpisodeIdx)
                             }
                         ) {
-                            SolisLiquidGlassSurface(
+                            Surface(
                                 modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 16.dp
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.12f),
+                                border = BorderStroke(0.9.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.20f))
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxSize(),
@@ -589,13 +591,13 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                                     Icon(
                                         imageVector = if (isInlinePreviewActive) Icons.Rounded.Close else Icons.Rounded.VideoLibrary,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = if (isInlinePreviewActive) "停止" else "预览",
-                                        color = Color.White,
+                                        color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -608,15 +610,17 @@ if (effectivePlot.isNotBlank()) { Column(modifier = Modifier.fillMaxWidth().anim
                         modifier = Modifier.size(48.dp),
                         onClick = { onQuickSearch(detail.title) }
                     ) {
-                        SolisLiquidGlassSurface(
+                        Surface(
                             modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 16.dp
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.12f),
+                            border = BorderStroke(0.9.dp, if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.20f))
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = "全网聚搜",
-                                    tint = Color.White,
+                                    tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -879,12 +883,12 @@ item(key = "inline_preview_card") {
                                 val selected = idx == safeRouteIndex
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.2f)
-                                    else Color.White.copy(alpha = 0.06f),
+                                    color = if (selected) v2Theme.accentPrimary.copy(alpha = 0.18f)
+                                    else (if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f)),
                                     border = BorderStroke(
                                         1.dp,
-                                        if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.78f)
-                                        else Color.White.copy(alpha = 0.1f)
+                                        if (selected) v2Theme.accentPrimary.copy(alpha = 0.78f)
+                                        else (if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f))
                                     ),
                                     modifier = Modifier.clickable { selectedRouteIndex = idx }
                                 ) {
@@ -895,7 +899,7 @@ item(key = "inline_preview_card") {
                                     ) {
                                         Text(
                                             text = route.name,
-                                            color = if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.86f),
+                                            color = if (selected) v2Theme.accentPrimary else (if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.86f)),
                                             fontSize = 12.5.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         )
@@ -982,7 +986,7 @@ item(key = "inline_preview_card") {
                     }
                 }
 
-                if (displayEpisodes.size > 50) { item(key = "ep_page_bar_$safeRouteIndex-$reverseOrder") { LazyRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(pageCount) { pIdx -> val start = pIdx * pageSize + 1; val end = ((pIdx + 1) * pageSize).coerceAtMost(displayEpisodes.size); val selected = pIdx == safePage; Surface(shape = RoundedCornerShape(999.dp), color = if (selected) SolisV2Colors.AccentCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f), border = BorderStroke(0.8.dp, if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.14f)), modifier = Modifier.clickable { episodePage = pIdx }) { Text(text = "$start-$end", color = if (selected) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) } } } } }; if (isThumbMode) {
+                if (displayEpisodes.size > 50) { item(key = "ep_page_bar_$safeRouteIndex-$reverseOrder") { LazyRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(pageCount) { pIdx -> val start = pIdx * pageSize + 1; val end = ((pIdx + 1) * pageSize).coerceAtMost(displayEpisodes.size); val selected = pIdx == safePage; Surface(shape = RoundedCornerShape(999.dp), color = if (selected) v2Theme.accentPrimary.copy(alpha = 0.18f) else (if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f)), border = BorderStroke(0.8.dp, if (selected) v2Theme.accentPrimary else (if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.14f))), modifier = Modifier.clickable { episodePage = pIdx }) { Text(text = "$start-$end", color = if (selected) v2Theme.accentPrimary else (if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.85f)), fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) } } } } }; if (isThumbMode) {
                     val thumbRows = pageEpisodes.chunked(2)
                     itemsIndexed(thumbRows, key = { rIdx, _ -> "ep_thumb_row_$safeRouteIndex-$reverseOrder-$rIdx" }) { rIdx, pair ->
                         Row(
@@ -1042,12 +1046,12 @@ item(key = "inline_preview_card") {
 
                                 Surface(
                                     shape = RoundedCornerShape(13.dp),
-                                    color = if (isWatched) SolisV2Colors.AccentCyan.copy(alpha = 0.18f)
-                                    else Color.White.copy(alpha = 0.06f),
+                                    color = if (isWatched) v2Theme.accentPrimary.copy(alpha = 0.18f)
+                                    else (if (v2Theme.isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f)),
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isWatched) SolisV2Colors.AccentCyan.copy(alpha = 0.72f)
-                                        else Color.White.copy(alpha = 0.1f)
+                                        if (isWatched) v2Theme.accentPrimary.copy(alpha = 0.72f)
+                                        else (if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.12f))
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
@@ -1064,7 +1068,7 @@ item(key = "inline_preview_card") {
                                     ) {
                                         Text(
                                             text = cleaned.title,
-                                            color = if (isWatched) SolisV2Colors.AccentCyan else Color.White,
+                                            color = if (isWatched) v2Theme.accentPrimary else (if (v2Theme.isLight) v2Theme.textPrimary else Color.White),
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -1173,6 +1177,7 @@ private fun EpisodeThumbCard(
     onClick: () -> Unit
 ) {
     val ctx = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1197,10 +1202,10 @@ private fun EpisodeThumbCard(
                 .clip(RoundedCornerShape(14.dp))
                 .border(
                     width = if (isActive) 1.6.dp else 0.9.dp,
-                    color = if (isActive) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.14f),
+                    color = if (isActive) v2Theme.accentPrimary else (if (v2Theme.isLight) v2Theme.borderColor else Color.White.copy(alpha = 0.14f)),
                     shape = RoundedCornerShape(14.dp)
                 )
-                .background(Color(0xFF141822))
+                .background(if (v2Theme.isLight) v2Theme.cardBg else Color(0xFF141822))
         ) {
             val thumbCandidates = remember(thumbUrl, fallbackUrls) {
                 val doubanRe = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE)
@@ -1311,7 +1316,7 @@ private fun EpisodeThumbCard(
 
         Text(
             text = title,
-            color = if (isActive) SolisV2Colors.AccentCyan else Color.White.copy(alpha = 0.92f),
+            color = if (isActive) v2Theme.accentPrimary else (if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.92f)),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
