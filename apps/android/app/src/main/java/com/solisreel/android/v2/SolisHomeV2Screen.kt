@@ -80,6 +80,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -359,7 +364,7 @@ fun SolisHomeV2Screen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(dynamicPageBg)
+            .background(Color.Transparent)
     ) {
         PullToRefreshBox(
             isRefreshing = isLoading && items.isNotEmpty(),
@@ -747,6 +752,19 @@ private fun SwipeableCinemaHeroCarousel(
                         }
                     },
                     modifier = Modifier.fillMaxSize()
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Black,
+                                    0.58f to Color.Black,
+                                    0.82f to Color.Black.copy(alpha = 0.42f),
+                                    1.0f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
                 )
 
                 // 顶部暗角，衬托悬浮胶囊
@@ -768,15 +786,15 @@ private fun SwipeableCinemaHeroCarousel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(156.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.42f to Color.Transparent,
-                                0.66f to dynamicBg.copy(alpha = 0.36f),
-                                0.86f to dynamicBg.copy(alpha = 0.82f),
-                                1.0f to dynamicBg
+                                0.48f to Color.Black.copy(alpha = 0.34f),
+                                0.82f to Color.Black.copy(alpha = 0.18f),
+                                1.0f to Color.Transparent
+                                
                             )
                         )
                 )
@@ -805,28 +823,49 @@ private fun SwipeableCinemaHeroCarousel(
                         )
                     } else {
                         val displayTitle = cleanHeroDisplayTitle(vod.title)
-                        Text(
-                            text = displayTitle,
-                            style = TextStyle(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        if (v2Theme.isLight) v2Theme.textPrimary else Color.White, if (v2Theme.isLight) v2Theme.textPrimary else Color(0xFFE2E8F0)
-                                    )
-                                ),
-                                fontFamily = FontFamily.Serif,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp,
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.65f),
-                                    offset = Offset(0f, 3f),
-                                    blurRadius = 10f
-                                )
-                            ),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                       val artFontSize = if (displayTitle.length > 9) 24.sp else 30.sp
+Box(contentAlignment = Alignment.Center) {
+    // 底层深色圆角描边轮廓（保证在纯白雪景或纯黑海报上都清晰锐利，绝不冲突）
+    Text(
+        text = displayTitle,
+        style = TextStyle(
+            color = Color(0xE0090D16),
+            fontFamily = FontFamily.Serif,
+            fontSize = artFontSize,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 2.6.sp,
+            drawStyle = Stroke(width = 6.5f, join = StrokeJoin.Round)
+        ),
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+    // 顶层珍珠白→香槟金影院海报艺术渐变字
+    Text(
+        text = displayTitle,
+        style = TextStyle(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White,
+                    Color(0xFFFFF8E7),
+                    Color(0xFFE2E8F0)
+                )
+            ),
+            fontFamily = FontFamily.Serif,
+            fontSize = artFontSize,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 2.6.sp,
+            shadow = Shadow(
+                color = Color.Black.copy(alpha = 0.82f),
+                offset = Offset(0f, 4f),
+                blurRadius = 14f
+            )
+        ),
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
                     }
 
                     Spacer(Modifier.height(8.dp))
