@@ -25,6 +25,7 @@ android {
             abiFilters += selectedAbis
         }
         buildConfigField("String", "SOLIS_ABI_TAG", "\"${selectedAbis.joinToString("-")}\"")
+        resourceConfigurations += listOf("zh", "zh-rCN", "en")
     }
 
     flavorDimensions += "device"
@@ -61,6 +62,16 @@ android {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += listOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json"
+            )
         }
     }
 
@@ -102,7 +113,12 @@ val keystoreFile = keystorePath?.let { file(it) }
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.getByName("debug")
 isDebuggable = false
         }
