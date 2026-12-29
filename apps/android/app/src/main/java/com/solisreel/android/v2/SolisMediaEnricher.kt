@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v10"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v11"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -918,14 +918,9 @@ object SolisMediaEnricher {
             fun tryBilibili() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (bp, br) = fetchPosterFromBilibili(q); if (bp.isNotBlank()) { poster = bp; ratingStr = br; return } } }
             fun tryIqiyi() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val ip = fetchPosterFromIqiyi(q); if (ip.isNotBlank()) { poster = ip; return } } }
             fun tryMaoyan() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (mp, mr) = fetchPosterFromMaoyan(q); if (mp.isNotBlank()) { poster = mp; ratingStr = mr; return } } }
-            if (isAnime) { tryBilibili(); if (poster.isBlank()) { runCatching { val ap = fetchAiyouTengEpisodeMeta(query, true).first; if (ap.isNotBlank()) poster = ap } } } else { tryMaoyan(); tryIqiyi(); tryBilibili() }
+            if (isAnime) { tryBilibili() } else { tryMaoyan(); tryBilibili() }
 
-            if (poster.isBlank()) {
-                runCatching {
-                    val aytPoster = fetchAiyouTengEpisodeMeta(query, isAnime).first
-                    if (aytPoster.isNotBlank()) poster = aytPoster
-                }
-            }
+          
 
 
 
