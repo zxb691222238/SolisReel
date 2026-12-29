@@ -58,7 +58,7 @@ object SolisMediaEnricher {
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v5"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v6"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -676,6 +676,7 @@ object SolisMediaEnricher {
                     }
                 }
                 val ch = info.optString("channel", "").trim()
+                if (preferAnime && (ch.contains("电视剧") || ch.contains("电影") || ch.contains("综艺") || (!ch.contains("动漫") && !ch.contains("动画") && !ch.contains("少儿")))) continue
                 if (preferAnime && (ch.contains("动漫") || ch.contains("动画"))) {
                     score += 60
                 }
@@ -849,7 +850,7 @@ object SolisMediaEnricher {
             fun tryBilibili() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (bp, br) = fetchPosterFromBilibili(q); if (bp.isNotBlank()) { poster = bp; ratingStr = br; return } } }
             fun tryIqiyi() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val ip = fetchPosterFromIqiyi(q); if (ip.isNotBlank()) { poster = ip; return } } }
             fun tryMaoyan() { if (poster.isNotBlank()) return; for (q in queryCandidates) { val (mp, mr) = fetchPosterFromMaoyan(q); if (mp.isNotBlank()) { poster = mp; ratingStr = mr; return } } }
-            if (isAnime) { tryBilibili(); tryIqiyi(); tryMaoyan() } else { tryMaoyan(); tryIqiyi(); tryBilibili() }
+            if (isAnime) { tryBilibili(); if (poster.isBlank()) { runCatching { val ap = fetchAiyouTengEpisodeMeta(query, true).first; if (ap.isNotBlank()) poster = ap } } } else { tryMaoyan(); tryIqiyi(); tryBilibili() }
 
             if (poster.isBlank()) {
                 runCatching {
