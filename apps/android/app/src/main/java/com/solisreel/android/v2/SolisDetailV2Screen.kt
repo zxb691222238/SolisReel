@@ -168,9 +168,7 @@ fun SolisDetailV2Screen(
                 .forEach { raw ->
                     add(raw)
                     if (raw.contains("doubanio.com", ignoreCase = true) && doubanRe.containsMatchIn(raw)) {
-                        listOf("img3", "img1", "img2", "img9").forEach { host ->
-                            add(raw.replace(doubanRe, "https://" + host + ".doubanio.com"))
-                        }
+                        listOf("img3", "img1", "img2", "img9").forEach { host -> add(raw.replace(doubanRe, "https://" + host + ".doubanio.com")) }; val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); if (raw.contains("/l/", ignoreCase = true) || raw.contains("/l_ratio_poster/", ignoreCase = true) || raw.contains("view/photo/", ignoreCase = true)) { val l = raw.replace(szRe, "/l/"); if (l != raw) { listOf("img3", "img1").forEach { host -> add(l.replace(doubanRe, "https://" + host + ".doubanio.com")) } }; val m = raw.replace(szRe, "/m_ratio_poster/"); if (m != raw) { listOf("img3", "img1").forEach { host -> add(m.replace(doubanRe, "https://" + host + ".doubanio.com")) } } }
                     }
                 }
         }.distinct()
@@ -183,9 +181,7 @@ fun SolisDetailV2Screen(
                 .forEach { raw ->
                     add(raw)
                     if (raw.contains("doubanio.com", ignoreCase = true) && doubanRe.containsMatchIn(raw)) {
-                        listOf("img3", "img1", "img2", "img9").forEach { host ->
-                            add(raw.replace(doubanRe, "https://" + host + ".doubanio.com"))
-                        }
+                        listOf("img3", "img1", "img2", "img9").forEach { host -> add(raw.replace(doubanRe, "https://" + host + ".doubanio.com")) }; val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); if (raw.contains("/l/", ignoreCase = true) || raw.contains("/l_ratio_poster/", ignoreCase = true) || raw.contains("view/photo/", ignoreCase = true)) { val l = raw.replace(szRe, "/l/"); if (l != raw) { listOf("img3", "img1").forEach { host -> add(l.replace(doubanRe, "https://" + host + ".doubanio.com")) } }; val m = raw.replace(szRe, "/m_ratio_poster/"); if (m != raw) { listOf("img3", "img1").forEach { host -> add(m.replace(doubanRe, "https://" + host + ".doubanio.com")) } } }
                     }
                 }
         }.distinct()
@@ -362,7 +358,7 @@ fun SolisDetailV2Screen(
                             }
                     ) { bgUrl ->
                         if (bgUrl.isNotBlank()) {
-                            val req = remember(bgUrl) { buildHighResImageRequest(ctx, bgUrl, isHero = true) }
+                            val req = remember(bgUrl) { buildHighResImageRequest(ctx, bgUrl, isHero = true, skipUrlUpgrade = bgUrl.contains("/m_ratio_poster/", ignoreCase = true) || bgUrl.contains("/view/photo/l/", ignoreCase = true)) }
                             AsyncImage(
                                 model = req,
                                 contentDescription = detail.title,
@@ -434,12 +430,12 @@ fun SolisDetailV2Screen(
                                 .background(Color(0xFF161A24))
                         ) {
                             if (effectivePoster.isNotBlank()) {
-                                val posterReq = remember(effectivePoster) { buildHighResImageRequest(ctx, effectivePoster, isHero = false) }
+                                val posterReq = remember(effectivePoster) { buildHighResImageRequest(ctx, effectivePoster, isHero = false, skipUrlUpgrade = effectivePoster.contains("/m_ratio_poster/", ignoreCase = true) || effectivePoster.contains("/view/photo/l/", ignoreCase = true)) }
                                 AsyncImage(
                                     model = posterReq,
                                     contentDescription = detail.title,
                                     contentScale = ContentScale.Crop,
-                                    onSuccess = { SolisMediaEnricher.rememberWorkingPoster(detail.title, effectivePoster) },
+                                    onSuccess = { if ((effectivePoster.contains("doubanio.com", ignoreCase = true) || effectivePoster.contains("tmdb.org", ignoreCase = true) || effectivePoster.contains("meituan.net", ignoreCase = true)) && !effectivePoster.contains("default_large", ignoreCase = true) && !effectivePoster.contains("tv_default", ignoreCase = true)) SolisMediaEnricher.rememberWorkingPoster(detail.title, effectivePoster) },
                                     onError = { if (posterIdx + 1 < posterCandidates.size) posterIdx += 1 },
                                     modifier = Modifier.fillMaxSize()
                                 )
