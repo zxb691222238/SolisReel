@@ -578,6 +578,14 @@ fun SolisV2App(
         }
 
         if (showQuickSubDialog) {
+            val isLightDlg = visualTheme.isLight
+            val dlgBg = if (isLightDlg) Color(0xFFFCFBF8) else Color(0xFF0E1525).copy(alpha = 0.96f)
+            val dlgBorder = if (isLightDlg) visualTheme.borderColor else visualTheme.accentPrimary.copy(alpha = 0.42f)
+            val fieldBgFocused = if (isLightDlg) Color.White else Color(0xFF0A1020).copy(alpha = 0.78f)
+            val fieldBgUnfocused = if (isLightDlg) Color(0xFFF3F4F8) else Color(0xFF0A1020).copy(alpha = 0.56f)
+            val fieldBorderUnfocused = if (isLightDlg) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)
+            val dlgTextPrimary = if (isLightDlg) Color(0xFF0F172A) else Color.White
+            val dlgTextSecondary = if (isLightDlg) Color(0xFF475569) else Color.White.copy(alpha = 0.68f)
             Dialog(
                 onDismissRequest = { if (!importingQuickSub) showQuickSubDialog = false },
                 properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -586,24 +594,16 @@ fun SolisV2App(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color(0xFF0C1426).copy(alpha = 0.95f),
-                    border = BorderStroke(
-                        1.2.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                visualTheme.accentPrimary.copy(alpha = 0.65f),
-                                visualTheme.accentSecondary.copy(alpha = 0.45f),
-                                Color.White.copy(alpha = 0.14f)
-                            )
-                        )
-                    )
+                    shape = RoundedCornerShape(26.dp),
+                    color = dlgBg,
+                    shadowElevation = 18.dp,
+                    border = BorderStroke(1.dp, dlgBorder)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -617,37 +617,33 @@ fun SolisV2App(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(40.dp)
                                         .background(
                                             brush = Brush.linearGradient(
-                                                listOf(
-                                                    visualTheme.accentPrimary.copy(alpha = 0.95f),
-                                                    visualTheme.accentSecondary.copy(alpha = 0.85f)
-                                                )
+                                                listOf(visualTheme.accentPrimary, visualTheme.accentSecondary)
                                             ),
-                                            shape = CircleShape
+                                            shape = RoundedCornerShape(14.dp)
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = null,
-                                        tint = Color(0xFF06101E),
-                                        modifier = Modifier.size(22.dp)
+                                        tint = Color.White,
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = "添加片源与订阅",
-                                        color = Color.White,
-                                        fontSize = 18.sp,
+                                        color = dlgTextPrimary,
+                                        fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1
                                     )
                                     Text(
-                                        text = "支持 TVBox 多仓 · M3U 直播 · JS/PY · 私人媒体库",
-                                        color = Color.White.copy(alpha = 0.68f),
+                                        text = "TVBox 多仓 · M3U 直播 · 私人媒体库",
+                                        color = dlgTextSecondary,
                                         fontSize = 11.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -656,36 +652,36 @@ fun SolisV2App(
                             }
                             Surface(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clickable(enabled = !importingQuickSub) { showQuickSubDialog = false },
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                                color = if (isLightDlg) Color(0xFF0F172A).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(0.8.dp, if (isLightDlg) Color(0xFF0F172A).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f))
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "关闭",
-                                        tint = Color.White.copy(alpha = 0.82f),
-                                        modifier = Modifier.size(18.dp)
+                                        tint = dlgTextSecondary,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = quickSubName,
                                 onValueChange = { quickSubName = it },
-                                label = { Text("订阅名称（可选）", color = Color.White.copy(alpha = 0.65f)) },
+                                label = { Text("订阅名称（可选）", color = dlgTextSecondary, fontSize = 13.sp, maxLines = 1) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
-                                    unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
-                                    focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
-                                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                    focusedContainerColor = fieldBgFocused,
+                                    unfocusedContainerColor = fieldBgUnfocused,
+                                    focusedBorderColor = visualTheme.accentPrimary,
+                                    unfocusedBorderColor = fieldBorderUnfocused,
+                                    focusedTextColor = dlgTextPrimary,
+                                    unfocusedTextColor = dlgTextPrimary,
                                     cursorColor = visualTheme.accentPrimary
                                 ),
                                 modifier = Modifier.fillMaxWidth()
@@ -693,16 +689,16 @@ fun SolisV2App(
                             OutlinedTextField(
                                 value = quickSubUrl,
                                 onValueChange = { quickSubUrl = it },
-                                label = { Text("TVBox 在线接口 / 多仓 / M3U 链接", color = Color.White.copy(alpha = 0.65f)) },
+                                label = { Text("订阅链接（TVBox / 多仓 / M3U）", color = dlgTextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
-                                    unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
-                                    focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
-                                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                    focusedContainerColor = fieldBgFocused,
+                                    unfocusedContainerColor = fieldBgUnfocused,
+                                    focusedBorderColor = visualTheme.accentPrimary,
+                                    unfocusedBorderColor = fieldBorderUnfocused,
+                                    focusedTextColor = dlgTextPrimary,
+                                    unfocusedTextColor = dlgTextPrimary,
                                     cursorColor = visualTheme.accentPrimary
                                 ),
                                 modifier = Modifier.fillMaxWidth()
@@ -716,16 +712,16 @@ fun SolisV2App(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable(enabled = !importingQuickSub) { quickLocalFilePicker.launch(arrayOf("*/*")) },
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFF0EA5E9).copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f))
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isLightDlg) Color(0xFF0284C7).copy(alpha = 0.08f) else Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                                border = BorderStroke(0.9.dp, if (isLightDlg) Color(0xFF0284C7).copy(alpha = 0.28f) else Color(0xFF38BDF8).copy(alpha = 0.35f))
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Text("📂 本地文件 / 压缩包", color = Color(0xFF7DD3FC), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("支持 ZIP · JSON · M3U", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1)
+                                    Text("本地文件", color = if (isLightDlg) Color(0xFF0369A1) else Color(0xFF7DD3FC), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("ZIP · JSON · M3U", color = dlgTextSecondary, fontSize = 10.5.sp, maxLines = 1)
                                 }
                             }
                             Surface(
@@ -736,16 +732,16 @@ fun SolisV2App(
                                         selectedTab = 4
                                         requestedSettingsPanel = 3; openMediaServerNonce += 1
                                     },
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFF8B5CF6).copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, Color(0xFFA78BFA).copy(alpha = 0.35f))
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isLightDlg) Color(0xFF7C3AED).copy(alpha = 0.08f) else Color(0xFF8B5CF6).copy(alpha = 0.12f),
+                                border = BorderStroke(0.9.dp, if (isLightDlg) Color(0xFF7C3AED).copy(alpha = 0.28f) else Color(0xFFA78BFA).copy(alpha = 0.35f))
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Text("🎬 Emby / 私人媒体库", color = Color(0xFFC4B5FD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("Jellyfin · WebDAV", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1)
+                                    Text("私人媒体库", color = if (isLightDlg) Color(0xFF6D28D9) else Color(0xFFC4B5FD), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("Emby · Jellyfin · DAV", color = dlgTextSecondary, fontSize = 10.5.sp, maxLines = 1)
                                 }
                             }
                         }
@@ -757,26 +753,26 @@ fun SolisV2App(
                             Surface(
                                 modifier = Modifier
                                     .weight(0.9f)
-                                    .height(46.dp)
+                                    .height(44.dp)
                                     .clickable(enabled = !importingQuickSub) { showQuickSubDialog = false },
                                 shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                                color = if (isLightDlg) Color(0xFFF1F5F9) else Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(0.9.dp, if (isLightDlg) Color(0xFF0F172A).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f))
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text("取消", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("取消", color = dlgTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             val canSubmit = !importingQuickSub && quickSubUrl.isNotBlank()
                             Box(
                                 modifier = Modifier
                                     .weight(1.3f)
-                                    .height(46.dp)
+                                    .height(44.dp)
                                     .background(
                                         brush = Brush.horizontalGradient(
                                             listOf(
-                                                visualTheme.accentPrimary.copy(alpha = if (canSubmit) 1f else 0.35f),
-                                                visualTheme.accentSecondary.copy(alpha = if (canSubmit) 0.95f else 0.30f)
+                                                visualTheme.accentPrimary.copy(alpha = if (canSubmit) 1f else 0.28f),
+                                                visualTheme.accentSecondary.copy(alpha = if (canSubmit) 0.95f else 0.24f)
                                             )
                                         ),
                                         shape = RoundedCornerShape(999.dp)
@@ -809,7 +805,7 @@ fun SolisV2App(
                             ) {
                                 Text(
                                     text = if (importingQuickSub) "导入中..." else "立即导入",
-                                    color = if (canSubmit) Color(0xFF06101E) else Color.White.copy(alpha = 0.55f),
+                                    color = if (canSubmit) Color.White else (if (isLightDlg) visualTheme.accentPrimary.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.58f)),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
