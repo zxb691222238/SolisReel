@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v13"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v14"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -743,6 +743,189 @@ object SolisMediaEnricher {
         }.getOrDefault(emptyList())
     }
 
+    private fun fetchTencentEpisodeStills(query: String, preferAnime: Boolean): List<String> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        val reqSeason = extractSeasonNumber(q)
+        val candidates = linkedSetOf(q)
+        for (suffix in listOf("动画版", "动画", "动漫")) {
+            if (q.endsWith(suffix) && q.length > suffix.length) {
+                val stripped = q.removeSuffix(suffix).trim()
+                if (stripped.isNotBlank()) candidates.add(stripped)
+            }
+        }
+        val headers = mapOf(
+            "Origin" to "https://v.qq.com",
+            "Referer" to "https://v.qq.com/",
+            "User-Agent" to MOBILE_UA,
+            "H38" to "220496a1fb1498325e9be6d938",
+            "H42" to "335a00a80ab9bbbef56793d8e7a97e87b9341dee34ebd83d61afc0cdb303214caaece3",
+            "Uk" to "8e91af25d3af99d0f0640327e7307666",
+            "Cookie" to "tvfe_boss_uuid=ee8f05103d59226f; pgv_pvid=3155633511; video_platform=2; ptag=v_qq_com; main_login=qq"
+        )
+        val searchUrl = buildHttps("pbaccess.video.qq.com", "/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2")
+        val pageUrl = buildHttps("pbaccess.video.qq.com", "/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=3000010&vversion_name=8.2.96&vversion_platform=2")
+        return runCatching {
+            var bestScore = Int.MIN_VALUE
+            var bestCid = ""
+            for (kw in candidates) {
+                val body = JSONObject().apply {
+                    put("version", "25071701")
+                    put("clientType", 1)
+                    put("filterValue", "")
+                    put("uuid", "0379274D-05A0-4EB6-A89C-878C9A460426")
+                    put("query", kw)
+                    put("retry", 0)
+                    put("pagenum", 0)
+                    put("isPrefetch", true)
+                    put("pagesize", 20)
+                    put("queryFrom", 0)
+                    put("isneedQc", true)
+                    put("extraInfo", JSONObject().apply {
+                        put("multi_terminal_pc", "1")
+                        put("themeType", "1")
+                        put("sugRelatedIds", "{}")
+                        put("appVersion", "")
+                    })
+                }.toString()
+                val str = httpPostJson(searchUrl, body, headers) ?: continue
+                val data = JSONObject(str).optJSONObject("data") ?: continue
+                var itemList: org.json.JSONArray? = null
+                val areaBoxes = data.optJSONArray("areaBoxList")
+                if (areaBoxes != null) {
+                    for (i in 0 until areaBoxes.length()) {
+                        val box = areaBoxes.optJSONObject(i) ?: continue
+                        if (box.optString("boxId") == "MainNeed") {
+                            itemList = box.optJSONArray("itemList")
+                            break
+                        }
+                    }
+                }
+                if (itemList == null || itemList.length() == 0) {
+                    itemList = data.optJSONObject("normalList")?.optJSONArray("itemList")
+                }
+                if (itemList == null) continue
+                for (i in 0 until itemList.length()) {
+                    val item = itemList.optJSONObject(i) ?: continue
+                    val doc = item.optJSONObject("doc") ?: continue
+                    val cid = doc.optString("id", "").trim()
+                    if (cid.isBlank()) continue
+                    val videoInfo = item.optJSONObject("videoInfo")
+                    val subTitle = videoInfo?.optString("subTitle", "").orEmpty().trim()
+                    val playFlag = videoInfo?.optInt("playFlag", -1) ?: -1
+                    val typeName = videoInfo?.optString("typeName", "").orEmpty().trim()
+                    val title = videoInfo?.optString("title", "").orEmpty().replace(Regex("""<[^>]+>"""), "").trim()
+                    if (subTitle == "全网搜" || playFlag == 2) continue
+                    if (typeName.contains("短剧") || subTitle.contains("短剧") || title.contains("短剧")) continue
+                    if (title.isBlank() || !isTitleRelevant(title, q)) continue
+                    var score = 0
+                    val candSeason = extractSeasonNumber(title)
+                    if (reqSeason != null) {
+                        score += when {
+                            candSeason == reqSeason -> 120
+                            candSeason != null && candSeason != reqSeason -> -120
+                            reqSeason > 1 && candSeason == null -> -60
+                            else -> 0
+                        }
+                    } else {
+                        score += when {
+                            candSeason != null && candSeason > 1 -> -120
+                            candSeason == null || candSeason == 1 -> 60
+                            else -> 0
+                        }
+                    }
+                    if (preferAnime && (typeName.contains("动漫") || typeName.contains("动画"))) {
+                        score += 80
+                    } else if (preferAnime && typeName.isNotBlank() && !typeName.contains("动漫") && !typeName.contains("动画")) {
+                        score -= 40
+                    }
+                    val candNorm = title.replace(Regex("""[\s\p{P}]+"""), "").lowercase(Locale.ROOT)
+                    val kwNorm = kw.replace(Regex("""[\s\p{P}]+"""), "").lowercase(Locale.ROOT)
+                    if (candNorm == kwNorm) score += 60
+                    else if (candNorm.contains(kwNorm) || kwNorm.contains(candNorm)) score += 30
+                    if (score > bestScore && score > 0) {
+                        bestScore = score
+                        bestCid = cid
+                    }
+                }
+                if (bestCid.isNotBlank()) break
+            }
+            if (bestCid.isBlank()) return@runCatching emptyList()
+            fun fetchPage(pageCtx: String): JSONObject? {
+                val payload = JSONObject().apply {
+                    put("has_cache", 1)
+                    put("page_params", JSONObject().apply {
+                        put("req_from", "web_vsite")
+                        put("page_id", "vsite_episode_list")
+                        put("page_type", "detail_operation")
+                        put("id_type", "1")
+                        put("cid", bestCid)
+                        put("page_context", pageCtx)
+                        put("detail_page_type", "1")
+                    })
+                }.toString()
+                val res = httpPostJson(pageUrl, payload, headers) ?: return null
+                return runCatching { JSONObject(res) }.getOrNull()
+            }
+            val seenVids = linkedSetOf<String>()
+            val covers = mutableListOf<String>()
+            fun collectCovers(root: JSONObject) {
+                val modules = root.optJSONObject("data")?.optJSONArray("module_list_datas") ?: return
+                for (i in 0 until modules.length()) {
+                    val mDatas = modules.optJSONObject(i)?.optJSONArray("module_datas") ?: continue
+                    for (j in 0 until mDatas.length()) {
+                        val items = mDatas.optJSONObject(j)?.optJSONObject("item_data_lists")?.optJSONArray("item_datas") ?: continue
+                        for (k in 0 until items.length()) {
+                            val p = items.optJSONObject(k)?.optJSONObject("item_params") ?: continue
+                            val vid = p.optString("vid", "").trim()
+                            if (vid.isBlank() || p.optString("is_trailer", "").trim() == "1") continue
+                            if (!seenVids.add(vid)) continue
+                            var img = p.optString("image_url").ifBlank { p.optString("pic_url") }.trim()
+                            img = when {
+                                img.startsWith("//") -> "https:$img"
+                                img.startsWith("http://") -> "https://" + img.removePrefix("http://")
+                                else -> img
+                            }
+                            if (img.isBlank() || !img.startsWith("https://")) {
+                                img = buildHttps("puui.qpic.cn", "/vpic_cover/$vid/${vid}_hz.jpg/640")
+                            }
+                            covers.add(img)
+                        }
+                    }
+                }
+            }
+            val firstCtx = "cid=$bestCid&detail_page_type=1&req_from=web_vsite&req_from_second_type=&req_type=0"
+            val firstResp = fetchPage(firstCtx) ?: return@runCatching emptyList()
+            var tabsArr: org.json.JSONArray? = null
+            val firstModules = firstResp.optJSONObject("data")?.optJSONArray("module_list_datas")
+            if (firstModules != null) {
+                outer@ for (i in 0 until firstModules.length()) {
+                    val mDatas = firstModules.optJSONObject(i)?.optJSONArray("module_datas") ?: continue
+                    for (j in 0 until mDatas.length()) {
+                        val rawTabs = mDatas.optJSONObject(j)?.optJSONObject("module_params")?.optString("tabs", "").orEmpty().trim()
+                        if (rawTabs.startsWith("[")) {
+                            tabsArr = runCatching { org.json.JSONArray(rawTabs) }.getOrNull()
+                            if (tabsArr != null && tabsArr.length() > 0) break@outer
+                        }
+                    }
+                }
+            }
+            if (tabsArr != null && tabsArr.length() > 0) {
+                val maxTabs = minOf(tabsArr.length(), 10)
+                for (t in 0 until maxTabs) {
+                    val tabCtx = tabsArr.optJSONObject(t)?.optString("page_context", "").orEmpty().trim()
+                    if (tabCtx.isBlank()) continue
+                    val tabResp = fetchPage(tabCtx) ?: continue
+                    collectCovers(tabResp)
+                }
+            }
+            if (covers.isEmpty()) {
+                collectCovers(firstResp)
+            }
+            covers
+        }.getOrDefault(emptyList())
+    }
+
     private fun fetchAiyouTengEpisodeMeta(query: String, preferAnime: Boolean): Pair<String, List<String>> {
         val q = query.trim()
         if (q.isBlank()) return "" to emptyList()
@@ -1330,12 +1513,13 @@ object SolisMediaEnricher {
 
         val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; 
         val biliEpisodeStills = runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList())
-        val aiyouTeng = if (biliEpisodeStills.size < 2) {
+        val tencentEpisodeStills = if (biliEpisodeStills.size < 2) runCatching { fetchTencentEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
+        val aiyouTeng = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2) {
             runCatching { fetchAiyouTengEpisodeMeta(query, isAnime) }.getOrDefault("" to emptyList())
         } else {
             "" to emptyList()
         }
-        val tmdbEpisodeStills = if (biliEpisodeStills.size < 2 && aiyouTeng.second.size < 2) runCatching { fetchTmdbEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
+        val tmdbEpisodeStills = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && aiyouTeng.second.size < 2) runCatching { fetchTmdbEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
         val safePoster = if (isDoubanDefaultPlaceholder(poster)) "" else poster; val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(safePoster) } ?: upgradePosterUrl(safePoster)
         val finalPoster = if (rawFinalPoster.isBlank() && aiyouTeng.first.isNotBlank()) {
             upgradePosterUrl(aiyouTeng.first)
@@ -1347,6 +1531,7 @@ object SolisMediaEnricher {
         }
         val finalStills = when {
             biliEpisodeStills.size >= 2 -> biliEpisodeStills
+            tencentEpisodeStills.size >= 2 -> tencentEpisodeStills
             aiyouTeng.second.size >= 2 -> aiyouTeng.second
             tmdbEpisodeStills.size >= 2 -> tmdbEpisodeStills
             else -> emptyList()
@@ -1560,4 +1745,30 @@ object SolisMediaEnricher {
             runCatching { conn?.disconnect() }
         }
     }
+
+private fun httpPostJson(urlStr: String, jsonBody: String, headers: Map<String, String> = emptyMap()): String? {
+var conn: HttpURLConnection? = null
+return try {
+val bytes = jsonBody.toByteArray(Charsets.UTF_8)
+conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+requestMethod = "POST"
+connectTimeout = TIMEOUT_MS
+readTimeout = TIMEOUT_MS
+instanceFollowRedirects = true
+doOutput = true
+setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+setRequestProperty("Accept", "application/json, text/plain, */*")
+headers.forEach { (k, v) -> setRequestProperty(k, v) }
+outputStream.use { it.write(bytes) }
+}
+val code = conn.responseCode
+if (code in 200..299) {
+conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+} else null
+} catch (_: Throwable) {
+null
+} finally {
+runCatching { conn?.disconnect() }
+}
+}
 }
