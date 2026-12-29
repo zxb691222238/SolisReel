@@ -542,7 +542,7 @@ verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.SpaceBetween
 ) {
 Text(text = "${v2Theme.name} · ${v2Theme.layoutLabel} · ${v2Theme.textureLabel}", color = v2Theme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-Text(text = "起播:${v2Theme.launchLabel}", color = v2Theme.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+val launchEffectVer = SolisLaunchEffectPrefs.version; val activeLaunchLabel = remember(launchEffectVer, v2Theme.id) { SolisLaunchEffectPrefs.resolveEffectiveLabel(ctx, v2Theme) }; Text(text = "起播:$activeLaunchLabel", color = v2Theme.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 Text(text = "🌙 深色影院 6 款", color = v2Theme.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -765,8 +765,45 @@ Text(text = item.styleTag, color = if (active) item.accentPrimary else v2Theme.t
             }
         }
 
-       SettingsGlassCard(
-title = "自定义相册背景与通透度",
+       var selectedLaunchEffect by remember(SolisLaunchEffectPrefs.version) {
+            mutableStateOf(SolisLaunchEffectPrefs.getEffectId(ctx))
+        }
+        SettingsGlassCard(
+            title = "起播加载特效",
+            subtitle = "自定义视频起播缓冲动画，可跟随当前主题或单独指定"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SolisLaunchEffectOption.entries.chunked(3).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { opt ->
+                            SettingsOptionPill(
+                                label = opt.label,
+                                selected = selectedLaunchEffect == opt.id,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    selectedLaunchEffect = opt.id
+                                    SolisLaunchEffectPrefs.setEffectId(ctx, opt.id)
+                                    Toast.makeText(
+                                        ctx,
+                                        if (opt.id == SolisLaunchEffectOption.FOLLOW_THEME.id) {
+                                            "起播特效已设为跟随主题"
+                                        } else {
+                                            "起播特效已切换为 ${opt.label}"
+                                        },
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        SettingsGlassCard(
+            title = "自定义相册背景与通透度",
 subtitle = if (customBgPath.isNotBlank()) "已启用本地相册背景，可随时切换或恢复动态特效" else "挑选本地图片作为背景，或微调动态极光蒙版浓度"
 ) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -784,6 +821,7 @@ SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alph
             SettingsGlassSwitchRow("沉浸式首页轮播", "首页顶部显示 Hero 轮播大卡与热播推荐条", immersiveHome) {
                 immersiveHome = it
                 PlayerPrefs.setImmersiveHomeEnabled(ctx, it)
+                        SolisHomeLayoutState.version += 1
             }
         }
 
