@@ -385,15 +385,15 @@ private fun CinemaControlDeckHero(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color(0xFF132744).copy(alpha = 0.92f),
-                        Color(0xFF171635).copy(alpha = 0.90f),
-                        Color(0xFF0C101C)
+                        if (v2Theme.isLight) Color.White.copy(alpha = 0.94f) else v2Theme.bgElevated.copy(alpha = 0.96f),
+                        if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.10f) else v2Theme.accentPrimary.copy(alpha = 0.18f),
+                        if (v2Theme.isLight) v2Theme.accentSecondary.copy(alpha = 0.12f) else v2Theme.bgBase
                     )
                 )
             )
             .border(
                 width = v2Theme.activeBorderWidth,
-                brush = v2Theme.activeBorderBrush,
+                brush = if (v2Theme.isLight) Brush.linearGradient(listOf(Color.White, v2Theme.accentPrimary.copy(alpha = 0.36f))) else v2Theme.activeBorderBrush,
                 shape = RoundedCornerShape(v2Theme.heroRadius)
             )
             .padding(20.dp)
@@ -418,13 +418,13 @@ private fun CinemaControlDeckHero(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color(0xFF38BDF8).copy(alpha = 0.22f))
-                                .border(0.7.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), CircleShape)
+                                .background(if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.14f) else Color(0xFF38BDF8).copy(alpha = 0.22f))
+                                .border(0.7.dp, if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.35f) else Color(0xFF38BDF8).copy(alpha = 0.55f), CircleShape)
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "v$appVersion",
-                                color = Color(0xFF7DD3FC),
+                                color = if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF7DD3FC),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -441,15 +441,15 @@ private fun CinemaControlDeckHero(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                        .background(if (v2Theme.isLight) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.10f))
+                        .border(0.8.dp, if (v2Theme.isLight) v2Theme.accentPrimary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.20f), CircleShape)
                         .clickable(onClick = onQuickCleanCache),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.CleaningServices,
                         contentDescription = "清理缓存",
-                        tint = Color(0xFF7DD3FC),
+                        tint = if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF7DD3FC),
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -471,11 +471,12 @@ private fun CinemaControlDeckHero(
 
 @Composable
 private fun TelemetryChip(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    val v2Theme = LocalSolisV2Theme.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(0.7.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+            .background(if (v2Theme.isLight) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.08f))
+            .border(0.7.dp, if (v2Theme.isLight) accent.copy(alpha = 0.32f) else accent.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
             .padding(horizontal = 8.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1033,14 +1034,35 @@ private fun SettingsGlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(v2Theme.cardRadius))
-            .background(v2Theme.cardBg)
-            .border(v2Theme.borderWidth, v2Theme.borderColor, RoundedCornerShape(v2Theme.cardRadius))
+            .background(
+                Brush.verticalGradient(
+                    if (v2Theme.isLight) listOf(Color.White.copy(alpha = 0.95f), v2Theme.cardBg)
+                    else listOf(v2Theme.bgElevated.copy(alpha = 0.88f), v2Theme.cardBg)
+                )
+            )
+            .border(
+                width = v2Theme.borderWidth,
+                brush = Brush.linearGradient(
+                    if (v2Theme.isLight) listOf(Color.White, v2Theme.borderColor)
+                    else listOf(Color.White.copy(alpha = 0.14f), v2Theme.borderColor)
+                ),
+                shape = RoundedCornerShape(v2Theme.cardRadius)
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-Text(text = title, color = v2Theme.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-Text(text = subtitle, color = v2Theme.textSecondary, fontSize = 11.5.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(15.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(v2Theme.accentPrimary, v2Theme.accentSecondary)))
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(text = title, color = v2Theme.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                Text(text = subtitle, color = v2Theme.textSecondary, fontSize = 11.5.sp)
+            }
         }
         content()
     }
@@ -1100,6 +1122,7 @@ private fun SettingsGlassSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val v2Theme = LocalSolisV2Theme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1117,9 +1140,9 @@ private fun SettingsGlassSwitchRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF38BDF8),
-                uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
+                checkedTrackColor = v2Theme.accentPrimary,
+                uncheckedThumbColor = if (v2Theme.isLight) Color.White else Color.White.copy(alpha = 0.82f),
+                uncheckedTrackColor = if (v2Theme.isLight) v2Theme.textTertiary.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f)
             )
         )
     }
@@ -1150,14 +1173,16 @@ private fun DirectActionGlassRow(
             }
             .clip(RoundedCornerShape(v2Theme.cardRadius))
             .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = 0.14f),
-                        Color.White.copy(alpha = 0.05f)
-                    )
+                Brush.horizontalGradient(
+                    if (v2Theme.isLight) listOf(accent.copy(alpha = 0.12f), Color.White.copy(alpha = 0.86f))
+                    else listOf(accent.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f))
                 )
             )
-            .border(v2Theme.borderWidth, accent.copy(alpha = 0.30f), RoundedCornerShape(v2Theme.cardRadius))
+            .border(
+                v2Theme.borderWidth,
+                if (v2Theme.isLight) accent.copy(alpha = 0.36f) else accent.copy(alpha = 0.30f),
+                RoundedCornerShape(v2Theme.cardRadius)
+            )
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
