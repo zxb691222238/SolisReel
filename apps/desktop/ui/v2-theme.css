@@ -2414,7 +2414,7 @@ html[data-v2-theme] .v2-fullbleed-hero-scrim {
 }
 
 /* ==================== 继续观看卡片 3/4 封面 + 1/4 跑马灯文字区 ==================== */
-.v2-continue-card {
+.v2-continue-card, .v2-cw-3d-card {
   flex: 0 0 220px;
   height: 176px;
   aspect-ratio: auto;
