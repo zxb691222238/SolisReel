@@ -932,13 +932,14 @@ Box(contentAlignment = Alignment.Center) {
                         if (vod.remarks.isNotBlank()) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.14f),
-                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.22f))
+                                color = Color(0xB8090D16),
+                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.24f))
                             ) {
                                 Text(
                                     text = vod.remarks,
-                                    color = v2Theme.textPrimary,
+                                    color = Color.White,
                                     fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
@@ -1807,19 +1808,21 @@ private fun CinemaPosterCardV2(
                 }
             }
             if (item.remarks.isNotBlank()) {
+                val isUltra = item.remarks.contains("4K", ignoreCase = true) || item.remarks.contains("原画") || item.remarks.contains("蓝光")
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(v2Theme.bgBase.copy(alpha = 0.72f))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xBC090D16))
+                        .border(0.6.dp, if (isUltra) Color(0xFFFBBF24).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.5.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = item.remarks,
-                        color = Color.White.copy(alpha = 0.94f),
-                        fontSize = 10.sp,
+                        color = if (isUltra) Color(0xFFFDE68A) else Color.White,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
