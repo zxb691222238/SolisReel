@@ -809,7 +809,7 @@ object SolisMediaEnricher {
                 if (firstPath.isNotBlank() && firstPath != "null") chosenPath = firstPath
             }
             if (chosenPath.isNotBlank()) {
-                logoUrl = "$imgBase/w500$chosenPath"
+                val pngPath = if (chosenPath.endsWith(".svg", true)) chosenPath.dropLast(4) + ".png" else chosenPath; logoUrl = "$imgBase/w500$pngPath"
             }
         }
 
@@ -1282,7 +1282,7 @@ object SolisMediaEnricher {
         if (shouldCache) {
             if (cache.size >= 120) cache.clear()
             cache[query] = result
-            if (finalCast.isNotEmpty() || stills.isNotEmpty()) {
+            if (finalCast.isNotEmpty() || stills.isNotEmpty() || result.logoUrl.isNotBlank()) {
                 writeDiskMeta("dt_", query, result)
             }
         }
