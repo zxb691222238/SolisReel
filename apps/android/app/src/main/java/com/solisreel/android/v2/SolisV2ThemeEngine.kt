@@ -629,7 +629,7 @@ fun buildHighResImageRequest(
         .newBuilder()
         .size(if (isHero) coil.size.Size(1440, 2160) else coil.size.Size(720, 1080))
         .precision(coil.size.Precision.INEXACT)
-        .allowRgb565(false).apply { if (!rawUrl.contains("@User-Agent=", ignoreCase = true) && !rawUrl.contains("@UA=", ignoreCase = true)) setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"); val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
+        .allowRgb565(false).allowHardware(false).apply { if (!rawUrl.contains("@User-Agent=", ignoreCase = true) && !rawUrl.contains("@UA=", ignoreCase = true)) setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"); val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
         .crossfade(200)
