@@ -58,6 +58,7 @@ object SolisMediaEnricher {
     private val workingPosterByTitle = ConcurrentHashMap<String, String>()
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
+    private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v6"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
@@ -159,6 +160,7 @@ object SolisMediaEnricher {
         cache.clear()
         fastPosterCache.clear()
         missCache.clear()
+        logoCache.clear()
     }
 
     fun getTmdbConfig(context: Context): TmdbConfig {
@@ -1369,6 +1371,69 @@ object SolisMediaEnricher {
             }
         }
         return best
+    }
+
+    fun fetchClearLogo(rawTitle: String): String? {
+        val sanitized = sanitizeTitleForSearch(rawTitle)
+        val query = MetadataScraper.cleanTitleForSearch(sanitized)
+        if (query.isBlank()) return null
+
+        logoCache[query]?.let { cached ->
+            return cached.ifBlank { null }
+        }
+
+        val diskUrl = runCatching {
+            appCtx?.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                ?.getString("lg_$query", null)
+        }.getOrNull()
+        if (!diskUrl.isNullOrBlank()) {
+            logoCache[query] = diskUrl
+            return diskUrl
+        }
+
+        var url = if (tmdbApiKey.isNotBlank()) {
+            runCatching { fetchTmdbBundle(query)?.logoUrl }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else null
+
+        if (url.isNullOrBlank()) {
+            url = runCatching {
+                val tmdbWebHost = "www.themoviedb.org"
+                val searchUrl = buildHttps(
+                    tmdbWebHost,
+                    "/search?query=${URLEncoder.encode(query, "UTF-8")}&language=zh-CN"
+                )
+                val searchHtml = httpGet(searchUrl, buildHttps(tmdbWebHost, "/")) ?: return@runCatching null
+                val firstMatch = Regex("""href="/(movie|tv)/(\d+)"""").find(searchHtml) ?: return@runCatching null
+                val mediaType = firstMatch.groupValues[1]
+                val mediaId = firstMatch.groupValues[2]
+
+                val logosUrl = buildHttps(
+                    tmdbWebHost,
+                    "/$mediaType/$mediaId/images/logos?image_language=zh,zh-CN,zh-TW,en"
+                )
+                val logosHtml = httpGet(logosUrl, searchUrl) ?: return@runCatching null
+                val pathRegex = Regex("""/t/p/[^"'\s]+?\.(?:png|svg)""", RegexOption.IGNORE_CASE)
+                val candidates = pathRegex.findAll(logosHtml).map { it.value }.toList()
+                val chosen = candidates.firstOrNull { it.endsWith(".png", ignoreCase = true) }
+                    ?: candidates.firstOrNull()?.replace(Regex("""\.svg$""", RegexOption.IGNORE_CASE), ".png")
+                    ?: return@runCatching null
+                val fileName = Regex("""/([^/]+\.png)$""", RegexOption.IGNORE_CASE)
+                    .find(chosen)?.groupValues?.get(1) ?: return@runCatching null
+                "https://${normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE)}/t/p/w500/$fileName"
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+        return if (!url.isNullOrBlank()) {
+            logoCache[query] = url
+            runCatching {
+                appCtx?.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                    ?.edit()?.putString("lg_$query", url)?.apply()
+            }
+            url
+        } else {
+            logoCache[query] = ""
+            null
+        }
     }
 
     private fun httpGet(
