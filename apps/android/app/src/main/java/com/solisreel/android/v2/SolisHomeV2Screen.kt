@@ -344,7 +344,7 @@ fun SolisHomeV2Screen(
     }
 
     val homeLayoutVersion = SolisHomeLayoutState.version
-    val immersiveHomeEnabled = remember(homeLayoutVersion) { PlayerPrefs.isImmersiveHomeEnabled(ctx) }
+    val immersiveHomeEnabled = remember(homeLayoutVersion) { PlayerPrefs.isImmersiveHomeEnabled(context) }
     val isShortDramaFeed = remember(activeSource?.name, selectedCategoryId, categories) {
         val shortRe = Regex("""(短剧|红果|微剧|河马剧场|点众)""")
         shortRe.containsMatchIn(activeSource?.name.orEmpty()) ||
