@@ -59,7 +59,7 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v14"
+    private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v15"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
     @Volatile private var diskLoaded = false
@@ -661,7 +661,7 @@ object SolisMediaEnricher {
             runCatching {
                 val searchUrl = buildHttps("www.themoviedb.org", "/search/tv?query=$encoded&language=zh-CN")
                 val searchHtml = httpGet(searchUrl, tmdbReferer) ?: return emptyList()
-                val tvIdMatch = Regex("""/tv/(\d+)""").find(searchHtml) ?: return emptyList()
+                val tvIdMatch = Regex("""href=["']/tv/(\d+)[^"']*["'][^>]*>(?:<[^>]+>)*([^<]{1,120})""").findAll(searchHtml).firstOrNull { val near = it.groupValues[2].replace(Regex("""<[^>]+>"""), " ").trim(); val end = minOf(searchHtml.length, it.range.last + 300); val ctx = searchHtml.substring(it.range.first, end).replace(Regex("""<[^>]+>"""), " ").trim(); (near.isNotBlank() && isTitleRelevant(near, q)) || isTitleRelevant(ctx, q) } ?: Regex("""/tv/(\d+)""").findAll(searchHtml).firstOrNull { val s = maxOf(0, it.range.first - 160); val e = minOf(searchHtml.length, it.range.last + 260); isTitleRelevant(searchHtml.substring(s, e).replace(Regex("""<[^>]+>"""), " ").trim(), q) } ?: return emptyList()
                 val tvId = tvIdMatch.groupValues[1]
                 val seasonNum = reqSeason ?: 1
                 val seasonUrl = buildHttps("www.themoviedb.org", "/tv/$tvId/season/$seasonNum?language=zh-CN")
@@ -926,7 +926,7 @@ object SolisMediaEnricher {
         }.getOrDefault(emptyList())
     }
 
-    private fun fetchAiyouTengEpisodeMeta(query: String, preferAnime: Boolean): Pair<String, List<String>> {
+    private fun fetchYoukuEpisodeStills(query: String, preferAnime: Boolean): List<String> { val q = query.trim(); if (q.isBlank()) return emptyList(); val candidates = LinkedHashSet<String>(); candidates.add(q); val stripped = q.replace(Regex("""(动画版|动画|动漫)$"""), "").trim(); if (stripped.isNotBlank() && stripped != q) candidates.add(stripped); val trailerRegex = Regex("""(预告|花絮|先导|特辑|彩蛋|幕后|混剪|片花|看点|抢先|直拍|PV|MV|OP|ED)""", RegexOption.IGNORE_CASE); val searchReferer = buildHttps("so.youku.com", "/"); val apiReferer = buildHttps("v.youku.com", "/"); var showId = ""; var bestScore = Int.MIN_VALUE; for (kw in candidates) { val resp = runCatching { val encoded = URLEncoder.encode(kw, "UTF-8"); val url = buildHttps("search.youku.com", "/api/search?keyword=$encoded&site=1&categories=0&ftype=0&ob=0&pg=1"); httpGet(url, searchReferer) }.getOrNull() ?: continue; val arr = runCatching { JSONObject(resp).optJSONArray("pageComponentList") }.getOrNull() ?: continue; for (i in 0 until arr.length()) { val common = arr.optJSONObject(i)?.optJSONObject("commonData") ?: continue; val sid = common.optString("showId", "").trim(); if (sid.isBlank()) continue; val title = common.optJSONObject("titleDTO")?.optString("displayName", "").orEmpty().ifBlank { common.optString("title", "") }.trim(); if (title.isBlank() || trailerRegex.containsMatchIn(title)) continue; val feature = common.optString("feature", ""); val cat = common.optString("cat", ""); val relevant = isTitleRelevant(title, q) || (stripped.isNotBlank() && isTitleRelevant(title, stripped)); if (!relevant) continue; var score = 100; if (title.equals(q, ignoreCase = true) || (stripped.isNotBlank() && title.equals(stripped, ignoreCase = true))) score += 50; if (preferAnime && (feature.contains("动漫") || feature.contains("动画") || cat.contains("动漫") || cat.contains("动画"))) score += 30; if (score > bestScore) { bestScore = score; showId = sid } }; if (showId.isNotBlank()) break }; if (showId.isBlank()) return emptyList(); val out = LinkedHashSet<String>(); for (page in 1..3) { val resp = runCatching { val url = buildHttps("openapi.youku.com", "/v2/shows/videos.json?client_id=53e6cc67237fc59a&package=com.huawei.hwvplayer.youku&ext=show&show_id=$showId&page=$page&count=100"); httpGet(url, apiReferer) }.getOrNull() ?: break; val videos = runCatching { JSONObject(resp).optJSONArray("videos") }.getOrNull() ?: break; if (videos.length() == 0) break; for (i in 0 until videos.length()) { val v = videos.optJSONObject(i) ?: continue; val vTitle = v.optString("title", "").trim(); val vType = v.optString("category", "").trim(); if (trailerRegex.containsMatchIn(vTitle) || trailerRegex.containsMatchIn(vType)) continue; val rawImg = v.optString("bigThumbnail", "").trim().ifBlank { v.optString("thumbnail", "").trim() }; if (rawImg.isBlank()) continue; val norm = when { rawImg.startsWith("https://") -> rawImg; rawImg.startsWith("http://") -> "https://" + rawImg.removePrefix("http://"); rawImg.startsWith("//") -> "https:$rawImg"; else -> rawImg }; out.add(norm) }; if (videos.length() < 100) break }; return out.toList() } private fun fetchAiyouTengEpisodeMeta(query: String, preferAnime: Boolean): Pair<String, List<String>> {
         val q = query.trim()
         if (q.isBlank()) return "" to emptyList()
         val reqSeason = extractSeasonNumber(q)
@@ -1514,12 +1514,12 @@ object SolisMediaEnricher {
         val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; 
         val biliEpisodeStills = runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList())
         val tencentEpisodeStills = if (biliEpisodeStills.size < 2) runCatching { fetchTencentEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
-        val aiyouTeng = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2) {
+        val youkuEpisodeStills = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2) runCatching { fetchYoukuEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList(); val aiyouTeng = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && youkuEpisodeStills.size < 2) {
             runCatching { fetchAiyouTengEpisodeMeta(query, isAnime) }.getOrDefault("" to emptyList())
         } else {
             "" to emptyList()
         }
-        val tmdbEpisodeStills = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && aiyouTeng.second.size < 2) runCatching { fetchTmdbEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
+        val tmdbEpisodeStills = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && youkuEpisodeStills.size < 2 && aiyouTeng.second.size < 2) runCatching { fetchTmdbEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
         val safePoster = if (isDoubanDefaultPlaceholder(poster)) "" else poster; val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(safePoster) } ?: upgradePosterUrl(safePoster)
         val finalPoster = if (rawFinalPoster.isBlank() && aiyouTeng.first.isNotBlank()) {
             upgradePosterUrl(aiyouTeng.first)
@@ -1531,7 +1531,7 @@ object SolisMediaEnricher {
         }
         val finalStills = when {
             biliEpisodeStills.size >= 2 -> biliEpisodeStills
-            tencentEpisodeStills.size >= 2 -> tencentEpisodeStills
+            tencentEpisodeStills.size >= 2 -> tencentEpisodeStills; youkuEpisodeStills.size >= 2 -> youkuEpisodeStills
             aiyouTeng.second.size >= 2 -> aiyouTeng.second
             tmdbEpisodeStills.size >= 2 -> tmdbEpisodeStills
             else -> emptyList()
