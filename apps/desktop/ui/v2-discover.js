@@ -11,7 +11,21 @@
     epThumbMode: 'solis_v2_ep_thumb_mode',
     trendingMode: 'solis_v2_trending_mode',
     settingsTab: 'solis_v2_settings_tab',
+    launchEffect: 'solis_v2_launch_effect',
+    immersiveHome: 'solis_v2_immersive_home',
   };
+
+  const LAUNCH_EFFECTS = [
+    { id: 'follow_theme', label: '跟随主题' },
+    { id: 'aurora_rings', label: '极光星环' },
+    { id: 'sunlight_bloom', label: '日光绽放' },
+    { id: 'sakura_vortex', label: '樱瓣旋涡' },
+    { id: 'sonar_pulse', label: '清波声呐' },
+    { id: 'film_clapper', label: '胶片场记' },
+    { id: 'cyber_radar', label: '赛博雷达' },
+    { id: 'imax_spotlight', label: 'IMAX聚光' },
+    { id: 'minimal_dot', label: '极简光点' },
+  ];
 
   const tauriInvoke = (cmd, args = {}) => {
     const fn = window.__TAURI__?.core?.invoke || window.__TAURI__?.tauri?.invoke;
@@ -265,7 +279,12 @@
       document.body.appendChild(overlay);
     }
     const label = overlay.querySelector('#v2-launch-text');
-    if (label) label.textContent = `${themeObj.launchLabel || '极光星环'} · 正在进入影院`;
+    const savedEff = localStorage.getItem(LS.launchEffect) || 'follow_theme';
+    const pickedEff = savedEff === 'follow_theme' ? null : LAUNCH_EFFECTS.find((x) => x.id === savedEff);
+    const effId = pickedEff ? pickedEff.id : (themeObj.launchEffect || 'aurora_rings');
+    const effLabel = pickedEff ? pickedEff.label : (themeObj.launchLabel || '极光星环');
+    overlay.dataset.launchEffect = effId;
+      if (label) label.textContent = `${effLabel} · 正在进入影院`;
     overlay.classList.add('show');
     clearTimeout(overlay._timer);
     overlay._timer = setTimeout(() => overlay.classList.remove('show'), 520);
@@ -275,7 +294,9 @@
     const viewHome = document.getElementById('view-home');
     const hero = document.getElementById('home-hero-carousel');
     const isHomeActive = !!(viewHome && viewHome.classList.contains('active'));
-    const hasHero = !!(hero && !hero.classList.contains('hidden') && hero.children.length > 0);
+      const immersiveOn = localStorage.getItem(LS.immersiveHome) !== '0';
+    if (hero) hero.classList.toggle('v2-hero-disabled', !immersiveOn);
+    const hasHero = !!(immersiveOn && hero && !hero.classList.contains('hidden') && hero.children.length > 0);
     document.body.classList.toggle('v2-on-home', isHomeActive);
     document.body.classList.toggle('v2-home-hero-immersive', isHomeActive && hasHero);
   }
@@ -405,6 +426,8 @@
     const curEntrance = localStorage.getItem(LS.entrance) || 'star_ring';
     const entranceMs = Number(localStorage.getItem(LS.entranceMs) || 520);
     const trendingMode = localStorage.getItem(LS.trendingMode) || '3d';
+    const curLaunchEffect = localStorage.getItem(LS.launchEffect) || 'follow_theme';
+    const immersiveHomeOn = localStorage.getItem(LS.immersiveHome) !== '0';
 
     box.innerHTML = `
       <div class="v2-studio-sec-title">
@@ -428,6 +451,13 @@
       </div>
 
       <div class="v2-control-grid">
+        <div class="v2-control-box">
+          <div>
+            <strong>沉浸式首页轮播</strong>
+            <small>首页顶部显示 Hero 轮播大卡与热播推荐条</small>
+          </div>
+          <button type="button" class="v2-pill-btn ${immersiveHomeOn ? 'active' : ''}" id="v2-toggle-immersive-home">${immersiveHomeOn ? '已开启' : '已关闭'}</button>
+        </div>
         <div class="v2-control-box">
           <div>
             <strong>液态玻璃折射材质</strong>
@@ -476,6 +506,14 @@
       </div>
       <input type="range" min="240" max="960" step="20" value="${entranceMs}" id="v2-ems-slider" style="width:100%;accent-color:var(--v2-accent-1);" />
 
+      <div class="v2-studio-sec-title">
+        <span>🎬 起播加载特效（跟随主题 + 8 款手选特效）</span>
+      </div>
+      <div class="v2-chip-row">
+        ${LAUNCH_EFFECTS.map(
+          (eff) => `<button type="button" class="v2-pill-btn ${eff.id === curLaunchEffect ? 'active' : ''}" data-pick-launch="${esc(eff.id)}">${esc(eff.label)}</button>`
+        ).join('')}
+      </div>
       <div class="v2-control-grid">
         <div class="v2-control-box">
           <div>
@@ -520,6 +558,21 @@
       </div>
     `;
 
+    box.querySelector('#v2-toggle-immersive-home')?.addEventListener('click', () => {
+      const next = localStorage.getItem(LS.immersiveHome) === '0' ? '1' : '0';
+      localStorage.setItem(LS.immersiveHome, next);
+      syncImmersiveHomeHeroClass();
+      renderAppearanceStudioInner();
+    });
+
+    box.querySelectorAll('[data-pick-launch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eff = btn.dataset.pickLaunch || 'follow_theme';
+        localStorage.setItem(LS.launchEffect, eff);
+        renderAppearanceStudioInner();
+        showLaunchOverlayIfNeeded();
+      });
+    });
     box.querySelectorAll('[data-pick-tx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tx = btn.dataset.pickTx || 'slide_fade';
@@ -1056,13 +1109,15 @@
                   const pic = typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawPic, true) : rawPic;
                   return `
                     <button type="button" class="v2-cw-3d-card" data-cw-idx="${i}" data-cw-title="${esc(title)}">
-                      ${pic ? `<img src="${esc(pic)}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" />` : '<div class="v2-cw-3d-ph">🎬</div>'}
-                      <div class="v2-continue-grad"></div>
-                      <span class="v2-cw-pct-badge">已看 ${pct}%</span>
-                      <div class="v2-continue-meta">
-                        <div class="v2-continue-name">${esc(title)}</div>
-                        <div class="v2-continue-ep">${esc(ep)}</div>
+                           <div class="v2-continue-cover">
+                        ${pic ? `<img src="${esc(pic)}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" />` : '<div class="v2-cw-3d-ph">🎬</div>'}
+                        <div class="v2-continue-grad"></div>
+                        <span class="v2-cw-pct-badge">已看 ${pct}%</span>
                         <div class="v2-continue-track"><div class="v2-continue-fill" style="width:${pct}%"></div></div>
+                      </div>
+                      <div class="v2-continue-meta">
+                        <div class="v2-continue-name ${title.length > 10 ? 'is-marquee' : ''}"><span>${esc(title)}</span></div>
+                        <div class="v2-continue-ep ${ep.length > 14 ? 'is-marquee' : ''}"><span>${esc(ep)}</span></div>
                       </div>
                     </button>`;
                 })
@@ -1687,6 +1742,8 @@
     const titleEl = document.getElementById('detail-title');
     const title = (titleEl?.textContent || '').trim();
     const fallbackPoster = document.getElementById('detail-poster')?.getAttribute('src') || '';
+    const routeText = document.getElementById('detail-source-tabs')?.textContent || '';
+    const isShortDrama = /(短剧|红果|微剧|河马剧场|点众|番茄短剧|快手短剧|抖音短剧|星芽|九州短剧|麦芽短剧)/.test(title + ' ' + routeText);
 
     const paintThumbs = (stillsList) => {
       const pool = Array.isArray(stillsList) && stillsList.length ? stillsList : (fallbackPoster ? [fallbackPoster] : []);
@@ -1695,7 +1752,7 @@
           btn.querySelector('.v2-ep-thumb-box')?.remove();
           return;
         }
-        const rawUrl = pool.length ? pool[idx % pool.length] : '';
+       const rawUrl = (Array.isArray(stillsList) && stillsList[idx]) ? stillsList[idx] : fallbackPoster;
         const src = rawUrl && typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawUrl, true) : rawUrl;
         let box = btn.querySelector('.v2-ep-thumb-box');
         if (!box) {
@@ -1716,6 +1773,10 @@
       return;
     }
 
+    if (isShortDrama) {
+      paintThumbs([]);
+      return;
+    }
     if (title && detailStillsCache.title === title && detailStillsCache.stills.length) {
       paintThumbs(detailStillsCache.stills);
       return;
