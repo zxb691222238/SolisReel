@@ -3055,10 +3055,20 @@ html[data-v2-theme] #sidebar .nav-item.active svg {
   transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
-/* 2. 首屏全宽 16:9 影院大屏舞台 + Ken Burns 缓慢电影运镜 */
-html[data-v2-theme] #home-hero-carousel {
-  height: clamp(480px, 56vh, 620px) !important;
-  border-radius: 0 0 28px 28px !important;
+/* 2. 首屏 100vh 满屏剧照贯通舞台 + 底部悬浮片单 + Ken Burns 缓慢电影运镜 */
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel:not(.hidden) {
+  height: 100vh !important;
+  min-height: 660px !important;
+  max-height: 1080px !important;
+  border-radius: 0 !important;
+  margin-bottom: -240px !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #v2-continue-stage-anchor,
+html[data-v2-theme] body.v2-home-hero-immersive #view-home .home-cat-row,
+html[data-v2-theme] body.v2-home-hero-immersive #home-filter-panel,
+html[data-v2-theme] body.v2-home-hero-immersive #home-poster-grid {
+  position: relative !important;
+  z-index: 8 !important;
 }
 html[data-v2-theme] .v2-fullbleed-hero-slide.is-hd-backdrop .v2-fullbleed-hero-img {
   animation: solisDesktopKenBurns 16s ease-in-out infinite alternate !important;
@@ -3066,13 +3076,19 @@ html[data-v2-theme] .v2-fullbleed-hero-slide.is-hd-backdrop .v2-fullbleed-hero-i
 }
 html[data-v2-theme] .v2-fullbleed-hero-scrim {
   background:
-    linear-gradient(90deg, rgba(4, 7, 15, 0.94) 0%, rgba(4, 7, 15, 0.66) 44%, rgba(4, 7, 15, 0.14) 78%, transparent 100%),
-    linear-gradient(180deg, rgba(4, 7, 15, 0.24) 0%, transparent 34%, rgba(4, 7, 15, 0.62) 76%, rgba(4, 7, 15, 0.96) 100%) !important;
+    linear-gradient(90deg, rgba(4, 7, 15, 0.92) 0%, rgba(4, 7, 15, 0.58) 42%, rgba(4, 7, 15, 0.12) 76%, transparent 100%),
+    linear-gradient(180deg, rgba(4, 7, 15, 0.24) 0%, transparent 28%, rgba(4, 7, 15, 0.42) 64%, rgba(4, 7, 15, 0.88) 86%, var(--v2-bg, #050812) 100%) !important;
 }
-html[data-v2-theme] .v2-fullbleed-hero-content {
+html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-content {
   left: 48px !important;
-  bottom: 48px !important;
+  bottom: 276px !important;
   gap: 14px !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel .hero-carousel-dots {
+  bottom: 248px !important;
+  right: 48px !important;
+  left: auto !important;
+  transform: none !important;
 }
 html[data-v2-theme] .hero-carousel-title {
   font-size: clamp(36px, 3.4vw, 52px) !important;
