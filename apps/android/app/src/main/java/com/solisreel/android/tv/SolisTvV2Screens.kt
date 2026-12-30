@@ -1184,8 +1184,8 @@ private fun TvGlassPill(
     icon: ImageVector,
     accent: Color,
     highlighted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     val v2Theme = LocalSolisV2Theme.current
     val pillBg = when {
@@ -1233,8 +1233,8 @@ private fun TvGlassPill(
 private fun TvGlassActionChip(
     label: String,
     icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -1542,7 +1542,7 @@ private fun TvSitePickerDialog(
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    TvGlassActionChip("关闭", Icons.Rounded.Close, onDismiss)
+                    TvGlassActionChip("关闭", Icons.Rounded.Close, onClick = onDismiss)
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1678,7 +1678,7 @@ fun SolisTvV2DiscoverScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                TvGlassActionChip("返回首页", Icons.AutoMirrored.Rounded.ArrowBack, onBack, modifier = Modifier.focusRequester(discoverFirstFocus))
+                TvGlassActionChip("返回首页", Icons.AutoMirrored.Rounded.ArrowBack, modifier = Modifier.focusRequester(discoverFirstFocus), onClick = onBack)
                 Column {
                     Text(
                         text = "大屏发现 · 全球流媒体与影业片厂",
@@ -1898,7 +1898,7 @@ fun SolisTvV2DetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TvGlassActionChip("返回", Icons.AutoMirrored.Rounded.ArrowBack, onBack)
+                TvGlassActionChip("返回", Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
                 TvGlassActionChip("全站换源搜索", Icons.Rounded.Search) { onQuickSearch(detail.title) }
             }
 
@@ -2406,7 +2406,7 @@ fun SolisTvV2SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                TvGlassActionChip("返回首页", Icons.AutoMirrored.Rounded.ArrowBack, onBack)
+                TvGlassActionChip("返回首页", Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
                 Text(
                     text = "曜影 TV 2.0 设置中心",
                     color = v2Theme.textPrimary,
