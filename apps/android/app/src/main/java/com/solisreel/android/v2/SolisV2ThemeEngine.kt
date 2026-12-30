@@ -629,7 +629,7 @@ fun buildHighResImageRequest(
     isHero: Boolean = false,
     skipUrlUpgrade: Boolean = false
 ): coil.request.ImageRequest {
-    val isTv = com.solisreel.android.TvMode.isTv(context)
+    val isTv = com.solisreel.android.tv.TvMode.isTv(context)
     val upgraded = if (skipUrlUpgrade) rawUrl.trim() else upgradePosterUrl(rawUrl, isHero = isHero)
     val cacheTag = when {
         isTv && isHero -> "${upgraded}#hd12_tv_4k_hero"
@@ -727,7 +727,7 @@ fun SolisV2DynamicBackdrop(
         )
 
         val backdropCtx = androidx.compose.ui.platform.LocalContext.current
-        val isTvBackdrop = remember(backdropCtx) { com.solisreel.android.TvMode.isTv(backdropCtx) }
+        val isTvBackdrop = remember(backdropCtx) { com.solisreel.android.tv.TvMode.isTv(backdropCtx) }
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
