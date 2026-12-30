@@ -681,6 +681,116 @@ async fn fetch_media_stills(title: String) -> Result<Vec<String>, String> {
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36")
         .build().map_err(|e| e.to_string())?;
     let mut out: Vec<String> = Vec::new();
+    let prefer_anime = title.contains("动画") || title.contains("动漫") || title.contains("番剧") || title.contains("年番");
+    let stripped_kw = cleaned.trim_end_matches("动画版").trim_end_matches("动画").trim_end_matches("动漫").trim().to_string();
+    let mut kws = vec![cleaned.clone()];
+    if stripped_kw.chars().count() >= 2 && stripped_kw != cleaned { kws.push(stripped_kw); }
+    let skip_kw = ["预告", "花絮", "先导", "特辑", "彩蛋", "幕后", "抢先", "片段"];
+
+    // 1. 爱奇艺（全集 avlistinfo 分页）
+    for kw in &kws {
+        if let Ok(u) = reqwest::Url::parse_with_params("https://search.video.iqiyi.com/o", &[("if", "html5"), ("key", kw.as_str()), ("pageNum", "1"), ("pageSize", "8")]) {
+            if let Ok(r) = client.get(u).header("Referer", "https://www.iqiyi.com/").send().await {
+                if let Ok(j) = r.json::<serde_json::Value>().await {
+                    if let Some(docs) = j.pointer("/data/docinfos").and_then(|v| v.as_array()) {
+                        let mut best_aid = String::new();
+                        let mut best_sc = i32::MIN;
+                        for d in docs {
+                            let Some(info) = d.get("albumDocInfo") else { continue };
+                            let at = info.get("albumTitle").and_then(|v| v.as_str()).unwrap_or("");
+                            let ch = info.get("channel").and_then(|v| v.as_str()).unwrap_or("");
+                            if at.is_empty() || !kws.iter().any(|q| relevant(at, q)) || skip_kw.iter().any(|s| at.contains(s)) { continue; }
+                            if prefer_anime && !ch.is_empty() && !ch.contains("动漫") && !ch.contains("动画") && !ch.contains("少儿") { continue; }
+                            let aid = info.get("albumId").and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string()))).unwrap_or_default();
+                            if aid.is_empty() { continue; }
+                            let mut sc = if prefer_anime && (ch.contains("动漫") || ch.contains("动画")) { 110 } else { 50 };
+                            if (at.contains("动态漫画") || at.contains("合集")) && !title.contains("动态漫画") { sc -= 80; }
+                            if sc > best_sc { best_sc = sc; best_aid = aid; }
+                        }
+                        if !best_aid.is_empty() {
+                            let mut paged: Vec<(i64, String)> = Vec::new();
+                            let mut seen_ord = std::collections::HashSet::new();
+                            for page in 1..=3 {
+                                let av_url = format!("https://pcw-api.iqiyi.com/albums/album/avlistinfo?aid={}&page={}&size=100", best_aid, page);
+                                let Ok(ar) = client.get(&av_url).header("Referer", "https://www.iqiyi.com/").send().await else { break };
+                                let Ok(aj) = ar.json::<serde_json::Value>().await else { break };
+                                let Some(eps) = aj.pointer("/data/epsodelist").and_then(|v| v.as_array()) else { break };
+                                if eps.is_empty() { break; }
+                                for (k, ep) in eps.iter().enumerate() {
+                                    let en = ep.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                    if skip_kw.iter().any(|s| en.contains(s)) { continue; }
+                                    let raw = ep.get("imageUrl").and_then(|v| v.as_str()).unwrap_or("").trim();
+                                    let img = if raw.starts_with("//") { format!("https:{}", raw) } else { raw.replace("http://", "https://") };
+                                    if !img.starts_with("https://") { continue; }
+                                    let ord = ep.get("order").and_then(|v| v.as_i64()).unwrap_or(((page - 1) * 100 + k + 1) as i64);
+                                    if seen_ord.insert(ord) { paged.push((ord, img)); }
+                                }
+                                if eps.len() < 100 { break; }
+                            }
+                            if paged.len() >= 2 { paged.sort_by_key(|x| x.0); out = paged.into_iter().map(|x| x.1).collect(); break; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. 腾讯视频（覆盖雪中悍刀行动画/斗破/仙逆/遮天等国漫与独播剧）
+    if out.len() < 2 {
+        let s_url = "https://pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2";
+        let p_url = "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=3000010&vversion_name=8.2.96&vversion_platform=2";
+        let mut best_cid = String::new();
+        for kw in &kws {
+            let body = serde_json::json!({"version":"25071701","clientType":1,"filterValue":"","uuid":"0379274D-05A0-4EB6-A89C-878C9A460426","query":kw,"retry":0,"pagenum":0,"isPrefetch":true,"pagesize":15,"queryFrom":0,"isneedQc":true,"extraInfo":{"multi_terminal_pc":"1","themeType":"1","sugRelatedIds":"{}","appVersion":""}});
+            if let Ok(r) = client.post(s_url).header("Origin","https://v.qq.com").header("Referer","https://v.qq.com/").header("H38","220496a1fb1498325e9be6d938").header("H42","335a00a80ab9bbbef56793d8e7a97e87b9341dee34ebd83d61afc0cdb303214caaece3").header("Uk","8e91af25d3af99d0f0640327e7307666").header("Cookie","tvfe_boss_uuid=ee8f05103d59226f; pgv_pvid=3155633511; video_platform=2; ptag=v_qq_com; main_login=qq").json(&body).send().await {
+                if let Ok(j) = r.json::<serde_json::Value>().await {
+                    let list = j.pointer("/data/areaBoxList").and_then(|v| v.as_array()).and_then(|arr| arr.iter().find(|b| b.get("boxId").and_then(|x| x.as_str()) == Some("MainNeed")).and_then(|b| b.get("itemList").and_then(|x| x.as_array()))).or_else(|| j.pointer("/data/normalList/itemList").and_then(|v| v.as_array()));
+                    if let Some(items) = list {
+                        for it in items {
+                            let cid = it.pointer("/doc/id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                            let vi = it.get("videoInfo");
+                            let vt = vi.and_then(|v| v.get("title")).and_then(|v| v.as_str()).unwrap_or("");
+                            let tn = vi.and_then(|v| v.get("typeName")).and_then(|v| v.as_str()).unwrap_or("");
+                            let st = vi.and_then(|v| v.get("subTitle")).and_then(|v| v.as_str()).unwrap_or("");
+                            if cid.is_empty() || st == "全网搜" || tn.contains("短剧") || !kws.iter().any(|q| relevant(vt, q)) { continue; }
+                            if prefer_anime && !tn.is_empty() && !tn.contains("动漫") && !tn.contains("动画") && !tn.contains("少儿") { continue; }
+                            best_cid = cid.to_string(); break;
+                        }
+                    }
+                }
+            }
+            if !best_cid.is_empty() { break; }
+        }
+        if !best_cid.is_empty() {
+            let ctx = format!("cid={}&detail_page_type=1&req_from=web_vsite&req_from_second_type=&req_type=0", best_cid);
+            let payload = serde_json::json!({"has_cache":1,"page_params":{"req_from":"web_vsite","page_id":"vsite_episode_list","page_type":"detail_operation","id_type":"1","cid":best_cid,"page_context":ctx,"detail_page_type":"1"}});
+            if let Ok(r) = client.post(p_url).header("Origin","https://v.qq.com").header("Referer","https://v.qq.com/").header("Cookie","tvfe_boss_uuid=ee8f05103d59226f; pgv_pvid=3155633511; video_platform=2; ptag=v_qq_com; main_login=qq").json(&payload).send().await {
+                if let Ok(j) = r.json::<serde_json::Value>().await {
+                    let mut seen_v = std::collections::HashSet::new();
+                    if let Some(mods) = j.pointer("/data/module_list_datas").and_then(|v| v.as_array()) {
+                        for m in mods {
+                            if let Some(mds) = m.get("module_datas").and_then(|v| v.as_array()) {
+                                for md in mds {
+                                    if let Some(datas) = md.pointer("/item_data_lists/item_datas").and_then(|v| v.as_array()) {
+                                        for d in datas {
+                                            let Some(p) = d.get("item_params") else { continue };
+                                            let vid = p.get("vid").and_then(|v| v.as_str()).unwrap_or("").trim();
+                                            if vid.is_empty() || p.get("is_trailer").and_then(|v| v.as_str()) == Some("1") || !seen_v.insert(vid.to_string()) { continue; }
+                                            let raw = p.get("image_url").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).or_else(|| p.get("pic_url").and_then(|v| v.as_str())).unwrap_or("").trim();
+                                            let img = if raw.starts_with("//") { format!("https:{}", raw) } else { raw.replace("http://", "https://") };
+                                            if img.starts_with("https://") { out.push(img); } else { out.push(format!("https://puui.qpic.cn/vpic_cover/{}/{}_hz.jpg/640", vid, vid)); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if out.len() < 2 {
     if let Ok(u) = reqwest::Url::parse_with_params("https://api.bilibili.com/x/web-interface/search/type", &[("search_type", "media_bangumi"), ("keyword", cleaned.as_str())]) {
         if let Ok(r) = client.get(u).header("Referer", "https://www.bilibili.com/").header("Cookie", "buvid3=solisreel_desktop_v2_8888infoc").send().await {
             if let Ok(j) = r.json::<serde_json::Value>().await {
@@ -695,6 +805,7 @@ async fn fetch_media_stills(title: String) -> Result<Vec<String>, String> {
                 }
             }
         }
+    }
     }
     if out.len() < 2 {
         if let Ok(u) = reqwest::Url::parse_with_params("https://openapi.youku.com/v2/searches/show/by_keyword.json", &[("client_id", "53e6cc67237fc59a"), ("keyword", cleaned.as_str()), ("count", "8")]) {
