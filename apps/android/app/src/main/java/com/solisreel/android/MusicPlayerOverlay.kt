@@ -2733,8 +2733,8 @@ fun MusicMiniPlayerBar(
     } else 0f
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = Color(0xEE1B1512),
-        border = BorderStroke(1.dp, Color(0x45F3B848)),
+        color = if (mt.isLight) Color(0xF5FFFDF9) else Color(0xEE1B1512),
+        border = BorderStroke(1.dp, if (mt.isLight) mt.accent.copy(alpha = 0.42f) else Color(0x45F3B848)),
         shadowElevation = 12.dp,
         modifier = modifier
             .fillMaxWidth()
