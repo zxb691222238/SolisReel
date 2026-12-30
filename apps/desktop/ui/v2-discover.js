@@ -1815,7 +1815,16 @@
             const backdropEl = document.getElementById('detail-backdrop');
             if (backdropEl) {
               const bd = typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(arr[0], true) : arr[0];
-              backdropEl.style.backgroundImage = `url("${bd}")`;
+              const pre = new Image();
+              pre.referrerPolicy = 'no-referrer';
+              pre.onload = () => {
+                if (seq === detailStillsReqSeq && backdropEl.dataset.hdBackdrop !== '1' && pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight) {
+                  backdropEl.style.backgroundImage = `url("${bd}")`;
+                  backdropEl.dataset.hdBackdrop = '1';
+                }
+              };
+              pre.src = bd;
+              
             }
           }
         })
