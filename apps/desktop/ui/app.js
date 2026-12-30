@@ -160,23 +160,24 @@ function prefetchVodDetail(sourceId, vodId) {
 function upgradeHighResPosterUrl(raw, isHero = false) {
   const s = (raw || '').trim();
   if (!s) return '';
+  // B站/猫眼 CDN 的 @xxxw_xxxh 缩放后缀直接剥离以获取原图
+  const isCdnResizeHost = /(?:hdslb\.com|meituan\.net)/i.test(s);
   const atIdx = s.indexOf('@');
   let base = atIdx > 0 ? s.slice(0, atIdx) : s;
-  const suffix = atIdx > 0 ? s.slice(atIdx) : '';
+  const suffix = atIdx > 0 && !isCdnResizeHost ? s.slice(atIdx) : '';
   if (/image\.tmdb\.org\/t\/p\//i.test(base)) {
     base = base.replace(/\/t\/p\/w(?:92|154|185|200|300|342|500|780)\//i, isHero ? '/t/p/original/' : '/t/p/w780/');
   } else if (/doubanio\.com/i.test(base)) {
-    // 卡片优先使用兼容率 100% 的 m_ratio_poster（540px），避免部分新片/冷门片 l_ratio_poster 404 黑框
-    const targetRatio = isHero ? '/l_ratio_poster/' : '/m_ratio_poster/';
-    const targetPhoto = isHero ? '/view/photo/l/' : '/view/photo/m/';
+  // 卡片与大屏均优先 l_ratio_poster 高清原图（404 时由全局 error 监听器自动逐级降级 m -> s）
     base = base
-      .replace(/\/(?:s|xs|sqxs)_ratio_poster\//gi, targetRatio)
-      .replace(/\/view\/photo\/(?:sqxs|xs|s)\//gi, targetPhoto);
-    if (isHero) {
-      base = base
-        .replace(/\/m_ratio_poster\//gi, '/l_ratio_poster/')
-        .replace(/\/view\/photo\/m\//gi, '/view/photo/l/');
-    }
+      .replace(/\/(?:s|xs|sqxs|m)_ratio_poster\//gi, '/l_ratio_poster/')
+      .replace(/\/view\/photo\/(?:sqxs|xs|s|m)\//gi, '/view/photo/l/');
+  } else if (/(?:qpic\.cn|gtimg\.com)/i.test(base)) {
+    base = base.replace(/\/(?:260|332|350|496|640)(?=(?:\?|$))/i, '/0');
+  } else if (/iqiyipic\.com/i.test(base)) {
+    base = base.replace(/_(?:180_236|260_360|284_160|320_180)(?=\.)/i, isHero ? '_1920_1080' : '_579_772');
+  } else if (/ykimg\.com/i.test(base)) {
+    base = base.replace(/\?x-oss-process=[^&#]+/i, '');
   }
   return base + suffix;
 }
@@ -265,6 +266,42 @@ if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
     // 终极兜底：原图或降级直连仍失效时，清洗片名后缀（如“臻彩/真彩/4K”）并自动补图
     img.classList.add('broken');
     _triggerAutoPosterFallback(img, img.dataset?.vodTitle || img.getAttribute('alt') || '');
+  }, true);
+  const _hdUpgradeCache = new Map();
+  let _hdUpgradeInflight = 0;
+  document.addEventListener('load', (ev) => {
+    const img = ev.target;
+    if (!img || img.tagName !== 'IMG') return;
+    if (img.dataset.hdUpgradeDone) return;
+    const isPosterCard = img.id === 'detail-poster' || Boolean(img.closest && img.closest('.vod-card'));
+    if (!isPosterCard) return;
+    if (!img.naturalWidth || img.naturalWidth >= 260) return;
+    const title = (img.getAttribute('alt') || (img.id === 'detail-poster' ? (document.getElementById('detail-title')?.textContent || '') : '')).trim();
+    if (!title || typeof invoke !== 'function') return;
+    img.dataset.hdUpgradeDone = '1';
+    if (_hdUpgradeCache.has(title)) {
+      const cached = _hdUpgradeCache.get(title);
+      if (cached) {
+        img.dataset.fbStep = '3';
+        img.setAttribute('src', proxyPosterUrl(cached, false));
+      }
+      return;
+    }
+    if (_hdUpgradeInflight >= 4) return;
+    _hdUpgradeInflight++;
+    invoke('fetch_hero_backdrop', { title })
+      .then((hdUrl) => {
+        const clean = String(hdUrl || '').trim();
+        _hdUpgradeCache.set(title, clean);
+        if (clean) {
+          img.dataset.fbStep = '3';
+          img.setAttribute('src', proxyPosterUrl(clean, false));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        _hdUpgradeInflight = Math.max(0, _hdUpgradeInflight - 1);
+      });
   }, true);
 }
 
