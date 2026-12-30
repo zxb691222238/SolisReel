@@ -216,7 +216,7 @@ if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
       return;
     }
     // 终极兜底：若站点原图本身失效(404/防盗链/死链)，按片名自动拉取高清剧照补图，告别黑框
-    const title = (img.getAttribute('alt') || '').trim();
+    const title = (img.dataset?.vodTitle || img.getAttribute('alt') || '').trim();
     if (title && !img.dataset.hdFallbackTried && typeof invoke === 'function') {
       img.dataset.hdFallbackTried = '1';
       invoke('fetch_hero_backdrop', { title })
@@ -224,6 +224,8 @@ if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
           const clean = String(hdUrl || '').trim();
           if (clean) {
             img.dataset.fbStep = '3';
+            img.classList.remove('broken');
+            img.style.display = '';
             img.setAttribute('src', proxyPosterUrl(clean, true));
           }
         })
@@ -2938,13 +2940,26 @@ card.style.setProperty('--card-idx', String(Math.min(idx, 14)));
     const isFolder = item.vod_tag === 'folder';
     const badgeText = item.vod_remarks || (isFolder ? '📁 目录' : '');
     card.innerHTML = `
-      <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="" onerror="this.classList.add('broken')" />
+      <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="${escapeHtml(item.vod_name || '')}" data-vod-title="${escapeHtml(item.vod_name || '')}" onerror="this.classList.add('broken')" />
       ${badgeText ? `<span class="poster-badge">${escapeHtml(badgeText)}</span>` : ''}
       <div class="poster-body">
         <div class="poster-name">${escapeHtml(item.vod_name)}</div>
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
       </div>
     `;
+    if (!picUrl && item.vod_name && typeof invoke === 'function') {
+      const thumbImg = card.querySelector('img.poster-thumb');
+      if (thumbImg) {
+        thumbImg.dataset.hdFallbackTried = '1';
+        invoke('fetch_hero_backdrop', { title: item.vod_name }).then((hdUrl) => {
+          const clean = String(hdUrl || '').trim();
+          if (clean && thumbImg.isConnected) {
+            thumbImg.classList.remove('broken');
+            thumbImg.src = proxyPosterUrl(clean, true);
+          }
+        }).catch(() => {});
+      }
+    }
     const vid = String(item.vod_id || '').trim();
     const act = String(item.action || '').trim();
     if (!isFolder && !act && vid && !/^msearch:/i.test(vid) && vid !== 'no_data' && !isConfigLikeSource(item.source_id, item)) {
@@ -3837,6 +3852,24 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
     }
 
     if (curVodTitle) {
+      const dpEl = $('detail-poster');
+      if (dpEl) {
+        dpEl.alt = curVodTitle;
+        dpEl.dataset.vodTitle = curVodTitle;
+      }
+      invoke('fetch_hero_backdrop', { title: curVodTitle }).then((hdUrl) => {
+        if (state._doubanNonce !== doubanNonce) return;
+        const clean = String(hdUrl || '').trim();
+        if (!clean) return;
+        const proxied = proxyPosterUrl(clean, true);
+        const bdEl = $('detail-backdrop');
+        if (bdEl) bdEl.style.backgroundImage = `url("${proxied}")`;
+        const posterEl = $('detail-poster');
+        if (posterEl && (!posterEl.getAttribute('src') || posterEl.naturalWidth === 0 || posterEl.classList.contains('broken'))) {
+          posterEl.classList.remove('broken');
+          posterEl.src = proxied;
+        }
+      }).catch(() => {});
       invoke('fetch_douban_meta', { title: curVodTitle }).then((meta) => {
         if (state._doubanNonce !== doubanNonce || !meta || typeof meta !== 'object') return;
         const rating = Number(meta.rating || 0);
