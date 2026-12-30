@@ -2630,6 +2630,32 @@ html[data-v2-light="1"] #view-music .music-row-fav-btn.active {
   background: rgba(225, 29, 72, 0.10) !important;
   border-color: rgba(225, 29, 72, 0.28) !important;
 }
+/* 浅色主题下底部后台音乐迷你播放条按钮高对比修复 */
+html[data-v2-light="1"] #music-mini-bar {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12) !important;
+}
+html[data-v2-light="1"] #music-mini-bar .music-mini-title {
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] #music-mini-bar .music-mini-artist {
+  color: rgba(15, 23, 42, 0.65) !important;
+}
+html[data-v2-light="1"] #music-mini-bar .music-mini-btn:not(.primary) {
+  color: #334155 !important;
+  background: rgba(15, 23, 42, 0.07) !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+}
+html[data-v2-light="1"] #music-mini-bar .music-mini-btn:not(.primary):hover {
+  background: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] #music-mini-bar .music-mini-btn.active {
+  color: #e11d48 !important;
+  background: rgba(225, 29, 72, 0.10) !important;
+  border-color: rgba(225, 29, 72, 0.28) !important;
+}
 /* 纯音乐播放模式下隐藏无意义的「画质 / 超分」按钮（视频播放时保留） */
 #view-player.music-audio-mode #v2-btn-open-eq {
   display: none !important;
