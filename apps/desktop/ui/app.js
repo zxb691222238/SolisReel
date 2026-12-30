@@ -2744,18 +2744,20 @@ function renderHomeHeroCarousel(items) {
           const clean = String(hdUrl || '').trim();
           if (!clean) return;
           const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
-          // 若 TMDB 已经增强为更高清剧照则不覆盖
-          if (!slide || slide.dataset.tmdbEnriched === '1') return;
+          if (!slide || slide.dataset.hdBackdrop === '1') return;
           const img = slide.querySelector('.v2-fullbleed-hero-img');
           if (!img) return;
           const proxied = proxyPosterUrl(clean, true);
           const pre = new Image();
           pre.referrerPolicy = 'no-referrer';
           pre.onload = () => {
-            if (_homeHeroCarousel._hdToken === heroBatchToken && slide.dataset.tmdbEnriched !== '1') {
-              img.src = proxied;
-              slide.classList.add('is-hd-backdrop');
-            }
+            if (_homeHeroCarousel._hdToken !== heroBatchToken || slide.dataset.hdBackdrop === '1') return;
+            const isHdLandscape = pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight;
+            if (!isHdLandscape) return;
+            img.dataset.fbStep = '0';
+            img.src = proxied;
+            slide.dataset.hdBackdrop = '1';
+            slide.classList.add('is-hd-backdrop');
           };
           pre.src = proxied;
         })
@@ -3962,13 +3964,43 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           });
         };
       }
+      const bdInitEl = $('detail-backdrop');
+      if (bdInitEl) bdInitEl.dataset.hdBackdrop = '';
+      if (typeof fetchDesktopTmdbMeta === 'function') {
+        fetchDesktopTmdbMeta(curVodTitle).then((meta) => {
+          if (state._doubanNonce !== doubanNonce || !meta?.backdrop) return;
+          const bdEl = $('detail-backdrop');
+          if (!bdEl || bdEl.dataset.hdBackdrop === '1') return;
+          const pre = new Image();
+          pre.referrerPolicy = 'no-referrer';
+          pre.onload = () => {
+            if (state._doubanNonce !== doubanNonce || bdEl.dataset.hdBackdrop === '1') return;
+            if (pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight) {
+              bdEl.style.backgroundImage = `url("${meta.backdrop}")`;
+              bdEl.dataset.hdBackdrop = '1';
+            }
+          };
+          pre.src = meta.backdrop;
+        }).catch(() => {});
+      }
       invoke('fetch_hero_backdrop', { title: curVodTitle }).then((hdUrl) => {
         if (state._doubanNonce !== doubanNonce) return;
         const clean = String(hdUrl || '').trim();
         if (!clean) return;
         const proxied = proxyPosterUrl(clean, true);
         const bdEl = $('detail-backdrop');
-        if (bdEl) bdEl.style.backgroundImage = `url("${proxied}")`;
+        if (bdEl && bdEl.dataset.hdBackdrop !== '1') {
+          const pre = new Image();
+          pre.referrerPolicy = 'no-referrer';
+          pre.onload = () => {
+            if (state._doubanNonce !== doubanNonce || bdEl.dataset.hdBackdrop === '1') return;
+            if (pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight) {
+              bdEl.style.backgroundImage = `url("${proxied}")`;
+              bdEl.dataset.hdBackdrop = '1';
+            }
+          };
+          pre.src = proxied;
+        }
         const posterEl = $('detail-poster');
         if (posterEl && (!posterEl.getAttribute('src') || posterEl.naturalWidth === 0 || posterEl.classList.contains('broken'))) {
           posterEl.classList.remove('broken');
@@ -11428,8 +11460,22 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
     betterImg = meta.poster;
   }
   if (betterImg && imgEl) {
-    imgEl.dataset.fbStep = '0';
-    imgEl.src = betterImg;
+    const pre = new Image();
+    pre.referrerPolicy = 'no-referrer';
+    pre.onload = () => {
+      if (!slide.isConnected) return;
+      const isHdLandscape = pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight;
+      if (isHdLandscape) {
+        imgEl.dataset.fbStep = '0';
+        imgEl.src = betterImg;
+        slide.dataset.hdBackdrop = '1';
+        slide.classList.add('is-hd-backdrop');
+      } else if (slide.dataset.hdBackdrop !== '1' && pre.naturalWidth > (imgEl.naturalWidth || 0)) {
+        imgEl.dataset.fbStep = '0';
+        imgEl.src = betterImg;
+      }
+    };
+    pre.src = betterImg;
   }
 
   if (!isPrefetch && _homeHeroCarousel.items.length > 1) {
