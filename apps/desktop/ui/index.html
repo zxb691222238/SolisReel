@@ -12,12 +12,29 @@
   <div id="app-shell">
     <!-- 1. 极简左侧窄图标工作台 (76px) -->
     <aside id="sidebar" class="sidebar">
-      <div class="brand-logo" title="SolisReel 曜影 · 全分辨率自适应播放器">
-        <svg viewBox="0 0 64 64" width="36" height="36" fill="none" aria-hidden="true">
-          <rect x="4" y="4" width="56" height="56" rx="16" fill="#0E1017" stroke="rgba(245,185,81,0.45)" stroke-width="1.5"/>
-          <circle cx="32" cy="32" r="17" stroke="#F5B951" stroke-width="2.5"/>
-          <path d="M44 17A19 19 0 0 1 49 41" stroke="#4CC9F0" stroke-width="2.2" stroke-linecap="round"/>
-          <path d="M27 24L41 32L27 40V24Z" fill="#F5B951"/>
+      <div class="brand-logo solis-anim-logo" title="SolisReel 曜影 · 全分辨率自适应播放器">
+        <svg class="solis-logo-svg" viewBox="0 0 64 64" width="40" height="40" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="solisLogoGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="var(--v2-accent-1, #38bdf8)"/>
+              <stop offset="55%" stop-color="var(--v2-accent-2, #818cf8)"/>
+              <stop offset="100%" stop-color="#f472b6"/>
+            </linearGradient>
+            <linearGradient id="solisLogoCore" x1="22" y1="20" x2="46" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="100%" stop-color="var(--v2-accent-1, #38bdf8)"/>
+            </linearGradient>
+          </defs>
+          <rect class="solis-logo-bg" x="4" y="4" width="56" height="56" rx="18" fill="rgba(10,14,26,0.92)" stroke="url(#solisLogoGrad)" stroke-width="1.6"/>
+          <g class="solis-logo-orbit-cw">
+            <circle cx="32" cy="32" r="20" stroke="url(#solisLogoGrad)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="34 18 14 22"/>
+            <circle cx="52" cy="32" r="2.6" fill="var(--v2-accent-1, #38bdf8)"/>
+          </g>
+          <g class="solis-logo-orbit-ccw">
+            <circle cx="32" cy="32" r="14.5" stroke="rgba(255,255,255,0.42)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="16 24 10 18"/>
+            <circle cx="17.5" cy="32" r="2" fill="#f472b6"/>
+          </g>
+          <path class="solis-logo-play" d="M27.5 23.8C27.5 22.3 29.1 21.4 30.4 22.1L42.8 29.3C44.1 30.0 44.1 32.0 42.8 32.7L30.4 39.9C29.1 40.6 27.5 39.7 27.5 38.2V23.8Z" fill="url(#solisLogoCore)"/>
         </svg>
       </div>
 
@@ -84,6 +101,16 @@
       <header id="topbar" class="topbar">
         <div class="topbar-left">
           <div class="brand-title">
+            <span class="solis-anim-logo solis-anim-logo-sm" aria-hidden="true">
+              <svg class="solis-logo-svg" viewBox="0 0 64 64" width="22" height="22" fill="none">
+                <rect class="solis-logo-bg" x="4" y="4" width="56" height="56" rx="18" fill="rgba(10,14,26,0.9)" stroke="url(#solisLogoGrad)" stroke-width="2"/>
+                <g class="solis-logo-orbit-cw">
+                  <circle cx="32" cy="32" r="19" stroke="url(#solisLogoGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="36 22"/>
+                  <circle cx="51" cy="32" r="3" fill="var(--v2-accent-1, #38bdf8)"/>
+                </g>
+                <path class="solis-logo-play" d="M27.5 23.8C27.5 22.3 29.1 21.4 30.4 22.1L42.8 29.3C44.1 30.0 44.1 32.0 42.8 32.7L30.4 39.9C29.1 40.6 27.5 39.7 27.5 38.2V23.8Z" fill="url(#solisLogoCore)"/>
+              </svg>
+            </span>
             <span class="brand-name">SolisReel</span>
             <span class="brand-sub">曜影</span>
           </div>

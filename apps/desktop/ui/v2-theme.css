@@ -1203,17 +1203,45 @@ html[data-v2-theme] #view-search {
   margin-right: 4px;
 }
 
-/* ==================== 详情页 V2（对齐 SolisDetailV2Screen） ==================== */
+/* ==================== 详情页 V2（对齐 SolisDetailV2Screen：去大框透明悬浮于剧照背景） ==================== */
 html[data-v2-theme] #view-detail .detail-shell {
   padding: 18px 28px 40px 24px;
 }
-html[data-v2-theme] #view-detail .detail-hero,
+html[data-v2-theme] #view-detail .detail-hero {
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-v2-theme] #view-detail .detail-hero h1,
+html[data-v2-theme] #view-detail .detail-hero h2,
+html[data-v2-theme] #view-detail .detail-hero .detail-title {
+  color: #ffffff !important;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.68) !important;
+}
+html[data-v2-theme] #view-detail .detail-hero .detail-desc,
+html[data-v2-theme] #view-detail .detail-hero .detail-meta-label,
+html[data-v2-theme] #view-detail .detail-hero p {
+  color: rgba(248, 250, 252, 0.90) !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.62) !important;
+}
+html[data-v2-theme] #view-detail .detail-hero .detail-tag,
+html[data-v2-theme] #view-detail .detail-hero .meta-pill,
+html[data-v2-theme] #view-detail .detail-hero .cast-chip,
+html[data-v2-theme] #view-detail .detail-hero .btn-glass {
+  background: rgba(12, 16, 28, 0.42) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
+}
 html[data-v2-theme] #view-detail .detail-episodes-card {
   border-radius: 24px !important;
-  background: var(--v2-surface) !important;
-  border: 1px solid var(--v2-glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 18px 40px rgba(0, 0, 0, 0.24) !important;
-  backdrop-filter: blur(var(--v2-blur)) !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
 }
 html[data-v2-theme] #detail-episode-grid .ep-btn {
   border-radius: 12px !important;
@@ -2359,22 +2387,55 @@ html[data-v2-theme] #home-hero-carousel .hero-carousel-dots {
 
 
 
-/* ==================== CatTV 影院级首页动态氛围背景、艺术标题 Logo 与评分简介 ==================== */
-:root {
-  --v2-hero-ambient: var(--v2-bg-1, #060911);
-}
-
+/* ==================== 首页大屏底部真透明羽化，零接缝融入全 10 套主题动态背景 ==================== */
 html[data-v2-theme] body,
 html[data-v2-theme] #v2-dynamic-backdrop {
-  background: var(--v2-hero-ambient, var(--v2-bg-1, #060911)) !important;
-  transition: background 0.55s ease;
+  background: linear-gradient(150deg, var(--v2-bg-1, #060911) 0%, var(--v2-bg-2, #0d1526) 100%) !important;
+  transition: background 0.45s ease;
+}
+
+html[data-v2-theme] .v2-fullbleed-hero-slide .v2-fullbleed-hero-img {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 66%, rgba(0, 0, 0, 0.58) 84%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 66%, rgba(0, 0, 0, 0.58) 84%, transparent 100%);
 }
 
 html[data-v2-theme] .v2-fullbleed-hero-scrim {
   background:
-    linear-gradient(180deg, rgba(6, 9, 16, 0.28) 0%, rgba(6, 9, 16, 0.04) 28%, rgba(6, 9, 16, 0.48) 74%, var(--v2-hero-ambient, var(--v2-bg-1, #070b14)) 100%),
-    linear-gradient(90deg, rgba(6, 9, 16, 0.80) 0%, rgba(6, 9, 16, 0.36) 44%, rgba(6, 9, 16, 0.0) 78%) !important;
-  transition: background 0.55s ease;
+    linear-gradient(180deg, rgba(6, 9, 16, 0.28) 0%, rgba(6, 9, 16, 0.04) 28%, rgba(6, 9, 16, 0.22) 68%, rgba(6, 9, 16, 0) 100%),
+    linear-gradient(90deg, rgba(6, 9, 16, 0.72) 0%, rgba(6, 9, 16, 0.28) 44%, rgba(6, 9, 16, 0) 76%) !important;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+  transition: background 0.45s ease;
+}
+
+html[data-v2-theme] #home-hero-carousel {
+  background: transparent !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+/* 兜底防马赛克：若冷门片无高清横版剧照，仅在背景柔光虚化并在右侧展示原比例清晰海报卡 */
+.v2-fullbleed-hero-slide.is-lowres-portrait .v2-fullbleed-hero-img {
+  filter: blur(22px) brightness(0.55) saturate(1.25);
+  transform: scale(1.12);
+}
+.v2-hero-portrait-card {
+  position: absolute;
+  right: 7%;
+  bottom: 42px;
+  height: 70%;
+  aspect-ratio: 2 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  z-index: 4;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+.v2-hero-portrait-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 @keyframes fadeIn {
@@ -2513,6 +2574,7 @@ html[data-v2-theme] .v2-fullbleed-hero-scrim {
 /* ==================== 浅色主题下音乐中心与设置页玻璃对比度强化 ==================== */
 html[data-v2-light="1"] #view-music .music-card,
 html[data-v2-light="1"] #view-music .music-track-row,
+html[data-v2-light="1"] #view-music .music-tree-row,
 html[data-v2-light="1"] #view-music .music-player-bar,
 html[data-v2-light="1"] #view-music .music-lyric-box,
 html[data-v2-light="1"] #view-settings .v2-control-box,
@@ -2522,6 +2584,125 @@ html[data-v2-light="1"] #view-settings .v2-theme-orb-card {
   color: var(--v2-text, #0f172a) !important;
   backdrop-filter: blur(22px) saturate(1.35) !important;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06) !important;
+}
+html[data-v2-light="1"] #view-music .music-tree-title {
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] #view-music .music-tree-sub,
+html[data-v2-light="1"] #view-music .music-hub-breadcrumb,
+html[data-v2-light="1"] #view-music .music-hub-breadcrumb * {
+  color: rgba(15, 23, 42, 0.68) !important;
+}
+
+/* 音乐中心：平台品牌图标 + 左侧榜单封面缩略图 */
+#view-music .music-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.music-plat-ico {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+#view-music .music-board-rail-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  text-align: left !important;
+  padding: 7px 10px !important;
+}
+.music-board-rail-thumb {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent-1) 75%, #0f172a), color-mix(in srgb, var(--v2-accent-2) 75%, #0f172a));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);
+}
+.music-board-rail-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 2;
+}
+.music-board-rail-thumb-fb {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-weight: 800;
+  z-index: 1;
+}
+.music-board-rail-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ==================== SolisReel 曜影动态个性动画图标 ==================== */
+.solis-anim-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+}
+.solis-anim-logo-sm {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.solis-logo-svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 42%, transparent));
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease;
+}
+.solis-anim-logo:hover .solis-logo-svg {
+  transform: scale(1.1);
+  filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 68%, transparent));
+}
+.solis-logo-orbit-cw {
+  transform-origin: 32px 32px;
+  animation: solisOrbitCw 8.5s linear infinite;
+}
+.solis-logo-orbit-ccw {
+  transform-origin: 32px 32px;
+  animation: solisOrbitCcw 5.8s linear infinite;
+}
+.solis-logo-play {
+  transform-origin: 33px 31px;
+  animation: solisPlayPulse 2.8s ease-in-out infinite;
+}
+.solis-anim-logo:hover .solis-logo-orbit-cw {
+  animation-duration: 2.6s;
+}
+.solis-anim-logo:hover .solis-logo-orbit-ccw {
+  animation-duration: 1.9s;
+}
+@keyframes solisOrbitCw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes solisOrbitCcw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes solisPlayPulse {
+  0%, 100% { transform: scale(1); opacity: 0.94; }
+  50% { transform: scale(1.09); opacity: 1; }
 }
 html[data-v2-light="1"] #view-music .music-track-row:hover,
 html[data-v2-light="1"] #view-settings .v2-theme-orb-card:hover {
@@ -2646,6 +2827,20 @@ html[data-v2-light="1"] .v2-continue-3d-stage {
 html[data-v2-light="1"] .v2-continue-card {
   background: rgba(255, 255, 255, 0.92) !important;
   border-color: rgba(15, 23, 42, 0.12) !important;
+}
+html[data-v2-light="1"] .poster-card {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08) !important;
+}
+html[data-v2-light="1"] .poster-card .poster-body {
+  background: transparent !important;
+}
+html[data-v2-light="1"] .poster-card .poster-name {
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] .poster-card .poster-sub {
+  color: rgba(15, 23, 42, 0.62) !important;
 }
 html[data-v2-light="1"] .v2-continue-name {
   color: #0f172a !important;

@@ -3300,6 +3300,10 @@ fun SolisTvV2FloatingRail(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                com.solisreel.android.v2.SolisAnimatedBrandLogo(
+                    size = 38.dp,
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
                 navItems.forEach { (tabId, label, icon) ->
                     val active = tabId >= 0 && selectedTab == tabId
                     var isFocused by remember { mutableStateOf(false) }

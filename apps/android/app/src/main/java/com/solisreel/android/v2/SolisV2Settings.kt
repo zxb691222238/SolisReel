@@ -407,8 +407,9 @@ private fun CinemaControlDeckHero(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        SolisAnimatedBrandLogo(size = 40.dp)
                         Text(
                             text = "SolisReel 曜影",
                             color = v2Theme.textPrimary,

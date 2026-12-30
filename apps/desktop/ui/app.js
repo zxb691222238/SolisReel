@@ -181,7 +181,51 @@ function upgradeHighResPosterUrl(raw, isHero = false) {
   return base + suffix;
 }
 
-// 全局图片容错降级：任何高清升级后的豆瓣/代理封面若 404/403，自动逐级回退 m -> s_ratio_poster -> 直连，绝不黑框
+// 统一带并发限流与片名清洗的自动补图引擎（彻底解决「臻彩/真彩/失效图床」黑框）
+const _solisPosterFallbackQueue = [];
+let _solisPosterFallbackActive = 0;
+
+function _cleanPosterSearchTitle(raw) {
+  return String(raw || '')
+    .replace(/[（(\[]\s*(真彩|臻彩|杜比|HDR|4K|1080P|720P|高码|蓝光|原盘|国语|粤语|中字|特效|未删减|加长版|导演剪辑版|SDR|60帧|60FPS|EDR)[^）)\]]*[）)\]]/gi, '')
+    .replace(/[（(\[][^）)\]]*(真彩|臻彩|HDR|4K|1080|2160|BD|HD|高码|杜比)[^）)\]]*[）)\]]/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function _pumpPosterFallbackQueue() {
+  while (_solisPosterFallbackActive < 4 && _solisPosterFallbackQueue.length > 0) {
+    const job = _solisPosterFallbackQueue.shift();
+    if (!job || !job.img || !job.img.isConnected) continue;
+    _solisPosterFallbackActive++;
+    invoke('fetch_hero_backdrop', { title: job.cleanTitle })
+      .then((hdUrl) => {
+        const clean = String(hdUrl || '').trim();
+        if (clean && job.img.isConnected) {
+          job.img.dataset.fbStep = '9';
+          job.img.classList.remove('broken');
+          job.img.style.display = '';
+          job.img.setAttribute('src', proxyPosterUrl(clean, false));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        _solisPosterFallbackActive = Math.max(0, _solisPosterFallbackActive - 1);
+        _pumpPosterFallbackQueue();
+      });
+  }
+}
+
+function _triggerAutoPosterFallback(img, rawTitle) {
+  if (!img || img.dataset.hdFallbackTried === '1' || typeof invoke !== 'function') return;
+  const cleanTitle = _cleanPosterSearchTitle(rawTitle || img.dataset?.vodTitle || img.getAttribute('alt') || '');
+  if (!cleanTitle) return;
+  img.dataset.hdFallbackTried = '1';
+  _solisPosterFallbackQueue.push({ img, cleanTitle });
+  _pumpPosterFallbackQueue();
+}
+
+// 全局图片容错降级：任何高清升级后的豆瓣/代理封面若 404/403，自动逐级回退 m -> s_ratio_poster -> 直连 -> 自动清洗片名补图，绝不黑框
 if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
   window.__solisImgFallbackBound = true;
   document.addEventListener('error', (ev) => {
@@ -189,48 +233,37 @@ if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
     if (!img || img.tagName !== 'IMG') return;
     const step = Number(img.dataset.fbStep || 0);
     const cur = img.getAttribute('src') || '';
-    if (!cur || step >= 3) return;
-    img.dataset.fbStep = String(step + 1);
-    let next = cur;
-    if (/l_ratio_poster/i.test(cur)) {
-      next = cur.replace(/l_ratio_poster/gi, 'm_ratio_poster');
-    } else if (/m_ratio_poster/i.test(cur)) {
-      next = cur.replace(/m_ratio_poster/gi, 's_ratio_poster');
-    } else if (/%2Fl_ratio_poster%2F/i.test(cur)) {
-      next = cur.replace(/%2Fl_ratio_poster%2F/gi, '%2Fm_ratio_poster%2F');
-    } else if (/%2Fm_ratio_poster%2F/i.test(cur)) {
-      next = cur.replace(/%2Fm_ratio_poster%2F/gi, '%2Fs_ratio_poster%2F');
-    } else if (/\/view\/photo\/l\//i.test(cur)) {
-      next = cur.replace(/\/view\/photo\/l\//gi, '/view/photo/m/');
-    } else if (/%2Fview%2Fphoto%2Fl%2F/i.test(cur)) {
-      next = cur.replace(/%2Fview%2Fphoto%2Fl%2F/gi, '%2Fview%2Fphoto%2Fm%2F');
-    } else if (cur.includes('/img?url=')) {
-      try {
-        const u = new URL(cur);
-        const orig = decodeURIComponent(u.searchParams.get('url') || '').split('@')[0];
-        if (orig && orig !== cur) next = orig;
-      } catch (_) {}
+    if (step >= 9) return;
+    if (cur && step < 3) {
+      img.dataset.fbStep = String(step + 1);
+      let next = cur;
+      if (/l_ratio_poster/i.test(cur)) {
+        next = cur.replace(/l_ratio_poster/gi, 'm_ratio_poster');
+      } else if (/m_ratio_poster/i.test(cur)) {
+        next = cur.replace(/m_ratio_poster/gi, 's_ratio_poster');
+      } else if (/%2Fl_ratio_poster%2F/i.test(cur)) {
+        next = cur.replace(/%2Fl_ratio_poster%2F/gi, '%2Fm_ratio_poster%2F');
+      } else if (/%2Fm_ratio_poster%2F/i.test(cur)) {
+        next = cur.replace(/%2Fm_ratio_poster%2F/gi, '%2Fs_ratio_poster%2F');
+      } else if (/\/view\/photo\/l\//i.test(cur)) {
+        next = cur.replace(/\/view\/photo\/l\//gi, '/view/photo/m/');
+      } else if (/%2Fview%2Fphoto%2Fl%2F/i.test(cur)) {
+        next = cur.replace(/%2Fview%2Fphoto%2Fl%2F/gi, '%2Fview%2Fphoto%2Fm%2F');
+      } else if (cur.includes('/img?url=')) {
+        try {
+          const u = new URL(cur);
+          const orig = decodeURIComponent(u.searchParams.get('url') || '').split('@')[0];
+          if (orig && orig !== cur) next = orig;
+        } catch (_) {}
+      }
+      if (next && next !== cur) {
+        img.classList.remove('broken');
+        img.setAttribute('src', next);
+        return;
+      }
     }
-    if (next && next !== cur) {
-      img.setAttribute('src', next);
-      return;
-    }
-    // 终极兜底：若站点原图本身失效(404/防盗链/死链)，按片名自动拉取高清剧照补图，告别黑框
-    const title = (img.dataset?.vodTitle || img.getAttribute('alt') || '').trim();
-    if (title && !img.dataset.hdFallbackTried && typeof invoke === 'function') {
-      img.dataset.hdFallbackTried = '1';
-      invoke('fetch_hero_backdrop', { title })
-        .then((hdUrl) => {
-          const clean = String(hdUrl || '').trim();
-          if (clean) {
-            img.dataset.fbStep = '3';
-            img.classList.remove('broken');
-            img.style.display = '';
-            img.setAttribute('src', proxyPosterUrl(clean, true));
-          }
-        })
-        .catch(() => {});
-    }
+    // 终极兜底：原图或降级直连仍失效时，清洗片名后缀（如“臻彩/真彩/4K”）并自动补图
+    _triggerAutoPosterFallback(img, img.dataset?.vodTitle || img.getAttribute('alt') || '');
   }, true);
 }
 
@@ -2971,18 +3004,9 @@ card.style.setProperty('--card-idx', String(Math.min(idx, 14)));
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
       </div>
     `;
-    if (!picUrl && item.vod_name && typeof invoke === 'function') {
+    if (!picUrl && item.vod_name) {
       const thumbImg = card.querySelector('img.poster-thumb');
-      if (thumbImg) {
-        thumbImg.dataset.hdFallbackTried = '1';
-        invoke('fetch_hero_backdrop', { title: item.vod_name }).then((hdUrl) => {
-          const clean = String(hdUrl || '').trim();
-          if (clean && thumbImg.isConnected) {
-            thumbImg.classList.remove('broken');
-            thumbImg.src = proxyPosterUrl(clean, true);
-          }
-        }).catch(() => {});
-      }
+      if (thumbImg) _triggerAutoPosterFallback(thumbImg, item.vod_name);
     }
     const vid = String(item.vod_id || '').trim();
     const act = String(item.action || '').trim();
@@ -9435,6 +9459,29 @@ function _renderMusicHubArtistBar(activeArtist = '') {
   }
 }
 
+function _musicPlatformIconSvg(name) {
+  const s = String(name || '');
+  if (/酷狗|kugou|kg/i.test(s)) {
+    return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#0099ff,#0057e7);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="#fff"><path d="M6 4h3v7.2L15.4 4H19l-6.6 7.5L19.4 20h-3.8l-5.2-6.4L9 15.2V20H6V4z"/></svg></span>`;
+  }
+  if (/酷我|kuwo|kw/i.test(s)) {
+    return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#ffb800,#ff7a00);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="#fff"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></span>`;
+  }
+  if (/企鹅|QQ|tx/i.test(s)) {
+    return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#22c55e,#facc15);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="#062814"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm1 12.1a2.6 2.6 0 1 1-1.6-2.4V7.5l5-1.1v2l-3.4.75v5.95z"/></svg></span>`;
+  }
+  if (/网易|云音乐|wy/i.test(s)) {
+    return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#ef4444,#b91c1c);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="#fff" stroke-width="2.1"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span>`;
+  }
+  if (/咪咕|migu|mg/i.test(s)) {
+    return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#ec4899,#f97316);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="#fff"><path d="M4 18V7l4.5 5L13 7v11h-2.5v-6.2L8.5 14 6.5 11.8V18H4zm12 0V7h2.5v11H16z"/></svg></span>`;
+  }
+  if (/汽水|qishui|抖音/i.test(s)) {
+    return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#06b6d4,#10b981);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="#fff"><path d="M15 3v10.2a3.8 3.8 0 1 1-2-3.35V5h5v3h-3z"/></svg></span>`;
+  }
+  return `<span class="music-plat-ico" style="background:linear-gradient(135deg,#6366f1,#a855f7);" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="#fff"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></span>`;
+}
+
 function _renderMusicHubCategories(classes, sourceId, sourceName) {
   const bar = $('music-hub-categories');
   if (!bar) return;
@@ -9458,7 +9505,7 @@ function _renderMusicHubCategories(classes, sourceId, sourceName) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'music-cat-pill' + (_musicHubState.categoryId === cid ? ' active' : '');
-    btn.textContent = cname;
+    btn.innerHTML = `${_musicPlatformIconSvg(cname)}<span>${escapeHtml(cname)}</span>`;
     btn.onclick = () => {
       _musicHubState.categoryId = cid;
       _musicHubState.page = 1;
@@ -9531,7 +9578,15 @@ function _renderMusicBoardRail(boards, contextLabel = '', keepCurrentDetail = fa
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'music-board-rail-item' + (b.vod_id === _musicHubState.selectedBoardId ? ' active' : '');
-    btn.textContent = b.vod_name || '未命名榜单';
+    const bPic = b.vod_pic ? (typeof proxyPosterUrl === 'function' ? proxyPosterUrl(b.vod_pic) : b.vod_pic) : '';
+    const bName = b.vod_name || '未命名榜单';
+    btn.innerHTML = `
+      <span class="music-board-rail-thumb">
+        ${bPic ? `<img src="${escapeHtml(bPic)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+        <span class="music-board-rail-thumb-fb">♪</span>
+      </span>
+      <span class="music-board-rail-label">${escapeHtml(bName)}</span>
+    `;
     btn.onclick = () => {
       _musicHubState.selectedBoardId = b.vod_id;
       rail.querySelectorAll('.music-board-rail-item').forEach((el) => el.classList.remove('active'));
@@ -9707,6 +9762,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
       const playTrackAt = (epIdx) => {
         const ep = eps[epIdx];
         if (!ep) return;
+        const singlePic = extractLxTrackPic(ep.url) || ep.pic || ep.poster || detail.vod_pic || item.vod_pic || '';
         state.bgMusicActive = true;
         hideMusicMiniBar();
         state.detail = { ...detail, source_id: sourceId, source_name: sourceName, vod_id: item.vod_id, routes };
@@ -9716,7 +9772,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
           source_id: sourceId,
           source_name: sourceName,
           vod_name: detail.vod_name || item.vod_name || ep.name,
-          vod_pic: detail.vod_pic || item.vod_pic || '',
+          vod_pic: singlePic,
           route_name: route.name || '默认',
           episode_index: epIdx,
           episode_name: ep.name,
@@ -9731,21 +9787,24 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
 
       banner.querySelector('#btn-music-play-all').onclick = () => playTrackAt(startIdx);
 
+      const boardCoverRaw = detail.vod_pic || item.vod_pic || '';
       const frag = document.createDocumentFragment();
       for (let epIdx = startIdx; epIdx < endIdx; epIdx++) {
         const ep = eps[epIdx];
+        const lxPic = extractLxTrackPic(ep.url);
+        const ownPic = lxPic || ep.pic || ep.poster || '';
+        const rawThumb = ownPic || boardCoverRaw;
         const trackObj = {
           source_id: sourceId,
           source_name: sourceName,
           vod_id: item.vod_id,
           vod_name: detail.vod_name || item.vod_name || ep.name,
-          vod_pic: detail.vod_pic || item.vod_pic || '',
+          vod_pic: rawThumb,
           route_name: route.name || '默认',
           episode_name: ep.name,
           url: ep.url,
         };
         const isFav = _isMusicFavorited(trackObj);
-        const rawThumb = ep.pic || ep.poster || detail.vod_pic || item.vod_pic || '';
         const thumbUrl = rawThumb ? (typeof proxyPosterUrl === 'function' ? proxyPosterUrl(rawThumb) : rawThumb) : '';
         const row = document.createElement('div');
         row.className = 'music-tree-row music-track-row-v2';
@@ -9765,6 +9824,10 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
           <button type="button" class="music-row-fav-btn ${isFav ? 'active' : ''}" title="${isFav ? '取消收藏' : '收藏'}">${isFav ? '♥' : '♡'}</button>
           <span class="music-tree-arrow">▶</span>
         `;
+        if (!ownPic && ep.name) {
+          const coverImg = row.querySelector('.music-track-mini-poster img');
+          if (coverImg) _queueTrackCoverEnrich(coverImg, ep.name, trackObj);
+        }
         const dlBtn = row.querySelector('.music-row-dl-btn');
         if (dlBtn) {
           dlBtn.onclick = (e) => {
@@ -11235,11 +11298,79 @@ function extractLxTrackPic(epUrl) {
     const bin = atob(b64 + pad);
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const json = JSON.parse(new TextDecoder('utf-8').decode(bytes));
-    const pic = String(json?.musicInfo?.pic || json?.pic || '').trim();
+    const mi = json?.musicInfo || {};
+    const pic = String(
+      mi.pic || mi.img || mi.albumPic || mi.cover || mi.al?.picUrl ||
+      json?.pic || json?.img || json?.albumPic || json?.cover || ''
+    ).trim();
     return pic && /^https?:\/\//i.test(pic) ? pic : '';
   } catch (_) {
     return '';
   }
+}
+
+const _musicTrackCoverCache = new Map();
+const _musicTrackCoverQueue = [];
+let _musicTrackCoverActive = 0;
+
+function _cleanTrackCoverQuery(rawName) {
+  return String(rawName || '')
+    .replace(/^\s*\d{1,3}[\.\-、\s]+/, '')
+    .replace(/[（(\[][^）)\]]*(Live|伴奏|纯音乐|DJ|版|Remix|完整|高清|无损)[^）)\]]*[）)\]]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function _pumpTrackCoverQueue() {
+  while (_musicTrackCoverActive < 3 && _musicTrackCoverQueue.length > 0) {
+    const job = _musicTrackCoverQueue.shift();
+    if (!job || !job.img || !job.img.isConnected) continue;
+    const cached = _musicTrackCoverCache.get(job.q);
+    if (cached !== undefined) {
+      if (cached) {
+        job.img.style.display = '';
+        job.img.src = cached;
+        if (job.trackObj) job.trackObj.vod_pic = cached;
+      }
+      continue;
+    }
+    _musicTrackCoverActive++;
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(job.q)}&media=music&entity=song&limit=1&country=cn`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const hit = Array.isArray(data?.results) ? data.results[0] : null;
+        const art = String(hit?.artworkUrl100 || hit?.artworkUrl60 || '').trim().replace('100x100bb', '200x200bb');
+        _musicTrackCoverCache.set(job.q, art || '');
+        if (art && job.img.isConnected) {
+          job.img.style.display = '';
+          job.img.src = art;
+          if (job.trackObj) job.trackObj.vod_pic = art;
+        }
+      })
+      .catch(() => {
+        _musicTrackCoverCache.set(job.q, '');
+      })
+      .finally(() => {
+        _musicTrackCoverActive = Math.max(0, _musicTrackCoverActive - 1);
+        _pumpTrackCoverQueue();
+      });
+  }
+}
+
+function _queueTrackCoverEnrich(imgEl, rawName, trackObj) {
+  const q = _cleanTrackCoverQuery(rawName);
+  if (!q || !imgEl) return;
+  const cached = _musicTrackCoverCache.get(q);
+  if (cached) {
+    imgEl.style.display = '';
+    imgEl.src = cached;
+    if (trackObj) trackObj.vod_pic = cached;
+    return;
+  }
+  if (cached === '') return;
+  _musicTrackCoverQueue.push({ img: imgEl, q, trackObj });
+  if (_musicTrackCoverQueue.length > 48) _musicTrackCoverQueue.splice(0, _musicTrackCoverQueue.length - 48);
+  _pumpTrackCoverQueue();
 }
 
 function _isDesktopLightTheme() {
@@ -11247,7 +11378,52 @@ function _isDesktopLightTheme() {
   return t.includes('light') || t.includes('sakura') || t.includes('mint') || t.includes('paper') || t.includes('day');
 }
 
-async function _enrichDesktopHeroSlide(idx) {
+const _desktopHeroBackdropCache = new Map();
+
+async function _fetchDesktopHdBackdropFallback(cleanTitle) {
+  if (!cleanTitle || typeof invoke !== 'function') return '';
+  if (_desktopHeroBackdropCache.has(cleanTitle)) {
+    return _desktopHeroBackdropCache.get(cleanTitle) || '';
+  }
+  try {
+    const hdUrl = await invoke('fetch_hero_backdrop', { title: cleanTitle });
+    const clean = String(hdUrl || '').trim();
+    _desktopHeroBackdropCache.set(cleanTitle, clean);
+    return clean;
+  } catch (_) {
+    _desktopHeroBackdropCache.set(cleanTitle, '');
+    return '';
+  }
+}
+
+function _applyDesktopHeroImageQualityGuard(slide, imgEl) {
+  if (!slide || !imgEl) return;
+  const check = () => {
+    const nw = Number(imgEl.naturalWidth || 0);
+    const nh = Number(imgEl.naturalHeight || 0);
+    if (!nw || !nh) return;
+    const isLowResOrPortrait = nw < 680 || nh > nw * 1.05;
+    slide.classList.toggle('is-lowres-portrait', isLowResOrPortrait);
+    let cardImg = slide.querySelector('.v2-hero-portrait-card img');
+    if (isLowResOrPortrait) {
+      if (!cardImg) {
+        const card = document.createElement('div');
+        card.className = 'v2-hero-portrait-card';
+        cardImg = document.createElement('img');
+        cardImg.referrerPolicy = 'no-referrer';
+        card.appendChild(cardImg);
+        slide.appendChild(card);
+      }
+      if (cardImg.src !== imgEl.src) cardImg.src = imgEl.src;
+    } else if (cardImg) {
+      cardImg.parentElement?.remove();
+    }
+  };
+  imgEl.addEventListener('load', check);
+  if (imgEl.complete && imgEl.naturalWidth > 0) check();
+}
+
+async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
   const host = $('home-hero-carousel');
   if (!host || !Array.isArray(_homeHeroCarousel?.items)) return;
   const item = _homeHeroCarousel.items[idx];
@@ -11261,21 +11437,38 @@ async function _enrichDesktopHeroSlide(idx) {
     titleEl.classList.add('v2-hero-art-title');
     titleEl.textContent = cleanTitle;
   }
-  const activeUrl = imgEl ? imgEl.getAttribute('src') || item.vod_pic : item.vod_pic;
-  if (_homeHeroCarousel.index === idx) {
-    extractDesktopHeroSeedColor(activeUrl, _isDesktopLightTheme());
+  _applyDesktopHeroImageQualityGuard(slide, imgEl);
+  if (slide.dataset.tmdbEnriched === '1') {
+    if (!isPrefetch && _homeHeroCarousel.items.length > 1) {
+      const nextIdx = (idx + 1) % _homeHeroCarousel.items.length;
+      setTimeout(() => { _enrichDesktopHeroSlide(nextIdx, true); }, 260);
+    }
+    return;
   }
-  if (slide.dataset.tmdbEnriched === '1') return;
   slide.dataset.tmdbEnriched = '1';
+
   const meta = await fetchDesktopTmdbMeta(item.vod_name || '');
-  if (!meta || !slide.isConnected) return;
-  const betterImg = meta.backdrop || meta.poster;
-  if (betterImg && imgEl) {
-    imgEl.src = betterImg;
-    if (_homeHeroCarousel.index === idx) {
-      extractDesktopHeroSeedColor(betterImg, _isDesktopLightTheme());
+  if (!slide.isConnected) return;
+  let betterImg = meta?.backdrop || '';
+  if (!betterImg) {
+    const hdFallback = await _fetchDesktopHdBackdropFallback(cleanTitle);
+    if (hdFallback && slide.isConnected) {
+      betterImg = proxyPosterUrl(hdFallback, true);
     }
   }
+  if (!betterImg && meta?.poster) {
+    betterImg = meta.poster;
+  }
+  if (betterImg && imgEl) {
+    imgEl.dataset.fbStep = '0';
+    imgEl.src = betterImg;
+  }
+
+  if (!isPrefetch && _homeHeroCarousel.items.length > 1) {
+    const nextIdx = (idx + 1) % _homeHeroCarousel.items.length;
+    setTimeout(() => { _enrichDesktopHeroSlide(nextIdx, true); }, 350);
+  }
+  if (!meta) return;
   const contentEl = slide.querySelector('.v2-fullbleed-hero-content');
   if (!contentEl) return;
   if (meta.logoUrl && !contentEl.querySelector('.v2-hero-logo')) {
