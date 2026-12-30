@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -3286,71 +3287,190 @@ fun SolisTvV2FloatingRail(
                     .clickable { onRequestShow() }
             )
         }
-
-        androidx.compose.animation.AnimatedVisibility(
+             androidx.compose.animation.AnimatedVisibility(
             visible = visible,
             enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(tween(200)),
             exit = androidx.compose.animation.slideOutHorizontally { -it } + fadeOut(tween(180))
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = Color(0xFF060B16).copy(alpha = 0.68f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+            Column(
                 modifier = Modifier
                     .width(74.dp)
-                    .onFocusChanged { if (it.hasFocus) onInteraction() }
+                    .padding(vertical = 4.dp)
+                    .onFocusChanged { if (it.hasFocus) onInteraction() },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    navItems.forEach { (tabId, label, icon) ->
-                        val active = tabId >= 0 && selectedTab == tabId
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (active) v2Theme.accentPrimary.copy(alpha = 0.28f) else Color.Transparent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (active) v2Theme.accentPrimary.copy(alpha = 0.72f) else Color.Transparent
+                navItems.forEach { (tabId, label, icon) ->
+                    val active = tabId >= 0 && selectedTab == tabId
+                    var isFocused by remember { mutableStateOf(false) }
+                    val cardSlideX by animateFloatAsState(
+                        targetValue = if (isFocused) 10f else 0f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                        label = "rail_slide_$tabId"
+                    )
+                    // 8 个独立按钮专属微动画
+                    val homeScale by animateFloatAsState(
+                        targetValue = if (tabId == 0 && isFocused) 1.28f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
+                        label = "rail_home_scale"
+                    )
+                    val homeLiftY by animateFloatAsState(
+                        targetValue = if (tabId == 0 && isFocused) -6f else 0f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
+                        label = "rail_home_y"
+                    )
+                    val exploreSpin by animateFloatAsState(
+                        targetValue = if (tabId == 5 && isFocused) 360f else 0f,
+                        animationSpec = tween(durationMillis = 520, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "rail_explore_spin"
+                    )
+                    val searchScale by animateFloatAsState(
+                        targetValue = if (tabId == 1 && isFocused) 1.28f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "rail_search_scale"
+                    )
+                    val searchTilt by animateFloatAsState(
+                        targetValue = if (tabId == 1 && isFocused) -22f else 0f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "rail_search_tilt"
+                    )
+                    val historySpin by animateFloatAsState(
+                        targetValue = if (tabId == 3 && isFocused) -360f else 0f,
+                        animationSpec = tween(durationMillis = 540, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "rail_history_spin"
+                    )
+                    val qrFlipY by animateFloatAsState(
+                        targetValue = if (tabId == -2 && isFocused) 360f else 0f,
+                        animationSpec = tween(durationMillis = 560, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "rail_qr_flip"
+                    )
+                    val settingsGear by animateFloatAsState(
+                        targetValue = if (tabId == 4 && isFocused) 180f else 0f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "rail_settings_gear"
+                    )
+                    val livePulse = if (tabId == 2 && isFocused) {
+                        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "rail_live_inf")
+                        val p by inf.animateFloat(
+                            initialValue = 1.04f,
+                            targetValue = 1.26f,
+                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                animation = tween(560, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
                             ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(railRequesters[tabId]?.let { Modifier.focusRequester(it) } ?: Modifier)
-                                .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.08f)
-                                .onFocusChanged { if (it.isFocused) onInteraction() }
-                                .clickable {
-                                    onInteraction()
-                                    when (tabId) {
-                                        -1 -> onOpenMusic()
-                                        -2 -> onOpenQrPush()
-                                        else -> onSelectTab(tabId)
-                                    }
+                            label = "rail_live_pulse"
+                        )
+                        p
+                    } else 1f
+                    val musicSway = if (tabId == -1 && isFocused) {
+                        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "rail_music_inf")
+                        val s by inf.animateFloat(
+                            initialValue = -16f,
+                            targetValue = 16f,
+                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                animation = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                            ),
+                            label = "rail_music_sway"
+                        )
+                        s
+                    } else 0f
+                    val musicBob = if (tabId == -1 && isFocused) {
+                        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "rail_music_bob_inf")
+                        val b by inf.animateFloat(
+                            initialValue = -5f,
+                            targetValue = 2f,
+                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                animation = tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                            ),
+                            label = "rail_music_bob"
+                        )
+                        b
+                    } else 0f
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = when {
+                            isFocused -> v2Theme.accentPrimary.copy(alpha = 0.36f)
+                            active -> v2Theme.accentPrimary.copy(alpha = 0.24f)
+                            else -> Color(0xFF070D1A).copy(alpha = 0.72f)
+                        },
+                        border = BorderStroke(
+                            width = if (isFocused) 1.6.dp else 1.dp,
+                            color = when {
+                                isFocused -> v2Theme.accentPrimary
+                                active -> v2Theme.accentPrimary.copy(alpha = 0.72f)
+                                else -> Color.White.copy(alpha = 0.20f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationX = cardSlideX
+                            }
+                            .tvFocusHighlight(cornerRadius = 18.dp, focusedScale = 1.08f)
+                            .onFocusChanged {
+                                isFocused = it.isFocused
+                                if (it.isFocused) onInteraction()
+                            }
+                            .clickable {
+                                onInteraction()
+                                when (tabId) {
+                                    -1 -> onOpenMusic()
+                                    -2 -> onOpenQrPush()
+                                    else -> onSelectTab(tabId)
                                 }
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
-                                    tint = if (active) v2Theme.accentPrimary else Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(19.dp)
+                                    tint = if (active || isFocused) v2Theme.accentPrimary else Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            cameraDistance = 12f * density
+                                            when (tabId) {
+                                                0 -> { scaleX = homeScale; scaleY = homeScale; translationY = homeLiftY }
+                                                5 -> { rotationZ = exploreSpin; if (isFocused) { scaleX = 1.16f; scaleY = 1.16f } }
+                                                1 -> { scaleX = searchScale; scaleY = searchScale; rotationZ = searchTilt }
+                                                2 -> { scaleX = livePulse; scaleY = livePulse }
+                                                3 -> { rotationZ = historySpin; if (isFocused) { scaleX = 1.15f; scaleY = 1.15f } }
+                                                -1 -> { rotationZ = musicSway; translationY = musicBob; if (isFocused) { scaleX = 1.18f; scaleY = 1.18f } }
+                                                -2 -> { rotationY = qrFlipY; if (isFocused) { scaleX = 1.16f; scaleY = 1.16f } }
+                                                4 -> { rotationZ = settingsGear; if (isFocused) { scaleX = 1.16f; scaleY = 1.16f } }
+                                            }
+                                        }
                                 )
-                                Text(
-                                    text = label,
-                                    color = if (active) v2Theme.accentPrimary else Color.White.copy(alpha = 0.85f),
-                                    fontSize = 10.sp,
-                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
+                                if (tabId == 2 && (isFocused || active)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFFF4D6D))
+                                    )
+                                }
                             }
+                            Text(
+                                text = label,
+                                color = if (active || isFocused) Color.White else Color.White.copy(alpha = 0.86f),
+                                fontSize = 10.sp,
+                                fontWeight = if (active || isFocused) FontWeight.ExtraBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
         }
     }
-}
+    } 
+
+    
