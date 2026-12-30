@@ -998,7 +998,7 @@ private fun SolisFuturisticCoverEffect(
                         center = pivot
                     )
                     drawCircle(color = Color(0xAAFFFFFF), radius = 14.dp.toPx(), center = pivot, style = Stroke(width = 1.2.dp.toPx()))
-                    androidx.compose.ui.graphics.drawscope.rotate(degrees = armAngle, pivot = pivot) {
+                    rotate(degrees = armAngle, pivot = pivot) {
                         val elbow = Offset(pivot.x - armLen * 0.10f, pivot.y + armLen * 0.56f)
                         val tip = Offset(pivot.x - armLen * 0.34f, pivot.y + armLen * 0.90f)
                         drawLine(color = Color(0x55000000), start = Offset(pivot.x + 2.dp.toPx(), pivot.y + 4.dp.toPx()), end = Offset(elbow.x + 2.dp.toPx(), elbow.y + 4.dp.toPx()), strokeWidth = 5.5.dp.toPx(), cap = StrokeCap.Round)
@@ -1094,7 +1094,7 @@ private fun SolisFuturisticCoverEffect(
                                 drawCircle(color = Color(0x663B2418), radius = reelR * 1.18f, center = rc)
                                 drawCircle(color = Color(0xDDFFFFFF), radius = reelR * 0.68f, center = rc, style = Stroke(width = 2.dp.toPx()))
                                 drawCircle(color = Color(0xFF0F172A), radius = reelR * 0.56f, center = rc)
-                                androidx.compose.ui.graphics.drawscope.rotate(degrees = coverRotationDeg, pivot = rc) {
+                                rotate(degrees = coverRotationDeg, pivot = rc) {
                                     for (t in 0 until 6) {
                                         val ang = (t * 60f) * (PI.toFloat() / 180f)
                                         val sx = rc.x + cos(ang) * reelR * 0.30f
