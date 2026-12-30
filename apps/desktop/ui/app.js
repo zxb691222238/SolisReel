@@ -8657,10 +8657,10 @@ applyMotion(el.checked);
 
 // === 桌面端独立音乐专区 & 4款 60fps 动态频谱特效 ===
 const DESKTOP_MUSIC_VIZ_STYLES = [
-  { id: 'bars', label: '律动' },
-  { id: 'ring', label: '环波' },
-  { id: 'wave', label: '波浪' },
-  { id: 'particles', label: '星尘' }, { id: 'mirror', label: '镜像' }, { id: 'aurora', label: '极光' }, { id: 'pulse_orbs', label: '律动球' }, { id: 'galaxy', label: '星河' },
+  { id: 'bars', label: '霓虹律动' },
+  { id: 'ring', label: '引力环波' },
+  { id: 'wave', label: '赛博声浪' },
+  { id: 'particles', label: '能量星尘' }, { id: 'mirror', label: '矩阵镜波' }, { id: 'aurora', label: '流体极光' }, { id: 'pulse_orbs', label: '脉冲星核' }, { id: 'galaxy', label: '量子星环' },
   { id: 'off', label: '关' },
 ];
 
@@ -8671,7 +8671,7 @@ const _desktopMusicViz = {
   energy: 0,
   lastTs: 0,
   seed: 17,
-  peaks: new Float32Array(36),
+  peaks: new Float32Array(96),
 };
 
 function _getDesktopVizObj() {
@@ -8683,7 +8683,7 @@ function _updateDesktopVizButton() {
   if (!btn) return;
   const cur = _getDesktopVizObj();
   btn.textContent = `频谱·${cur.label}`;
-  btn.classList.toggle('active', cur.id !== 'off');
+  btn.classList.toggle('active', cur.id !== 'off'); const coverStyles = [{ id: 'vinyl', label: '赛博黑胶' }, { id: 'glass', label: '全息浮卡' }, { id: 'cd', label: '镭射光盘' }, { id: 'halo', label: '引力光晕' }, { id: 'stage', label: '影院舞台' }]; let curCoverId = 'vinyl'; try { curCoverId = localStorage.getItem('solis_music_cover_style') || 'vinyl'; } catch {} if (!coverStyles.some((s) => s.id === curCoverId)) curCoverId = 'vinyl'; const discWrapEl = $('music-disc-wrap'); if (discWrapEl) discWrapEl.setAttribute('data-cover-style', curCoverId); let coverBtn = $('btn-music-cover-toggle'); if (!coverBtn) { coverBtn = document.createElement('button'); coverBtn.type = 'button'; coverBtn.id = 'btn-music-cover-toggle'; coverBtn.className = 'music-pill-btn'; btn.insertAdjacentElement('afterend', coverBtn); coverBtn.onclick = () => { let idNow = 'vinyl'; try { idNow = localStorage.getItem('solis_music_cover_style') || 'vinyl'; } catch {} const ci = coverStyles.findIndex((s) => s.id === idNow); const next = coverStyles[(ci + 1) % coverStyles.length]; try { localStorage.setItem('solis_music_cover_style', next.id); } catch {} const dw = $('music-disc-wrap'); if (dw) dw.setAttribute('data-cover-style', next.id); coverBtn.textContent = `封面·${next.label}`; if (typeof showToast === 'function') showToast(`已切换封面特效：${next.label}`, 1600); }; } const curCoverObj = coverStyles.find((s) => s.id === curCoverId) || coverStyles[0]; coverBtn.textContent = `封面·${curCoverObj.label}`; coverBtn.classList.add('active');
 }
 
 let _liveSpectrumBands = null;
@@ -8729,7 +8729,7 @@ function _vizBand(index, total, phase, seed) {
   return Math.max(0.08, Math.min(1, (bass * 0.48 + mid * 0.34 + treble * 0.18) * env));
 }
 
-function _renderDesktopMusicVizFrame(ts) {
+function _symVizBand(index, total, phase, seed) { const mid = (total - 1) / 2; const distNorm = Math.abs(index - mid) / Math.max(1, mid); if (_liveSpectrumBands && _liveSpectrumPeak > 0.015) { const maxIdx = Math.min(28, _liveSpectrumBands.length - 1); const pos = distNorm * maxIdx; const i0 = Math.floor(pos); const i1 = Math.min(maxIdx, i0 + 1); const frac = pos - i0; const live = (_liveSpectrumBands[i0] || 0) * (1 - frac) + (_liveSpectrumBands[i1] || 0) * frac; return Math.max(0.06, Math.min(1, live)); } const s = (seed % 97) * 0.13; const bass = 0.58 + 0.42 * Math.sin(phase * 2.1 - distNorm * 2.8 + s); const midW = 0.52 + 0.48 * Math.sin(phase * 3.6 + distNorm * 6.4 - s * 1.4); const treble = 0.5 + 0.5 * Math.cos(phase * 5.4 - distNorm * 11.2 + s * 0.8); const env = 0.42 + 0.58 * Math.max(0.18, Math.cos(distNorm * Math.PI * 0.48)); return Math.max(0.08, Math.min(1, (bass * 0.5 + midW * 0.32 + treble * 0.18) * env)); } function _bassEnergyNow(phase) { if (_liveSpectrumBands && _liveSpectrumPeak > 0.015) { const end = Math.min(6, _liveSpectrumBands.length); let sum = 0; for (let i = 0; i < end; i++) sum += _liveSpectrumBands[i] || 0; return Math.max(0, Math.min(1, sum / Math.max(1, end))); } return Math.max(0.15, Math.min(0.95, 0.5 + 0.4 * Math.sin(phase * 2.2))); } function _renderDesktopMusicVizFrame(ts) {
   if (!state.audioVisualMode) {
     _desktopMusicViz.rafId = 0;
     return;
@@ -8747,7 +8747,7 @@ function _renderDesktopMusicVizFrame(ts) {
     return;
   }
   // 限流至 ~30fps，避免 240Hz 高刷屏高频重绘卡顿
-  if (_desktopMusicViz.lastTs && ts - _desktopMusicViz.lastTs < 33) {
+  if (_desktopMusicViz.lastTs && ts - _desktopMusicViz.lastTs < 16) {
     _desktopMusicViz.rafId = requestAnimationFrame(_renderDesktopMusicVizFrame);
     return;
   }
@@ -8763,7 +8763,7 @@ function _renderDesktopMusicVizFrame(ts) {
   }
 
   const style = _desktopMusicViz.style;
-  const bgCanvas = $('music-viz-canvas');
+  const bass = isPaused ? 0 : _bassEnergyNow(_desktopMusicViz.phase); if (discWrap) discWrap.style.setProperty('--music-bass', bass.toFixed(3)); const bgCanvas = $('music-viz-canvas');
   const ringCanvas = $('music-ring-canvas');
 
   if (bgCanvas) {
@@ -8780,73 +8780,7 @@ function _renderDesktopMusicVizFrame(ts) {
       const energy = _desktopMusicViz.energy;
       const phase = _desktopMusicViz.phase;
       const seed = _desktopMusicViz.seed;
-      if (style === 'bars') {
-        if (!_desktopMusicViz._colorTs || ts - _desktopMusicViz._colorTs > 2000) {
-          const csRoot = getComputedStyle(document.documentElement);
-          _desktopMusicViz._c1 = (csRoot.getPropertyValue('--v2-accent-1') || '#38bdf8').trim();
-          _desktopMusicViz._c2 = (csRoot.getPropertyValue('--v2-accent-2') || '#818cf8').trim();
-          _desktopMusicViz._colorTs = ts;
-        }
-        const c1 = _desktopMusicViz._c1 || '#38bdf8';
-        const c2 = _desktopMusicViz._c2 || '#818cf8';
-        const count = 42;
-        const areaH = ch * 0.42;
-        const baseY = ch - 18 * dpr;
-        const marginX = cw * 0.06;
-        const usableW = cw - marginX * 2;
-        const gap = 5 * dpr;
-        const barW = Math.max(4 * dpr, (usableW - gap * (count - 1)) / count);
-        const sharedGrad = ctx.createLinearGradient(0, baseY - areaH, 0, baseY);
-        sharedGrad.addColorStop(0, c1);
-        sharedGrad.addColorStop(0.55, c2);
-        sharedGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
-        for (let i = 0; i < count; i++) {
-          const v = _vizBand(i, count, phase, seed) * energy;
-          const h = Math.min(areaH, areaH * (0.04 + 0.95 * v));
-          const prev = _desktopMusicViz.peaks[i] || 0;
-          const nextPeak = h >= prev ? h : Math.max(h, prev - areaH * 0.036);
-          _desktopMusicViz.peaks[i] = nextPeak;
-          const x = marginX + i * (barW + gap);
-          const y = baseY - h;
-          ctx.fillStyle = sharedGrad;
-          ctx.beginPath();
-          ctx.roundRect(x, y, barW, h, barW / 2);
-          ctx.fill();
-          if (energy > 0.02) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-            ctx.beginPath();
-            ctx.roundRect(x, Math.max(0, baseY - nextPeak - 5 * dpr), barW, 3 * dpr, 2 * dpr);
-            ctx.fill();
-          }
-        }
-      } else if (style === 'wave') {
-        const layers = [
-          ['rgba(245, 196, 99, 0.65)', 1.0, 0],
-          ['rgba(255, 158, 68, 0.42)', 1.45, 1.8],
-          ['rgba(255, 230, 153, 0.30)', 0.72, 3.5],
-        ];
-        const centerY = ch * 0.84;
-        const ampMax = ch * 0.15 * energy;
-        for (const [color, freq, off] of layers) {
-          ctx.beginPath();
-          const steps = 64;
-          for (let i = 0; i <= steps; i++) {
-            const t = i / steps;
-            const x = t * cw;
-            const fade = Math.sin(t * Math.PI);
-            const bandAmp = 0.35 + 1.35 * _vizBand(i, steps + 1, phase, seed);
-            const y = centerY
-              + Math.sin(t * 9.5 * freq + phase * 1.6 + off) * ampMax * fade * bandAmp * 0.65
-              + Math.cos(t * 17 * freq - phase * 2.3 + off) * ampMax * fade * bandAmp * 0.35;
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 2.6 * dpr;
-          ctx.lineCap = 'round';
-          ctx.stroke();
-        }
-      } else if (style === 'mirror') { const count = 40; const midY = ch * 0.80; const gap = 4 * dpr; const barW = Math.max(3 * dpr, (cw * 0.82 - gap * (count - 1)) / count); const startX = (cw - (barW * count + gap * (count - 1))) / 2; const maxH = ch * 0.25; for (let i = 0; i < count; i++) { const v = _vizBand(i, count, phase, seed) * energy; const h = Math.max(3 * dpr, maxH * v); const x = startX + i * (barW + gap); const grad = ctx.createLinearGradient(x, midY - h, x, midY + h); grad.addColorStop(0, 'rgba(56,217,255,0.92)'); grad.addColorStop(0.5, 'rgba(167,139,250,0.9)'); grad.addColorStop(1, 'rgba(245,196,99,0.92)'); ctx.fillStyle = grad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, midY - h, barW, h * 2, barW / 2); else ctx.rect(x, midY - h, barW, h * 2); ctx.fill(); const pk = Math.max(v, (_desktopMusicViz.peaks[i] || 0) - 0.018); _desktopMusicViz.peaks[i] = pk; const ph = Math.max(3 * dpr, maxH * pk); const dotR = Math.max(2 * dpr, barW * 0.42); ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(x + barW / 2, midY - ph - dotR * 1.4, dotR, 0, Math.PI * 2); ctx.arc(x + barW / 2, midY + ph + dotR * 1.4, dotR, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'aurora') { const colors = ['rgba(56,217,255,0.34)', 'rgba(167,139,250,0.30)', 'rgba(245,196,99,0.28)']; for (let layer = 0; layer < 3; layer++) { ctx.beginPath(); ctx.moveTo(0, ch); for (let x = 0; x <= cw; x += 24 * dpr) { const t = x / cw; const y = ch * (0.76 + layer * 0.05) + Math.sin(t * 7 + phase * (0.9 + layer * 0.35) + layer * 1.4) * (28 + 36 * energy) * dpr + Math.cos(t * 11 - phase * 0.6 + layer) * 14 * dpr; ctx.lineTo(x, y); } ctx.lineTo(cw, ch); ctx.closePath(); ctx.fillStyle = colors[layer]; ctx.fill(); } } else if (style === 'pulse_orbs') { const orbColors = ['56,217,255', '167,139,250', '245,196,99']; for (let i = 0; i < 14; i++) { const v = _vizBand(i, 14, phase, seed) * energy; const x = cw * (0.08 + ((i + 0.5) / 14) * 0.84) + Math.sin(phase * 0.7 + i * 1.2) * 18 * dpr; const y = ch * (0.62 + (i % 3) * 0.1) + Math.cos(phase * 0.9 + i * 1.5) * 16 * dpr; const r = (18 + 34 * v + (i % 3) * 8) * dpr; const g = ctx.createRadialGradient(x, y, 2 * dpr, x, y, r); const col = orbColors[i % 3]; g.addColorStop(0, 'rgba(' + col + ',' + (0.48 + 0.35 * v) + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'particles') {
+      if (style === 'bars') { const count = 48; const areaH = ch * 0.36; const baseY = ch * 0.78; const reflH = ch * 0.22; const marginX = cw * 0.08; const usableW = cw - marginX * 2; const gap = Math.max(2 * dpr, usableW * 0.008); const barW = Math.max(3 * dpr, (usableW - gap * (count - 1)) / count); const barGrad = ctx.createLinearGradient(0, baseY - areaH, 0, baseY); barGrad.addColorStop(0, '#00F5FF'); barGrad.addColorStop(0.5, '#8B5CF6'); barGrad.addColorStop(1, '#FF2E93'); const reflGrad = ctx.createLinearGradient(0, baseY, 0, baseY + reflH); reflGrad.addColorStop(0, 'rgba(0, 245, 255, 0.28)'); reflGrad.addColorStop(0.45, 'rgba(139, 92, 246, 0.14)'); reflGrad.addColorStop(1, 'rgba(255, 46, 147, 0)'); ctx.save(); ctx.shadowColor = 'rgba(0, 245, 255, 0.55)'; ctx.shadowBlur = 14 * dpr; for (let i = 0; i < count; i++) { const v = _symVizBand(i, count, phase, seed) * energy; const h = Math.min(areaH, Math.max(3 * dpr, areaH * (0.04 + 0.94 * v))); const prev = _desktopMusicViz.peaks[i] || 0; const nextPeak = h >= prev ? h : Math.max(h, prev - areaH * 0.028); _desktopMusicViz.peaks[i] = nextPeak; const x = marginX + i * (barW + gap); const y = baseY - h; ctx.fillStyle = barGrad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, barW, h, barW / 2); else ctx.rect(x, y, barW, h); ctx.fill(); const rh = Math.min(reflH, h * 0.6); ctx.fillStyle = reflGrad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, baseY + 2 * dpr, barW, rh, barW / 2); else ctx.rect(x, baseY + 2 * dpr, barW, rh); ctx.fill(); if (energy > 0.02) { ctx.fillStyle = 'rgba(240, 251, 255, 0.95)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, Math.max(0, baseY - nextPeak - 5 * dpr), barW, 3 * dpr, 1.5 * dpr); else ctx.rect(x, Math.max(0, baseY - nextPeak - 5 * dpr), barW, 3 * dpr); ctx.fill(); } } ctx.restore(); } else if (style === 'wave') { const centerY = ch * 0.78; const ampMax = ch * 0.22 * energy; ctx.save(); const axisGrad = ctx.createLinearGradient(0, centerY, cw, centerY); axisGrad.addColorStop(0, 'rgba(0, 245, 255, 0)'); axisGrad.addColorStop(0.5, 'rgba(0, 245, 255, 0.65)'); axisGrad.addColorStop(1, 'rgba(255, 46, 147, 0)'); ctx.strokeStyle = axisGrad; ctx.lineWidth = 1.6 * dpr; ctx.beginPath(); ctx.moveTo(0, centerY); ctx.lineTo(cw, centerY); ctx.stroke(); const steps = 64; const layers = [{ stroke: '#00F5FF', fillTop: 'rgba(0, 245, 255, 0.26)', fillBot: 'rgba(139, 92, 246, 0)', mult: 1.0, off: 0 }, { stroke: '#FF2E93', fillTop: 'rgba(255, 46, 147, 0.20)', fillBot: 'rgba(139, 92, 246, 0)', mult: 0.72, off: 1.7 }]; for (const ly of layers) { const pts = []; for (let i = 0; i <= steps; i++) { const t = i / steps; const x = t * cw; const fade = Math.sin(t * Math.PI); const b = _symVizBand(i, steps + 1, phase + ly.off, seed); const y = centerY - fade * ampMax * ly.mult * (0.25 + 0.95 * b) * (0.65 + 0.35 * Math.sin(t * 10 + phase * 1.8 + ly.off)); pts.push([x, y]); } ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2; const my = (pts[i][1] + pts[i + 1][1]) / 2; ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); ctx.save(); ctx.shadowColor = ly.stroke; ctx.shadowBlur = 16 * dpr; ctx.strokeStyle = ly.stroke; ctx.lineWidth = 4.2 * dpr; ctx.lineCap = 'round'; ctx.stroke(); ctx.restore(); ctx.strokeStyle = 'rgba(240, 251, 255, 0.92)'; ctx.lineWidth = 1.6 * dpr; ctx.stroke(); ctx.lineTo(cw, centerY); ctx.lineTo(0, centerY); ctx.closePath(); const fg = ctx.createLinearGradient(0, centerY - ampMax, 0, centerY); fg.addColorStop(0, ly.fillTop); fg.addColorStop(1, ly.fillBot); ctx.fillStyle = fg; ctx.fill(); } ctx.restore(); } else if (style === 'mirror') { const count = 48; const midY = ch * 0.76; const marginX = cw * 0.08; const usableW = cw - marginX * 2; const gap = Math.max(2 * dpr, usableW * 0.008); const barW = Math.max(3 * dpr, (usableW - gap * (count - 1)) / count); const maxH = ch * 0.20; ctx.save(); ctx.shadowColor = 'rgba(139, 92, 246, 0.55)'; ctx.shadowBlur = 12 * dpr; for (let i = 0; i < count; i++) { const v = _symVizBand(i, count, phase, seed) * energy; const h = Math.max(3 * dpr, maxH * v); const x = marginX + i * (barW + gap); const grad = ctx.createLinearGradient(x, midY - h, x, midY + h); grad.addColorStop(0, '#00F5FF'); grad.addColorStop(0.5, '#8B5CF6'); grad.addColorStop(1, '#FF2E93'); ctx.fillStyle = grad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, midY - h, barW, h * 2, barW / 2); else ctx.rect(x, midY - h, barW, h * 2); ctx.fill(); const pk = Math.max(v, (_desktopMusicViz.peaks[i] || 0) - 0.016); _desktopMusicViz.peaks[i] = pk; const ph = Math.max(3 * dpr, maxH * pk); const dotR = Math.max(1.8 * dpr, barW * 0.36); ctx.fillStyle = 'rgba(240, 251, 255, 0.94)'; ctx.beginPath(); ctx.arc(x + barW / 2, midY - ph - dotR * 1.6, dotR, 0, Math.PI * 2); ctx.arc(x + barW / 2, midY + ph + dotR * 1.6, dotR, 0, Math.PI * 2); ctx.fill(); } ctx.restore(); } else if (style === 'aurora') { const palette = [{ top: 'rgba(0, 245, 255, 0.36)', bot: 'rgba(0, 245, 255, 0)', edge: '#00F5FF', base: 0.72, spd: 0.9 }, { top: 'rgba(139, 92, 246, 0.32)', bot: 'rgba(139, 92, 246, 0)', edge: '#8B5CF6', base: 0.78, spd: 1.2 }, { top: 'rgba(255, 46, 147, 0.28)', bot: 'rgba(255, 46, 147, 0)', edge: '#FF2E93', base: 0.84, spd: 1.5 }]; const steps = 48; for (let layer = 0; layer < palette.length; layer++) { const p = palette[layer]; const pts = []; for (let i = 0; i <= steps; i++) { const t = i / steps; const x = t * cw; const b = _symVizBand(i, steps + 1, phase * p.spd + layer * 1.3, seed); const y = ch * p.base - (18 + 68 * b * energy) * dpr + Math.sin(t * 7 + phase * p.spd + layer * 1.5) * 16 * dpr; pts.push([x, y]); } ctx.beginPath(); ctx.moveTo(0, ch); ctx.lineTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2; const my = (pts[i][1] + pts[i + 1][1]) / 2; ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); ctx.lineTo(cw, ch); ctx.closePath(); const g = ctx.createLinearGradient(0, ch * (p.base - 0.16), 0, ch); g.addColorStop(0, p.top); g.addColorStop(1, p.bot); ctx.fillStyle = g; ctx.fill(); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2; const my = (pts[i][1] + pts[i + 1][1]) / 2; ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); ctx.save(); ctx.shadowColor = p.edge; ctx.shadowBlur = 10 * dpr; ctx.strokeStyle = p.edge; ctx.lineWidth = 2.2 * dpr; ctx.stroke(); ctx.restore(); } } else if (style === 'pulse_orbs') { const cx = cw * 0.5; const cy = ch * 0.74; const coreR = (54 + 68 * bass) * dpr * (0.4 + 0.6 * energy); const coreG = ctx.createRadialGradient(cx, cy, 2 * dpr, cx, cy, Math.max(8 * dpr, coreR)); coreG.addColorStop(0, 'rgba(240, 251, 255, 0.82)'); coreG.addColorStop(0.28, 'rgba(0, 245, 255, 0.48)'); coreG.addColorStop(0.62, 'rgba(139, 92, 246, 0.22)'); coreG.addColorStop(1, 'rgba(255, 46, 147, 0)'); ctx.fillStyle = coreG; ctx.beginPath(); ctx.arc(cx, cy, Math.max(8 * dpr, coreR), 0, Math.PI * 2); ctx.fill(); const ringColors = ['#00F5FF', '#8B5CF6', '#FF2E93', '#F0FBFF']; for (let r = 0; r < 4; r++) { const t = ((phase * 0.35 + r * 0.25) % 1); const rx = (85 + t * cw * 0.38) * (0.85 + 0.28 * bass); const ry = (18 + t * ch * 0.14) * (0.85 + 0.28 * bass); const alpha = Math.max(0, (1 - t) * (0.25 + 0.65 * energy)); ctx.save(); ctx.strokeStyle = ringColors[r]; ctx.globalAlpha = alpha; ctx.lineWidth = (2.2 - t * 1.1) * dpr; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); } const dots = 28; for (let i = 0; i < dots; i++) { const frac = (i + 0.5) / dots; const v = _symVizBand(i, dots, phase, seed) * energy; const dx = cw * (0.08 + frac * 0.84); const dy = cy + Math.sin(phase * 1.8 + i * 0.8) * 14 * dpr; const dr = (2 + 4.5 * v) * dpr; ctx.fillStyle = i % 3 === 0 ? 'rgba(0, 245, 255, 0.88)' : (i % 3 === 1 ? 'rgba(139, 92, 246, 0.86)' : 'rgba(255, 46, 147, 0.86)'); ctx.beginPath(); ctx.arc(dx, dy, dr, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'particles') { const count = 36; const bandH = ch * 0.48; const palette = ['0,245,255', '139,92,246', '255,46,147']; for (let i = 0; i < count; i++) { const frac = (i + 0.5) / count; const speed = 0.24 + (i % 5) * 0.055 + bass * 0.35; const drift = (phase * speed + i * 0.37) % 1; const y = ch - drift * bandH; const sway = Math.sin(phase * 1.3 + i * 1.2) * 20 * dpr * energy; const x = Math.max(8, Math.min(cw - 8, frac * cw + sway)); const pulse = _symVizBand(i, count, phase, seed) * energy; const r = (5 + 9 * pulse) * dpr * (1 - drift * 0.45); const alpha = Math.max(0, Math.min(1, (1 - drift) * (0.3 + 0.7 * energy))); const rgb = palette[i % 3]; const tailLen = (16 + 34 * (pulse + bass * 0.4)) * dpr; const tg = ctx.createLinearGradient(x, y, x, y + tailLen); tg.addColorStop(0, 'rgba(' + rgb + ',' + (alpha * 0.75) + ')'); tg.addColorStop(1, 'rgba(' + rgb + ',0)'); ctx.strokeStyle = tg; ctx.lineWidth = Math.max(1.5 * dpr, r * 0.28); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + tailLen); ctx.stroke(); const bg = ctx.createRadialGradient(x, y, 0.5 * dpr, x, y, r); bg.addColorStop(0, 'rgba(240, 251, 255, ' + alpha + ')'); bg.addColorStop(0.4, 'rgba(' + rgb + ',' + (alpha * 0.7) + ')'); bg.addColorStop(1, 'rgba(' + rgb + ',0)'); ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'particles') {
         const count = 32;
         const bandH = ch * 0.38;
         for (let i = 0; i < count; i++) {
@@ -8888,21 +8822,7 @@ function _renderDesktopMusicVizFrame(ts) {
         const phase = _desktopMusicViz.phase;
         const seed = _desktopMusicViz.seed;
         rctx.lineCap = 'round';
-        rctx.lineWidth = 2.6 * dpr; if (style === 'galaxy') { for (let s = 0; s < 24; s++) { const sa = phase * 0.5 + (s / 24) * Math.PI * 2; const rx = baseR * (1.16 + (s % 3) * 0.14); const ry = baseR * (0.98 + (s % 3) * 0.12); const sx = cx + Math.cos(sa) * rx; const sy = cy + Math.sin(sa) * ry; const sr = (1.2 + (s % 3) * 0.8 + energy * 1.4) * dpr; rctx.fillStyle = s % 2 === 0 ? 'rgba(56,217,255,' + (0.35 + 0.65 * Math.abs(Math.sin(phase * 2 + s))) + ')' : 'rgba(245,196,99,' + (0.3 + 0.65 * Math.abs(Math.cos(phase * 1.7 + s))) + ')'; rctx.beginPath(); rctx.arc(sx, sy, sr, 0, Math.PI * 2); rctx.fill(); } }
-        for (let i = 0; i < count; i++) {
-          const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
-          const v = _vizBand(i, count, phase, seed) * energy;
-          const len = 3 * dpr + maxLen * v;
-          const ca = Math.cos(angle);
-          const sa = Math.sin(angle);
-          rctx.strokeStyle = style === 'galaxy' ? (i % 2 === 0 ? 'rgba(56,217,255,' + (0.45 + 0.55 * v) + ')' : 'rgba(167,139,250,' + (0.38 + 0.55 * v) + ')') : i % 2 === 0
-            ? `rgba(245, 196, 99, ${0.42 + 0.55 * v})`
-            : `rgba(255, 158, 68, ${0.32 + 0.55 * v})`;
-          rctx.beginPath();
-          rctx.moveTo(cx + ca * baseR, cy + sa * baseR);
-          rctx.lineTo(cx + ca * (baseR + len), cy + sa * (baseR + len));
-          rctx.stroke();
-        }
+        rctx.lineWidth = 2.2 * dpr; if (style === 'ring') { const pts = []; for (let i = 0; i < count; i++) { const ang = (i / count) * Math.PI * 2 - Math.PI / 2; const v = _symVizBand(i, count, phase, seed) * energy; const r = baseR + (6 + 52 * v + 14 * bass * energy) * dpr; pts.push([cx + Math.cos(ang) * r, cy + Math.sin(ang) * r]); } rctx.beginPath(); for (let i = 0; i < count; i++) { const p1 = pts[i]; const p2 = pts[(i + 1) % count]; const mx = (p1[0] + p2[0]) / 2; const my = (p1[1] + p2[1]) / 2; if (i === 0) rctx.moveTo(mx, my); else rctx.quadraticCurveTo(p1[0], p1[1], mx, my); } const p0 = pts[0]; const p1 = pts[1]; rctx.quadraticCurveTo(p0[0], p0[1], (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2); rctx.closePath(); const rg = rctx.createRadialGradient(cx, cy, baseR * 0.72, cx, cy, baseR + maxLen); rg.addColorStop(0, 'rgba(0, 245, 255, 0.24)'); rg.addColorStop(0.55, 'rgba(139, 92, 246, 0.16)'); rg.addColorStop(1, 'rgba(255, 46, 147, 0.04)'); rctx.fillStyle = rg; rctx.fill(); rctx.save(); rctx.shadowColor = '#00F5FF'; rctx.shadowBlur = 16 * dpr; rctx.strokeStyle = '#00F5FF'; rctx.lineWidth = 3.2 * dpr; rctx.stroke(); rctx.restore(); rctx.strokeStyle = 'rgba(240, 251, 255, 0.92)'; rctx.lineWidth = 1.4 * dpr; rctx.stroke(); const ticks = 48; for (let i = 0; i < ticks; i++) { const ang = (i / ticks) * Math.PI * 2 - Math.PI / 2; const v = _symVizBand(i, ticks, phase, seed) * energy; const len = (4 + 26 * v + 8 * bass * energy) * dpr; const ca = Math.cos(ang); const sa = Math.sin(ang); rctx.strokeStyle = i % 3 === 0 ? 'rgba(0, 245, 255, 0.85)' : (i % 3 === 1 ? 'rgba(139, 92, 246, 0.8)' : 'rgba(255, 46, 147, 0.82)'); rctx.lineWidth = 2 * dpr; rctx.beginPath(); rctx.moveTo(cx + ca * baseR, cy + sa * baseR); rctx.lineTo(cx + ca * (baseR + len), cy + sa * (baseR + len)); rctx.stroke(); } const scanA = phase * 1.4; rctx.save(); rctx.strokeStyle = 'rgba(0, 245, 255, 0.8)'; rctx.lineWidth = 2.6 * dpr; rctx.beginPath(); rctx.arc(cx, cy, baseR * 0.94, scanA, scanA + 0.85); rctx.stroke(); rctx.restore(); } else if (style === 'galaxy') { const nebR = baseR * (1.28 + 0.14 * bass * energy); const neb = rctx.createRadialGradient(cx, cy, baseR * 0.35, cx, cy, nebR); neb.addColorStop(0, 'rgba(0, 245, 255, 0.22)'); neb.addColorStop(0.5, 'rgba(139, 92, 246, 0.16)'); neb.addColorStop(1, 'rgba(255, 46, 147, 0)'); rctx.fillStyle = neb; rctx.beginPath(); rctx.arc(cx, cy, nebR, 0, Math.PI * 2); rctx.fill(); rctx.save(); rctx.translate(cx, cy); rctx.rotate(-0.34); rctx.strokeStyle = 'rgba(0, 245, 255, 0.58)'; rctx.lineWidth = 2.2 * dpr; rctx.beginPath(); rctx.ellipse(0, 0, baseR * (1.22 + 0.08 * bass), baseR * (0.44 + 0.05 * bass), 0, 0, Math.PI * 2); rctx.stroke(); rctx.rotate(0.72); rctx.strokeStyle = 'rgba(255, 46, 147, 0.52)'; rctx.lineWidth = 1.9 * dpr; rctx.beginPath(); rctx.ellipse(0, 0, baseR * (1.16 + 0.07 * bass), baseR * (0.38 + 0.05 * bass), 0, 0, Math.PI * 2); rctx.stroke(); rctx.restore(); for (let s = 0; s < 48; s++) { const orbit = s % 2 === 0 ? 1 : -1; const sa = phase * (0.45 + (s % 4) * 0.09) * orbit + (s / 48) * Math.PI * 2; const rx = baseR * (1.08 + (s % 3) * 0.12 + 0.06 * bass); const ry = baseR * (0.42 + (s % 3) * 0.08 + 0.04 * bass); const tilt = orbit === 1 ? -0.34 : 0.38; const ct = Math.cos(tilt); const st = Math.sin(tilt); const lx = Math.cos(sa) * rx; const ly = Math.sin(sa) * ry; const sx = cx + lx * ct - ly * st; const sy = cy + lx * st + ly * ct; const saPrev = sa - 0.16 * orbit; const lx0 = Math.cos(saPrev) * rx; const ly0 = Math.sin(saPrev) * ry; const px = cx + lx0 * ct - ly0 * st; const py = cy + lx0 * st + ly0 * ct; const col = s % 3 === 0 ? '0,245,255' : (s % 3 === 1 ? '139,92,246' : '255,46,147'); const alpha = 0.35 + 0.65 * Math.abs(Math.sin(phase * 2 + s)); rctx.strokeStyle = 'rgba(' + col + ',' + (alpha * 0.55) + ')'; rctx.lineWidth = 1.6 * dpr; rctx.beginPath(); rctx.moveTo(px, py); rctx.lineTo(sx, sy); rctx.stroke(); const sr = (1.6 + (s % 3) * 0.7 + energy * 1.4 + bass * 0.9) * dpr; rctx.fillStyle = 'rgba(240, 251, 255, ' + alpha + ')'; rctx.beginPath(); rctx.arc(sx, sy, sr, 0, Math.PI * 2); rctx.fill(); } }
       }
     } else if (ringCanvas.width !== 1 || ringCanvas.height !== 1) {
       ringCanvas.width = 1;
