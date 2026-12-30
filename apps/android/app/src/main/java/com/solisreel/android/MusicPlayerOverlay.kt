@@ -2590,10 +2590,19 @@ SolisFuturisticCoverEffect(
                 val queueListState = rememberLazyListState()
                 val queueScope = rememberCoroutineScope()
                 if (queueTotalPages > 1) {
+                    val baseMt = rememberMusicThemePalette()
+                    val queueDarkMt = baseMt.copy(
+                        isDark = true,
+                        surfaceSubtle = Color.White.copy(alpha = 0.10f),
+                        accent = Color(0xFFF3B848),
+                        onAccent = Color(0xFF1A140B),
+                        textPrimary = Color(0xFFF5F2EC),
+                        textMuted = Color(0x66FFFFFF)
+                    )
                     MusicTrackPagerBar(
                         totalCount = episodes.size,
                         currentPage = safeQueuePage,
-                        mt = rememberMusicThemePalette(),
+                        mt = queueDarkMt,
                         isTv = com.solisreel.android.tv.TvMode.isTv(context),
                         onSelectPage = { p ->
                             queuePage = p
@@ -2633,8 +2642,11 @@ SolisFuturisticCoverEffect(
                                 )
                                 Spacer(Modifier.width(8.dp))
                             }
+                            val cleanEpTitle = remember(ep.name) {
+                                ep.name.replace(Regex("^\\s*\\d+\\s*[.、\\-]\\s*"), "").ifBlank { ep.name }
+                            }
                             Text(
-                                text = "${idx + 1}. ${ep.name}",
+                                text = "${idx + 1}. $cleanEpTitle",
                                 color = if (selected) Color(0xFFF5C463) else Color(0xDDFFFFFF),
                                 fontSize = 14.sp,
                                 maxLines = 1,
