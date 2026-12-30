@@ -580,6 +580,13 @@ function navigateBackStep() {
       return true;
     }
   }
+  if (state.currentView === 'music' && typeof _musicHubState === 'object' && _musicHubState && _musicHubState.activeTab && _musicHubState.activeTab !== 'discover') {
+    if (typeof _setMusicHubTab === 'function') {
+      _setMusicHubTab('discover');
+      updateGlobalBackBar();
+      return true;
+    }
+  }
   const currentSnap = getCurrentNavSnapshot();
   while (state.navHistory.length > 0) {
     const target = state.navHistory.pop();
@@ -8591,7 +8598,40 @@ function _updateDesktopVizButton() {
   btn.classList.toggle('active', cur.id !== 'off');
 }
 
+let _liveSpectrumBands = null;
+let _liveSpectrumPeak = 0;
+let _liveSpectrumBusy = false;
+
+function _pollDesktopAudioSpectrum() {
+  if (_liveSpectrumBusy || typeof invoke !== 'function') return;
+  _liveSpectrumBusy = true;
+  invoke('get_audio_spectrum')
+    .then((arr) => {
+      if (Array.isArray(arr) && arr.length >= 16) {
+        let maxV = 0;
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] > maxV) maxV = arr[i];
+        }
+        _liveSpectrumBands = arr;
+        _liveSpectrumPeak = maxV;
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      _liveSpectrumBusy = false;
+    });
+}
+
 function _vizBand(index, total, phase, seed) {
+  if (_liveSpectrumBands && _liveSpectrumPeak > 0.015) {
+    const n = _liveSpectrumBands.length;
+    const pos = (index / Math.max(1, total - 1)) * (n - 1);
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(n - 1, i0 + 1);
+    const frac = pos - i0;
+    const live = (_liveSpectrumBands[i0] || 0) * (1 - frac) + (_liveSpectrumBands[i1] || 0) * frac;
+    return Math.max(0.05, Math.min(1, live));
+  }
   const norm = index / Math.max(1, total);
   const s = (seed % 97) * 0.13;
   const bass = 0.55 + 0.45 * Math.sin(phase * 1.9 + norm * 3.1 + s);
@@ -8627,6 +8667,7 @@ function _renderDesktopMusicVizFrame(ts) {
   _desktopMusicViz.lastTs = ts;
   const discWrap = $('music-disc-wrap');
   const isPaused = Boolean(discWrap && discWrap.classList.contains('paused'));
+  if (!isPaused) _pollDesktopAudioSpectrum();
   const target = isPaused ? 0 : 1;
   _desktopMusicViz.energy += (target - _desktopMusicViz.energy) * Math.min(1, dt * 6);
   if (_desktopMusicViz.energy > 0.004) {
@@ -8705,9 +8746,10 @@ function _renderDesktopMusicVizFrame(ts) {
             const t = i / steps;
             const x = t * cw;
             const fade = Math.sin(t * Math.PI);
+            const bandAmp = 0.35 + 1.35 * _vizBand(i, steps + 1, phase, seed);
             const y = centerY
-              + Math.sin(t * 9.5 * freq + phase * 1.6 + off) * ampMax * fade * 0.65
-              + Math.cos(t * 17 * freq - phase * 2.3 + off) * ampMax * fade * 0.35;
+              + Math.sin(t * 9.5 * freq + phase * 1.6 + off) * ampMax * fade * bandAmp * 0.65
+              + Math.cos(t * 17 * freq - phase * 2.3 + off) * ampMax * fade * bandAmp * 0.35;
             if (i === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
