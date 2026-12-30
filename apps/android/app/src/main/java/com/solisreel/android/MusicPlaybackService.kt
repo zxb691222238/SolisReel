@@ -518,6 +518,129 @@ private fun fetchMusicVisualsSync(meta: ParsedLxMeta): MusicVisualsData {
     return MusicVisualsData(coverUrl = bestCover, album = bestAlbum, lyrics = bestLyrics)
 }
 
+@UnstableApi
+private class SolisAudioSpectrumProcessor(
+    private val onBands: (FloatArray) -> Unit
+) : androidx.media3.common.audio.BaseAudioProcessor() {
+    private val fftSize = 512
+    private val bandCount = 48
+    private val ring = FloatArray(fftSize)
+    private var ringIdx = 0
+    private var sinceLastFft = 0
+    private val real = FloatArray(fftSize)
+    private val imag = FloatArray(fftSize)
+    private val hann = FloatArray(fftSize) { i ->
+        (0.5 * (1.0 - kotlin.math.cos(2.0 * kotlin.math.PI * i / (fftSize - 1)))).toFloat()
+    }
+    private val smoothBands = FloatArray(bandCount)
+    private var channelCount = 2
+
+    override fun onConfigure(
+        inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat
+    ): androidx.media3.common.audio.AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            return androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET
+        }
+        channelCount = inputAudioFormat.channelCount.coerceAtLeast(1)
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+        val pos = inputBuffer.position()
+        val limit = inputBuffer.limit()
+        val remaining = limit - pos
+        if (remaining <= 0) return
+
+        val frameBytes = channelCount * 2
+        var offset = pos
+        while (offset + frameBytes <= limit) {
+            var sum = 0f
+            for (ch in 0 until channelCount) {
+                val lo = inputBuffer.get(offset + ch * 2).toInt() and 0xFF
+                val hi = inputBuffer.get(offset + ch * 2 + 1).toInt()
+                sum += ((hi shl 8) or lo).toShort().toFloat() / 32768f
+            }
+            ring[ringIdx] = sum / channelCount
+            ringIdx = (ringIdx + 1) and (fftSize - 1)
+            sinceLastFft++
+            if (sinceLastFft >= 256) {
+                sinceLastFft = 0
+                computeFftBands()
+            }
+            offset += frameBytes
+        }
+
+        val out = replaceOutputBuffer(remaining)
+        out.put(inputBuffer)
+        out.flip()
+    }
+
+    private fun computeFftBands() {
+        for (i in 0 until fftSize) {
+            val idx = (ringIdx + i) and (fftSize - 1)
+            real[i] = ring[idx] * hann[i]
+            imag[i] = 0f
+        }
+        var j = 0
+        for (i in 1 until fftSize) {
+            var bit = fftSize shr 1
+            while ((j and bit) != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) {
+                val tr = real[i]; real[i] = real[j]; real[j] = tr
+                val ti = imag[i]; imag[i] = imag[j]; imag[j] = ti
+            }
+        }
+        var len = 2
+        while (len <= fftSize) {
+            val ang = (-2.0 * kotlin.math.PI / len)
+            val wLenR = kotlin.math.cos(ang).toFloat()
+            val wLenI = kotlin.math.sin(ang).toFloat()
+            var i = 0
+            while (i < fftSize) {
+                var wr = 1f; var wi = 0f
+                val half = len shr 1
+                for (k in 0 until half) {
+                    val uR = real[i + k]; val uI = imag[i + k]
+                    val vR = real[i + k + half] * wr - imag[i + k + half] * wi
+                    val vI = real[i + k + half] * wi + imag[i + k + half] * wr
+                    real[i + k] = uR + vR; imag[i + k] = uI + vI
+                    real[i + k + half] = uR - vR; imag[i + k + half] = uI - vI
+                    val nwr = wr * wLenR - wi * wLenI
+                    wi = wr * wLenI + wi * wLenR
+                    wr = nwr
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+        val halfBins = fftSize / 2
+        val maxBin = (halfBins - 1).toFloat().coerceAtLeast(32f)
+        val logRatio = kotlin.math.ln(maxBin.toDouble())
+        for (b in 0 until bandCount) {
+            val f0 = kotlin.math.exp(logRatio * b / bandCount).toInt().coerceIn(1, halfBins - 1)
+            val f1 = kotlin.math.exp(logRatio * (b + 1) / bandCount).toInt().coerceIn(f0 + 1, halfBins)
+            var peak = 0f
+            for (k in f0 until f1) {
+                val mag = kotlin.math.hypot(real[k].toDouble(), imag[k].toDouble()).toFloat() / (fftSize * 0.25f)
+                if (mag > peak) peak = mag
+            }
+            val tilt = 1f + (b.toFloat() / bandCount) * 0.95f
+            val dbNorm = (kotlin.math.ln(1.0 + (peak * tilt * 18.0)).toFloat() / 3.2f).coerceIn(0f, 1f)
+            val prev = smoothBands[b]
+            smoothBands[b] = if (dbNorm >= prev) prev + (dbNorm - prev) * 0.68f else prev + (dbNorm - prev) * 0.22f
+        }
+        onBands(smoothBands)
+    }
+
+    override fun onReset() {
+        ring.fill(0f)
+        smoothBands.fill(0f)
+        ringIdx = 0
+        sinceLastFft = 0
+    }
+}
+
 @OptIn(UnstableApi::class)
 object MusicPlaybackManager {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -529,6 +652,25 @@ object MusicPlaybackManager {
     @Volatile
     private var appContext: Context? = null
     private var exoPlayer: ExoPlayer? = null
+    @Volatile
+    private var liveSpectrumBands: FloatArray = FloatArray(48)
+    @Volatile
+    private var liveSpectrumUpdatedAt: Long = 0L
+
+    fun hasLiveSpectrum(): Boolean {
+        return _state.value.isPlaying && (System.currentTimeMillis() - liveSpectrumUpdatedAt) < 450L
+    }
+
+    fun sampleSpectrumBand(index: Int, total: Int): Float {
+        if (!hasLiveSpectrum()) return 0f
+        val bands = liveSpectrumBands
+        if (bands.isEmpty()) return 0f
+        val pos = (index.toFloat() / total.coerceAtLeast(1).toFloat()) * (bands.size - 1)
+        val lo = pos.toInt().coerceIn(0, bands.size - 1)
+        val hi = (lo + 1).coerceIn(0, bands.size - 1)
+        val frac = pos - lo
+        return (bands[lo] * (1f - frac) + bands[hi] * frac).coerceIn(0f, 1f)
+    }
     private var resolveJob: Job? = null
     private var lyricJob: Job? = null
     private var tickerJob: Job? = null
@@ -770,7 +912,22 @@ object MusicPlaybackManager {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
-        val player = ExoPlayer.Builder(ctx)
+        val spectrumProcessor = SolisAudioSpectrumProcessor { bands ->
+            liveSpectrumBands = bands.copyOf()
+            liveSpectrumUpdatedAt = System.currentTimeMillis()
+        }
+        val renderersFactory = object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): androidx.media3.exoplayer.audio.AudioSink {
+                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(spectrumProcessor))
+                    .build()
+            }
+        }
+        val player = ExoPlayer.Builder(ctx, renderersFactory)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
