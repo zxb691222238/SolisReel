@@ -1673,14 +1673,17 @@ function renderSettingsSourcesList() {
     if (!existingIds.has(id)) state.selectedSourceIds.delete(id);
   }
 
-  const scope = state.settingsSourceScope === 'music' ? 'music' : 'video';
+  const scope = state.settingsSourceScope === 'music' ? 'music' : (state.settingsSourceScope === 'live' ? 'live' : 'video');
   const videoPool = state.sources.filter((s) => !_isMusicSourceItem(s));
   const musicPool = state.sources.filter((s) => _isMusicSourceItem(s));
+  const livesPool = Array.isArray(state.lives) ? state.lives : [];
   const scopedPool = scope === 'music' ? musicPool : videoPool;
 
   const badgeVideo = $('scope-count-video');
+  const badgeLive = $('scope-count-live');
   const badgeMusic = $('scope-count-music');
   if (badgeVideo) badgeVideo.textContent = String(videoPool.length);
+  if (badgeLive) badgeLive.textContent = String(livesPool.length);
   if (badgeMusic) badgeMusic.textContent = String(musicPool.length);
   document.querySelectorAll('#settings-source-scope-tabs [data-source-scope]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.sourceScope === scope);
@@ -1690,23 +1693,38 @@ function renderSettingsSourcesList() {
   const listTitleEl = $('settings-sources-list-title');
   const subUrlInput = $('sub-url-input');
   const btnVideoLocal = $('sub-local-btns-video');
+  const btnLiveLocal = $('sub-local-btns-live');
   const btnMusicLocal = $('sub-local-btns-music');
   const btnImportSub = $('btn-import-sub');
+  const sourcesMainWrap = $('sources-main-section-wrap');
+  const livesWrap = $('lives-section-wrap');
+  if (sourcesMainWrap) sourcesMainWrap.classList.toggle('hidden', scope === 'live');
+  if (livesWrap) livesWrap.classList.toggle('hidden', scope !== 'live');
   if (scope === 'music') {
     if (headingEl) headingEl.textContent = '独立音乐音源管理（洛雪 .js）';
-    if (descEl) descEl.textContent = '专用于「曜影音乐」专区，支持在线洛雪 .js 链接（每行一条批量导入）或本地 .js 文件，与影视源彻底隔离。';
+    if (descEl) descEl.textContent = '专用于「曜影音乐」专区，支持在线洛雪 .js 链接（每行一条批量导入）或本地 .js / .zip 文件，与影视源和直播源彻底隔离。';
     if (listTitleEl) listTitleEl.textContent = '已导入音乐音源';
-    if (subUrlInput) subUrlInput.placeholder = '粘贴一个或多个在线洛雪音源 .js 链接（每行一条），或本地 .js 文件路径...';
+    if (subUrlInput) subUrlInput.placeholder = '粘贴一个或多个在线洛雪音源 .js 链接（每行一条），或本地 .js / .zip 文件路径...';
     if (btnImportSub) btnImportSub.textContent = '导入音乐音源';
     btnVideoLocal?.classList.add('hidden');
+    btnLiveLocal?.classList.add('hidden');
     btnMusicLocal?.classList.remove('hidden');
+  } else if (scope === 'live') {
+    if (headingEl) headingEl.textContent = 'IPTV 直播源管理';
+    if (descEl) descEl.textContent = '独立管理所有 M3U / TXT / TVBox 直播订阅源，不与影视源或音乐音源混排。';
+    if (subUrlInput) subUrlInput.placeholder = '粘贴在线 M3U / TXT / TVBox lives 直播链接，或点击下方选择本地直播文件...';
+    if (btnImportSub) btnImportSub.textContent = '导入直播源';
+    btnVideoLocal?.classList.add('hidden');
+    btnLiveLocal?.classList.remove('hidden');
+    btnMusicLocal?.classList.add('hidden');
   } else {
     if (headingEl) headingEl.textContent = '影视订阅源管理';
-    if (descEl) descEl.textContent = '管理 TVBox / MacCMS / 爬虫 / 直播源，与独立音乐音源完全隔离。';
+    if (descEl) descEl.textContent = '仅管理 TVBox / MacCMS / 爬虫影视订阅源，与直播源和音乐音源彻底隔离。';
     if (listTitleEl) listTitleEl.textContent = '已导入视频源';
-    if (subUrlInput) subUrlInput.placeholder = '粘贴 TVBox 在线接口（T4 / 多仓 / lives / parses）、MacCMS JSON/XML、M3U/TXT 链接，或本地文件路径（.json / .txt / .m3u / .js / .py / .jar / .zip)...';
-    if (btnImportSub) btnImportSub.textContent = '导入订阅源';
+    if (subUrlInput) subUrlInput.placeholder = '粘贴 TVBox 在线接口（T4 / 多仓 / parses）、MacCMS JSON/XML 链接，或本地文件路径（.json / .js / .py / .jar / .zip)...';
+    if (btnImportSub) btnImportSub.textContent = '导入影视源';
     btnVideoLocal?.classList.remove('hidden');
+    btnLiveLocal?.classList.add('hidden');
     btnMusicLocal?.classList.add('hidden');
   }
 
@@ -2537,9 +2555,8 @@ function renderHomeHeroCarousel(items) {
   if (!host) return new Set();
   stopHomeHeroCarouselTimer();
   const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
-  const isRecommendTab = !state.homeCategoryId;
   const seenValid = new Set();
-  const validItems = (inFolder || !isRecommendTab)
+  const validItems = inFolder
     ? []
     : (Array.isArray(items) ? items : []).filter((it) => {
         if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
@@ -9928,10 +9945,11 @@ async function _handleMusicHubImport(input, customName) {
 }
 
 function initDesktopMusicEnhancements() {
-  // 设置页「影视订阅源 / 音乐音源」隔离切换
+  // 设置页「影视源 / 直播源 / 音源」三胶囊隔离切换
   document.querySelectorAll('#settings-source-scope-tabs [data-source-scope]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.settingsSourceScope = btn.dataset.sourceScope === 'music' ? 'music' : 'video';
+      const sc = btn.dataset.sourceScope;
+      state.settingsSourceScope = sc === 'music' ? 'music' : (sc === 'live' ? 'live' : 'video');
       state.settingsType = 'all';
       state.settingsGroup = '全部';
       renderSettingsSourcesList();
@@ -11275,22 +11293,24 @@ if (typeof renderHomeHeroCarousel === 'function') {
 
 function mountDesktopTmdbSettingsCard() {
   const slot = document.getElementById('v2-tmdb-settings-slot');
+  if (!slot) return;
   const existing = $('v2-tmdb-settings-card');
   if (existing) {
-    if (slot && existing.parentElement !== slot) {
+    if (existing.parentElement !== slot) {
       slot.appendChild(existing);
     }
     return;
   }
-  const host = slot || document.querySelector('#view-settings [data-settings-pane="sources"], #view-settings .settings-pane[data-settings-pane="sources"], #view-settings');
-  if (!host) return;
   const cfg = getDesktopTmdbConfig();
   const card = document.createElement('div');
   card.id = 'v2-tmdb-settings-card';
-  card.className = 'glass-card v2-tmdb-card';
+  card.className = 'v2-studio-card v2-tmdb-card';
   card.innerHTML = `
-    <div class="v2-tmdb-title">TMDB 高清海报与艺术标题 Logo</div>
-    <div class="v2-tmdb-desc">配置后首页轮播将自动拉取高清横版剧照、官方透明艺术标题 Logo、TMDB 评分与中文简介（支持 v3 API Key 或 eyJ 开头的 v4 Bearer Token）。</div>
+    <div class="v2-studio-sec-title">
+      <span>🎞️ TMDB 高清海报与艺术标题 Logo</span>
+      <span class="v2-studio-sec-sub">支持 v3 API Key 或 v4 Bearer Token</span>
+    </div>
+    <div class="v2-tmdb-desc">配置后首页及各分类大屏轮播将自动拉取高清横版剧照、官方透明艺术标题 Logo、TMDB 评分与中文简介。</div>
     <div class="v2-tmdb-form">
       <input id="v2-tmdb-api-key" class="v2-tmdb-input" type="password" placeholder="TMDB API Key / v4 Bearer Token" value="${escapeHtml(cfg.apiKey)}" />
       <div class="v2-tmdb-row">
@@ -11298,11 +11318,11 @@ function mountDesktopTmdbSettingsCard() {
         <input id="v2-tmdb-img-base" class="v2-tmdb-input" type="text" placeholder="图片加速域名 (默认 image.tmdb.org)" value="${escapeHtml(cfg.imageBase)}" />
       </div>
       <div class="v2-tmdb-actions">
-        <button id="v2-tmdb-save-btn" type="button" class="pill-btn primary">保存并立即生效</button>
+        <button id="v2-tmdb-save-btn" type="button" class="btn-gold btn-sm">保存并立即生效</button>
       </div>
     </div>
   `;
-  host.appendChild(card);
+  slot.appendChild(card);
   const saveBtn = card.querySelector('#v2-tmdb-save-btn');
   if (saveBtn) {
     saveBtn.addEventListener('click', () => {

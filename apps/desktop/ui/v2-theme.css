@@ -103,18 +103,33 @@ body.solis-v2-oled #v2-dynamic-backdrop canvas {
   opacity: 0 !important;
 }
 
-/* 全局壳体透明化，让动态背景透出来 */
+/* 全局壳体透明化，屏蔽旧版深色伪元素遮挡，让 10 套主题底层动态背景满屏生效 */
+html[data-v2-theme] body::before {
+  display: none !important;
+  background: none !important;
+}
+html[data-v2-theme],
 html[data-v2-theme] body {
-  background: var(--v2-bg-1) !important;
+  background: linear-gradient(150deg, var(--v2-bg-1) 0%, var(--v2-bg-2) 100%) !important;
   color: var(--v2-text) !important;
+}
+html[data-v2-theme] #app-shell,
+html[data-v2-theme] .main-shell,
+html[data-v2-theme] #main-stage,
+html[data-v2-theme] #main-stage > .view,
+html[data-v2-theme] #view-home,
+html[data-v2-theme] #view-settings,
+html[data-v2-theme] #view-discover,
+html[data-v2-theme] #view-search,
+html[data-v2-theme] #view-live,
+html[data-v2-theme] #view-history,
+html[data-v2-theme] #view-library,
+html[data-v2-theme] #view-music {
+  background: transparent !important;
 }
 html[data-v2-theme] #app-shell {
   position: relative;
   z-index: 1;
-  background: transparent !important;
-}
-html[data-v2-theme] #main-stage {
-  background: transparent !important;
 }
 
 /* ==================== 悬浮透明侧边胶囊 Dock（绝对悬浮在屏幕最上方左边缘，不占页面主画面宽度） ==================== */
@@ -2209,14 +2224,15 @@ html[data-v2-theme] #home-hero-carousel .hero-carousel-dots {
   margin: 0 !important;
 }
 
-/* 3. 海报下方：3D 舞台样式的「继续观看」剧集横幅（仅推荐首页显示） */
+/* 3. 海报下方：3D 舞台样式的「继续观看」剧集横幅（与手机版一致：去掉外层大卡片背景，封面卡直接悬浮在页面背景上） */
 .v2-continue-3d-stage {
-  margin: 4px 0 22px 0;
-  padding: 14px 18px 18px 18px;
-  border-radius: 24px;
-  background: color-mix(in srgb, var(--v2-surface) 82%, transparent);
-  border: 1px solid var(--v2-glass-border);
-  backdrop-filter: blur(18px);
+  margin: 6px 0 18px 0;
+  padding: 6px 0 12px 0;
+  border-radius: 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
 }
 .v2-continue-head {
   display: flex;
@@ -2600,15 +2616,22 @@ html[data-v2-light="1"] .v2-tmdb-desc {
 html[data-v2-light="1"] #view-settings input,
 html[data-v2-light="1"] #view-settings select,
 html[data-v2-light="1"] #view-settings textarea,
+html[data-v2-light="1"] #view-settings .input-pill,
+html[data-v2-light="1"] #view-settings .textarea-pill,
+html[data-v2-light="1"] #view-settings .pill-select,
+html[data-v2-light="1"] #view-settings .mini-input,
+html[data-v2-light="1"] #view-settings #sr-multi-ext-downloaders input[type="text"],
+html[data-v2-light="1"] #view-settings #sr-multi-ext-players input[type="text"],
+html[data-v2-light="1"] #view-settings .sr-cselect-btn,
 html[data-v2-light="1"] .v2-tmdb-input {
-  background: rgba(248, 250, 252, 0.94) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
   border-color: rgba(15, 23, 42, 0.18) !important;
   color: #0f172a !important;
 }
 html[data-v2-light="1"] #view-settings input::placeholder,
 html[data-v2-light="1"] #view-settings textarea::placeholder,
 html[data-v2-light="1"] .v2-tmdb-input::placeholder {
-  color: rgba(15, 23, 42, 0.44) !important;
+  color: rgba(15, 23, 42, 0.48) !important;
 }
 html[data-v2-light="1"] #global-nav-back-bar #btn-global-nav-back {
   background: rgba(255, 255, 255, 0.86) !important;
@@ -2616,9 +2639,9 @@ html[data-v2-light="1"] #global-nav-back-bar #btn-global-nav-back {
   color: #0f172a !important;
 }
 html[data-v2-light="1"] .v2-continue-3d-stage {
-  background: rgba(255, 255, 255, 0.72) !important;
-  border-color: rgba(15, 23, 42, 0.10) !important;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06) !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 html[data-v2-light="1"] .v2-continue-card {
   background: rgba(255, 255, 255, 0.92) !important;
@@ -2629,6 +2652,24 @@ html[data-v2-light="1"] .v2-continue-name {
 }
 html[data-v2-light="1"] .v2-continue-ep {
   color: rgba(15, 23, 42, 0.65) !important;
+}
+
+/* 设置中心全分区严格水平居中并统一宽度 1120px 对齐 */
+html[data-v2-theme] #view-settings #v2-settings-shell,
+html[data-v2-theme] #view-settings .settings-pane,
+html[data-v2-theme] #view-settings #v2-tmdb-settings-slot {
+  width: 100% !important;
+  max-width: 1120px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  box-sizing: border-box !important;
+}
+html[data-v2-theme] #view-settings #v2-settings-shell .v2-studio-card,
+html[data-v2-theme] #view-settings .settings-pane .settings-card,
+html[data-v2-theme] #view-settings #v2-tmdb-settings-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 /* 浅色主题所有模态弹窗对比度统一修复 */
@@ -2673,14 +2714,22 @@ html[data-v2-light="1"] .modal-card .site-item:hover {
 
 /* 浅色主题下：首页沉浸式大屏海报上的悬浮顶栏胶囊与海报文案保持纯白高对比，防止黑字叠暗图 */
 html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .brand-title,
+html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .brand-sub,
+html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .brand-mark,
+html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .engine-pill,
+html[data-v2-light="1"] body.v2-home-hero-immersive #topbar #engine-pill-text,
+html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .btn-glass,
+html[data-v2-light="1"] body.v2-home-hero-immersive .site-pill-btn,
+html[data-v2-light="1"] body.v2-home-hero-immersive #btn-home-refresh {
+  color: #ffffff !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.60) !important;
+}
 html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .engine-pill,
 html[data-v2-light="1"] body.v2-home-hero-immersive #topbar .btn-glass,
 html[data-v2-light="1"] body.v2-home-hero-immersive .site-pill-btn,
 html[data-v2-light="1"] body.v2-home-hero-immersive #btn-home-refresh {
   background: rgba(12, 16, 28, 0.44) !important;
   border-color: rgba(255, 255, 255, 0.24) !important;
-  color: #ffffff !important;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55) !important;
 }
 html[data-v2-light="1"] .v2-fullbleed-hero-content,
 html[data-v2-light="1"] .v2-fullbleed-hero-title,

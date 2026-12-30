@@ -380,12 +380,13 @@
     if (initial) handleViewActivation(initial);
   }
 
-  /* ==================== 4. 手机端 1:1 复刻：4 分区液态玻璃设置中心 (彻底抛弃旧版外观/布局冗余表单) ==================== */
+  /* ==================== 4. 5 分区液态玻璃设置中心（外观 / 播放 / 片源 / 网盘与媒体库 / 系统） ==================== */
   const SETTINGS_TABS = [
-    { id: 'appearance', icon: '🎨', label: '外观与手感', panes: [] },
-    { id: 'playback', icon: '🎬', label: '播放引擎', panes: ['playback'] },
-    { id: 'sources', icon: '📡', label: '片源与网盘', panes: ['sources'] },
-    { id: 'system', icon: '⚙️', label: '同步与系统', panes: ['runtimes', 'tools', 'about'] },
+    { id: 'appearance', icon: '🎨', label: '外观与动效', panes: [] },
+    { id: 'playback', icon: '🎬', label: '播放与超分', panes: ['playback'] },
+    { id: 'sources', icon: '📡', label: '片源管理', panes: ['sources'] },
+    { id: 'drives', icon: '☁️', label: '网盘与媒体库', panes: ['drives'] },
+    { id: 'system', icon: '⚙️', label: '系统与维护', panes: ['runtimes', 'tools', 'about'] },
   ];
 
   function updateSettingsTelemetry() {
@@ -416,12 +417,12 @@
     if (playQuickBox) playQuickBox.style.display = target.id === 'playback' ? 'flex' : 'none';
 
     const srcQuickBox = document.getElementById('v2-sources-quick-box');
-    if (srcQuickBox) srcQuickBox.style.display = target.id === 'sources' ? 'flex' : 'none';
+    if (srcQuickBox) srcQuickBox.style.display = target.id === 'drives' ? 'flex' : 'none';
 
     const tmdbSlot = document.getElementById('v2-tmdb-settings-slot');
     if (tmdbSlot) {
-      tmdbSlot.style.display = target.id === 'sources' ? 'block' : 'none';
-      if (target.id === 'sources' && typeof window.mountDesktopTmdbSettingsCard === 'function') {
+      tmdbSlot.style.display = target.id === 'appearance' ? 'block' : 'none';
+      if (target.id === 'appearance' && typeof window.mountDesktopTmdbSettingsCard === 'function') {
         window.mountDesktopTmdbSettingsCard();
       }
     }
@@ -674,7 +675,7 @@
         <div class="v2-settings-hero">
           <div>
             <h2 class="v2-settings-hero-title">SolisReel 曜影 2.0 设置中心</h2>
-            <p class="v2-settings-hero-sub">与手机端 2.0 同步的 4 分区液态玻璃工作台 · 所有更改实时生效</p>
+            <p class="v2-settings-hero-sub">5 分区严格分类液态玻璃工作台 · 所有更改实时生效</p>
           </div>
           <div class="v2-telemetry-row">
             <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>主题：<span id="v2-tel-theme">曜石黑</span></span>
