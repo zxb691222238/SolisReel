@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         val vCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
         versionCode = vCode
-        versionName = "0.1.$vCode"
+        versionName = "2.0.0"
 
         val abisProp = (project.findProperty("solisAbis") as? String)?.trim()
             ?: System.getenv("SOLIS_ANDROID_ABIS")?.trim()
