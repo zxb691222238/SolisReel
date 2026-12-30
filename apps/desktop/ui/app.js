@@ -194,7 +194,7 @@ function _cleanPosterSearchTitle(raw) {
 }
 
 function _pumpPosterFallbackQueue() {
-  while (_solisPosterFallbackActive < 4 && _solisPosterFallbackQueue.length > 0) {
+  while (_solisPosterFallbackActive < 6 && _solisPosterFallbackQueue.length > 0) {
     const job = _solisPosterFallbackQueue.shift();
     if (!job || !job.img || !job.img.isConnected) continue;
     _solisPosterFallbackActive++;
@@ -205,7 +205,7 @@ function _pumpPosterFallbackQueue() {
           job.img.dataset.fbStep = '9';
           job.img.classList.remove('broken');
           job.img.style.display = '';
-          job.img.setAttribute('src', proxyPosterUrl(clean, false));
+          job.img.setAttribute('src', proxyPosterUrl(clean, true));
         }
       })
       .catch(() => {})
@@ -263,6 +263,7 @@ if (typeof window !== 'undefined' && !window.__solisImgFallbackBound) {
       }
     }
     // 终极兜底：原图或降级直连仍失效时，清洗片名后缀（如“臻彩/真彩/4K”）并自动补图
+    img.classList.add('broken');
     _triggerAutoPosterFallback(img, img.dataset?.vodTitle || img.getAttribute('alt') || '');
   }, true);
 }
@@ -2997,16 +2998,25 @@ card.style.setProperty('--card-idx', String(Math.min(idx, 14)));
     const isFolder = item.vod_tag === 'folder';
     const badgeText = item.vod_remarks || (isFolder ? '📁 目录' : '');
     card.innerHTML = `
-      <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="${escapeHtml(item.vod_name || '')}" data-vod-title="${escapeHtml(item.vod_name || '')}" onerror="this.classList.add('broken')" />
+      <img class="poster-thumb${picUrl ? '' : ' broken'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHtml(picUrl)}" alt="${escapeHtml(item.vod_name || '')}" data-vod-title="${escapeHtml(item.vod_name || '')}" onload="this.classList.remove('broken')" />
       ${badgeText ? `<span class="poster-badge">${escapeHtml(badgeText)}</span>` : ''}
       <div class="poster-body">
         <div class="poster-name">${escapeHtml(item.vod_name)}</div>
         <div class="poster-sub">${escapeHtml(item.source_name)}${item.latency_ms ? ` · ${item.latency_ms}ms` : ''}</div>
       </div>
     `;
-    if (!picUrl && item.vod_name) {
-      const thumbImg = card.querySelector('img.poster-thumb');
-      if (thumbImg) _triggerAutoPosterFallback(thumbImg, item.vod_name);
+    const thumbImg = card.querySelector('img.poster-thumb');
+    if (thumbImg && item.vod_name) {
+      if (!picUrl) {
+        _triggerAutoPosterFallback(thumbImg, item.vod_name);
+      } else {
+        // 若原图地址加载缓慢/挂起，2.8 秒后仍未出图则主动触发豆瓣高清补图，避免长期黑框
+        setTimeout(() => {
+          if (thumbImg.isConnected && (!thumbImg.complete || thumbImg.naturalWidth === 0)) {
+            _triggerAutoPosterFallback(thumbImg, item.vod_name);
+          }
+        }, 2800);
+      }
     }
     const vid = String(item.vod_id || '').trim();
     const act = String(item.action || '').trim();
@@ -3917,6 +3927,13 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           posterEl.classList.remove('broken');
           posterEl.src = proxied;
         }
+        // 同步修复详情页剧集缩略图裂图
+        document.querySelectorAll('#detail-episode-grid img').forEach((epImg) => {
+          if (!epImg.getAttribute('src') || epImg.naturalWidth === 0 || epImg.classList.contains('broken')) {
+            epImg.classList.remove('broken');
+            epImg.src = proxied;
+          }
+        });
       }).catch(() => {});
       invoke('fetch_douban_meta', { title: curVodTitle }).then((meta) => {
         if (state._doubanNonce !== doubanNonce || !meta || typeof meta !== 'object') return;

@@ -1363,11 +1363,13 @@
     });
   }
 
-  /* ==================== 6D. 设置页订阅管理新增「📺 直播源」三联胶囊 ==================== */
+  /* ==================== 6D. 设置页订阅管理三联胶囊已由 index.html + app.js 原生接管 ==================== */
   function mountLiveScopeTabInSettings() {
-    const pane = document.querySelector('[data-settings-pane="sources"]');
-    const tabs = document.getElementById('settings-source-scope-tabs');
-    if (!pane || !tabs) return;
+    document.getElementById('v2-scope-live-pill')?.remove();
+    return;
+  }
+
+  function _unusedLegacyLiveScopeCleanup() {
 
     // 标记影视/音乐列表区块 vs 直播源列表区块，实现三态严格隔离
     const markBlocks = () => {
