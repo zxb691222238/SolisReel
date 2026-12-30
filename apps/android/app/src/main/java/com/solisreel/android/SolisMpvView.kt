@@ -91,6 +91,8 @@ class SolisMpvView @JvmOverloads constructor(
     @Volatile private var lastSeekTargetMs: Long = -1L
     @Volatile private var lastSeekWallMs: Long = 0L
     private var seekReloadAttemptedForTarget: Long = -1L
+    @Volatile private var pendingInitialResumeMs: Long = 0L
+    private var initialResumeRetryCount: Int = 0
     @Volatile private var userManuallySelectedDecode: Boolean = false
 
     private val eventObserver = object : MPV.EventObserver {
@@ -121,6 +123,16 @@ class SolisMpvView @JvmOverloads constructor(
             when (property) {
                 "time-pos" -> {
                     val ms = (value * 1000.0).toLong().coerceAtLeast(0L)
+                    val target = pendingInitialResumeMs
+                    if (target > 3_000L && ms >= target - 5_000L) {
+                        pendingInitialResumeMs = 0L
+                        initialResumeRetryCount = 0
+                    } else if (target > 3_000L && ms < 5_000L && initialResumeRetryCount in 1..2 && durationMs > target + 5_000L) {
+                        initialResumeRetryCount += 1
+                        val secStr = String.format(Locale.US, "%.2f", target / 1000.0)
+                        runCatching { mpv.command("seek", secStr, "absolute", "exact") }
+                        return
+                    }
                     currentPositionMs = ms
                     mainHandler.post { listener?.onPositionChanged(ms) }
                 }
@@ -199,6 +211,24 @@ class SolisMpvView @JvmOverloads constructor(
                 MPV.mpvEvent.MPV_EVENT_FILE_LOADED,
                 MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                     fileActive = true
+                    if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
+                        val target = pendingInitialResumeMs
+                        if (target > 3_000L) {
+                            val curSec = runCatching { mpv.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
+                            val durSec = runCatching { mpv.getPropertyDouble("duration") }.getOrNull() ?: 0.0
+                            val targetSec = target / 1000.0
+                            val durValid = durSec <= 0.0 || targetSec < durSec - 5.0
+                            if (curSec < 5.0 && durValid && initialResumeRetryCount < 3) {
+                                initialResumeRetryCount += 1
+                                val secStr = String.format(Locale.US, "%.2f", targetSec)
+                                runCatching { mpv.command("seek", secStr, "absolute", "exact") }
+                            } else if (curSec >= targetSec - 5.0) {
+                                pendingInitialResumeMs = 0L
+                                initialResumeRetryCount = 0
+                            }
+                            runCatching { mpv.setPropertyString("start", "none") }
+                        }
+                    }
                     if (!userPaused) {
                         runCatching { mpv.setPropertyBoolean("pause", false) }
                     }
@@ -487,6 +517,8 @@ class SolisMpvView @JvmOverloads constructor(
         fileActive = true
         lastSeekTargetMs = -1L
         seekReloadAttemptedForTarget = -1L
+        pendingInitialResumeMs = if (startPositionMs > 3_000L) startPositionMs else 0L
+        initialResumeRetryCount = 0
         endHandledForCurrentFile = false
         userPaused = false
         currentPositionMs = startPositionMs.coerceAtLeast(0L)
@@ -565,6 +597,8 @@ class SolisMpvView @JvmOverloads constructor(
     fun seekTo(positionMs: Long) {
         if (!initialized || destroyed) return
         val safeMs = positionMs.coerceAtLeast(0L)
+        pendingInitialResumeMs = 0L
+        initialResumeRetryCount = 0
         lastSeekTargetMs = safeMs
         lastSeekWallMs = System.currentTimeMillis()
         currentPositionMs = safeMs
