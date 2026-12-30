@@ -1746,14 +1746,24 @@
     const routeText = document.getElementById('detail-source-tabs')?.textContent || '';
     const isShortDrama = /(短剧|红果|微剧|河马剧场|点众|番茄短剧|快手短剧|抖音短剧|星芽|九州短剧|麦芽短剧)/.test(title + ' ' + routeText);
 
+    const extractEpNum = (label) => {
+      const s = String(label || '');
+      const m1 = s.match(/(?:S\d+E|EP|E|第)\s*0*(\d{1,4})/i);
+      if (m1) return parseInt(m1[1], 10);
+      const m2 = s.match(/(?:^|[\s\]】_\-])0*(\d{1,3})(?=\s*(?:4K|2K|1080|720|HD|集|话|\.mp4|\.mkv|$))/i);
+      if (m2) return parseInt(m2[1], 10);
+      return 0;
+    };
     const paintThumbs = (stillsList) => {
-      const pool = Array.isArray(stillsList) && stillsList.length ? stillsList : (fallbackPoster ? [fallbackPoster] : []);
+      const hasStills = Array.isArray(stillsList) && stillsList.length > 0;
       buttons.forEach((btn, idx) => {
         if (!isThumbMode) {
           btn.querySelector('.v2-ep-thumb-box')?.remove();
           return;
         }
-       const rawUrl = (Array.isArray(stillsList) && stillsList[idx]) ? stillsList[idx] : fallbackPoster;
+        const epNum = extractEpNum(btn.title || btn.textContent || '');
+        const pickIdx = (epNum > 0 && hasStills && stillsList[epNum - 1]) ? (epNum - 1) : idx;
+        const rawUrl = (hasStills && stillsList[pickIdx]) ? stillsList[pickIdx] : fallbackPoster;
         const src = rawUrl && typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawUrl, true) : rawUrl;
         let box = btn.querySelector('.v2-ep-thumb-box');
         if (!box) {
@@ -1763,12 +1773,18 @@
           btn.prepend(box);
         }
         const img = box.querySelector('.v2-ep-thumb-img');
-        if (img && src && img.getAttribute('src') !== src) {
-          img.setAttribute('src', src);
+        if (img) {
+          img.onerror = () => {
+            if (fallbackPoster && img.getAttribute('src') !== fallbackPoster) {
+              img.setAttribute('src', fallbackPoster);
+            }
+          };
+          if (src && img.getAttribute('src') !== src) {
+            img.setAttribute('src', src);
+          }
         }
       });
     };
-
     if (!isThumbMode) {
       paintThumbs([]);
       return;
