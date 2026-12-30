@@ -842,6 +842,9 @@ private fun rememberVisualizerPhase(isPlaying: Boolean): Pair<Float, Float> {
 }
 
 private fun bandValue(index: Int, total: Int, phase: Float, seed: Int): Float {
+    if (MusicPlaybackManager.hasLiveSpectrum()) {
+        return MusicPlaybackManager.sampleSpectrumBand(index, total).coerceIn(0.04f, 1f)
+    }
     val norm = index.toFloat() / total.coerceAtLeast(1).toFloat()
     val s = (seed % 97) * 0.13f
     val bass = 0.55f + 0.45f * sin(phase * 1.9f + norm * 3.1f + s)
@@ -917,7 +920,8 @@ private fun MusicSpectrumOverlay(
                         val t = i.toFloat() / steps
                         val x = t * w
                         val edgeFade = sin(t * PI.toFloat())
-                        val amp = h * 0.38f * energy * edgeFade
+                        val liveBand = bandValue(i, steps, phase, seed)
+                        val amp = h * 0.46f * energy * edgeFade * (0.28f + 1.15f * liveBand)
                         val y = centerY +
                             sin(t * 9.5f * freqScale + phase * 1.6f + phaseOff) * amp * 0.65f +
                             cos(t * 17f * freqScale - phase * 2.3f + phaseOff) * amp * 0.35f
@@ -993,8 +997,9 @@ private fun MusicSpectrumOverlay(
                     for (s in 0..steps) {
                         val frac = s.toFloat() / steps
                         val x = frac * w
+                        val liveBand = bandValue(s, steps, phase, seed)
                         val wave = sin(frac * 6.5f + phase * (1.8f + ampScale) + offsetPhase) *
-                            cos(frac * 3.1f - phase * 1.1f) * energy * (h * 0.38f * ampScale)
+                            cos(frac * 3.1f - phase * 1.1f) * energy * (h * 0.45f * ampScale * (0.25f + 1.2f * liveBand))
                         val y = h * 0.55f + wave
                         if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
@@ -3164,6 +3169,10 @@ fun MusicHubScreen(
             detailCard = null
             detailRoutes = emptyList()
             detailRouteIdx = 0
+        } else if (selectedPlaylistId != null) {
+            selectedPlaylistId = null
+        } else if (activeHubTab != 0) {
+            activeHubTab = 0
         } else {
             onBack()
         }
@@ -3688,6 +3697,8 @@ com.solisreel.android.v2.SolisV2DynamicBackdrop(theme = v2Theme, modifier = Modi
                     detailRouteIdx = 0
                 } else if (selectedPlaylistId != null) {
                     selectedPlaylistId = null
+                } else if (activeHubTab != 0) {
+                    activeHubTab = 0
                 } else {
                     onBack()
                 }
