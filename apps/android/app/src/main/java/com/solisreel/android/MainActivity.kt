@@ -1161,7 +1161,7 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                                 })
                             }
                             val obj = res as? JSONObject ?: JSONObject()
-                            val count = obj.optInt("source_count", obj.optInt("imported_count", obj.optInt("sources_count", 0))))
+                            val count = obj.optInt("source_count", obj.optInt("imported_count", obj.optInt("sources_count", 0)))
                             val liveCount = obj.optInt("live_count", 0)
                             val summary = if (liveCount > 0) "共 $count 个线路 / $liveCount 个直播源" else "共 $count 个线路"
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
