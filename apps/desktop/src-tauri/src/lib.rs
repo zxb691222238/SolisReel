@@ -6325,7 +6325,7 @@ fn spectrum_now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn compute_fft_48_bands(ring: &[f32; 512], head: usize, prev: &mut [f32; 48]) {
+fn compute_fft_48_bands(ring: &[f32; 512], head: usize, prev: &mut [f32; 48], agc_peak: &mut f32) {
     const N: usize = 512;
     let mut re = [0.0f32; N];
     let mut im = [0.0f32; N];
@@ -6370,7 +6370,7 @@ fn compute_fft_48_bands(ring: &[f32; 512], head: usize, prev: &mut [f32; 48]) {
             i += len;
         }
         len <<= 1;
-    }
+    } let mut raw_bands = [0.0f32; 48]; let mut frame_peak = 0.0f32;
     let half_n = (N / 2) as f32;
     for b in 0..48 {
         let lo = (1.0f32 * (half_n / 1.0f32).powf(b as f32 / 48.0)).floor() as usize;
@@ -6382,13 +6382,7 @@ fn compute_fft_48_bands(ring: &[f32; 512], head: usize, prev: &mut [f32; 48]) {
             sum += (re[k] * re[k] + im[k] * im[k]).sqrt() / (N as f32 * 0.25);
         }
         let avg = sum / (end - start) as f32;
-        let target = ((avg * 9.5).ln_1p() / 2.6).clamp(0.0, 1.0);
-        let cur = prev[b];
-        prev[b] = if target > cur {
-            cur + (target - cur) * 0.65
-        } else {
-            cur + (target - cur) * 0.22
-        };
+       let compensated = avg * (1.0 + (b as f32 / 47.0) * 2.8); raw_bands[b] = compensated; if compensated > frame_peak { frame_peak = compensated; } } *agc_peak = frame_peak.max(*agc_peak * 0.965).max(0.015); for b in 0..48 { let norm = (raw_bands[b] / *agc_peak).clamp(0.0, 1.35); let gated = ((norm - 0.08) / 0.92).clamp(0.0, 1.0); let target = gated.powf(1.38).clamp(0.0, 1.0); let cur = prev[b]; prev[b] = if target > cur { cur + (target - cur) * 0.84 } else { cur + (target - cur) * 0.26 };
     }
 }
 
@@ -6433,7 +6427,7 @@ fn run_wasapi_loopback_fft() {
 
             let mut ring = [0.0f32; 512];
             let mut head = 0usize;
-            let mut smooth = [0.0f32; 48];
+            let mut smooth = [0.0f32; 48]; let mut agc_peak = 0.06f32;
             let store = SPECTRUM_BANDS.get_or_init(|| std::sync::Mutex::new([0.0f32; 48]));
 
             loop {
@@ -6485,7 +6479,7 @@ fn run_wasapi_loopback_fft() {
                     }
                 }
                 if got_audio {
-                    compute_fft_48_bands(&ring, head, &mut smooth);
+                    compute_fft_48_bands(&ring, head, &mut smooth, &mut agc_peak);
                 } else {
                     for v in &mut smooth {
                         *v *= 0.86;
