@@ -534,7 +534,7 @@ private class SolisAudioSpectrumProcessor(
     }
     private val smoothBands = FloatArray(bandCount)
     private var channelCount = 2
-
+    private var agcPeak = 0.06f
     override fun onConfigure(
         inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat
     ): androidx.media3.common.audio.AudioProcessor.AudioFormat {
@@ -617,19 +617,34 @@ private class SolisAudioSpectrumProcessor(
         val halfBins = fftSize / 2
         val maxBin = (halfBins - 1).toFloat().coerceAtLeast(32f)
         val logRatio = kotlin.math.ln(maxBin.toDouble())
-        for (b in 0 until bandCount) {
-            val f0 = kotlin.math.exp(logRatio * b / bandCount).toInt().coerceIn(1, halfBins - 1)
-            val f1 = kotlin.math.exp(logRatio * (b + 1) / bandCount).toInt().coerceIn(f0 + 1, halfBins)
-            var peak = 0f
-            for (k in f0 until f1) {
-                val mag = kotlin.math.hypot(real[k].toDouble(), imag[k].toDouble()).toFloat() / (fftSize * 0.25f)
-                if (mag > peak) peak = mag
-            }
-            val tilt = 1f + (b.toFloat() / bandCount) * 0.95f
-            val dbNorm = (kotlin.math.ln(1.0 + (peak * tilt * 18.0)).toFloat() / 3.2f).coerceIn(0f, 1f)
-            val prev = smoothBands[b]
-            smoothBands[b] = if (dbNorm >= prev) prev + (dbNorm - prev) * 0.68f else prev + (dbNorm - prev) * 0.22f
-        }
+      val rawBands = FloatArray(bandCount)
+var framePeak = 0f
+for (b in 0 until bandCount) {
+val f0 = kotlin.math.exp(logRatio * b / bandCount).toInt().coerceIn(1, halfBins - 1)
+val f1 = kotlin.math.exp(logRatio * (b + 1) / bandCount).toInt().coerceIn(f0 + 1, halfBins)
+var sum = 0f
+var count = 0
+for (k in f0 until f1) {
+sum += kotlin.math.hypot(real[k].toDouble(), imag[k].toDouble()).toFloat() / (fftSize * 0.25f)
+count++
+}
+val avg = if (count > 0) sum / count else 0f
+val compensated = avg * (1.0f + (b / 47f) * 2.8f)
+rawBands[b] = compensated
+if (compensated > framePeak) framePeak = compensated
+}
+agcPeak = maxOf(framePeak, agcPeak * 0.965f).coerceAtLeast(0.015f)
+for (b in 0 until bandCount) {
+val norm = (rawBands[b] / agcPeak).coerceIn(0f, 1.35f)
+val gated = ((norm - 0.08f) / 0.92f).coerceIn(0f, 1f)
+val target = Math.pow(gated.toDouble(), 1.38).toFloat().coerceIn(0f, 1f)
+val prev = smoothBands[b]
+smoothBands[b] = if (target > prev) {
+prev + (target - prev) * 0.84f
+} else {
+prev + (target - prev) * 0.26f
+}
+}
         onBands(smoothBands)
     }
 
