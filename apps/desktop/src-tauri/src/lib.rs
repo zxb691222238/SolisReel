@@ -531,6 +531,7 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
 
     let mut subj_type = String::new();
     let mut subj_id = String::new();
+    let mut suggest_poster = String::new();
     if let Some(items) = search_json.as_array() {
         for it in items {
             let t = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -541,18 +542,16 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
             if (t == "movie" || t == "tv") && !id_str.is_empty() {
                 subj_type = t.to_string();
                 subj_id = id_str;
+                let raw_img = it.get("img").and_then(|v| v.as_str()).unwrap_or("");
+                if raw_img.starts_with("http") {
+                    suggest_poster = raw_img.replace("http://", "https://").replace("/s_ratio_poster/", "/l_ratio_poster/").replace("/m_ratio_poster/", "/l_ratio_poster/");
+                }
                 break;
             }
         }
     }
 
-    if subj_id.is_empty() {
-        if let Ok(mut guard) = cache.lock() {
-            guard.insert(cleaned, String::new());
-        }
-        return Ok(String::new());
-    }
-
+   
     // 第二步：使用实测 HTTP 200 的豆瓣 Rexxar photos 接口拉取 1600px 级 16:9 原图横版电影剧照
     let mobile_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
     let mut photos_json = serde_json::Value::Null;
@@ -561,6 +560,7 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
     } else {
         vec!["movie", "tv"]
     };
+    if !subj_id.is_empty() {
     for t in try_types {
         let photos_url = format!(
             "https://m.douban.com/rexxar/api/v2/{}/{}/photos?count=15&type=S",
@@ -583,6 +583,7 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
                 }
             }
         }
+    }
     }
 
     let mut best_url = String::new();
@@ -614,8 +615,39 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
         }
     }
 
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(cleaned, best_url.clone());
+   if best_url.is_empty() && !suggest_poster.is_empty() {
+        best_url = suggest_poster;
+    }
+    if best_url.is_empty() {
+        let stripped = cleaned.trim_end_matches("动画版").trim_end_matches("动画").trim_end_matches("动漫").trim();
+        let kw = if stripped.chars().count() >= 2 { stripped } else { cleaned.as_str() };
+        if let Ok(u) = reqwest::Url::parse_with_params("https://search.video.iqiyi.com/o", &[("if", "html5"), ("key", kw), ("pageNum", "1"), ("pageSize", "5")]) {
+            if let Ok(r) = client.get(u).header("Referer", "https://www.iqiyi.com/").send().await {
+                if let Ok(j) = r.json::<serde_json::Value>().await {
+                    if let Some(img) = j.pointer("/data/docinfos/0/albumDocInfo/albumVImage").and_then(|v| v.as_str()).or_else(|| j.pointer("/data/docinfos/0/albumDocInfo/albumImg").and_then(|v| v.as_str())) {
+                        let norm = if img.starts_with("//") { format!("https:{}", img) } else { img.replace("http://", "https://") };
+                        if norm.starts_with("https://") { best_url = norm; }
+                    }
+                }
+            }
+        }
+    }
+    if best_url.is_empty() {
+        if let Ok(u) = reqwest::Url::parse_with_params("https://api.bilibili.com/x/web-interface/search/type", &[("search_type", "media_bangumi"), ("keyword", cleaned.as_str())]) {
+            if let Ok(r) = client.get(u).header("Referer", "https://www.bilibili.com/").header("Cookie", "buvid3=solisreel_desktop_v2_8888infoc").send().await {
+                if let Ok(j) = r.json::<serde_json::Value>().await {
+                    if let Some(cov) = j.pointer("/data/result/0/cover").and_then(|v| v.as_str()) {
+                        let norm = if cov.starts_with("//") { format!("https:{}", cov) } else { cov.replace("http://", "https://") };
+                        if norm.starts_with("https://") { best_url = norm; }
+                    }
+                }
+            }
+        }
+    }
+    if !best_url.is_empty() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(cleaned, best_url.clone());
+        }
     }
     Ok(best_url)
 }
