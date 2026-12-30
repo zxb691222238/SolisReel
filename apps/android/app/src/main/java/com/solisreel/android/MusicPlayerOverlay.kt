@@ -877,9 +877,9 @@ private fun MusicSpectrumOverlay(
                 val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(3f)
                 for (i in 0 until count) {
                     val v = bandValue(i, count, phase, seed) * energy
-                    val curH = (h * 0.10f + h * 0.82f * v).coerceAtMost(h)
+                    val curH = (h * 0.05f + h * 0.92f * v).coerceAtMost(h)
                     val prevPeak = peakLevels[i]
-                    val nextPeak = if (curH >= prevPeak) curH else (prevPeak - h * 0.018f).coerceAtLeast(curH)
+                    val nextPeak = if (curH >= prevPeak) curH else (prevPeak - h * 0.032f).coerceAtLeast(curH)
                     peakLevels[i] = nextPeak
 
                     val x = i * (barW + gap)
@@ -967,7 +967,11 @@ private fun MusicSpectrumOverlay(
                 )
                 for (i in 0 until count) {
                     val v = bandValue(i, count, phase, seed) * energy
-                    val halfH = (3.dp.toPx() + (midY - 5.dp.toPx()) * v).coerceAtMost(midY - 2f)
+                    val danced = (v * 1.18f).coerceIn(0f, 1f)
+                    val halfH = (2.5.dp.toPx() + (midY - 6.dp.toPx()) * danced).coerceAtMost(midY - 3f)
+                    val prevPeak = peakLevels[i]
+                    val nextPeak = if (halfH >= prevPeak) halfH else (prevPeak - midY * 0.045f).coerceAtLeast(halfH)
+                    peakLevels[i] = nextPeak
                     val x = i * (barW + gap)
                     val ratio = i.toFloat() / count.coerceAtLeast(1)
                     val barColor = androidx.compose.ui.graphics.lerp(Color(0xFF38BDF8), Color(0xFFF472B6), ratio)
@@ -978,9 +982,14 @@ private fun MusicSpectrumOverlay(
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.55f + 0.40f * v),
-                        radius = (barW * 0.45f).coerceAtLeast(1.8f),
-                        center = Offset(x + barW / 2f, (midY - halfH - 3.dp.toPx()).coerceAtLeast(2f))
+                        color = Color.White.copy(alpha = 0.65f + 0.35f * danced),
+                        radius = (barW * 0.48f).coerceAtLeast(2.0f),
+                        center = Offset(x + barW / 2f, (midY - nextPeak - 4.dp.toPx()).coerceAtLeast(2f))
+                    )
+                    drawCircle(
+                        color = barColor.copy(alpha = 0.45f + 0.45f * danced),
+                        radius = (barW * 0.38f).coerceAtLeast(1.6f),
+                        center = Offset(x + barW / 2f, (midY + nextPeak + 4.dp.toPx()).coerceAtMost(h - 2f))
                     )
                 }
             }
@@ -1835,7 +1844,7 @@ if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
                             }
                             if (hasBottomWideViz) {
                                 val targetVizH by animateDpAsState(
-                                    targetValue = if (isLargeLandscape) (if (controlsVisible) 54.dp else 72.dp) else 38.dp,
+                                    targetValue = if (isLargeLandscape) (if (controlsVisible) 88.dp else 132.dp) else 62.dp,
                                     animationSpec = tween(260),
                                     label = "tv_viz_height"
                                 )
@@ -1980,7 +1989,7 @@ if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
                                     seed = state.trackTitle.hashCode(),
                                     modifier = Modifier
                                         .fillMaxWidth(0.88f)
-                                        .height(40.dp)
+                                        .height(84.dp)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                             } else {
