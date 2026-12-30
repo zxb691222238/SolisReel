@@ -2520,7 +2520,7 @@ fun SolisTvV2SettingsScreen(
                     }
 
                     item {
-                        Text("海报入场动效（复刻升级 CatTV 6 种入场动画）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("海报入场动效", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
