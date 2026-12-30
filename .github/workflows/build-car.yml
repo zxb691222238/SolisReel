@@ -164,7 +164,7 @@ jobs:
           custom_notes = os.environ.get("RELEASE_NOTES", "").strip()
           notes = custom_notes if custom_notes else ("\n".join(items) if items else "✨ 曜影车机版：强制横屏宽屏大触控热区、局域网扫码推源与方向盘媒体键支持。")
           data = {
-              "version": "0.1.${{ github.run_number }}",
+              "version": "2.0.0",
               "version_code": int("${{ github.run_number }}"),
               "asset": "SolisReel-Car-arm64-v8a.apk",
               "download_url": "$BASE_URL/SolisReel-Car-arm64-v8a.apk",
