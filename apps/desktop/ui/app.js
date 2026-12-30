@@ -11414,30 +11414,9 @@ async function _fetchDesktopHdBackdropFallback(cleanTitle) {
 }
 
 function _applyDesktopHeroImageQualityGuard(slide, imgEl) {
-  if (!slide || !imgEl) return;
-  const check = () => {
-    const nw = Number(imgEl.naturalWidth || 0);
-    const nh = Number(imgEl.naturalHeight || 0);
-    if (!nw || !nh) return;
-    const isLowResOrPortrait = nw < 680 || nh > nw * 1.05;
-    slide.classList.toggle('is-lowres-portrait', isLowResOrPortrait);
-    let cardImg = slide.querySelector('.v2-hero-portrait-card img');
-    if (isLowResOrPortrait) {
-      if (!cardImg) {
-        const card = document.createElement('div');
-        card.className = 'v2-hero-portrait-card';
-        cardImg = document.createElement('img');
-        cardImg.referrerPolicy = 'no-referrer';
-        card.appendChild(cardImg);
-        slide.appendChild(card);
-      }
-      if (cardImg.src !== imgEl.src) cardImg.src = imgEl.src;
-    } else if (cardImg) {
-      cardImg.parentElement?.remove();
-    }
-  };
-  imgEl.addEventListener('load', check);
-  if (imgEl.complete && imgEl.naturalWidth > 0) check();
+  if (!slide) return;
+  slide.classList.remove('is-lowres-portrait');
+  slide.querySelector('.v2-hero-portrait-card')?.remove();
 }
 
 async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {

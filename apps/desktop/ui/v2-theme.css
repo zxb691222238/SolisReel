@@ -103,7 +103,8 @@ body.solis-v2-oled #v2-dynamic-backdrop canvas {
   opacity: 0 !important;
 }
 
-/* 全局壳体透明化，屏蔽旧版深色伪元素遮挡，让 10 套主题底层动态背景满屏生效 */
+/* 全局壳体透明化，彻底屏蔽旧版深色伪元素与旧版 #solis-prism-backdrop 遮挡，让 10 套主题底层动态背景满屏生效 */
+html[data-v2-theme] #solis-prism-backdrop,
 html[data-v2-theme] body::before {
   display: none !important;
   background: none !important;
@@ -1203,7 +1204,16 @@ html[data-v2-theme] #view-search {
   margin-right: 4px;
 }
 
-/* ==================== 详情页 V2（对齐 SolisDetailV2Screen：去大框透明悬浮于剧照背景） ==================== */
+/* ==================== 详情页 V2（高清无虚化背景 + 透明悬浮信息区） ==================== */
+html[data-v2-theme] #detail-backdrop,
+html[data-v2-theme] .detail-backdrop {
+  filter: none !important;
+  -webkit-filter: none !important;
+  transform: none !important;
+  opacity: 0.78 !important;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.72) 58%, rgba(0, 0, 0, 0.14) 92%, transparent 100%) !important;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.72) 58%, rgba(0, 0, 0, 0.14) 92%, transparent 100%) !important;
+}
 html[data-v2-theme] #view-detail .detail-shell {
   padding: 18px 28px 40px 24px;
 }
@@ -2414,28 +2424,10 @@ html[data-v2-theme] #home-hero-carousel {
   box-shadow: none !important;
 }
 
-/* 兜底防马赛克：若冷门片无高清横版剧照，仅在背景柔光虚化并在右侧展示原比例清晰海报卡 */
-.v2-fullbleed-hero-slide.is-lowres-portrait .v2-fullbleed-hero-img {
-  filter: blur(22px) brightness(0.55) saturate(1.25);
-  transform: scale(1.12);
-}
-.v2-hero-portrait-card {
-  position: absolute;
-  right: 7%;
-  bottom: 42px;
-  height: 70%;
-  aspect-ratio: 2 / 3;
-  border-radius: 18px;
-  overflow: hidden;
-  z-index: 4;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.22);
-  pointer-events: none;
-}
-.v2-hero-portrait-card img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+/* 大屏海报始终清晰显示，绝不施加 blur 虚化 */
+.v2-fullbleed-hero-slide .v2-fullbleed-hero-img {
+  filter: none !important;
+  transform: none !important;
 }
 
 @keyframes fadeIn {
