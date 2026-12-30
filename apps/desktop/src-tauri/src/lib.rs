@@ -4763,6 +4763,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
         .invoke_handler(tauri::generate_handler![
             fetch_hero_backdrop,
             fetch_media_stills,
+            get_audio_spectrum,
             fetch_cinema_hero_feed,
             get_engine_status,
             reload_mpv_engine,
@@ -6311,6 +6312,221 @@ async fn fetch_douban_meta(
         "summary": summary,
         "cast": cast,
     }))
+}
+
+static SPECTRUM_BANDS: std::sync::OnceLock<std::sync::Mutex<[f32; 48]>> = std::sync::OnceLock::new();
+static SPECTRUM_LAST_POLL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SPECTRUM_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn spectrum_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn compute_fft_48_bands(ring: &[f32; 512], head: usize, prev: &mut [f32; 48]) {
+    const N: usize = 512;
+    let mut re = [0.0f32; N];
+    let mut im = [0.0f32; N];
+    for i in 0..N {
+        let s = ring[(head + i) & (N - 1)];
+        let w = 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / (N - 1) as f32).cos());
+        re[i] = s * w;
+    }
+    let mut j = 0usize;
+    for i in 1..N {
+        let mut bit = N >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+        }
+    }
+    let mut len = 2usize;
+    while len <= N {
+        let ang = -2.0 * std::f32::consts::PI / len as f32;
+        let (wlen_r, wlen_i) = (ang.cos(), ang.sin());
+        let half = len >> 1;
+        let mut i = 0usize;
+        while i < N {
+            let (mut wr, mut wi) = (1.0f32, 0.0f32);
+            for k in 0..half {
+                let u_r = re[i + k];
+                let u_i = im[i + k];
+                let v_r = re[i + k + half] * wr - im[i + k + half] * wi;
+                let v_i = re[i + k + half] * wi + im[i + k + half] * wr;
+                re[i + k] = u_r + v_r;
+                im[i + k] = u_i + v_i;
+                re[i + k + half] = u_r - v_r;
+                im[i + k + half] = u_i - v_i;
+                let nwr = wr * wlen_r - wi * wlen_i;
+                wi = wr * wlen_i + wi * wlen_r;
+                wr = nwr;
+            }
+            i += len;
+        }
+        len <<= 1;
+    }
+    let half_n = (N / 2) as f32;
+    for b in 0..48 {
+        let lo = (1.0f32 * (half_n / 1.0f32).powf(b as f32 / 48.0)).floor() as usize;
+        let hi = (1.0f32 * (half_n / 1.0f32).powf((b + 1) as f32 / 48.0)).ceil() as usize;
+        let start = lo.clamp(1, N / 2 - 1);
+        let end = hi.clamp(start + 1, N / 2);
+        let mut sum = 0.0f32;
+        for k in start..end {
+            sum += (re[k] * re[k] + im[k] * im[k]).sqrt() / (N as f32 * 0.25);
+        }
+        let avg = sum / (end - start) as f32;
+        let target = ((avg * 9.5).ln_1p() / 2.6).clamp(0.0, 1.0);
+        let cur = prev[b];
+        prev[b] = if target > cur {
+            cur + (target - cur) * 0.65
+        } else {
+            cur + (target - cur) * 0.22
+        };
+    }
+}
+
+#[cfg(windows)]
+fn run_wasapi_loopback_fft() {
+    use windows::Win32::Media::Audio::{
+        eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
+        MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+        WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_MULTITHREADED,
+    };
+
+    unsafe {
+        let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let res: Option<()> = (|| {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None).ok()?;
+            let pwfx: *mut WAVEFORMATEX = client.GetMixFormat().ok()?;
+            let channels = (*pwfx).nChannels.max(1) as usize;
+            let bits = (*pwfx).wBitsPerSample;
+            let tag = (*pwfx).wFormatTag;
+            let is_float = tag == 3
+                || (tag == 0xFFFE
+                    && (*(pwfx as *const WAVEFORMATEXTENSIBLE)).SubFormat.data1 == 3);
+            let init_res = client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK,
+                10_000_000,
+                0,
+                pwfx,
+                None,
+            );
+            CoTaskMemFree(Some(pwfx as *const std::ffi::c_void));
+            init_res.ok()?;
+            let capture: IAudioCaptureClient = client.GetService().ok()?;
+            client.Start().ok()?;
+
+            let mut ring = [0.0f32; 512];
+            let mut head = 0usize;
+            let mut smooth = [0.0f32; 48];
+            let store = SPECTRUM_BANDS.get_or_init(|| std::sync::Mutex::new([0.0f32; 48]));
+
+            loop {
+                let now = spectrum_now_ms();
+                let last = SPECTRUM_LAST_POLL.load(std::sync::atomic::Ordering::Relaxed);
+                if now.saturating_sub(last) > 2500 {
+                    break;
+                }
+                let mut got_audio = false;
+                while let Ok(pkt) = capture.GetNextPacketSize() {
+                    if pkt == 0 {
+                        break;
+                    }
+                    let mut ptr = std::ptr::null_mut();
+                    let mut frames = 0u32;
+                    let mut flags = 0u32;
+                    if capture
+                        .GetBuffer(&mut ptr, &mut frames, &mut flags, None, None)
+                        .is_ok()
+                    {
+                        let silent = (flags & 0x2) != 0 || ptr.is_null();
+                        for f in 0..(frames as usize) {
+                            let sample = if silent {
+                                0.0f32
+                            } else if is_float && bits == 32 {
+                                let base = (ptr as *const f32).add(f * channels);
+                                let mut acc = 0.0f32;
+                                for c in 0..channels {
+                                    acc += *base.add(c);
+                                }
+                                acc / channels as f32
+                            } else if bits == 16 {
+                                let base = (ptr as *const i16).add(f * channels);
+                                let mut acc = 0.0f32;
+                                for c in 0..channels {
+                                    acc += *base.add(c) as f32 / 32768.0;
+                                }
+                                acc / channels as f32
+                            } else {
+                                0.0f32
+                            };
+                            ring[head] = sample;
+                            head = (head + 1) & 511;
+                        }
+                        let _ = capture.ReleaseBuffer(frames);
+                        got_audio = true;
+                    } else {
+                        break;
+                    }
+                }
+                if got_audio {
+                    compute_fft_48_bands(&ring, head, &mut smooth);
+                } else {
+                    for v in &mut smooth {
+                        *v *= 0.86;
+                    }
+                }
+                if let Ok(mut g) = store.lock() {
+                    *g = smooth;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let _ = client.Stop();
+            Some(())
+        })();
+        let _ = res;
+        if com_ok {
+            CoUninitialize();
+        }
+    }
+    SPECTRUM_RUNNING.store(false, std::sync::atomic::Ordering::Release);
+}
+
+#[tauri::command]
+fn get_audio_spectrum() -> Vec<f32> {
+    SPECTRUM_LAST_POLL.store(spectrum_now_ms(), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(windows)]
+    if SPECTRUM_RUNNING
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Relaxed,
+        )
+        .is_ok()
+    {
+        std::thread::spawn(run_wasapi_loopback_fft);
+    }
+    let store = SPECTRUM_BANDS.get_or_init(|| std::sync::Mutex::new([0.0f32; 48]));
+    store
+        .lock()
+        .map(|g| g.to_vec())
+        .unwrap_or_else(|_| vec![0.0f32; 48])
 }
 
 #[cfg(test)]
