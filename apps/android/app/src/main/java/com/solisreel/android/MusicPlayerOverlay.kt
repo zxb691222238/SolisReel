@@ -776,11 +776,11 @@ enum class MusicVisualizerStyle(val label: String) {
 }
 
 enum class MusicCoverStyle(val label: String) {
-    VINYL("赛博黑胶"),
-    GLASS_CARD("全息浮卡"),
-    CD_JEWEL("镭射光盘"),
-    BREATH_HALO("引力光晕"),
-    POSTER_STAGE("影院舞台");
+    VINYL("黑胶唱机"),
+    GLASS_CARD("悬浮棱镜"),
+    CD_JEWEL("透明卡带"),
+    BREATH_HALO("水波圆镜"),
+    POSTER_STAGE("唱片封套");
 
     fun next(): MusicCoverStyle {
         val all = entries
@@ -887,7 +887,8 @@ private fun smoothSilkBands(count: Int, phase: Float, seed: Int, energy: Float):
 }
 
 @Composable
-private fun MusicSpectrumOverlay(style: MusicVisualizerStyle, isPlaying: Boolean, seed: Int, modifier: Modifier = Modifier) { if (style == MusicVisualizerStyle.OFF || style == MusicVisualizerStyle.RING || style == MusicVisualizerStyle.GALAXY) return; val (phase, energy) = rememberVisualizerPhase(isPlaying); val champagne = Color(0xFFF6D27A); val pearl = Color(0xFFFFF7E6); val rose = Color(0xFFF2A68D); val moonBlue = Color(0xFFA8D4F5); Canvas(modifier = modifier) { val w = size.width; val h = size.height; if (w <= 0f || h <= 0f) return@Canvas; when (style) { MusicVisualizerStyle.BARS -> { val count = (w / 9.dp.toPx()).toInt().coerceIn(36, 72); val bands = smoothSilkBands(count, phase, seed, energy); val gap = 2.6.dp.toPx(); val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f); val baseLine = h * 0.80f; val maxBarH = h * 0.72f; val reflMaxH = h * 0.18f; val corner = CornerRadius(barW / 2f, barW / 2f); for (i in 0 until count) { val v = bands[i].coerceIn(0.03f, 1f); val x = i * (barW + gap); val bh = (v * maxBarH).coerceAtLeast(barW); val topY = baseLine - bh; drawRoundRect(brush = Brush.verticalGradient(colors = listOf(pearl.copy(alpha = (0.78f * energy).coerceIn(0.10f, 0.85f)), champagne.copy(alpha = (0.68f * energy).coerceIn(0.08f, 0.75f)), champagne.copy(alpha = (0.16f * energy).coerceIn(0.02f, 0.22f))), startY = topY, endY = baseLine), topLeft = Offset(x, topY), size = Size(barW, bh), cornerRadius = corner); val rh = (v * reflMaxH).coerceAtLeast(1f); drawRoundRect(brush = Brush.verticalGradient(colors = listOf(champagne.copy(alpha = (0.20f * energy).coerceIn(0.02f, 0.24f)), Color.Transparent), startY = baseLine + 1.dp.toPx(), endY = baseLine + 1.dp.toPx() + rh), topLeft = Offset(x, baseLine + 1.dp.toPx()), size = Size(barW, rh), cornerRadius = corner) } }; MusicVisualizerStyle.WAVE -> { val samples = 64; val bands = smoothSilkBands(samples, phase, seed, energy); val stepX = w / (samples - 1).coerceAtLeast(1); val layerColors = listOf(champagne, rose, pearl); val layerAlphas = listOf(0.42f, 0.30f, 0.28f); val layerYOffset = listOf(0.76f, 0.80f, 0.84f); val layerAmp = listOf(0.56f, 0.44f, 0.34f); for (layer in 0 until 3) { val baseY = h * layerYOffset[layer]; val amp = h * layerAmp[layer]; val path = Path(); val strokePath = Path(); val ptsY = FloatArray(samples) { i -> val norm = i.toFloat() / (samples - 1).coerceAtLeast(1); val env = sin(norm * PI.toFloat()).coerceIn(0f, 1f); val drift = 0.5f + 0.5f * sin(phase * (1.2f + layer * 0.45f) + norm * (4.2f + layer * 1.4f) + layer * 1.8f); val v = (bands[i] * 0.72f + drift * 0.28f * energy) * env; baseY - v * amp }; path.moveTo(0f, h); path.lineTo(0f, ptsY[0]); strokePath.moveTo(0f, ptsY[0]); for (i in 1 until samples) { val prevX = (i - 1) * stepX; val curX = i * stepX; val midX = (prevX + curX) * 0.5f; val midY = (ptsY[i - 1] + ptsY[i]) * 0.5f; path.quadraticTo(prevX, ptsY[i - 1], midX, midY); strokePath.quadraticTo(prevX, ptsY[i - 1], midX, midY) }; path.lineTo(w, ptsY[samples - 1]); path.lineTo(w, h); path.close(); strokePath.lineTo(w, ptsY[samples - 1]); val col = layerColors[layer]; drawPath(path = path, brush = Brush.verticalGradient(colors = listOf(col.copy(alpha = layerAlphas[layer] * energy.coerceIn(0.15f, 1f)), col.copy(alpha = 0.08f * energy.coerceIn(0.15f, 1f)), Color.Transparent), startY = baseY - amp, endY = h)); drawPath(path = strokePath, color = pearl.copy(alpha = (0.40f - layer * 0.08f) * energy.coerceIn(0.2f, 1f)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.6f - layer * 0.25f).dp.toPx(), cap = StrokeCap.Round)) } }; MusicVisualizerStyle.PARTICLES -> { val bass = bassEnergyNow(phase) * energy; val count = 32; for (i in 0 until count) { val fi = i.toFloat(); val t = ((phase * (0.09f + (i % 5) * 0.018f) + fi * 0.137f + (seed % 19) * 0.05f) % 1f + 1f) % 1f; val sway = sin(phase * (0.65f + (i % 4) * 0.2f) + fi * 1.3f) * (w * 0.035f); val px = (w * ((fi * 0.6180339f) % 1f) + sway).coerceIn(0f, w); val py = h * (1f - t); val fade = sin(t * PI.toFloat()).coerceIn(0f, 1f); val twinkle = 0.55f + 0.45f * sin(phase * (1.8f + (i % 7) * 0.35f) + fi * 2.1f); val r = ((4.5f + (i % 5) * 2.4f) * (0.85f + bass * 0.35f)).dp.toPx(); val tint = when (i % 3) { 0 -> champagne; 1 -> pearl; else -> rose }; val a = (fade * twinkle * (0.58f + bass * 0.28f) * energy.coerceIn(0.18f, 1f)).coerceIn(0f, 0.85f); drawCircle(brush = Brush.radialGradient(colors = listOf(tint.copy(alpha = a), tint.copy(alpha = a * 0.28f), Color.Transparent), center = Offset(px, py), radius = r), radius = r, center = Offset(px, py)) } }; MusicVisualizerStyle.MIRROR -> { val count = (w / 9.dp.toPx()).toInt().coerceIn(36, 68); val bands = smoothSilkBands(count, phase, seed, energy); val gap = 2.6.dp.toPx(); val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f); val centerY = h * 0.5f; val maxHalfH = h * 0.44f; val corner = CornerRadius(barW / 2f, barW / 2f); drawLine(brush = Brush.horizontalGradient(colors = listOf(Color.Transparent, pearl.copy(alpha = 0.32f * energy.coerceIn(0.2f, 1f)), Color.Transparent)), start = Offset(0f, centerY), end = Offset(w, centerY), strokeWidth = 1.dp.toPx()); for (i in 0 until count) { val v = bands[i].coerceIn(0.03f, 1f); val halfH = (v * maxHalfH).coerceAtLeast(barW * 0.6f); val x = i * (barW + gap); drawRoundRect(brush = Brush.verticalGradient(colors = listOf(champagne.copy(alpha = 0.08f * energy.coerceIn(0.15f, 1f)), pearl.copy(alpha = 0.72f * energy.coerceIn(0.15f, 1f)), champagne.copy(alpha = 0.08f * energy.coerceIn(0.15f, 1f))), startY = centerY - halfH, endY = centerY + halfH), topLeft = Offset(x, centerY - halfH), size = Size(barW, halfH * 2f), cornerRadius = corner) } }; MusicVisualizerStyle.AURORA -> { val samples = 56; val bands = smoothSilkBands(samples, phase, seed, energy); val stepX = w / (samples - 1).coerceAtLeast(1); val colors = listOf(champagne, rose, moonBlue); val baseFracs = listOf(0.70f, 0.76f, 0.82f); val ampFracs = listOf(0.56f, 0.48f, 0.42f); for (layer in 0 until 3) { val baseY = h * baseFracs[layer]; val amp = h * ampFracs[layer]; val ptsY = FloatArray(samples) { i -> val norm = i.toFloat() / (samples - 1).coerceAtLeast(1); val wave = 0.5f + 0.5f * sin(phase * (0.95f + layer * 0.35f) + norm * (3.6f + layer * 1.1f) + layer * 2.0f); baseY - (bands[i] * 0.68f + wave * 0.32f * energy) * amp }; val fillPath = Path(); val edgePath = Path(); fillPath.moveTo(0f, h); fillPath.lineTo(0f, ptsY[0]); edgePath.moveTo(0f, ptsY[0]); for (i in 1 until samples) { val prevX = (i - 1) * stepX; val curX = i * stepX; val midX = (prevX + curX) * 0.5f; val midY = (ptsY[i - 1] + ptsY[i]) * 0.5f; fillPath.quadraticTo(prevX, ptsY[i - 1], midX, midY); edgePath.quadraticTo(prevX, ptsY[i - 1], midX, midY) }; fillPath.lineTo(w, ptsY[samples - 1]); fillPath.lineTo(w, h); fillPath.close(); edgePath.lineTo(w, ptsY[samples - 1]); val col = colors[layer]; drawPath(path = fillPath, brush = Brush.verticalGradient(colors = listOf(col.copy(alpha = 0.34f * energy.coerceIn(0.18f, 1f)), col.copy(alpha = 0.14f * energy.coerceIn(0.18f, 1f)), Color.Transparent), startY = baseY - amp, endY = h)); drawPath(path = edgePath, color = pearl.copy(alpha = 0.28f * energy.coerceIn(0.18f, 1f)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)) } }; MusicVisualizerStyle.PULSE_ORBS -> { val bass = bassEnergyNow(phase) * energy; val cx = w * 0.5f; val cy = h * 0.52f; val maxRx = w * 0.44f; val maxRy = h * 0.46f; val coreR = (minOf(w, h) * (0.32f + bass * 0.14f)).coerceAtLeast(10f); drawCircle(brush = Brush.radialGradient(colors = listOf(pearl.copy(alpha = (0.34f + bass * 0.24f) * energy.coerceIn(0.15f, 1f)), champagne.copy(alpha = (0.18f + bass * 0.14f) * energy.coerceIn(0.15f, 1f)), Color.Transparent), center = Offset(cx, cy), radius = coreR), radius = coreR, center = Offset(cx, cy)); for (i in 0 until 4) { val p = ((phase * 0.26f + i * 0.25f) % 1f + 1f) % 1f; val rx = (maxRx * (0.18f + p * 0.82f) * (0.94f + bass * 0.10f)).coerceAtLeast(4f); val ry = (maxRy * (0.18f + p * 0.82f) * (0.94f + bass * 0.10f)).coerceAtLeast(4f); val fade = (1f - p) * (1f - p * 0.35f) * energy.coerceIn(0.18f, 1f); val col = if (i % 2 == 0) champagne else rose; drawOval(color = col.copy(alpha = (0.38f * fade).coerceIn(0f, 0.45f)), topLeft = Offset(cx - rx, cy - ry), size = Size(rx * 2f, ry * 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.6f + (1f - p) * 1.4f).dp.toPx())) } }; else -> Unit } } } @Composable private fun MusicRingSpectrumCanvas(isGalaxy: Boolean = false, isPlaying: Boolean, seed: Int, modifier: Modifier = Modifier) { val (phase, energy) = rememberVisualizerPhase(isPlaying); val champagne = Color(0xFFF6D27A); val pearl = Color(0xFFFFF7E6); val rose = Color(0xFFF2A68D); Canvas(modifier = modifier) { val w = size.width; val h = size.height; if (w <= 0f || h <= 0f) return@Canvas; val cx = w * 0.5f; val cy = h * 0.5f; val minDim = minOf(w, h); val bass = bassEnergyNow(phase) * energy; if (!isGalaxy) { val ptsCount = 72; val bands = smoothSilkBands(ptsCount, phase, seed, energy); val baseR = minDim * 0.37f; val maxAmp = minDim * 0.10f; val px = FloatArray(ptsCount); val py = FloatArray(ptsCount); for (i in 0 until ptsCount) { val angle = (i.toFloat() / ptsCount) * (2f * PI.toFloat()) - PI.toFloat() * 0.5f; val breath = 0.5f + 0.5f * sin(phase * 1.6f + angle * 2f); val r = baseR + (bands[i] * 0.78f + breath * 0.22f * energy) * maxAmp; px[i] = cx + cos(angle) * r; py[i] = cy + sin(angle) * r }; val ringPath = Path(); ringPath.moveTo((px[ptsCount - 1] + px[0]) * 0.5f, (py[ptsCount - 1] + py[0]) * 0.5f); for (i in 0 until ptsCount) { val next = (i + 1) % ptsCount; ringPath.quadraticTo(px[i], py[i], (px[i] + px[next]) * 0.5f, (py[i] + py[next]) * 0.5f) }; ringPath.close(); drawPath(path = ringPath, brush = Brush.radialGradient(colors = listOf(champagne.copy(alpha = 0.20f * energy.coerceIn(0.2f, 1f)), pearl.copy(alpha = 0.10f * energy.coerceIn(0.2f, 1f)), Color.Transparent), center = Offset(cx, cy), radius = baseR + maxAmp * 1.25f)); drawPath(path = ringPath, brush = Brush.radialGradient(colors = listOf(pearl.copy(alpha = 0.78f * energy.coerceIn(0.2f, 1f)), champagne.copy(alpha = 0.62f * energy.coerceIn(0.2f, 1f))), center = Offset(cx, cy), radius = baseR + maxAmp), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)); drawCircle(color = champagne.copy(alpha = (0.16f + bass * 0.14f) * energy.coerceIn(0.2f, 1f)), radius = baseR * 0.96f, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())) } else { val r1 = minDim * (0.41f + bass * 0.025f); val r2 = minDim * (0.46f + bass * 0.02f); drawCircle(color = champagne.copy(alpha = 0.36f * energy.coerceIn(0.2f, 1f)), radius = r1, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1.dp.toPx())); drawCircle(color = pearl.copy(alpha = 0.24f * energy.coerceIn(0.2f, 1f)), radius = r2, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())); val dustCount = 24; for (i in 0 until dustCount) { val fi = i.toFloat(); val orbitR = if (i % 2 == 0) r1 else r2; val speed = if (i % 2 == 0) 0.24f else -0.17f; val angle = phase * speed + (fi / dustCount) * 2f * PI.toFloat(); val sx = cx + cos(angle) * orbitR; val sy = cy + sin(angle) * orbitR; val twinkle = 0.45f + 0.55f * sin(phase * 2.2f + fi * 1.7f); val sr = (1.6f + (i % 3) * 1.1f).dp.toPx() * (0.85f + bass * 0.35f); val tint = if (i % 3 == 0) pearl else if (i % 3 == 1) champagne else rose; val a = (twinkle * 0.78f * energy.coerceIn(0.2f, 1f)).coerceIn(0f, 0.9f); drawCircle(brush = Brush.radialGradient(colors = listOf(tint.copy(alpha = a), Color.Transparent), center = Offset(sx, sy), radius = sr * 2.6f), radius = sr * 2.6f, center = Offset(sx, sy)) } } } } @Composable private fun SolisFuturisticCoverEffect(
+private fun MusicSpectrumOverlay(style: MusicVisualizerStyle, isPlaying: Boolean, seed: Int, modifier: Modifier = Modifier) { if (style == MusicVisualizerStyle.OFF || style == MusicVisualizerStyle.RING || style == MusicVisualizerStyle.GALAXY) return; val (phase, energy) = rememberVisualizerPhase(isPlaying); val champagne = Color(0xFFF6D27A); val pearl = Color(0xFFFFF7E6); val rose = Color(0xFFF2A68D); val moonBlue = Color(0xFFA8D4F5); Canvas(modifier = modifier) { val w = size.width; val h = size.height; if (w <= 0f || h <= 0f) return@Canvas; when (style) { MusicVisualizerStyle.BARS -> { val count = (w / 9.dp.toPx()).toInt().coerceIn(36, 72); val bands = smoothSilkBands(count, phase, seed, energy); val gap = 2.6.dp.toPx(); val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f); val baseLine = h * 0.80f; val maxBarH = h * 0.72f; val reflMaxH = h * 0.18f; val corner = CornerRadius(barW / 2f, barW / 2f); for (i in 0 until count) { val v = bands[i].coerceIn(0.03f, 1f); val x = i * (barW + gap); val bh = (v * maxBarH).coerceAtLeast(barW); val topY = baseLine - bh; drawRoundRect(brush = Brush.verticalGradient(colors = listOf(pearl.copy(alpha = (0.78f * energy).coerceIn(0.10f, 0.85f)), champagne.copy(alpha = (0.68f * energy).coerceIn(0.08f, 0.75f)), champagne.copy(alpha = (0.16f * energy).coerceIn(0.02f, 0.22f))), startY = topY, endY = baseLine), topLeft = Offset(x, topY), size = Size(barW, bh), cornerRadius = corner); val rh = (v * reflMaxH).coerceAtLeast(1f); drawRoundRect(brush = Brush.verticalGradient(colors = listOf(champagne.copy(alpha = (0.20f * energy).coerceIn(0.02f, 0.24f)), Color.Transparent), startY = baseLine + 1.dp.toPx(), endY = baseLine + 1.dp.toPx() + rh), topLeft = Offset(x, baseLine + 1.dp.toPx()), size = Size(barW, rh), cornerRadius = corner) } }; MusicVisualizerStyle.WAVE -> { val samples = 64; val bands = smoothSilkBands(samples, phase, seed, energy); val stepX = w / (samples - 1).coerceAtLeast(1); val layerColors = listOf(champagne, rose, pearl); val layerAlphas = listOf(0.42f, 0.30f, 0.28f); val layerYOffset = listOf(0.76f, 0.80f, 0.84f); val layerAmp = listOf(0.56f, 0.44f, 0.34f); for (layer in 0 until 3) { val baseY = h * layerYOffset[layer]; val amp = h * layerAmp[layer]; val path = Path(); val strokePath = Path(); val ptsY = FloatArray(samples) { i -> val norm = i.toFloat() / (samples - 1).coerceAtLeast(1); val env = sin(norm * PI.toFloat()).coerceIn(0f, 1f); val drift = 0.5f + 0.5f * sin(phase * (1.2f + layer * 0.45f) + norm * (4.2f + layer * 1.4f) + layer * 1.8f); val v = (bands[i] * 0.72f + drift * 0.28f * energy) * env; baseY - v * amp }; path.moveTo(0f, h); path.lineTo(0f, ptsY[0]); strokePath.moveTo(0f, ptsY[0]); for (i in 1 until samples) { val prevX = (i - 1) * stepX; val curX = i * stepX; val midX = (prevX + curX) * 0.5f; val midY = (ptsY[i - 1] + ptsY[i]) * 0.5f; path.quadraticTo(prevX, ptsY[i - 1], midX, midY); strokePath.quadraticTo(prevX, ptsY[i - 1], midX, midY) }; path.lineTo(w, ptsY[samples - 1]); path.lineTo(w, h); path.close(); strokePath.lineTo(w, ptsY[samples - 1]); val col = layerColors[layer]; drawPath(path = path, brush = Brush.verticalGradient(colors = listOf(col.copy(alpha = layerAlphas[layer] * energy.coerceIn(0.15f, 1f)), col.copy(alpha = 0.08f * energy.coerceIn(0.15f, 1f)), Color.Transparent), startY = baseY - amp, endY = h)); drawPath(path = strokePath, color = pearl.copy(alpha = (0.40f - layer * 0.08f) * energy.coerceIn(0.2f, 1f)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.6f - layer * 0.25f).dp.toPx(), cap = StrokeCap.Round)) } }; MusicVisualizerStyle.PARTICLES -> { val bass = bassEnergyNow(phase) * energy; val count = 32; for (i in 0 until count) { val fi = i.toFloat(); val t = ((phase * (0.09f + (i % 5) * 0.018f) + fi * 0.137f + (seed % 19) * 0.05f) % 1f + 1f) % 1f; val sway = sin(phase * (0.65f + (i % 4) * 0.2f) + fi * 1.3f) * (w * 0.035f); val px = (w * ((fi * 0.6180339f) % 1f) + sway).coerceIn(0f, w); val py = h * (1f - t); val fade = sin(t * PI.toFloat()).coerceIn(0f, 1f); val twinkle = 0.55f + 0.45f * sin(phase * (1.8f + (i % 7) * 0.35f) + fi * 2.1f); val r = ((4.5f + (i % 5) * 2.4f) * (0.85f + bass * 0.35f)).dp.toPx(); val tint = when (i % 3) { 0 -> champagne; 1 -> pearl; else -> rose }; val a = (fade * twinkle * (0.58f + bass * 0.28f) * energy.coerceIn(0.18f, 1f)).coerceIn(0f, 0.85f); drawCircle(brush = Brush.radialGradient(colors = listOf(tint.copy(alpha = a), tint.copy(alpha = a * 0.28f), Color.Transparent), center = Offset(px, py), radius = r), radius = r, center = Offset(px, py)) } }; MusicVisualizerStyle.MIRROR -> { val count = (w / 9.dp.toPx()).toInt().coerceIn(36, 68); val bands = smoothSilkBands(count, phase, seed, energy); val gap = 2.6.dp.toPx(); val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f); val centerY = h * 0.5f; val maxHalfH = h * 0.44f; val corner = CornerRadius(barW / 2f, barW / 2f); drawLine(brush = Brush.horizontalGradient(colors = listOf(Color.Transparent, pearl.copy(alpha = 0.32f * energy.coerceIn(0.2f, 1f)), Color.Transparent)), start = Offset(0f, centerY), end = Offset(w, centerY), strokeWidth = 1.dp.toPx()); for (i in 0 until count) { val v = bands[i].coerceIn(0.03f, 1f); val halfH = (v * maxHalfH).coerceAtLeast(barW * 0.6f); val x = i * (barW + gap); drawRoundRect(brush = Brush.verticalGradient(colors = listOf(champagne.copy(alpha = 0.08f * energy.coerceIn(0.15f, 1f)), pearl.copy(alpha = 0.72f * energy.coerceIn(0.15f, 1f)), champagne.copy(alpha = 0.08f * energy.coerceIn(0.15f, 1f))), startY = centerY - halfH, endY = centerY + halfH), topLeft = Offset(x, centerY - halfH), size = Size(barW, halfH * 2f), cornerRadius = corner) } }; MusicVisualizerStyle.AURORA -> { val samples = 56; val bands = smoothSilkBands(samples, phase, seed, energy); val stepX = w / (samples - 1).coerceAtLeast(1); val colors = listOf(champagne, rose, moonBlue); val baseFracs = listOf(0.70f, 0.76f, 0.82f); val ampFracs = listOf(0.56f, 0.48f, 0.42f); for (layer in 0 until 3) { val baseY = h * baseFracs[layer]; val amp = h * ampFracs[layer]; val ptsY = FloatArray(samples) { i -> val norm = i.toFloat() / (samples - 1).coerceAtLeast(1); val wave = 0.5f + 0.5f * sin(phase * (0.95f + layer * 0.35f) + norm * (3.6f + layer * 1.1f) + layer * 2.0f); baseY - (bands[i] * 0.68f + wave * 0.32f * energy) * amp }; val fillPath = Path(); val edgePath = Path(); fillPath.moveTo(0f, h); fillPath.lineTo(0f, ptsY[0]); edgePath.moveTo(0f, ptsY[0]); for (i in 1 until samples) { val prevX = (i - 1) * stepX; val curX = i * stepX; val midX = (prevX + curX) * 0.5f; val midY = (ptsY[i - 1] + ptsY[i]) * 0.5f; fillPath.quadraticTo(prevX, ptsY[i - 1], midX, midY); edgePath.quadraticTo(prevX, ptsY[i - 1], midX, midY) }; fillPath.lineTo(w, ptsY[samples - 1]); fillPath.lineTo(w, h); fillPath.close(); edgePath.lineTo(w, ptsY[samples - 1]); val col = colors[layer]; drawPath(path = fillPath, brush = Brush.verticalGradient(colors = listOf(col.copy(alpha = 0.34f * energy.coerceIn(0.18f, 1f)), col.copy(alpha = 0.14f * energy.coerceIn(0.18f, 1f)), Color.Transparent), startY = baseY - amp, endY = h)); drawPath(path = edgePath, color = pearl.copy(alpha = 0.28f * energy.coerceIn(0.18f, 1f)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)) } }; MusicVisualizerStyle.PULSE_ORBS -> { val bass = bassEnergyNow(phase) * energy; val cx = w * 0.5f; val cy = h * 0.52f; val maxRx = w * 0.44f; val maxRy = h * 0.46f; val coreR = (minOf(w, h) * (0.32f + bass * 0.14f)).coerceAtLeast(10f); drawCircle(brush = Brush.radialGradient(colors = listOf(pearl.copy(alpha = (0.34f + bass * 0.24f) * energy.coerceIn(0.15f, 1f)), champagne.copy(alpha = (0.18f + bass * 0.14f) * energy.coerceIn(0.15f, 1f)), Color.Transparent), center = Offset(cx, cy), radius = coreR), radius = coreR, center = Offset(cx, cy)); for (i in 0 until 4) { val p = ((phase * 0.26f + i * 0.25f) % 1f + 1f) % 1f; val rx = (maxRx * (0.18f + p * 0.82f) * (0.94f + bass * 0.10f)).coerceAtLeast(4f); val ry = (maxRy * (0.18f + p * 0.82f) * (0.94f + bass * 0.10f)).coerceAtLeast(4f); val fade = (1f - p) * (1f - p * 0.35f) * energy.coerceIn(0.18f, 1f); val col = if (i % 2 == 0) champagne else rose; drawOval(color = col.copy(alpha = (0.38f * fade).coerceIn(0f, 0.45f)), topLeft = Offset(cx - rx, cy - ry), size = Size(rx * 2f, ry * 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.6f + (1f - p) * 1.4f).dp.toPx())) } }; else -> Unit } } } @Composable private fun MusicRingSpectrumCanvas(isGalaxy: Boolean = false, isPlaying: Boolean, seed: Int, modifier: Modifier = Modifier) { val (phase, energy) = rememberVisualizerPhase(isPlaying); val champagne = Color(0xFFF6D27A); val pearl = Color(0xFFFFF7E6); val rose = Color(0xFFF2A68D); Canvas(modifier = modifier) { val w = size.width; val h = size.height; if (w <= 0f || h <= 0f) return@Canvas; val cx = w * 0.5f; val cy = h * 0.5f; val minDim = minOf(w, h); val bass = bassEnergyNow(phase) * energy; if (!isGalaxy) { val ptsCount = 72; val bands = smoothSilkBands(ptsCount, phase, seed, energy); val baseR = minDim * 0.37f; val maxAmp = minDim * 0.10f; val px = FloatArray(ptsCount); val py = FloatArray(ptsCount); for (i in 0 until ptsCount) { val angle = (i.toFloat() / ptsCount) * (2f * PI.toFloat()) - PI.toFloat() * 0.5f; val breath = 0.5f + 0.5f * sin(phase * 1.6f + angle * 2f); val r = baseR + (bands[i] * 0.78f + breath * 0.22f * energy) * maxAmp; px[i] = cx + cos(angle) * r; py[i] = cy + sin(angle) * r }; val ringPath = Path(); ringPath.moveTo((px[ptsCount - 1] + px[0]) * 0.5f, (py[ptsCount - 1] + py[0]) * 0.5f); for (i in 0 until ptsCount) { val next = (i + 1) % ptsCount; ringPath.quadraticTo(px[i], py[i], (px[i] + px[next]) * 0.5f, (py[i] + py[next]) * 0.5f) }; ringPath.close(); drawPath(path = ringPath, brush = Brush.radialGradient(colors = listOf(champagne.copy(alpha = 0.20f * energy.coerceIn(0.2f, 1f)), pearl.copy(alpha = 0.10f * energy.coerceIn(0.2f, 1f)), Color.Transparent), center = Offset(cx, cy), radius = baseR + maxAmp * 1.25f)); drawPath(path = ringPath, brush = Brush.radialGradient(colors = listOf(pearl.copy(alpha = 0.78f * energy.coerceIn(0.2f, 1f)), champagne.copy(alpha = 0.62f * energy.coerceIn(0.2f, 1f))), center = Offset(cx, cy), radius = baseR + maxAmp), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)); drawCircle(color = champagne.copy(alpha = (0.16f + bass * 0.14f) * energy.coerceIn(0.2f, 1f)), radius = baseR * 0.96f, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())) } else { val r1 = minDim * (0.41f + bass * 0.025f); val r2 = minDim * (0.46f + bass * 0.02f); drawCircle(color = champagne.copy(alpha = 0.36f * energy.coerceIn(0.2f, 1f)), radius = r1, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1.dp.toPx())); drawCircle(color = pearl.copy(alpha = 0.24f * energy.coerceIn(0.2f, 1f)), radius = r2, center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())); val dustCount = 24; for (i in 0 until dustCount) { val fi = i.toFloat(); val orbitR = if (i % 2 == 0) r1 else r2; val speed = if (i % 2 == 0) 0.24f else -0.17f; val angle = phase * speed + (fi / dustCount) * 2f * PI.toFloat(); val sx = cx + cos(angle) * orbitR; val sy = cy + sin(angle) * orbitR; val twinkle = 0.45f + 0.55f * sin(phase * 2.2f + fi * 1.7f); val sr = (1.6f + (i % 3) * 1.1f).dp.toPx() * (0.85f + bass * 0.35f); val tint = if (i % 3 == 0) pearl else if (i % 3 == 1) champagne else rose; val a = (twinkle * 0.78f * energy.coerceIn(0.2f, 1f)).coerceIn(0f, 0.9f); drawCircle(brush = Brush.radialGradient(colors = listOf(tint.copy(alpha = a), Color.Transparent), center = Offset(sx, sy), radius = sr * 2.6f), radius = sr * 2.6f, center = Offset(sx, sy)) } } } } @Composable
+private fun SolisFuturisticCoverEffect(
     coverUrl: String,
     trackTitle: String,
     coverStyle: MusicCoverStyle,
@@ -900,153 +901,517 @@ private fun MusicSpectrumOverlay(style: MusicVisualizerStyle, isPlaying: Boolean
     modifier: Modifier = Modifier
 ) {
     val bass = if (isPlaying) bassEnergyNow(haloPhase) else 0f
-    val coverShape = when (coverStyle) {
-        MusicCoverStyle.GLASS_CARD -> RoundedCornerShape(26.dp)
-        MusicCoverStyle.POSTER_STAGE -> RoundedCornerShape(24.dp)
-        else -> CircleShape
-    }
-    val coverScale = when {
-        isRingLikeViz -> 0.74f
-        coverStyle == MusicCoverStyle.BREATH_HALO -> 0.75f
-        coverStyle == MusicCoverStyle.POSTER_STAGE -> 0.94f
-        else -> 0.90f
-    }
-    val coverBorderBrush = when (coverStyle) {
-        MusicCoverStyle.VINYL -> Brush.sweepGradient(listOf(Color(0x66FFFFFF), Color(0x2238BDF8), Color(0x44000000), Color(0x55FFFFFF), Color(0x22A78BFA), Color(0x66FFFFFF)))
-        MusicCoverStyle.GLASS_CARD -> Brush.linearGradient(listOf(Color(0xCC38BDF8), Color(0x99A78BFA), Color(0xBBF472B6), Color(0xAAF5C463)))
-        MusicCoverStyle.CD_JEWEL -> Brush.linearGradient(listOf(Color(0x88E2E8F0), Color(0x4438BDF8), Color(0x66FFFFFF), Color(0x44F472B6)))
-        MusicCoverStyle.BREATH_HALO -> Brush.sweepGradient(listOf(Color(0xAA00F5FF), Color(0x99A855F7), Color(0xAAFF4EDB), Color(0x8838BDF8), Color(0xAA00F5FF)))
-        MusicCoverStyle.POSTER_STAGE -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f)))
-    }
-    val borderWidth = when (coverStyle) {
-        MusicCoverStyle.GLASS_CARD -> 1.6.dp
-        MusicCoverStyle.CD_JEWEL -> 1.2.dp
-        MusicCoverStyle.BREATH_HALO -> 1.5.dp
-        MusicCoverStyle.POSTER_STAGE -> 1.2.dp
-        MusicCoverStyle.VINYL -> 1.4.dp
-    }
+    val armAngle by animateFloatAsState(
+        targetValue = if (isPlaying) 24f else 0f,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "vinyl_arm_angle"
+    )
+    val discSlideFrac by animateFloatAsState(
+        targetValue = if (isPlaying) 0.36f else 0f,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "sleeve_disc_slide"
+    )
     Box(contentAlignment = Alignment.Center, modifier = modifier) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2f, size.height / 2f)
-            val maxR = size.minDimension * 0.50f
-            val glowAlpha = if (isPlaying) (0.28f + bass * 0.24f) else 0.14f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(playerAccent.copy(alpha = glowAlpha), Color(0xFF00F5FF).copy(alpha = glowAlpha * 0.42f), Color(0xFFA855F7).copy(alpha = glowAlpha * 0.25f), Color.Transparent),
-                    center = c,
-                    radius = maxR * (0.96f + bass * 0.12f)
-                ),
-                radius = maxR * (0.96f + bass * 0.12f),
-                center = c
-            )
-            if (coverStyle == MusicCoverStyle.BREATH_HALO) {
-                val base = size.minDimension * 0.365f
-                val pulse = if (isPlaying) (0.5f + 0.5f * kotlin.math.sin(haloPhase * 2.2f)) else 0.25f
-                val r1 = base + (6.dp.toPx() + 10.dp.toPx() * bass)
-                val r2 = base + (16.dp.toPx() + 14.dp.toPx() * pulse + 6.dp.toPx() * bass)
-                val r3 = base + (27.dp.toPx() + 18.dp.toPx() * (1f - pulse) + 8.dp.toPx() * bass)
-                drawCircle(color = Color(0xFF00F5FF).copy(alpha = (0.42f - 0.16f * pulse + bass * 0.18f).coerceIn(0f, 0.9f)), radius = r1, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx()))
-                drawCircle(color = Color(0xFFA855F7).copy(alpha = (0.34f - 0.12f * pulse + bass * 0.14f).coerceIn(0f, 0.9f)), radius = r2, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx()))
-                drawCircle(color = Color(0xFFFF4EDB).copy(alpha = (0.26f - 0.10f * pulse + bass * 0.12f).coerceIn(0f, 0.9f)), radius = r3, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1.dp.toPx()))
-                val radarR = base + 22.dp.toPx()
-                val radarDeg = (haloPhase * 28f) % 360f
-                drawArc(color = Color(0xFF38BDF8).copy(alpha = 0.58f + bass * 0.22f), startAngle = radarDeg, sweepAngle = 62f, useCenter = false, topLeft = Offset(c.x - radarR, c.y - radarR), size = Size(radarR * 2f, radarR * 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                drawArc(color = Color(0xFFFF4EDB).copy(alpha = 0.45f + bass * 0.18f), startAngle = radarDeg + 180f, sweepAngle = 44f, useCenter = false, topLeft = Offset(c.x - radarR, c.y - radarR), size = Size(radarR * 2f, radarR * 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round))
-            }
-        }
-        Surface(
-            shape = coverShape,
-            color = if (coverStyle == MusicCoverStyle.VINYL) Color(0xFF0B0D12) else Color(0x1EFFFFFF),
-            shadowElevation = if (coverStyle == MusicCoverStyle.GLASS_CARD || coverStyle == MusicCoverStyle.POSTER_STAGE) 26.dp else 20.dp,
-            modifier = Modifier
-                .fillMaxSize(coverScale)
-                .border(borderWidth, coverBorderBrush, coverShape)
-                .graphicsLayer {
-                    cameraDistance = 14f * density
-                    when (coverStyle) {
-                        MusicCoverStyle.VINYL -> {
+        when (coverStyle) {
+            MusicCoverStyle.VINYL -> {
+                val discScale = if (isRingLikeViz) 0.72f else 0.86f
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val maxR = size.minDimension * 0.50f
+                    val glowAlpha = if (isPlaying) (0.24f + bass * 0.20f) else 0.12f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(playerAccent.copy(alpha = glowAlpha), Color(0x28F6C667), Color.Transparent),
+                            center = c,
+                            radius = maxR * (0.96f + bass * 0.10f)
+                        ),
+                        radius = maxR * (0.96f + bass * 0.10f),
+                        center = c
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF0A0C10),
+                    shadowElevation = 24.dp,
+                    modifier = Modifier
+                        .fillMaxSize(discScale)
+                        .border(
+                            1.4.dp,
+                            Brush.sweepGradient(listOf(Color(0x66FFFFFF), Color(0x22F6C667), Color(0x44000000), Color(0x55FFFFFF), Color(0x22F4978E), Color(0x66FFFFFF))),
+                            CircleShape
+                        )
+                        .graphicsLayer {
                             rotationZ = coverRotationDeg
-                            val s = 1f + bass * 0.022f
-                            scaleX = s; scaleY = s
-                        }
-                        MusicCoverStyle.CD_JEWEL -> {
-                            rotationZ = coverRotationDeg
-                            val s = 1f + bass * 0.024f
-                            scaleX = s; scaleY = s
-                        }
-                        MusicCoverStyle.GLASS_CARD -> {
-                            translationY = if (isPlaying) kotlin.math.sin(haloPhase * 1.3f) * 7f else 0f
-                            rotationX = if (isPlaying) kotlin.math.sin(haloPhase * 0.85f) * 5.2f else 0f
-                            rotationY = if (isPlaying) kotlin.math.cos(haloPhase * 0.72f) * 6.5f else 0f
-                            val s = 1f + bass * 0.032f
-                            scaleX = s; scaleY = s
-                        }
-                        MusicCoverStyle.BREATH_HALO -> {
-                            val s = 1f + bass * 0.045f
-                            scaleX = s; scaleY = s
-                        }
-                        MusicCoverStyle.POSTER_STAGE -> {
-                            translationY = if (isPlaying) kotlin.math.sin(haloPhase * 1.0f) * 4f else 0f
-                            rotationX = if (isPlaying) kotlin.math.sin(haloPhase * 0.65f) * 2.8f else 0f
-                            rotationY = if (isPlaying) kotlin.math.cos(haloPhase * 0.55f) * 3.2f else 0f
                             val s = 1f + bass * 0.02f
                             scaleX = s; scaleY = s
                         }
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            val rMax = size.minDimension / 2f
+                            drawCircle(color = Color(0xFF0B0D12), radius = rMax, center = c)
+                            var gr = rMax * 0.62f
+                            while (gr < rMax * 0.96f) {
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.055f),
+                                    radius = gr,
+                                    center = c,
+                                    style = Stroke(width = 0.85.dp.toPx())
+                                )
+                                gr += 3.8.dp.toPx()
+                            }
+                            drawCircle(
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(Color.Transparent, Color(0x36FFFFFF), Color(0x18F6C667), Color.Transparent, Color(0x2EFFFFFF), Color(0x16F4978E), Color.Transparent),
+                                    center = c
+                                ),
+                                radius = rMax,
+                                center = c
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize(0.58f).clip(CircleShape).border(1.5.dp, Color(0x66F6C667), CircleShape)
+                        ) {
+                            if (coverUrl.isNotBlank()) {
+                                AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(if (isLargeLandscape) 60.dp else 48.dp))
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(if (isLargeLandscape) 24.dp else 20.dp)
+                                .clip(CircleShape)
+                                .background(Brush.radialGradient(listOf(Color(0xFF1E293B), Color(0xFF090B0E))))
+                                .border(2.2.dp, Color(0xCCF6C667), CircleShape)
+                        )
                     }
                 }
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                if (coverStyle == MusicCoverStyle.VINYL) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val rMax = size.minDimension / 2f
-                        drawCircle(color = Color(0xFF0A0C10), radius = rMax, center = c)
-                        var gr = rMax * 0.68f
-                        while (gr < rMax * 0.96f) {
-                            drawCircle(color = Color.White.copy(alpha = 0.055f), radius = gr, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.9.dp.toPx()))
-                            gr += 4.2.dp.toPx()
-                        }
-                        drawCircle(brush = Brush.sweepGradient(colors = listOf(Color.Transparent, Color(0x38FFFFFF), Color(0x2038BDF8), Color.Transparent, Color(0x2EFFFFFF), Color(0x1838BDF8), Color.Transparent), center = c), radius = rMax, center = c)
-                    }
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize(0.64f).clip(CircleShape).border(1.4.dp, Color(0x55FFFFFF), CircleShape)) {
-                        if (coverUrl.isNotBlank()) {
-                            AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(if (isLargeLandscape) 64.dp else 52.dp))
-                        }
-                    }
-                    Box(modifier = Modifier.size(if (isLargeLandscape) 26.dp else 22.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF1E293B), Color(0xFF090B0E)))).border(2.2.dp, Color(0xAA94A3B8), CircleShape))
-                } else {
-                    if (coverUrl.isNotBlank()) {
-                        AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(if (isLargeLandscape) 84.dp else 68.dp))
-                    }
-                    when (coverStyle) {
-                        MusicCoverStyle.CD_JEWEL -> {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val r = size.minDimension / 2f
-                                drawCircle(brush = Brush.sweepGradient(colors = listOf(Color(0x2838BDF8), Color(0x1EA78BFA), Color(0x24F472B6), Color(0x1EFDE047), Color(0x1E34D399), Color(0x2838BDF8)), center = c), radius = r, center = c)
-                                drawCircle(brush = Brush.sweepGradient(colors = listOf(Color.Transparent, Color(0x36FFFFFF), Color.Transparent, Color(0x2CFFFFFF), Color.Transparent), center = c), radius = r, center = c)
-                            }
-                            Box(modifier = Modifier.size(if (isLargeLandscape) 56.dp else 46.dp).clip(CircleShape).background(Color(0x38E2E8F0)).border(1.2.dp, Color(0x88FFFFFF), CircleShape))
-                            Box(modifier = Modifier.size(if (isLargeLandscape) 28.dp else 24.dp).clip(CircleShape).background(Color(0xD80D1117)).border(2.8.dp, Brush.sweepGradient(listOf(Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFFF1F5F9), Color(0xFF475569), Color(0xFFE2E8F0))), CircleShape))
-                        }
-                        MusicCoverStyle.GLASS_CARD -> {
-                            val sheen = (kotlin.math.sin(haloPhase * 0.9f) + 1f) * 0.5f
-                            Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(colorStops = arrayOf(0f to Color.Transparent, (sheen * 0.55f + 0.1f).coerceIn(0.05f, 0.7f) to Color.White.copy(alpha = 0.22f), (sheen * 0.55f + 0.28f).coerceIn(0.15f, 0.95f) to Color.Transparent))))
-                        }
-                        MusicCoverStyle.BREATH_HALO -> {
-                            Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent, Color.Transparent))))
-                        }
-                        MusicCoverStyle.POSTER_STAGE -> {
-                            Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.58f)))))
-                        }
-                        else -> {}
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val pivot = Offset(size.width * 0.86f, size.height * 0.14f)
+                    val armLen = size.minDimension * 0.44f
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(Color(0xFFE2E8F0), Color(0xFF475569), Color(0xFF1E293B)), center = pivot, radius = 14.dp.toPx()),
+                        radius = 14.dp.toPx(),
+                        center = pivot
+                    )
+                    drawCircle(color = Color(0xAAFFFFFF), radius = 14.dp.toPx(), center = pivot, style = Stroke(width = 1.2.dp.toPx()))
+                    androidx.compose.ui.graphics.drawscope.rotate(degrees = armAngle, pivot = pivot) {
+                        val elbow = Offset(pivot.x - armLen * 0.10f, pivot.y + armLen * 0.56f)
+                        val tip = Offset(pivot.x - armLen * 0.34f, pivot.y + armLen * 0.90f)
+                        drawLine(color = Color(0x55000000), start = Offset(pivot.x + 2.dp.toPx(), pivot.y + 4.dp.toPx()), end = Offset(elbow.x + 2.dp.toPx(), elbow.y + 4.dp.toPx()), strokeWidth = 5.5.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(color = Color(0x55000000), start = Offset(elbow.x + 2.dp.toPx(), elbow.y + 4.dp.toPx()), end = Offset(tip.x + 2.dp.toPx(), tip.y + 4.dp.toPx()), strokeWidth = 4.2.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(
+                            brush = Brush.linearGradient(listOf(Color(0xFFF1F5F9), Color(0xFF94A3B8), Color(0xFFE2E8F0)), start = pivot, end = elbow),
+                            start = pivot,
+                            end = elbow,
+                            strokeWidth = 5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            brush = Brush.linearGradient(listOf(Color(0xFFE2E8F0), Color(0xFF64748B)), start = elbow, end = tip),
+                            start = elbow,
+                            end = tip,
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(color = Color(0xFFF6C667), radius = 4.5.dp.toPx(), center = tip)
                     }
                 }
             }
+            MusicCoverStyle.CD_JEWEL -> {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0x30141824),
+                    shadowElevation = 22.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .aspectRatio(1.52f)
+                        .border(
+                            1.4.dp,
+                            Brush.linearGradient(listOf(Color(0xAAF1F5F9), Color(0x44A8D8FF), Color(0x66FFFFFF), Color(0x44F6C667))),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .graphicsLayer {
+                            translationY = if (isPlaying) kotlin.math.sin(haloPhase * 1.1f) * 4f else 0f
+                            val s = 1f + bass * 0.02f
+                            scaleX = s; scaleY = s
+                        }
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (coverUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = coverUrl,
+                                contentDescription = trackTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.42f }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x280F172A), Color(0x55090D16))))
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val inset = 13.dp.toPx()
+                            val screwR = 3.6.dp.toPx()
+                            val screws = listOf(
+                                Offset(inset, inset),
+                                Offset(w - inset, inset),
+                                Offset(inset, h - inset),
+                                Offset(w - inset, h - inset)
+                            )
+                            for (sc in screws) {
+                                drawCircle(color = Color(0xFFCBD5E1), radius = screwR, center = sc)
+                                drawCircle(color = Color(0xFF334155), radius = screwR, center = sc, style = Stroke(width = 0.8.dp.toPx()))
+                                drawLine(color = Color(0xFF475569), start = Offset(sc.x - screwR * 0.6f, sc.y), end = Offset(sc.x + screwR * 0.6f, sc.y), strokeWidth = 1.dp.toPx())
+                            }
+                            val winW = w * 0.66f
+                            val winH = h * 0.44f
+                            val winTop = h * 0.25f
+                            val winLeft = (w - winW) / 2f
+                            drawRoundRect(
+                                color = Color(0x780B0F1A),
+                                topLeft = Offset(winLeft, winTop),
+                                size = Size(winW, winH),
+                                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0x66FFFFFF),
+                                topLeft = Offset(winLeft, winTop),
+                                size = Size(winW, winH),
+                                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                            val reelR = winH * 0.36f
+                            val leftReel = Offset(winLeft + winW * 0.28f, winTop + winH / 2f)
+                            val rightReel = Offset(winLeft + winW * 0.72f, winTop + winH / 2f)
+                            for (rc in listOf(leftReel, rightReel)) {
+                                drawCircle(color = Color(0x663B2418), radius = reelR * 1.18f, center = rc)
+                                drawCircle(color = Color(0xDDFFFFFF), radius = reelR * 0.68f, center = rc, style = Stroke(width = 2.dp.toPx()))
+                                drawCircle(color = Color(0xFF0F172A), radius = reelR * 0.56f, center = rc)
+                                androidx.compose.ui.graphics.drawscope.rotate(degrees = coverRotationDeg, pivot = rc) {
+                                    for (t in 0 until 6) {
+                                        val ang = (t * 60f) * (PI.toFloat() / 180f)
+                                        val sx = rc.x + cos(ang) * reelR * 0.30f
+                                        val sy = rc.y + sin(ang) * reelR * 0.30f
+                                        val ex = rc.x + cos(ang) * reelR * 0.62f
+                                        val ey = rc.y + sin(ang) * reelR * 0.62f
+                                        drawLine(color = Color(0xFFF6C667), start = Offset(sx, sy), end = Offset(ex, ey), strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            MusicCoverStyle.GLASS_CARD -> {
+                val frameScale = if (isRingLikeViz) 0.54f else 0.64f
+                val floatY = if (isPlaying) kotlin.math.sin(haloPhase * 1.25f) * 8f else 0f
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize(frameScale)
+                        .graphicsLayer {
+                            translationY = floatY
+                            rotationZ = 45f + haloPhase * 6f
+                            val s = 1f + bass * 0.03f
+                            scaleX = s; scaleY = s
+                        }
+                        .border(1.3.dp, Color(0x99F6C667), RoundedCornerShape(26.dp))
+                ) {}
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize(frameScale * 0.93f)
+                        .graphicsLayer {
+                            translationY = floatY
+                            rotationZ = 45f - haloPhase * 5f
+                            val s = 1f + bass * 0.025f
+                            scaleX = s; scaleY = s
+                        }
+                        .border(1.1.dp, Color(0x77FFF6D6), RoundedCornerShape(22.dp))
+                ) {}
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0x24FFFFFF),
+                    shadowElevation = 24.dp,
+                    modifier = Modifier
+                        .fillMaxSize(frameScale * 0.84f)
+                        .graphicsLayer {
+                            translationY = floatY
+                            rotationZ = 45f
+                            val s = 1f + bass * 0.032f
+                            scaleX = s; scaleY = s
+                        }
+                        .border(
+                            1.6.dp,
+                            Brush.linearGradient(listOf(Color(0xDDF6C667), Color(0xAAFFF6D6), Color(0xAAF4978E), Color(0xAAA8D8FF))),
+                            RoundedCornerShape(22.dp)
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
+                        if (coverUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = coverUrl,
+                                contentDescription = trackTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        rotationZ = -45f
+                                        scaleX = 1.46f
+                                        scaleY = 1.46f
+                                    }
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = playerAccent,
+                                modifier = Modifier.size(if (isLargeLandscape) 72.dp else 58.dp).graphicsLayer { rotationZ = -45f }
+                            )
+                        }
+                        val sheen = (kotlin.math.sin(haloPhase * 0.9f) + 1f) * 0.5f
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(
+                                Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.Transparent,
+                                        (sheen * 0.55f + 0.1f).coerceIn(0.05f, 0.7f) to Color.White.copy(alpha = 0.24f),
+                                        (sheen * 0.55f + 0.28f).coerceIn(0.15f, 0.95f) to Color.Transparent
+                                    )
+                                )
+                            )
+                        )
+                    }
+                }
+            }
+            MusicCoverStyle.POSTER_STAGE -> {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF0A0C10),
+                        shadowElevation = 20.dp,
+                        modifier = Modifier
+                            .fillMaxSize(0.70f)
+                            .graphicsLayer {
+                                translationX = size.width * discSlideFrac
+                                rotationZ = coverRotationDeg
+                                val s = 1f + bass * 0.02f
+                                scaleX = s; scaleY = s
+                            }
+                            .border(1.2.dp, Color(0x55FFFFFF), CircleShape)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                val rMax = size.minDimension / 2f
+                                var gr = rMax * 0.56f
+                                while (gr < rMax * 0.96f) {
+                                    drawCircle(color = Color.White.copy(alpha = 0.06f), radius = gr, center = c, style = Stroke(width = 0.8.dp.toPx()))
+                                    gr += 3.6.dp.toPx()
+                                }
+                                drawCircle(brush = Brush.sweepGradient(listOf(Color.Transparent, Color(0x32FFFFFF), Color.Transparent, Color(0x28F6C667), Color.Transparent), center = c), radius = rMax, center = c)
+                            }
+                            Box(
+                                modifier = Modifier.fillMaxSize(0.38f).clip(CircleShape).background(playerAccent.copy(alpha = 0.85f)).border(2.dp, Color(0xCCFFFFFF), CircleShape)
+                            )
+                            Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Color(0xFF090B0E)))
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF141820),
+                        shadowElevation = 26.dp,
+                        modifier = Modifier
+                            .fillMaxSize(0.74f)
+                            .graphicsLayer {
+                                translationX = -size.width * (discSlideFrac * 0.24f)
+                            }
+                            .border(1.2.dp, Color(0x55FFFFFF), RoundedCornerShape(16.dp))
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (coverUrl.isNotBlank()) {
+                                AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.align(Alignment.Center).size(if (isLargeLandscape) 78.dp else 64.dp))
+                            }
+                            Box(
+                                modifier = Modifier.fillMaxHeight().width(10.dp).background(
+                                    Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.24f), Color.Transparent))
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            MusicCoverStyle.BREATH_HALO -> {
+                val mirrorScale = if (isRingLikeViz) 0.68f else 0.72f
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val minDim = size.minDimension
+                    val baseR = minDim * (mirrorScale * 0.5f)
+                    val maxR = minDim * 0.50f
+                    val glowAlpha = if (isPlaying) (0.28f + bass * 0.20f) else 0.16f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFFF6D6).copy(alpha = glowAlpha), Color(0xFFA8D8FF).copy(alpha = glowAlpha * 0.45f), Color.Transparent),
+                            center = c,
+                            radius = maxR * (0.98f + bass * 0.08f)
+                        ),
+                        radius = maxR * (0.98f + bass * 0.08f),
+                        center = c
+                    )
+                    for (i in 0 until 4) {
+                        val p = ((haloPhase * 0.28f + i * 0.25f) % 1f + 1f) % 1f
+                        val r = baseR + p * (maxR - baseR) * (1.0f + bass * 0.14f)
+                        val a = ((1f - p) * (0.48f + bass * 0.22f)).coerceIn(0f, 0.72f)
+                        val col = if (i % 2 == 0) Color(0xFFA8D8FF) else Color(0xFFFFF6D6)
+                        drawCircle(
+                            color = col.copy(alpha = a),
+                            radius = r,
+                            center = c,
+                            style = Stroke(width = (1.6f + (1f - p) * 1.4f).dp.toPx())
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0x20FFFFFF),
+                    shadowElevation = 20.dp,
+                    modifier = Modifier
+                        .fillMaxSize(mirrorScale)
+                        .border(
+                            1.6.dp,
+                            Brush.sweepGradient(listOf(Color(0xCCFFF6D6), Color(0x99A8D8FF), Color(0xCCF6C667), Color(0x99F4978E), Color(0xCCFFF6D6))),
+                            CircleShape
+                        )
+                        .graphicsLayer {
+                            val s = 1f + bass * 0.04f
+                            scaleX = s; scaleY = s
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        if (coverUrl.isNotBlank()) {
+                            AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(if (isLargeLandscape) 78.dp else 64.dp))
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(
+                                Brush.linearGradient(colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent, Color(0x18A8D8FF)))
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SolisDynamicLyricLine(
+    text: String,
+    trans: String,
+    isCurrent: Boolean,
+    distance: Int,
+    activeFontSize: androidx.compose.ui.unit.TextUnit,
+    inactiveFontSize: androidx.compose.ui.unit.TextUnit,
+    transFontSize: androidx.compose.ui.unit.TextUnit,
+    shimmerPhase: Float,
+    onClick: (() -> Unit)? = null
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (isCurrent) 1.08f else (0.96f - distance.coerceAtMost(3) * 0.025f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        label = "lyric_scale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (isCurrent) 1f else when (distance) {
+            1 -> 0.72f
+            2 -> 0.45f
+            else -> 0.25f
+        },
+        animationSpec = tween(durationMillis = 280),
+        label = "lyric_alpha"
+    )
+    val shimmerShift = kotlin.math.sin(shimmerPhase * 1.1f) * 240f
+    val activeStyle = TextStyle(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFFFF6D6),
+                Color(0xFFF6C667),
+                Color(0xFFF4978E),
+                Color(0xFFA8D8FF),
+                Color(0xFFFFF6D6)
+            ),
+            start = Offset(shimmerShift, 0f),
+            end = Offset(shimmerShift + 420f, 40f)
+        ),
+        shadow = androidx.compose.ui.graphics.Shadow(
+            color = Color(0x70F5C463),
+            blurRadius = 16f
+        )
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (isCurrent) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color(0x28F6C667),
+                                Color(0x22F4978E),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                } else Modifier
+            )
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 18.dp, vertical = if (isCurrent) 8.dp else 5.dp)
+    ) {
+        if (isCurrent) {
+            Text(
+                text = text,
+                style = activeStyle.copy(
+                    fontSize = activeFontSize,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                ),
+                textAlign = TextAlign.Center
+            )
+        } else {
+            Text(
+                text = text,
+                color = Color(0xFFFFFFFF),
+                fontSize = inactiveFontSize,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center
+            )
+        }
+        if (trans.isNotBlank()) {
+            Text(
+                text = trans,
+                color = if (isCurrent) Color(0xE6FFF4DF) else Color(0x99FFFFFF),
+                fontSize = transFontSize,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }
@@ -1089,6 +1454,7 @@ fun MusicPlayerScreen(
     val activeIdx = remember(state.lyrics, state.positionMs) {
         activeLyricIndex(state.lyrics, state.positionMs)
     }
+    val (shimmerPhase, _) = rememberVisualizerPhase(state.isPlaying)
     val isTvPlayer = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
     val availableRoutes = remember(
         state.session?.routes,
@@ -1525,35 +1891,17 @@ fun MusicPlayerScreen(
                             ) {
                                 itemsIndexed(state.lyrics) { idx, line ->
                                     val isCurrent = idx == activeIdx
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .fillMaxWidth(if (landscapeMode) 0.90f else 1f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
-                                            .padding(horizontal = 18.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = line.text,
-                                            color = if (isCurrent) playerAccent else Color(0x88FFFFFF),
-                                            fontSize = if (isCurrent) {
-                                                if (isLargeLandscape) 34.sp else if (landscapeMode) 28.sp else 20.sp
-                                            } else {
-                                                if (isLargeLandscape) 23.sp else if (landscapeMode) 19.sp else 14.sp
-                                            },
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        if (line.trans.isNotBlank()) {
-                                            Text(
-                                                text = line.trans,
-                                                color = if (isCurrent) Color(0xDDFFFFFF) else Color(0x55FFFFFF),
-                                                fontSize = if (isLargeLandscape) 18.sp else if (landscapeMode) 15.sp else 12.sp,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(top = 4.dp)
-                                            )
-                                        }
-                                    }
+                                    SolisDynamicLyricLine(
+                                        text = line.text,
+                                        trans = line.trans,
+                                        isCurrent = isCurrent,
+                                        distance = kotlin.math.abs(idx - activeIdx),
+                                        activeFontSize = if (isLargeLandscape) 34.sp else if (landscapeMode) 28.sp else 20.sp,
+                                        inactiveFontSize = if (isLargeLandscape) 23.sp else if (landscapeMode) 19.sp else 14.sp,
+                                        transFontSize = if (isLargeLandscape) 18.sp else if (landscapeMode) 15.sp else 12.sp,
+                                        shimmerPhase = shimmerPhase,
+                                        onClick = if (!isTvPlayer) { { MusicPlaybackManager.seekTo(line.timeMs) } } else null
+                                    )
                                 }
                             }
                         }
@@ -1653,35 +2001,17 @@ SolisFuturisticCoverEffect(
                                         ) {
                                             itemsIndexed(state.lyrics) { idx, line ->
                                                 val isCurrent = idx == activeIdx
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
-                                                        .padding(horizontal = 14.dp, vertical = 5.dp)
-                                                ) {
-                                                    Text(
-                                                        text = line.text,
-                                                        color = if (isCurrent) playerAccent else Color(0x88FFFFFF),
-                                                        fontSize = if (isCurrent) {
-                                                            if (isLargeLandscape) 29.sp else 23.sp
-                                                        } else {
-                                                            if (isLargeLandscape) 20.sp else 17.sp
-                                                        },
-                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                        textAlign = TextAlign.Center
-                                                    )
-                                                    if (line.trans.isNotBlank()) {
-                                                        Text(
-                                                            text = line.trans,
-                                                            color = if (isCurrent) Color(0xCCFFFFFF) else Color(0x55FFFFFF),
-                                                            fontSize = if (isLargeLandscape) 16.sp else 13.sp,
-                                                            textAlign = TextAlign.Center,
-                                                            modifier = Modifier.padding(top = 3.dp)
-                                                        )
-                                                    }
-                                                }
+                                                SolisDynamicLyricLine(
+                                                    text = line.text,
+                                                    trans = line.trans,
+                                                    isCurrent = isCurrent,
+                                                    distance = kotlin.math.abs(idx - activeIdx),
+                                                    activeFontSize = if (isLargeLandscape) 29.sp else 23.sp,
+                                                    inactiveFontSize = if (isLargeLandscape) 20.sp else 17.sp,
+                                                    transFontSize = if (isLargeLandscape) 16.sp else 13.sp,
+                                                    shimmerPhase = shimmerPhase,
+                                                    onClick = if (!isTvPlayer) { { MusicPlaybackManager.seekTo(line.timeMs) } } else null
+                                                )
                                             }
                                         }
                                     }
@@ -1763,50 +2093,67 @@ SolisFuturisticCoverEffect(
                             val curLine = state.lyrics.getOrNull(activeIdx)
                             val nextLine = state.lyrics.getOrNull(activeIdx + 1)
                             if (curLine != null) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Black.copy(alpha = 0.24f),
-                    border = BorderStroke(0.7.dp, playerPalette.borderSubtle),
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = curLine.text,
-                                    color = playerAccent,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = Color(0x1CF6C667),
+                                    border = BorderStroke(0.6.dp, Color(0x38FFF6D6)),
                                     modifier = Modifier.padding(horizontal = 12.dp)
-                                )
-                                if (curLine.trans.isNotBlank()) {
-                                    Text(
-                                        text = curLine.trans,
-                                        color = Color(0x99FFFFFF),
-                                        fontSize = 12.sp,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 3.dp, start = 12.dp, end = 12.dp)
-                                    )
-                                } else if (nextLine != null) {
-                                    Text(
-                                        text = nextLine.text,
-                                        color = Color(0x88FFFFFF),
-                                        fontSize = 13.sp,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 4.dp, start = 12.dp, end = 12.dp)
-                            )
-                        }
-                    }
-                }
-            } else if (state.lyricsLoading) {
+                                ) {
+                                    val shimmerShift = kotlin.math.sin(shimmerPhase * 1.1f) * 200f
+                                    AnimatedContent(
+                                        targetState = curLine.text to (curLine.trans.ifBlank { nextLine?.text.orEmpty() }),
+                                        transitionSpec = {
+                                            (androidx.compose.animation.slideInVertically { it / 2 } + fadeIn(tween(260))) togetherWith
+                                                (androidx.compose.animation.slideOutVertically { -it / 2 } + fadeOut(tween(200)))
+                                        },
+                                        label = "mini_lyric_anim"
+                                    ) { (mainText, subText) ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = mainText,
+                                                style = TextStyle(
+                                                    brush = Brush.linearGradient(
+                                                        colors = listOf(
+                                                            Color(0xFFFFF6D6),
+                                                            Color(0xFFF6C667),
+                                                            Color(0xFFF4978E),
+                                                            Color(0xFFA8D8FF),
+                                                            Color(0xFFFFF6D6)
+                                                        ),
+                                                        start = Offset(shimmerShift, 0f),
+                                                        end = Offset(shimmerShift + 360f, 30f)
+                                                    ),
+                                                    shadow = androidx.compose.ui.graphics.Shadow(
+                                                        color = Color(0x66F5C463),
+                                                        blurRadius = 12f
+                                                    ),
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    textAlign = TextAlign.Center
+                                                ),
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 10.dp)
+                                            )
+                                            if (subText.isNotBlank()) {
+                                                Text(
+                                                    text = subText,
+                                                    color = Color(0xB8FFF4DF),
+                                                    fontSize = 12.sp,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(top = 3.dp, start = 10.dp, end = 10.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (state.lyricsLoading) {
                                 Text(
                                     text = "正在匹配歌词...",
                                     color = Color(0x77FFFFFF),
