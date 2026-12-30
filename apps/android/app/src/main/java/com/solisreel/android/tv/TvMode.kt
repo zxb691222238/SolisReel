@@ -8,6 +8,12 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import com.solisreel.android.v2.LocalSolisV2Theme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
@@ -182,27 +188,39 @@ private class TvGlobalFocusIndicationNode(
         val topLeft = Offset(inset, inset)
         val rectSize = Size(rectW, rectH)
 
-        if (isFocused) {
-            drawRoundRect(
-                color = Color(0x3000E5B0),
-                topLeft = topLeft,
-                size = rectSize,
-                cornerRadius = cr
-            )
-            drawRoundRect(
-                color = Color(0xAA00E5B0),
-                topLeft = topLeft,
-                size = rectSize,
-                cornerRadius = cr,
-                style = Stroke(width = 5.dp.toPx())
-            )
-            drawRoundRect(
-                color = Color.White,
-                topLeft = topLeft,
-                size = rectSize,
-                cornerRadius = cr,
-                style = Stroke(width = 2.8.dp.toPx())
-            )
+       if (isFocused) {
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+            start = Offset(0f, 0f),
+            end = Offset(w * 0.7f, h * 0.7f)
+        ),
+        topLeft = topLeft,
+        size = rectSize,
+        cornerRadius = cr
+    )
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0x88F8FAFC), Color(0x7793C5FD), Color(0x88FDE68A)),
+            start = Offset(0f, 0f),
+            end = Offset(w, h)
+        ),
+        topLeft = topLeft,
+        size = rectSize,
+        cornerRadius = cr,
+        style = Stroke(width = 4.5.dp.toPx())
+    )
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color.White, Color(0xFFE2E8F0), Color.White),
+            start = Offset(0f, 0f),
+            end = Offset(w, h)
+        ),
+        topLeft = topLeft,
+        size = rectSize,
+        cornerRadius = cr,
+        style = Stroke(width = 2.dp.toPx())
+    )
         } else if (isPressed) {
             drawRoundRect(
                 color = Color(0x22FFFFFF),
@@ -237,6 +255,40 @@ fun Modifier.tvFocusHighlight(
             ),
             label = "tvHighlightScale"
         )
+        val v2Theme = LocalSolisV2Theme.current
+        val focusAlpha by animateFloatAsState(
+            targetValue = if (focused) 1f else 0f,
+            animationSpec = tween(durationMillis = 180),
+            label = "tvHighlightAlpha"
+        )
+        val sweepAngle: Float
+        val glowPulse: Float
+        if (focused) {
+            val infiniteTransition = rememberInfiniteTransition(label = "tvHighlightFlow")
+            val angleState by infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2400, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "tvHighlightSweep"
+            )
+            val pulseState by infiniteTransition.animateFloat(
+                initialValue = 0.42f,
+                targetValue = 0.85f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "tvHighlightPulse"
+            )
+            sweepAngle = angleState
+            glowPulse = pulseState
+        } else {
+            sweepAngle = 0f
+            glowPulse = 0f
+        }
         this
             .scale(scale)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -257,26 +309,45 @@ fun Modifier.tvFocusHighlight(
                         val cr = CornerRadius(r, r)
                         val tl = Offset(inset, inset)
                         val sz = Size(rw, rh)
-                        drawRoundRect(
-                            color = Color(0x3000E5B0),
-                            topLeft = tl,
-                            size = sz,
-                            cornerRadius = cr
-                        )
-                        drawRoundRect(
-                            color = Color(0xBB00E5B0),
-                            topLeft = tl,
-                            size = sz,
-                            cornerRadius = cr,
-                            style = Stroke(width = 5.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color.White,
-                            topLeft = tl,
-                            size = sz,
-                            cornerRadius = cr,
-                            style = Stroke(width = 3.dp.toPx())
-                        )
+                        val cx = w / 2f
+val cy = h / 2f
+val rad = Math.toRadians(sweepAngle.toDouble())
+val radius = kotlin.math.max(w, h) * 0.6f
+val dx = (kotlin.math.cos(rad) * radius).toFloat()
+val dy = (kotlin.math.sin(rad) * radius).toFloat()
+val flowStart = Offset(cx - dx, cy - dy)
+val flowEnd = Offset(cx + dx, cy + dy)
+val flowBrush = Brush.linearGradient(
+    colors = listOf(Color.White, v2Theme.accentPrimary, v2Theme.accentSecondary),
+    start = flowStart,
+    end = flowEnd
+)
+drawRoundRect(
+    brush = Brush.linearGradient(
+        colors = listOf(Color.White.copy(alpha = 0.11f * focusAlpha), Color.Transparent),
+        start = Offset(0f, 0f),
+        end = Offset(w * 0.7f, h * 0.7f)
+    ),
+    topLeft = tl,
+    size = sz,
+    cornerRadius = cr
+)
+drawRoundRect(
+    brush = flowBrush,
+    topLeft = tl,
+    size = sz,
+    cornerRadius = cr,
+    alpha = (glowPulse * 0.55f * focusAlpha).coerceIn(0f, 1f),
+    style = Stroke(width = 5.2.dp.toPx())
+)
+drawRoundRect(
+    brush = flowBrush,
+    topLeft = tl,
+    size = sz,
+    cornerRadius = cr,
+    alpha = focusAlpha.coerceIn(0f, 1f),
+    style = Stroke(width = 2.2.dp.toPx())
+)
                     }
                 }
             }
@@ -308,14 +379,15 @@ fun Modifier.tvFocusRowToggle(
             label = "tvFocusRowScale"
         )
         val shape = RoundedCornerShape(cornerRadius)
+        val v2Theme = LocalSolisV2Theme.current
         this
             .scale(scale)
             .clip(shape)
             .then(
                 if (focused) {
                     Modifier
-                        .background(Color(0xFF00E5B0).copy(alpha = 0.24f), shape)
-                        .border(3.dp, Color.White, shape)
+                      .background(Color.White.copy(alpha = 0.09f), shape)
+.border(BorderStroke(2.2.dp, Brush.linearGradient(listOf(Color.White, v2Theme.accentPrimary, v2Theme.accentSecondary))), shape)
                 } else {
                     Modifier
                 }
@@ -354,14 +426,15 @@ fun Modifier.tvFocusableCard(
         label = "tvFocusScale"
     )
     val shape = RoundedCornerShape(cornerRadius)
+    val v2Theme = LocalSolisV2Theme.current
     this
         .scale(scale)
         .onFocusChanged { focusedMod = it.isFocused || it.hasFocus }
         .then(
             if (focused) {
                 Modifier
-                    .background(Color(0xFF00E5B0).copy(alpha = 0.22f), shape)
-                    .border(3.dp, focusedBorderColor, shape)
+                    .background(Color.White.copy(alpha = 0.09f), shape)
+.border(BorderStroke(2.2.dp, Brush.linearGradient(listOf(Color.White, v2Theme.accentPrimary, v2Theme.accentSecondary))), shape)
             } else {
                 Modifier
             }
