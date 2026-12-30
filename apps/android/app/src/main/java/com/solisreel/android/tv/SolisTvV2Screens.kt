@@ -548,8 +548,7 @@ fun SolisTvV2HomeScreen(
                 if (tvImmersiveHomeEnabled) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(468.dp)
+                            .fillParentMaxSize()
                             .onFocusChanged { heroFocused = it.hasFocus }
                     ) {
                         if (heroItems.isNotEmpty()) {
@@ -592,23 +591,7 @@ fun SolisTvV2HomeScreen(
 
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     // 底部透明羽化背景图，自然融入动态主题光晕
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                            .drawWithContent {
-                                                drawContent()
-                                                drawRect(
-                                                    brush = Brush.verticalGradient(
-                                                        0.0f to Color.Black,
-                                                        0.62f to Color.Black,
-                                                        0.86f to Color.Black.copy(alpha = 0.42f),
-                                                        1.0f to Color.Transparent
-                                                    ),
-                                                    blendMode = BlendMode.DstIn
-                                                )
-                                            }
-                                    ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
                                         Crossfade(targetState = slideHeroUrl, animationSpec = tween(750), label = "tv_hero_xfade") { targetUrl ->
                                         if (targetUrl.isNotBlank()) {
                                             AsyncImage(
@@ -655,7 +638,7 @@ fun SolisTvV2HomeScreen(
                                     Column(
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
-                                            .padding(start = 40.dp, end = 40.dp, bottom = 44.dp)
+                                            .padding(start = 40.dp, end = 40.dp, bottom = 248.dp)
                                             .widthIn(max = 640.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
@@ -839,29 +822,54 @@ fun SolisTvV2HomeScreen(
                                 }
                             }
 
-                            // 底部居中轮播指示点（支持点击/遥控器切换）
-                            if (heroItems.size > 1) {
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    repeat(heroItems.size) { idx ->
-                                        val selected = heroPagerState.currentPage == idx
-                                        Box(
-                                            modifier = Modifier
-                                                .width(if (selected) 28.dp else 8.dp)
-                                                .height(7.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(
-                                                    if (selected) v2Theme.accentPrimary else Color.White.copy(alpha = 0.42f)
-                                                )
-                                                .clickable {
-                                                    scope.launch { heroPagerState.animateScrollToPage(idx) }
-                                                }
+                            // 底部悬浮分类胶囊 + 横向海报带（直接浮在 100% 满屏剧照下半部，焦点扫过实时切换全屏背景）
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color(0x99050812), Color(0xEB050812))
                                         )
+                                    )
+                                    .padding(top = 18.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (categories.isNotEmpty()) {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 36.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        item(key = "stage_cat_recommend") {
+                                            TvCategoryCapsule(
+                                                label = "推荐",
+                                                selected = selectedCategoryId == null,
+                                                onClick = { selectedCategoryId = null }
+                                            )
+                                        }
+                                        items(categories, key = { "stage_${it.id}" }) { cat ->
+                                            TvCategoryCapsule(
+                                                label = cat.name,
+                                                selected = selectedCategoryId == cat.id,
+                                                onClick = { selectedCategoryId = cat.id }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (items.isNotEmpty()) {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 36.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(items.take(18), key = { "stage_poster_${it.id}" }) { vod ->
+                                            Box(modifier = Modifier.width(118.dp)) {
+                                                TvPortraitPosterCard(
+                                                    vod = vod,
+                                                    onFocused = { focusedPosterItem = vod },
+                                                    onClick = { openVodItem(vod, autoPlay = false) }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1131,7 +1139,7 @@ fun SolisTvV2HomeScreen(
             }
 
             // 3. 分类胶囊条（紧贴精选片库上方，位置与手机端完全一致）
-            if (categories.isNotEmpty()) {
+            if (!tvImmersiveHomeEnabled && categories.isNotEmpty()) {
                 item(key = "tv_categories") {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 36.dp),
