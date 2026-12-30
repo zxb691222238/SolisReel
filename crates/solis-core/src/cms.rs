@@ -961,10 +961,34 @@ fn extract_lx_script_name(text: &str) -> Option<String> {
         if let Some(pos) = line.find("@name") {
             let after = &line[pos + 5..];
             if after.is_empty() || after.starts_with(char::is_whitespace) || after.starts_with(':') {
-                let cleaned = after.trim_start_matches(|c: char| c.is_whitespace() || c == ':').trim();
-                let cleaned = cleaned.trim_end_matches("*/").trim();
-                if !cleaned.is_empty() {
-                    return Some(cleaned.to_string());
+                let raw = after
+                    .trim_start_matches(|c: char| c.is_whitespace() || c == ':')
+                    .trim()
+                    .trim_end_matches("*/")
+                    .trim();
+                let cleaned_tokens: Vec<&str> = raw
+                    .split_whitespace()
+                    .filter_map(|tok| {
+                        let t = tok.trim_matches(|c: char| {
+                            matches!(c, '`' | '(' | ')' | '（' | '）' | '[' | ']' | '<' | '>' | '"' | '\'')
+                        });
+                        let lower = t.to_ascii_lowercase();
+                        if t.is_empty()
+                            || lower.starts_with("http:")
+                            || lower.starts_with("https:")
+                            || lower.starts_with("t.me/")
+                            || lower.starts_with("www.")
+                        {
+                            None
+                        } else {
+                            Some(tok.trim_matches('`'))
+                        }
+                    })
+                    .collect();
+                let cleaned = cleaned_tokens.join(" ").trim().to_string();
+                let final_name = if cleaned.is_empty() { raw.to_string() } else { cleaned };
+                if !final_name.is_empty() {
+                    return Some(final_name);
                 }
             }
         }
