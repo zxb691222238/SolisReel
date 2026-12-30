@@ -96,6 +96,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1838,15 +1843,26 @@ fun SolisTvV2DetailScreen(
     val safeRouteIndex = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
     val activeRoute = detail.routes.getOrNull(safeRouteIndex)
     val allEpisodes = activeRoute?.episodes ?: emptyList()
-    val pageSize = 40
+    val colsPerRow = 6
+    val rowsPerPage = 10
+    val pageSize = colsPerRow * rowsPerPage // 6 列 × 10 行 = 60 集/页
     val totalPages = ((allEpisodes.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val safePage = episodePageIndex.coerceIn(0, totalPages - 1)
     val pageStart = safePage * pageSize
     val pageEpisodes = allEpisodes.drop(pageStart).take(pageSize)
 
     val playFocus = remember { FocusRequester() }
+    val pageFirstEpFocus = remember { FocusRequester() }
+    var focusFirstEpAfterPageChange by remember { mutableStateOf(false) }
     LaunchedEffect(detail.id) {
         runCatching { playFocus.requestFocus() }
+    }
+    LaunchedEffect(safePage, focusFirstEpAfterPageChange) {
+        if (focusFirstEpAfterPageChange) {
+            focusFirstEpAfterPageChange = false
+            kotlinx.coroutines.delay(80)
+            runCatching { pageFirstEpFocus.requestFocus() }
+        }
     }
 
     Box(
@@ -1890,8 +1906,9 @@ fun SolisTvV2DetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 40.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // 顶部返回与换源
             Row(
@@ -2189,116 +2206,168 @@ fun SolisTvV2DetailScreen(
                             }
                         )
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(pageEpisodes) { localIdx, ep ->
-                            val realIdx = pageStart + localIdx
-                            if (epThumbMode) {
-                                val thumbUrl = detailStills.getOrNull(realIdx)?.takeIf { it.isNotBlank() } ?: (enriched?.backdropUrl?.takeIf { it.isNotBlank() } ?: detail.poster)
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = v2Theme.cardBg,
-                                    border = BorderStroke(1.dp, v2Theme.borderColor),
-                                    modifier = Modifier
-                                        .width(184.dp)
-                                        .height(106.dp)
-                                        .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.08f)
-                                        .clickable {
-                                            if (activeRoute != null) {
-                                                onPlayEpisode(activeRoute.name, allEpisodes, realIdx)
+                    val epRows = remember(pageEpisodes) { pageEpisodes.chunked(colsPerRow) }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        epRows.forEachIndexed { rowIdx, rowItems ->
+                            val isLastRow = rowIdx == epRows.lastIndex
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowItems.forEachIndexed { colIdx, ep ->
+                                    val localIdx = rowIdx * colsPerRow + colIdx
+                                    val realIdx = pageStart + localIdx
+                                    val isFirstItem = localIdx == 0
+                                    val isLastItem = localIdx == pageEpisodes.lastIndex
+                                    val pageNavModifier = Modifier
+                                        .then(if (isFirstItem) Modifier.focusRequester(pageFirstEpFocus) else Modifier)
+                                        .onPreviewKeyEvent { keyEvent ->
+                                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (keyEvent.key) {
+                                                Key.DirectionDown -> {
+                                                    if (isLastRow && safePage < totalPages - 1) {
+                                                        focusFirstEpAfterPageChange = true
+                                                        episodePageIndex = safePage + 1
+                                                        true
+                                                    } else false
+                                                }
+                                                Key.DirectionRight -> {
+                                                    if (isLastItem && safePage < totalPages - 1) {
+                                                        focusFirstEpAfterPageChange = true
+                                                        episodePageIndex = safePage + 1
+                                                        true
+                                                    } else false
+                                                }
+                                                Key.DirectionLeft -> {
+                                                    if (isFirstItem && safePage > 0) {
+                                                        focusFirstEpAfterPageChange = true
+                                                        episodePageIndex = safePage - 1
+                                                        true
+                                                    } else false
+                                                }
+                                                else -> false
                                             }
                                         }
-                                ) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        if (thumbUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = buildHighResImageRequest(context, thumbUrl, isHero = false),
-                                                contentDescription = ep.name,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                        Box(
+
+                                    if (epThumbMode) {
+                                        val thumbUrl = detailStills.getOrNull(realIdx)?.takeIf { it.isNotBlank() } ?: (enriched?.backdropUrl?.takeIf { it.isNotBlank() } ?: detail.poster)
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = v2Theme.cardBg,
+                                            border = BorderStroke(1.dp, v2Theme.borderColor),
                                             modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0.0f to Color.Transparent,
-                                                        0.45f to Color(0x55060912),
-                                                        1.0f to Color(0xE6050810)
+                                                .weight(1f)
+                                                .height(94.dp)
+                                                .then(pageNavModifier)
+                                                .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.06f)
+                                                .clickable {
+                                                    if (activeRoute != null) {
+                                                        onPlayEpisode(activeRoute.name, allEpisodes, realIdx)
+                                                    }
+                                                }
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize()) {
+                                                if (thumbUrl.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = buildHighResImageRequest(context, thumbUrl, isHero = false),
+                                                        contentDescription = ep.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
                                                     )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                0.0f to Color.Transparent,
+                                                                0.45f to Color(0x55060912),
+                                                                1.0f to Color(0xE6050810)
+                                                            )
+                                                        )
                                                 )
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = Color(0xAA080D18),
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = null,
-                                                tint = v2Theme.accentPrimary,
-                                                modifier = Modifier.padding(4.dp).size(14.dp)
-                                            )
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = Color(0xAA080D18),
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = v2Theme.accentPrimary,
+                                                        modifier = Modifier.padding(3.dp).size(13.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = ep.name.ifBlank { "第 ${realIdx + 1} 集" },
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                                )
+                                            }
                                         }
-                                        Text(
-                                            text = ep.name.ifBlank { "第 ${realIdx + 1} 集" },
-                                            color = Color.White,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color(0xFF0F172A).copy(alpha = 0.82f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                                             modifier = Modifier
-                                                .align(Alignment.BottomStart)
-                                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .then(pageNavModifier)
+                                                .tvFocusHighlight(cornerRadius = 12.dp, focusedScale = 1.06f)
+                                                .clickable {
+                                                    if (activeRoute != null) {
+                                                        onPlayEpisode(activeRoute.name, allEpisodes, realIdx)
+                                                    }
+                                                }
+                                        ) {
+                                            val (epLabel, badge) = remember(ep.name, realIdx) { SolisMediaEnricher.cleanEpisodeLabel(ep.name, realIdx) }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = epLabel,
+                                                    color = Color.White,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (badge.isNotBlank()) {
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = v2Theme.accentPrimary.copy(alpha = 0.25f)
+                                                    ) {
+                                                        Text(
+                                                            text = badge,
+                                                            color = v2Theme.accentPrimary,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                            } else {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF0F172A).copy(alpha = 0.82f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                                modifier = Modifier
-                                    .widthIn(min = 108.dp, max = 180.dp)
-                                    .tvFocusHighlight(cornerRadius = 12.dp, focusedScale = 1.08f)
-                                    .clickable {
-                                        if (activeRoute != null) {
-                                            onPlayEpisode(activeRoute.name, allEpisodes, realIdx)
-                                        }
-                                    }
-                            ) {
-                                val (epLabel, badge) = remember(ep.name, realIdx) { SolisMediaEnricher.cleanEpisodeLabel(ep.name, realIdx) }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
-                                ) {
-                                    Text(
-                                        text = epLabel,
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (badge.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = v2Theme.accentPrimary.copy(alpha = 0.25f)
-                                        ) {
-                                            Text(
-                                                text = badge,
-                                                color = v2Theme.accentPrimary,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                            )
-                                        }
-                                    }
+                                repeat(colsPerRow - rowItems.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
-                            }
                             }
                         }
                     }
