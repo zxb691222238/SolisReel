@@ -448,6 +448,14 @@ fun SolisTvV2HomeScreen(
 
     val heroPagerState = rememberPagerState(pageCount = { heroItems.size.coerceAtLeast(1) })
     var heroFocused by remember { mutableStateOf(false) }
+    var focusedPosterItem by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf<VodItem?>(null) }
+    LaunchedEffect(focusedPosterItem?.title) {
+        val title = focusedPosterItem?.title?.trim().orEmpty()
+        if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
+            if (meta != null) heroEnrichCache[title] = meta
+        }
+    }
 
     LaunchedEffect(heroItems.size, heroFocused, tvImmersiveHomeEnabled) {
         if (!tvImmersiveHomeEnabled || heroItems.size <= 1 || heroFocused) return@LaunchedEffect
@@ -541,7 +549,7 @@ fun SolisTvV2HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(416.dp)
+                            .height(468.dp)
                             .onFocusChanged { heroFocused = it.hasFocus }
                     ) {
                         if (heroItems.isNotEmpty()) {
@@ -549,11 +557,38 @@ fun SolisTvV2HomeScreen(
                                 state = heroPagerState,
                                 modifier = Modifier.fillMaxSize()
                             ) { pageIdx ->
-                                val slideItem = heroItems[pageIdx % heroItems.size]
+                                val slideItem = focusedPosterItem ?: heroItems[pageIdx % heroItems.size]
                                 val slideEnriched = heroEnrichCache[slideItem.title]
-                                val slideHeroUrl = slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
+                                val hdStills = remember(slideEnriched) {
+                                    buildList {
+                                        slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                        slideEnriched?.stills.orEmpty().filter { it.isNotBlank() }.forEach { s ->
+                                            if (!contains(s)) add(s)
+                                        }
+                                    }
+                                }
+                                var stillIdx by remember(slideItem.id, hdStills.size) { mutableIntStateOf(0) }
+                                LaunchedEffect(slideItem.id, hdStills.size) {
+                                    if (hdStills.size > 1) {
+                                        while (true) {
+                                            delay(4500L)
+                                            stillIdx = (stillIdx + 1) % hdStills.size
+                                        }
+                                    }
+                                }
+                                val slideHeroUrl = hdStills.getOrNull(stillIdx % hdStills.size.coerceAtLeast(1))
                                     ?: slideEnriched?.posterUrl?.takeIf { it.isNotBlank() }
                                     ?: slideItem.poster
+                                val kenBurnsTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "tv_hero_kb")
+                                val kenBurnsScale by kenBurnsTransition.animateFloat(
+                                    initialValue = 1.00f,
+                                    targetValue = 1.07f,
+                                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                        animation = tween(12000, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                                    ),
+                                    label = "tv_hero_kb_scale"
+                                )
 
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     // 底部透明羽化背景图，自然融入动态主题光晕
@@ -574,24 +609,31 @@ fun SolisTvV2HomeScreen(
                                                 )
                                             }
                                     ) {
-                                        if (slideHeroUrl.isNotBlank()) {
+                                        Crossfade(targetState = slideHeroUrl, animationSpec = tween(750), label = "tv_hero_xfade") { targetUrl ->
+                                        if (targetUrl.isNotBlank()) {
                                             AsyncImage(
-                                                model = buildHighResImageRequest(context, slideHeroUrl, isHero = true),
+                                                model = buildHighResImageRequest(context, targetUrl, isHero = true),
                                                 contentDescription = slideItem.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .graphicsLayer {
+                                                        scaleX = kenBurnsScale
+                                                        scaleY = kenBurnsScale
+                                                    }
                                             )
                                         }
+                                    }
                                         // 左侧影院暗角（保证艺术片名与按钮高对比度）
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .background(
                                                     Brush.horizontalGradient(
-                                                        0.0f to Color(0xCC060A14),
-                                                        0.44f to Color(0x7A060A14),
-                                                        0.76f to Color(0x1A060A14),
-                                                        1.0f to Color.Transparent
+                                                        0.0f to Color(0xE0050812),
+                                        0.46f to Color(0x8A050812),
+                                        0.78f to Color(0x20050812),
+                                        1.0f to Color.Transparent
                                                     )
                                                 )
                                         )
@@ -1153,7 +1195,7 @@ fun SolisTvV2HomeScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 TvPortraitPosterCard(
                                     vod = vod,
-                                    onFocused = {},
+                                    onFocused = { focusedPosterItem = vod },
                                     onClick = { openVodItem(vod, autoPlay = false) }
                                 )
                             }
@@ -1820,6 +1862,7 @@ fun SolisTvV2DetailScreen(
 
     var selectedRouteIndex by remember(detail.id) { mutableIntStateOf(0) }
     var episodePageIndex by remember(detail.id, selectedRouteIndex) { mutableIntStateOf(0) }
+    var episodeReversed by remember(detail.id, selectedRouteIndex) { mutableStateOf(false) }
     var isFav by remember(detail.id, detail.sourceKey) {
         mutableStateOf(PlayerPrefs.isFavorite(context, detail.sourceKey, detail.id))
     }
@@ -1842,7 +1885,8 @@ fun SolisTvV2DetailScreen(
 
     val safeRouteIndex = selectedRouteIndex.coerceIn(0, (detail.routes.size - 1).coerceAtLeast(0))
     val activeRoute = detail.routes.getOrNull(safeRouteIndex)
-    val allEpisodes = activeRoute?.episodes ?: emptyList()
+    val rawEpisodes = activeRoute?.episodes ?: emptyList()
+    val allEpisodes = remember(rawEpisodes, episodeReversed) { if (episodeReversed) rawEpisodes.reversed() else rawEpisodes }
     val colsPerRow = 6
     val rowsPerPage = 10
     val pageSize = colsPerRow * rowsPerPage // 6 列 × 10 行 = 60 集/页
@@ -1871,13 +1915,34 @@ fun SolisTvV2DetailScreen(
             .background(v2Theme.bgBase)
     ) {
         // 全屏高清剧照背景
-        if (detail.poster.isNotBlank()) {
-            AsyncImage(
-                model = buildHighResImageRequest(context, detail.poster, isHero = true),
-                contentDescription = detail.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        val detailBackdrops = remember(enriched, detail.poster) {
+            buildList {
+                enriched?.backdropUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+                enriched?.stills.orEmpty().filter { it.isNotBlank() }.forEach { s ->
+                    if (!contains(s)) add(s)
+                }
+                if (isEmpty() && detail.poster.isNotBlank()) add(detail.poster)
+            }
+        }
+        var detailBgIdx by remember(detail.id, detailBackdrops.size) { mutableIntStateOf(0) }
+        LaunchedEffect(detail.id, detailBackdrops.size) {
+            if (detailBackdrops.size > 1) {
+                while (true) {
+                    delay(6000L)
+                    detailBgIdx = (detailBgIdx + 1) % detailBackdrops.size
+                }
+            }
+        }
+        val activeDetailBg = detailBackdrops.getOrNull(detailBgIdx % detailBackdrops.size.coerceAtLeast(1)).orEmpty()
+        Crossfade(targetState = activeDetailBg, animationSpec = tween(800), label = "tv_detail_bg_xfade") { targetBg ->
+            if (targetBg.isNotBlank()) {
+                AsyncImage(
+                    model = buildHighResImageRequest(context, targetBg, isHero = true),
+                    contentDescription = detail.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         // 双层暗角遮罩
         Box(
@@ -2190,13 +2255,37 @@ fun SolisTvV2DetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
+                        Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(4.dp)
+                                        .height(16.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(v2Theme.accentPrimary)
+                                )
+                                Text(
                             text = "选集列表（共 ${allEpisodes.size} 集）",
                             color = v2Theme.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        TvCategoryCapsule(
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TvCategoryCapsule(
+                                    label = if (episodeReversed) "倒序" else "正序",
+                                    selected = episodeReversed,
+                                    onClick = {
+                                        episodeReversed = !episodeReversed
+                                        episodePageIndex = 0
+                                    }
+                                )
+                                TvCategoryCapsule(
                             label = if (epThumbMode) "缩略图模式" else "精简网格",
                             selected = epThumbMode,
                             onClick = {
@@ -2205,6 +2294,7 @@ fun SolisTvV2DetailScreen(
                                     .edit().putBoolean("tv_ep_thumb_mode", epThumbMode).apply()
                             }
                         )
+                            }
                     }
                     val epRows = remember(pageEpisodes) { pageEpisodes.chunked(colsPerRow) }
                     Column(
@@ -3361,23 +3451,44 @@ fun SolisTvV2FloatingRail(
             enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(tween(200)),
             exit = androidx.compose.animation.slideOutHorizontally { -it } + fadeOut(tween(180))
         ) {
-            Column(
-                modifier = Modifier
-                    .width(74.dp)
-                    .padding(vertical = 4.dp)
-                    .onFocusChanged { if (it.hasFocus) onInteraction() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xFF070D1A).copy(alpha = 0.86f),
+                border = BorderStroke(
+                    1.2.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.28f),
+                            v2Theme.accentPrimary.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.14f)
+                        )
+                    )
+                ),
+                shadowElevation = 18.dp
             ) {
+                Column(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .padding(vertical = 10.dp, horizontal = 6.dp)
+                        .onFocusChanged { if (it.hasFocus) onInteraction() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                 com.solisreel.android.v2.SolisAnimatedBrandLogo(
-                    size = 38.dp,
+                    size = 34.dp,
                     modifier = Modifier.padding(bottom = 2.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(32.dp)
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.16f))
                 )
                 navItems.forEach { (tabId, label, icon) ->
                     val active = tabId >= 0 && selectedTab == tabId
                     var isFocused by remember { mutableStateOf(false) }
                     val cardSlideX by animateFloatAsState(
-                        targetValue = if (isFocused) 10f else 0f,
+                        targetValue = if (isFocused) 4f else 0f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                         label = "rail_slide_$tabId"
                     )
@@ -3463,26 +3574,25 @@ fun SolisTvV2FloatingRail(
                     } else 0f
 
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = when {
-                            isFocused -> v2Theme.accentPrimary.copy(alpha = 0.36f)
-                            active -> v2Theme.accentPrimary.copy(alpha = 0.24f)
-                            else -> Color(0xFF070D1A).copy(alpha = 0.72f)
-                        },
-                        border = BorderStroke(
-                            width = if (isFocused) 1.6.dp else 1.dp,
+                            shape = RoundedCornerShape(16.dp),
                             color = when {
-                                isFocused -> v2Theme.accentPrimary
-                                active -> v2Theme.accentPrimary.copy(alpha = 0.72f)
-                                else -> Color.White.copy(alpha = 0.20f)
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                translationX = cardSlideX
-                            }
-                            .tvFocusHighlight(cornerRadius = 18.dp, focusedScale = 1.08f)
+                                isFocused -> v2Theme.accentPrimary.copy(alpha = 0.34f)
+                                active -> v2Theme.accentPrimary.copy(alpha = 0.22f)
+                                else -> Color.Transparent
+                            },
+                            border = if (isFocused || active) {
+                                BorderStroke(
+                                    width = if (isFocused) 1.4.dp else 1.dp,
+                                    color = if (isFocused) v2Theme.accentPrimary else v2Theme.accentPrimary.copy(alpha = 0.65f)
+                                )
+                            } else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(railRequesters[tabId]!!)
+                                .graphicsLayer {
+                                    translationX = cardSlideX
+                                }
+                                .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.06f)
                             .onFocusChanged {
                                 isFocused = it.isFocused
                                 if (it.isFocused) onInteraction()
@@ -3542,8 +3652,9 @@ fun SolisTvV2FloatingRail(
                     }
                 }
             }
+            }
         }
     }
-    } 
+} 
 
     
