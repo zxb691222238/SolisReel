@@ -52,7 +52,7 @@ jobs:
       - name: Stamp build version
         shell: pwsh
         run: |
-          $ver = "0.1.${{ github.run_number }}"
+          $ver = "2.0.0"
           $tauriPath = "apps/desktop/src-tauri/tauri.conf.json"
           (Get-Content $tauriPath -Raw) -replace '"version"\s*:\s*"[^"]+"', "`"version`": `"$ver`"" | Set-Content $tauriPath -NoNewline
           $cargoPath = "apps/desktop/src-tauri/Cargo.toml"
@@ -276,7 +276,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
-          $ver = "0.1.${{ github.run_number }}"
+          $ver = "2.0.0"
           $shortSha = "${{ github.sha }}".Substring(0, 7)
           git fetch --depth=12 origin "${{ github.sha }}" 2>$null
           $rawLogs = git log --no-merges -n 16 --pretty=%s 2>$null
