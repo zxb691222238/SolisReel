@@ -1598,6 +1598,14 @@ private fun SourceGlassGridCard(
     }
 }
 
+private fun formatContinueTimeMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}
+
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun ContinueWatchingGlassCard(
@@ -1610,13 +1618,32 @@ private fun ContinueWatchingGlassCard(
     val cleanSub = remember(item.routeName, item.episodeName) {
         SolisMediaEnricher.cleanContinueSubtitle(item.episodeName)
     }
+    val hasDuration = item.durationMs > 0L
+    val progressPct = remember(item.positionMs, item.durationMs) {
+        if (hasDuration) ((item.positionMs.toFloat() / item.durationMs.toFloat()) * 100f).toInt().coerceIn(1, 100) else 0
+    }
     val progress = remember(item.positionMs, item.durationMs) {
-        if (item.durationMs > 0L) (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0.05f, 1f) else 0.25f
+        when {
+            hasDuration -> (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0.06f, 1f)
+            item.positionMs > 0L -> 0.18f
+            else -> 0.06f
+        }
+    }
+    val progressBadgeText = remember(item.positionMs, item.durationMs, progressPct) {
+        when {
+            hasDuration && progressPct >= 98 -> "已看完"
+            hasDuration -> "已看 ${progressPct}%"
+            item.positionMs > 0L -> "已看 ${formatContinueTimeMs(item.positionMs)}"
+            else -> "刚开始"
+        }
+    }
+    val timeBadgeText = remember(item.positionMs, item.durationMs) {
+        if (hasDuration && item.positionMs > 0L) formatContinueTimeMs(item.positionMs) else ""
     }
 
     Box(
         modifier = Modifier
-            .width(118.dp).height(144.dp)
+            .width(126.dp).height(150.dp)
             .clip(RoundedCornerShape(LocalSolisV2Theme.current.cardRadius))
             .background(v2Theme.cardBg)
             .border(v2Theme.borderWidth, v2Theme.posterBorderBrush, RoundedCornerShape(v2Theme.cardRadius))
@@ -1639,23 +1666,85 @@ private fun ContinueWatchingGlassCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, if (v2Theme.isLight) v2Theme.bgBase.copy(alpha = 0.25f) else v2Theme.bgBase.copy(alpha = 0.65f))
+                                0.0f to Color.Transparent,
+                                0.45f to Color.Transparent,
+                                1.0f to Color(0xCC060912)
                             )
                         )
                 )
-                Box(
+                // 右上角高对比度播放进度胶囊（深浅主题通用醒目）
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xDE090D16),
+                    border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.85f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(v2Theme.accentPrimary)
+                        )
+                        Text(
+                            text = progressBadgeText,
+                            color = Color(0xFFFDE68A),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                // 底部时间戳 + 加粗高亮圆角进度条
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(Color.White.copy(alpha = 0.18f))
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
+                    if (timeBadgeText.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xC8090D16)
+                        ) {
+                            Text(
+                                text = timeBadgeText,
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(2.5.dp)
-                            .background(v2Theme.accentPrimary)
-                    )
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(v2Theme.accentPrimary, v2Theme.accentSecondary)
+                                    )
+                                )
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 7.dp, vertical = 3.dp), verticalArrangement = Arrangement.Center) {
@@ -1666,7 +1755,7 @@ private fun ContinueWatchingGlassCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 28.dp)
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 28.dp)
                 )
                 if (cleanSub.isNotBlank()) {
                     Spacer(Modifier.height(1.dp))
@@ -1676,7 +1765,7 @@ private fun ContinueWatchingGlassCard(
                         fontSize = 9.sp,
                         maxLines = 1,
                         softWrap = false,
-modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 24.dp)
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 24.dp)
                     )
                 }
             }
