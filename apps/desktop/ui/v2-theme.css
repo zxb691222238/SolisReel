@@ -3001,3 +3001,139 @@ html[data-v2-light="1"] .v2-fullbleed-hero-badge {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65) !important;
 }
 
+/* === SOLISREEL DESKTOP CINEMA BIG-SCREEN LAYER (TV-UNIFIED AESTHETIC) === */
+@property --solis-flow-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes solisFlowOrbit {
+  from { --solis-flow-angle: 0deg; }
+  to { --solis-flow-angle: 360deg; }
+}
+
+@keyframes solisDesktopKenBurns {
+  0% { transform: scale(1.00) translate3d(0, 0, 0); }
+  100% { transform: scale(1.065) translate3d(-0.6%, -0.4%, 0); }
+}
+
+/* 1. 左侧一体式磨砂玻璃悬浮胶囊导航（与 TV 端同源） */
+html[data-v2-theme] #sidebar.sidebar {
+  margin: 14px 0 14px 14px !important;
+  height: calc(100vh - 28px) !important;
+  border-radius: 26px !important;
+  background: linear-gradient(180deg, rgba(10, 15, 28, 0.84) 0%, rgba(7, 11, 22, 0.88) 100%) !important;
+  backdrop-filter: blur(26px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(165%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  overflow: hidden !important;
+}
+html[data-v2-light="1"] #sidebar.sidebar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(244, 247, 252, 0.88) 100%) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.75) !important;
+}
+html[data-v2-theme] #sidebar .nav-item {
+  border-radius: 16px !important;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, box-shadow 220ms ease !important;
+}
+html[data-v2-theme] #sidebar .nav-item:hover,
+html[data-v2-theme] #sidebar .nav-item:focus-visible {
+  transform: translateX(3px) scale(1.02) !important;
+  background: rgba(255, 255, 255, 0.10) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22) !important;
+}
+html[data-v2-theme] #sidebar .nav-item.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent, #38bdf8) 28%, transparent), color-mix(in srgb, var(--v2-accent-2, #f59e0b) 16%, transparent)) !important;
+  box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--v2-accent, #38bdf8) 70%, #ffffff), 0 8px 22px color-mix(in srgb, var(--v2-accent, #38bdf8) 22%, transparent) !important;
+}
+html[data-v2-theme] #sidebar .nav-item:hover svg,
+html[data-v2-theme] #sidebar .nav-item.active svg {
+  transform: scale(1.14) !important;
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+/* 2. 首屏全宽 16:9 影院大屏舞台 + Ken Burns 缓慢电影运镜 */
+html[data-v2-theme] #home-hero-carousel {
+  height: clamp(480px, 56vh, 620px) !important;
+  border-radius: 0 0 28px 28px !important;
+}
+html[data-v2-theme] .v2-fullbleed-hero-slide.is-hd-backdrop .v2-fullbleed-hero-img {
+  animation: solisDesktopKenBurns 16s ease-in-out infinite alternate !important;
+  will-change: transform;
+}
+html[data-v2-theme] .v2-fullbleed-hero-scrim {
+  background:
+    linear-gradient(90deg, rgba(4, 7, 15, 0.94) 0%, rgba(4, 7, 15, 0.66) 44%, rgba(4, 7, 15, 0.14) 78%, transparent 100%),
+    linear-gradient(180deg, rgba(4, 7, 15, 0.24) 0%, transparent 34%, rgba(4, 7, 15, 0.62) 76%, rgba(4, 7, 15, 0.96) 100%) !important;
+}
+html[data-v2-theme] .v2-fullbleed-hero-content {
+  left: 48px !important;
+  bottom: 48px !important;
+  gap: 14px !important;
+}
+html[data-v2-theme] .hero-carousel-title {
+  font-size: clamp(36px, 3.4vw, 52px) !important;
+  letter-spacing: 1.4px !important;
+  text-shadow: 0 6px 26px rgba(0, 0, 0, 0.72) !important;
+}
+
+/* 3. 与 TV 端同源的 360° 流光动态悬停/聚焦边框（海报卡片与剧集按钮） */
+html[data-v2-theme] .vod-card {
+  position: relative !important;
+  border-radius: 16px !important;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease !important;
+}
+html[data-v2-theme] .vod-card::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 17px;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--solis-flow-angle),
+    #ffffff 0deg,
+    var(--v2-accent, #38bdf8) 110deg,
+    var(--v2-accent-2, #f59e0b) 220deg,
+    #ffffff 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+  transition: opacity 200ms ease;
+}
+html[data-v2-theme] .vod-card:hover,
+html[data-v2-theme] .vod-card:focus-visible {
+  transform: translateY(-5px) scale(1.035) !important;
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.48), 0 0 24px color-mix(in srgb, var(--v2-accent, #38bdf8) 32%, transparent) !important;
+  outline: none !important;
+}
+html[data-v2-theme] .vod-card:hover::after,
+html[data-v2-theme] .vod-card:focus-visible::after {
+  opacity: 1;
+  animation: solisFlowOrbit 2.4s linear infinite;
+}
+
+/* 4. 详情页大屏高清背景过渡与剧集卡片高质感交互 */
+html[data-v2-theme] #detail-backdrop.detail-backdrop {
+  transition: background-image 650ms ease, opacity 500ms ease !important;
+  background-size: cover !important;
+  background-position: center 22% !important;
+}
+html[data-v2-theme] #detail-episode-grid .episode-btn,
+html[data-v2-theme] #detail-episode-grid .ep-card {
+  border-radius: 12px !important;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 200ms ease !important;
+}
+html[data-v2-theme] #detail-episode-grid .episode-btn:hover,
+html[data-v2-theme] #detail-episode-grid .ep-card:hover,
+html[data-v2-theme] #detail-episode-grid .episode-btn:focus-visible {
+  transform: translateY(-2px) scale(1.03) !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--v2-accent, #38bdf8) 28%, transparent) !important;
+}
