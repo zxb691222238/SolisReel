@@ -3914,6 +3914,16 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
       if (dpEl) {
         dpEl.alt = curVodTitle;
         dpEl.dataset.vodTitle = curVodTitle;
+        dpEl.onload = () => {
+          const goodSrc = dpEl.getAttribute('src') || '';
+          if (!goodSrc || dpEl.naturalWidth <= 0) return;
+          document.querySelectorAll('#detail-episode-grid img').forEach((epImg) => {
+            if (!epImg.getAttribute('src') || epImg.naturalWidth === 0 || epImg.classList.contains('broken')) {
+              epImg.classList.remove('broken');
+              epImg.src = goodSrc;
+            }
+          });
+        };
       }
       invoke('fetch_hero_backdrop', { title: curVodTitle }).then((hdUrl) => {
         if (state._doubanNonce !== doubanNonce) return;
@@ -11352,16 +11362,21 @@ function _pumpTrackCoverQueue() {
       continue;
     }
     _musicTrackCoverActive++;
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(job.q)}&media=music&entity=song&limit=1&country=cn`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const hit = Array.isArray(data?.results) ? data.results[0] : null;
-        const art = String(hit?.artworkUrl100 || hit?.artworkUrl60 || '').trim().replace('100x100bb', '200x200bb');
+    invoke('player_fetch_music_visuals', {
+      vodName: job.q,
+      episodeName: job.q,
+      fallbackPoster: '',
+      routeName: '',
+      durationSecs: 0,
+    })
+      .then((res) => {
+        const rawArt = String(res?.poster_url || '').trim();
+        const art = rawArt ? (typeof proxyPosterUrl === 'function' ? proxyPosterUrl(rawArt, false) : rawArt) : '';
         _musicTrackCoverCache.set(job.q, art || '');
         if (art && job.img.isConnected) {
           job.img.style.display = '';
           job.img.src = art;
-          if (job.trackObj) job.trackObj.vod_pic = art;
+          if (job.trackObj) job.trackObj.vod_pic = rawArt;
         }
       })
       .catch(() => {

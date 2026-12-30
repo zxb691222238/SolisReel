@@ -1246,6 +1246,38 @@ html[data-v2-theme] #view-detail .detail-hero .btn-glass {
   color: #ffffff !important;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
 }
+/* 浅色主题下详情页信息区采用深墨字 + 柔白光晕，在樱花/白瓷/薄荷/暖纸浅色底上极致清晰 */
+html[data-v2-light="1"] #view-detail .detail-hero h1,
+html[data-v2-light="1"] #view-detail .detail-hero h2,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-title {
+  color: #0f172a !important;
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.92) !important;
+}
+html[data-v2-light="1"] #view-detail .detail-hero .detail-desc,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-meta-label,
+html[data-v2-light="1"] #view-detail .detail-hero p,
+html[data-v2-light="1"] #view-detail .detail-hero span {
+  color: #1e293b !important;
+  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.88) !important;
+}
+html[data-v2-light="1"] #view-detail .detail-hero .detail-tag,
+html[data-v2-light="1"] #view-detail .detail-hero .meta-pill,
+html[data-v2-light="1"] #view-detail .detail-hero .cast-chip,
+html[data-v2-light="1"] #view-detail .detail-hero .btn-glass {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+html[data-v2-light="1"] #view-detail .detail-hero .btn-gold,
+html[data-v2-light="1"] #view-detail .detail-hero .btn-gold * {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+/* 详情页已有顶部统一「返回上一级」，隐藏内部重复的旧返回按钮 */
+html[data-v2-theme] #view-detail #btn-back-from-detail {
+  display: none !important;
+}
 html[data-v2-theme] #view-detail .detail-episodes-card {
   border-radius: 24px !important;
   background: transparent !important;
@@ -2584,6 +2616,23 @@ html[data-v2-light="1"] #view-music .music-tree-sub,
 html[data-v2-light="1"] #view-music .music-hub-breadcrumb,
 html[data-v2-light="1"] #view-music .music-hub-breadcrumb * {
   color: rgba(15, 23, 42, 0.68) !important;
+}
+html[data-v2-light="1"] #view-music .music-row-dl-btn,
+html[data-v2-light="1"] #view-music .music-row-pl-btn,
+html[data-v2-light="1"] #view-music .music-row-fav-btn,
+html[data-v2-light="1"] #view-music .music-tree-arrow {
+  color: #475569 !important;
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+html[data-v2-light="1"] #view-music .music-row-fav-btn.active {
+  color: #e11d48 !important;
+  background: rgba(225, 29, 72, 0.10) !important;
+  border-color: rgba(225, 29, 72, 0.28) !important;
+}
+/* 纯音乐播放模式下隐藏无意义的「画质 / 超分」按钮（视频播放时保留） */
+#view-player.music-audio-mode #v2-btn-open-eq {
+  display: none !important;
 }
 
 /* 音乐中心：平台品牌图标 + 左侧榜单封面缩略图 */
