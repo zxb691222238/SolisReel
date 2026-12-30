@@ -143,7 +143,16 @@ import com.solisreel.android.v2.resolveSolisV2VisualTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 /**
  * TV 2.0 全幅影院主页（对标并超越 CatTV TV 版与 Apple TV+）
  * - 无常驻左侧边栏，整屏 100% 电影画幅
@@ -212,6 +221,110 @@ private fun tvCleanHeroDisplayTitle(raw: String): String {
         .ifBlank { raw.trim() }
 }
 
+private fun tvFormatContinueTimeMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}
+
+@Composable
+private fun TvFloatingTopCapsuleBar(
+    sourceName: String,
+    sourceCount: Int,
+    onOpenSourcePicker: () -> Unit,
+    onOpenQrPush: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val v2Theme = LocalSolisV2Theme.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // 左侧选源胶囊（与手机端一致：状态点 + 片源名 + 数量徽章 + 下拉箭头）
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC0A101D),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+            modifier = Modifier
+                .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
+                .clickable(onClick = onOpenSourcePicker)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(v2Theme.accentPrimary)
+                )
+                Text(
+                    text = sourceName,
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 200.dp)
+                )
+                if (sourceCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = v2Theme.accentPrimary.copy(alpha = 0.24f)
+                    ) {
+                        Text(
+                            text = "$sourceCount",
+                            color = Color(0xFFFDE68A),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // 右侧订阅/推源胶囊（与手机端「+ 订阅」位置与样式一致）
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC0A101D),
+            border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
+                .clickable(onClick = onOpenQrPush)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = v2Theme.accentPrimary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = "订阅",
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
 @Composable
 fun SolisTvV2HomeScreen(
     onOpenLive: () -> Unit,
@@ -234,7 +347,6 @@ fun SolisTvV2HomeScreen(
     var categories by remember { mutableStateOf<List<HomeCategoryV2>>(emptyList()) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
-    var focusedItem by remember { mutableStateOf<VodItem?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var currentPage by remember { mutableIntStateOf(1) }
@@ -244,23 +356,14 @@ fun SolisTvV2HomeScreen(
     var refreshNonce by remember { mutableIntStateOf(0) }
 
     val historyItems = remember(refreshNonce) {
-        runCatching { PlayerPrefs.listWatchHistory(context).take(8) }.getOrDefault(emptyList())
+        runCatching { PlayerPrefs.listWatchHistory(context).take(10) }.getOrDefault(emptyList())
     }
 
     val tvPinPrefs = remember(context) { context.getSharedPreferences("solis_tv_pin_prefs", android.content.Context.MODE_PRIVATE) }
     val heroEnrichCache = remember { mutableStateMapOf<String, EnrichedMediaMeta>() }
-    val tvHeroSeedCache = remember { mutableStateMapOf<String, Int>() }
     val tvHomeLayoutVer = SolisHomeLayoutState.version
     val tvImmersiveHomeEnabled = remember(tvHomeLayoutVer) { PlayerPrefs.isImmersiveHomeEnabled(context) }
-    var tvAmbientSeed by remember { mutableStateOf<Int?>(null) }
-    val tvAmbientBgTarget = tvAmbientSeed?.let {
-        lerp(v2Theme.bgBase, tvSurfaceFromSeed(it, v2Theme.isLight), if (v2Theme.isLight) 0.72f else 0.82f)
-    } ?: v2Theme.bgBase
-    val tvAmbientBg by animateColorAsState(
-        targetValue = tvAmbientBgTarget,
-        animationSpec = tween(550),
-        label = "tv_ambient_bg"
-    )
+
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.loadTmdbConfig(context) } }
     }
@@ -289,19 +392,17 @@ fun SolisTvV2HomeScreen(
         }
         if (loaded.isEmpty()) {
             isLoading = false
-            errorMsg = "暂无可用片源，请按右上角「推源」按钮手机扫码导入订阅"
+            errorMsg = "暂无可用片源，请点击右上角「+ 订阅」扫码导入订阅"
         }
     }
 
     LaunchedEffect(activeSource?.key, selectedCategoryId, refreshNonce) {
         val src = activeSource ?: return@LaunchedEffect
-        // 切换源或分类后立即清空旧列表与旧焦点，避免界面停留在上一条线路
         isLoading = true
         errorMsg = null
         currentPage = 1
         hasMore = true
         items = emptyList()
-        focusedItem = null
         if (selectedCategoryId == null) {
             categories = emptyList()
         }
@@ -319,10 +420,38 @@ fun SolisTvV2HomeScreen(
             categories = result.first
         }
         items = result.second
-        focusedItem = result.second.firstOrNull()
         errorMsg = result.third
         hasMore = result.second.size >= 8
         isLoading = false
+    }
+
+    val heroItems = remember(items, activeSource?.key, refreshNonce) {
+        items.filter { it.poster.isNotBlank() }.take(8).ifEmpty { items.take(8) }
+    }
+
+    // 预加载轮播大屏海报的 TMDB 剧照/艺术片名/评分
+    LaunchedEffect(heroItems) {
+        heroItems.forEach { vod ->
+            val title = vod.title.trim()
+            if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
+                val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
+                if (meta != null) heroEnrichCache[title] = meta
+            }
+        }
+    }
+
+    val heroPagerState = rememberPagerState(pageCount = { heroItems.size.coerceAtLeast(1) })
+    var heroFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(heroItems.size, heroFocused, tvImmersiveHomeEnabled) {
+        if (!tvImmersiveHomeEnabled || heroItems.size <= 1 || heroFocused) return@LaunchedEffect
+        while (true) {
+            delay(5500L)
+            if (!heroFocused && heroItems.size > 1) {
+                val next = (heroPagerState.currentPage + 1) % heroItems.size
+                runCatching { heroPagerState.animateScrollToPage(next) }
+            }
+        }
     }
 
     fun openVodItem(vod: VodItem, autoPlay: Boolean = false) {
@@ -390,436 +519,424 @@ fun SolisTvV2HomeScreen(
         }
     }
 
-    val stageItem = focusedItem ?: items.firstOrNull()
-    val stageEnriched = stageItem?.title?.let { heroEnrichCache[it] }
-    LaunchedEffect(stageItem?.title) {
-        val title = stageItem?.title?.trim().orEmpty()
-        if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
-            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
-            if (meta != null) heroEnrichCache[title] = meta
-        }
-    }
-    val stageHeroUrl = stageEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
-        ?: stageEnriched?.posterUrl?.takeIf { it.isNotBlank() }
-        ?: stageItem?.poster.orEmpty()
-    val isLight = v2Theme.isLight
-    val stageOverlayColor = tvAmbientBg
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tvAmbientBg)
+            .background(Color.Transparent)
     ) {
-        // 1. 全幅动态高清剧照舞台背景（优先 16:9 真正高清剧照，随焦点丝滑 Crossfade）
-        Crossfade(
-            targetState = stageHeroUrl,
-            animationSpec = tween(420),
-            label = "tv_stage_backdrop",
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.76f)
-        ) { posterUrl ->
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (posterUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = buildHighResImageRequest(context, posterUrl, isHero = true),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onSuccess = { state ->
-                            val cached = tvHeroSeedCache[posterUrl]
-                            if (cached != null) {
-                                if (posterUrl == stageHeroUrl) tvAmbientSeed = cached
-                            } else {
-                                val bmp = (state.result.drawable as? BitmapDrawable)?.bitmap
-                                if (bmp != null) {
-                                    scope.launch {
-                                        val seed = withContext(Dispatchers.Default) {
-                                            tvExtractHeroSeedArgb(bmp)
-                                        }
-                                        if (seed != null) {
-                                            tvHeroSeedCache[posterUrl] = seed
-                                            if (posterUrl == stageHeroUrl) tvAmbientSeed = seed
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        v2Theme.accentPrimary.copy(alpha = 0.28f),
-                                        stageOverlayColor
-                                    )
-                                )
-                            )
-                    )
-                }
-                // 左侧影院暗角（保证片名与按钮极高对比度）
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to stageOverlayColor.copy(alpha = 0.94f),
-                                0.42f to stageOverlayColor.copy(alpha = 0.68f),
-                                0.72f to stageOverlayColor.copy(alpha = 0.22f),
-                                1.0f to stageOverlayColor.copy(alpha = 0.12f)
-                            )
-                        )
-                )
-                // 底部丝滑融入底色
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to stageOverlayColor.copy(alpha = 0.36f),
-                                0.48f to Color.Transparent,
-                                0.80f to tvAmbientBg.copy(alpha = 0.88f),
-                                1.0f to tvAmbientBg
-                            )
-                        )
-                )
-            }
-        }
-
-        // 2. 主体纵列：悬浮顶栏 + 影院 Hero 信息 + 分类胶囊 + 横向宽幅片单与经典海报墙
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 20.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(bottom = 42.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // A. 极简悬浮顶栏（仅保留选源胶囊，彻底移除与悬浮侧边栏重复的所有按钮）
-            item(key = "tv_topbar") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 36.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    TvGlassPill(
-                        text = "曜影 · ${activeSource?.name ?: "选择片源"}",
-                        icon = Icons.Rounded.KeyboardArrowDown,
-                        accent = v2Theme.accentPrimary,
-                        highlighted = true,
-                        onClick = { showSitePicker = true }
-                    )
-                    Text(
-                        text = "按遥控器左键 / 菜单键呼出导航栏",
-                        color = Color.White.copy(alpha = 0.56f),
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
-            // B. 悬浮分类胶囊条
-            if (categories.isNotEmpty()) {
-                item(key = "tv_categories") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 36.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // 1. 大屏自动滚动海报轮播 + 顶部悬浮胶囊（位置与手机端完全一致）
+            item(key = "tv_hero_section") {
+                if (tvImmersiveHomeEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(416.dp)
+                            .onFocusChanged { heroFocused = it.hasFocus }
                     ) {
-                        item(key = "cat_recommend") {
-                            TvCategoryCapsule(
-                                label = "影院推荐",
-                                selected = selectedCategoryId == null,
-                                onClick = { selectedCategoryId = null }
-                            )
-                        }
-                        items(categories, key = { it.id }) { cat ->
-                            TvCategoryCapsule(
-                                label = cat.name,
-                                selected = selectedCategoryId == cat.id,
-                                onClick = { selectedCategoryId = cat.id }
-                            )
-                        }
-                    }
-                }
-            }
+                        if (heroItems.isNotEmpty()) {
+                            HorizontalPager(
+                                state = heroPagerState,
+                                modifier = Modifier.fillMaxSize()
+                            ) { pageIdx ->
+                                val slideItem = heroItems[pageIdx % heroItems.size]
+                                val slideEnriched = heroEnrichCache[slideItem.title]
+                                val slideHeroUrl = slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
+                                    ?: slideEnriched?.posterUrl?.takeIf { it.isNotBlank() }
+                                    ?: slideItem.poster
 
-            // C. 全幅影院 Hero 焦点影片详情带（1:1 同步手机/电脑端 2.0：左侧评分简介操作 + 右侧清晰 2:3 高清主视觉海报卡）
-            if (tvImmersiveHomeEnabled) item(key = "tv_hero_stage") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(268.dp)
-                        .padding(horizontal = 36.dp),
-                    contentAlignment = Alignment.BottomStart
-                ) {
-                    if (stageItem != null) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                        Column(
-                            modifier = Modifier.weight(1f).padding(end = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = v2Theme.accentPrimary.copy(alpha = 0.24f),
-                                    border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.65f))
-                                ) {
-                                    Text(
-                                        text = stageItem.sourceName.ifBlank { activeSource?.name ?: "4K 影院" },
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                    )
-                                }
-                                if (stageEnriched != null && stageEnriched.rating.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = Color(0xFFF59E0B).copy(alpha = 0.26f),
-                                        border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.7f))
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    // 底部透明羽化背景图，自然融入动态主题光晕
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    brush = Brush.verticalGradient(
+                                                        0.0f to Color.Black,
+                                                        0.62f to Color.Black,
+                                                        0.86f to Color.Black.copy(alpha = 0.42f),
+                                                        1.0f to Color.Transparent
+                                                    ),
+                                                    blendMode = BlendMode.DstIn
+                                                )
+                                            }
                                     ) {
-                                        Text(
-                                            text = "★ ${stageEnriched.rating}",
-                                            color = Color(0xFFFDE68A),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        if (slideHeroUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = buildHighResImageRequest(context, slideHeroUrl, isHero = true),
+                                                contentDescription = slideItem.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        // 左侧影院暗角（保证艺术片名与按钮高对比度）
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        0.0f to Color(0xCC060A14),
+                                                        0.44f to Color(0x7A060A14),
+                                                        0.76f to Color(0x1A060A14),
+                                                        1.0f to Color.Transparent
+                                                    )
+                                                )
+                                        )
+                                        // 顶部微暗角保护悬浮胶囊可读性
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(100.dp)
+                                                .align(Alignment.TopCenter)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color(0x88060A14), Color.Transparent)
+                                                    )
+                                                )
                                         )
                                     }
-                                }
-                                if (stageEnriched != null && stageEnriched.year.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = Color.White.copy(alpha = 0.14f)
+
+                                    // 左下角剧目信息与操作按钮
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(start = 40.dp, end = 40.dp, bottom = 44.dp)
+                                            .widthIn(max = 640.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text(
-                                            text = stageEnriched.year,
-                                            color = Color.White.copy(alpha = 0.92f),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                                if (stageItem.remarks.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = Color(0xFF0F172A).copy(alpha = 0.72f),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
-                                    ) {
-                                        Text(
-                                            text = stageItem.remarks,
-                                            color = Color(0xFFFDE68A),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (slideEnriched != null && slideEnriched.rating.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = Color(0xCC090D16),
+                                                    border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.72f))
+                                                ) {
+                                                    Text(
+                                                        text = "★ ${slideEnriched.rating}",
+                                                        color = Color(0xFFFDE68A),
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (slideEnriched != null && slideEnriched.year.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = Color(0xB8090D16),
+                                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                                                ) {
+                                                    Text(
+                                                        text = slideEnriched.year,
+                                                        color = Color.White,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (slideItem.remarks.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = Color(0xCC090D16),
+                                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                                                ) {
+                                                    Text(
+                                                        text = slideItem.remarks,
+                                                        color = Color(0xFFFDE68A),
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        val logoUrl = slideEnriched?.logoUrl?.trim().orEmpty()
+                                        if (logoUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(logoUrl)
+                                                    .crossfade(400)
+                                                    .build(),
+                                                contentDescription = slideItem.title,
+                                                contentScale = ContentScale.Fit,
+                                                alignment = Alignment.CenterStart,
+                                                modifier = Modifier
+                                                    .heightIn(max = 76.dp)
+                                                    .widthIn(max = 380.dp)
+                                            )
+                                        } else {
+                                            val displayTitle = tvCleanHeroDisplayTitle(slideItem.title)
+                                            Box {
+                                                Text(
+                                                    text = displayTitle,
+                                                    style = TextStyle(
+                                                        color = Color(0xDE080C16),
+                                                        fontFamily = FontFamily.Serif,
+                                                        fontSize = 36.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        letterSpacing = 1.6.sp,
+                                                        drawStyle = Stroke(width = 6f, join = StrokeJoin.Round)
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = displayTitle,
+                                                    style = TextStyle(
+                                                        brush = Brush.linearGradient(
+                                                            colors = listOf(Color.White, Color(0xFFF1F5F9))
+                                                        ),
+                                                        fontFamily = FontFamily.Serif,
+                                                        fontSize = 36.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        letterSpacing = 1.6.sp,
+                                                        shadow = Shadow(
+                                                            color = Color.Black.copy(alpha = 0.72f),
+                                                            offset = Offset(0f, 4f),
+                                                            blurRadius = 12f
+                                                        )
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        val heroSummary = slideEnriched?.summary?.takeIf { it.isNotBlank() }
+                                        if (heroSummary != null) {
+                                            Text(
+                                                text = heroSummary,
+                                                color = Color.White.copy(alpha = 0.88f),
+                                                fontSize = 13.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = v2Theme.accentPrimary,
+                                                modifier = Modifier
+                                                    .heightIn(min = 46.dp)
+                                                    .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.09f)
+                                                    .clickable { openVodItem(slideItem, autoPlay = true) }
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF04101B),
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                    Text(
+                                                        text = "立即观看",
+                                                        color = Color(0xFF04101B),
+                                                        fontSize = 15.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
+
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color(0xD20F172A),
+                                                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.42f)),
+                                                modifier = Modifier
+                                                    .heightIn(min = 46.dp)
+                                                    .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
+                                                    .clickable { openVodItem(slideItem, autoPlay = false) }
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Info,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Text(
+                                                        text = "详情",
+                                                        color = Color.White,
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            val logoUrl = stageEnriched?.logoUrl?.trim().orEmpty()
-                            if (logoUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(logoUrl)
-                                        .crossfade(420)
-                                        .build(),
-                                    contentDescription = stageItem.title,
-                                    contentScale = ContentScale.Fit,
-                                    alignment = Alignment.CenterStart,
+                            // 底部居中轮播指示点（支持点击/遥控器切换）
+                            if (heroItems.size > 1) {
+                                Row(
                                     modifier = Modifier
-                                        .heightIn(max = 78.dp)
-                                        .widthIn(max = 360.dp)
-                                )
-                            } else {
-                                Text(
-                                    text = tvCleanHeroDisplayTitle(stageItem.title),
-                                    style = TextStyle(
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(Color.White, Color(0xFFE2E8F0))
-                                        ),
-                                        fontFamily = FontFamily.Serif,
-                                        fontSize = 34.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.4.sp,
-                                        shadow = Shadow(
-                                            color = Color.Black.copy(alpha = 0.65f),
-                                            offset = Offset(0f, 3f),
-                                            blurRadius = 10f
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    repeat(heroItems.size) { idx ->
+                                        val selected = heroPagerState.currentPage == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .width(if (selected) 28.dp else 8.dp)
+                                                .height(7.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    if (selected) v2Theme.accentPrimary else Color.White.copy(alpha = 0.42f)
+                                                )
+                                                .clickable {
+                                                    scope.launch { heroPagerState.animateScrollToPage(idx) }
+                                                }
                                         )
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                    }
+                                }
                             }
-
-                            val heroSummary = stageEnriched?.summary?.takeIf { it.isNotBlank() }
-                                ?: "移动遥控器切换片单即可实时预览剧照 · 按确定键进入沉浸影院选集播放"
-                            Text(
-                                text = heroSummary,
-                                color = Color.White.copy(alpha = 0.80f),
-                                fontSize = 13.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
+                        } else if (isLoading) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                modifier = Modifier.align(Alignment.Center),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                // 主操作：大号高对比度发光立即观看按钮（3米观看清晰醒目）
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
+                                CircularProgressIndicator(
                                     color = v2Theme.accentPrimary,
-                                    modifier = Modifier
-                                        .heightIn(min = 50.dp)
-                                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.09f)
-                                        .clickable { openVodItem(stageItem, autoPlay = true) }
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 13.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            tint = Color(0xFF04101B),
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                        Text(
-                                            text = "立即观看",
-                                            color = Color(0xFF04101B),
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
-                                    }
-                                }
-
-                                // 副操作：大号高对比度详情与选集按钮
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color(0xFF0F172A).copy(alpha = 0.84f),
-                                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.42f)),
-                                    modifier = Modifier
-                                        .heightIn(min = 50.dp)
-                                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
-                                        .clickable { openVodItem(stageItem, autoPlay = false) }
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 13.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Info,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Text(
-                                            text = "详情与选集",
-                                            color = Color.White,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 右侧清晰 2:3 高清主视觉海报卡（与电脑端 2.0 同步，永不糊屏）
-                        val cardPosterUrl = stageEnriched?.posterUrl?.takeIf { it.isNotBlank() } ?: stageItem.poster
-                        if (cardPosterUrl.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = v2Theme.cardBg,
-                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.28f)),
-                                modifier = Modifier
-                                    .height(210.dp)
-                                    .aspectRatio(2f / 3f)
-                            ) {
-                                AsyncImage(
-                                    model = buildHighResImageRequest(context, cardPosterUrl, isHero = false),
-                                    contentDescription = stageItem.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Text(
+                                    text = "正在加载高清影院片单...",
+                                    color = v2Theme.textPrimary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
-                        }
-                        }
-                    } else if (isLoading) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = v2Theme.accentPrimary,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Text(
-                                text = "正在加载高清影院片单...",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    } else if (errorMsg != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = errorMsg!!,
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                TvGlassPill("切换片源", Icons.Rounded.KeyboardArrowDown, v2Theme.accentPrimary, true) {
-                                    showSitePicker = true
-                                }
-                                TvGlassPill("刷新重试", Icons.Rounded.Refresh, v2Theme.accentSecondary, false) {
-                                    refreshNonce++
+                        } else if (errorMsg != null) {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = errorMsg!!,
+                                    color = v2Theme.textPrimary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    TvGlassPill("切换片源", Icons.Rounded.KeyboardArrowDown, v2Theme.accentPrimary, true) {
+                                        showSitePicker = true
+                                    }
+                                    TvGlassPill("刷新重试", Icons.Rounded.Refresh, v2Theme.accentSecondary, false) {
+                                        refreshNonce++
+                                    }
                                 }
                             }
                         }
+
+                        // 顶部悬浮胶囊栏（左选源 + 右订阅，与手机端一致）
+                        TvFloatingTopCapsuleBar(
+                            sourceName = activeSource?.name ?: "选择片源",
+                            sourceCount = sources.size,
+                            onOpenSourcePicker = { showSitePicker = true },
+                            onOpenQrPush = onOpenQrPush,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 20.dp, start = 36.dp, end = 36.dp)
+                        )
                     }
+                } else {
+                    TvFloatingTopCapsuleBar(
+                        sourceName = activeSource?.name ?: "选择片源",
+                        sourceCount = sources.size,
+                        onOpenSourcePicker = { showSitePicker = true },
+                        onOpenQrPush = onOpenQrPush,
+                        modifier = Modifier.padding(top = 20.dp, start = 36.dp, end = 36.dp)
+                    )
                 }
             }
 
-            // D. 继续观看（16:9 宽幅带进度条）
+            // 2. 继续观看（显眼播放进度胶囊 + 时间戳 + 加粗高亮进度条）
             if (selectedCategoryId == null && historyItems.isNotEmpty()) {
                 item(key = "tv_continue_watching") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "继续观看",
-                            color = v2Theme.textPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 36.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 36.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "继续观看",
+                                color = v2Theme.textPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 36.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             items(historyItems, key = { "${it.sourceKey}_${it.vodId}_${it.watchedAt}" }) { h ->
-                                val ratio = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs.toFloat()).coerceIn(0.05f, 1f) else 0.3f
+                                val hasDuration = h.durationMs > 0L
+                                val pct = if (hasDuration) {
+                                    ((h.positionMs.toFloat() / h.durationMs.toFloat()) * 100f).toInt().coerceIn(1, 100)
+                                } else 0
+                                val ratio = when {
+                                    hasDuration -> (h.positionMs.toFloat() / h.durationMs.toFloat()).coerceIn(0.06f, 1f)
+                                    h.positionMs > 0L -> 0.18f
+                                    else -> 0.06f
+                                }
+                                val progressBadge = when {
+                                    hasDuration && pct >= 98 -> "已看完"
+                                    hasDuration -> "已看 ${pct}%"
+                                    h.positionMs > 0L -> "已看 ${tvFormatContinueTimeMs(h.positionMs)}"
+                                    else -> "刚开始"
+                                }
+                                val timeText = when {
+                                    hasDuration && h.positionMs > 0L -> "${tvFormatContinueTimeMs(h.positionMs)} / ${tvFormatContinueTimeMs(h.durationMs)}"
+                                    h.positionMs > 0L -> tvFormatContinueTimeMs(h.positionMs)
+                                    else -> ""
+                                }
+                                val cleanTitle = remember(h.title) { SolisMediaEnricher.cleanContinueTitle(h.title).ifBlank { h.title } }
+                                val cleanSub = remember(h.episodeName) { SolisMediaEnricher.cleanContinueSubtitle(h.episodeName).ifBlank { "继续播放" } }
+
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = v2Theme.cardBg,
                                     border = BorderStroke(1.dp, v2Theme.borderColor),
                                     modifier = Modifier
-                                        .width(216.dp)
-                                        .height(168.dp)
+                                        .width(228.dp)
+                                        .height(176.dp)
                                         .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.07f)
                                         .clickable {
                                             onPlayVod(
@@ -842,24 +959,94 @@ fun SolisTvV2HomeScreen(
                                             if (h.poster.isNotBlank()) {
                                                 AsyncImage(
                                                     model = buildHighResImageRequest(context, h.poster, isHero = false),
-                                                    contentDescription = h.title,
+                                                    contentDescription = cleanTitle,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }
                                             Box(
                                                 modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            0.0f to Color.Transparent,
+                                                            0.42f to Color.Transparent,
+                                                            1.0f to Color(0xD4060912)
+                                                        )
+                                                    )
+                                            )
+                                            // 右上角高对比度进度胶囊
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color(0xDE090D16),
+                                                border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.85f)),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(7.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(v2Theme.accentPrimary)
+                                                    )
+                                                    Text(
+                                                        text = progressBadge,
+                                                        color = Color(0xFFFDE68A),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            // 底部时间戳 + 加粗高亮渐变进度条
+                                            Column(
+                                                modifier = Modifier
                                                     .align(Alignment.BottomStart)
                                                     .fillMaxWidth()
-                                                    .height(3.dp)
-                                                    .background(Color.White.copy(alpha = 0.25f))
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
+                                                if (timeText.isNotBlank()) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = Color(0xCC090D16)
+                                                    ) {
+                                                        Text(
+                                                            text = timeText,
+                                                            color = Color.White,
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                        )
+                                                    }
+                                                }
                                                 Box(
                                                     modifier = Modifier
-                                                        .fillMaxWidth(ratio)
-                                                        .fillMaxHeight()
-                                                        .background(v2Theme.accentPrimary)
-                                                )
+                                                        .fillMaxWidth()
+                                                        .height(6.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(Color.Black.copy(alpha = 0.65f))
+                                                        .border(0.7.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth(ratio)
+                                                            .fillMaxHeight()
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(
+                                                                Brush.horizontalGradient(
+                                                                    listOf(v2Theme.accentPrimary, v2Theme.accentSecondary)
+                                                                )
+                                                            )
+                                                    )
+                                                }
                                             }
                                         }
                                         Column(
@@ -871,7 +1058,7 @@ fun SolisTvV2HomeScreen(
                                             verticalArrangement = Arrangement.Center
                                         ) {
                                             Text(
-                                                text = h.title,
+                                                text = cleanTitle,
                                                 color = v2Theme.textPrimary,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -879,9 +1066,10 @@ fun SolisTvV2HomeScreen(
                                                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                             )
                                             Text(
-                                                text = h.episodeName.ifBlank { "继续播放" },
-                                                color = v2Theme.textSecondary,
+                                                text = cleanSub,
+                                                color = v2Theme.accentPrimary,
                                                 fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
                                                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                             )
@@ -894,46 +1082,56 @@ fun SolisTvV2HomeScreen(
                 }
             }
 
-            // E. 首行：16:9 宽幅影院焦点卡片带（对标 CatTV TV 版底部宽幅行，实时联动全屏剧照）
-            if (items.isNotEmpty()) {
-                val wideRow = items.take(12)
-                item(key = "tv_wide_shelf") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (selectedCategoryId == null) "正在热映 · 16:9 宽幅精选" else "分类精选",
-                            color = v2Theme.textPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 36.dp)
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 36.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(wideRow, key = { "wide_${it.sourceKey}_${it.id}" }) { vod ->
-                                TvLandscapeCinemaCard(
-                                    vod = vod,
-                                    onFocused = { focusedItem = vod },
-                                    onClick = { openVodItem(vod, autoPlay = false) }
-                                )
-                            }
+            // 3. 分类胶囊条（紧贴精选片库上方，位置与手机端完全一致）
+            if (categories.isNotEmpty()) {
+                item(key = "tv_categories") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        item(key = "cat_recommend") {
+                            TvCategoryCapsule(
+                                label = "推荐",
+                                selected = selectedCategoryId == null,
+                                onClick = { selectedCategoryId = null }
+                            )
+                        }
+                        items(categories, key = { it.id }) { cat ->
+                            TvCategoryCapsule(
+                                label = cat.name,
+                                selected = selectedCategoryId == cat.id,
+                                onClick = { selectedCategoryId = cat.id }
+                            )
                         }
                     }
                 }
             }
 
-            // F. 后续行：2:3 高清海报大屏货架（每行 6 张，完整浏览全部片单）
-            val remaining = if (items.size > 12) items.drop(12) else emptyList()
-            if (remaining.isNotEmpty()) {
-                val rows = remaining.chunked(6)
-                item(key = "tv_more_header") {
-                    Text(
-                        text = "更多推荐片单",
-                        color = v2Theme.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 36.dp)
-                    )
+            // 4. 精选片库：统一 6 列高清竖版海报墙（展示全部片单）
+            if (items.isNotEmpty()) {
+                val rows = items.chunked(6)
+                val gridTitle = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "精选片库"
+                item(key = "tv_grid_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 36.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = gridTitle,
+                            color = v2Theme.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${items.size} 部影片",
+                            color = v2Theme.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
                 itemsIndexed(rows, key = { idx, _ -> "tv_grid_row_$idx" }) { rowIdx, rowItems ->
                     if (rowIdx >= rows.size - 2 && selectedCategoryId != null && hasMore && !isLoadingMore) {
@@ -949,7 +1147,7 @@ fun SolisTvV2HomeScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 TvPortraitPosterCard(
                                     vod = vod,
-                                    onFocused = { focusedItem = vod },
+                                    onFocused = {},
                                     onClick = { openVodItem(vod, autoPlay = false) }
                                 )
                             }
@@ -962,7 +1160,7 @@ fun SolisTvV2HomeScreen(
             }
         }
 
-        // 3. 大屏毛玻璃选源弹窗
+        // 大屏毛玻璃选源弹窗
         if (showSitePicker) {
             TvSitePickerDialog(
                 sources = sources,
@@ -978,6 +1176,7 @@ fun SolisTvV2HomeScreen(
         }
     }
 }
+
 
 @Composable
 private fun TvGlassPill(
