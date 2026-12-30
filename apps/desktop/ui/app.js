@@ -8767,9 +8767,9 @@ function _renderDesktopMusicVizFrame(ts) {
   const ringCanvas = $('music-ring-canvas');
 
   if (bgCanvas) {
-    const dpr = 1;
-    const cw = Math.max(1, Math.min(960, Math.floor(bgCanvas.clientWidth * dpr)));
-    const ch = Math.max(1, Math.min(540, Math.floor(bgCanvas.clientHeight * dpr)));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, Math.min(2560, Math.floor(bgCanvas.clientWidth * dpr)));
+    const ch = Math.max(1, Math.min(1440, Math.floor(bgCanvas.clientHeight * dpr)));
     if (bgCanvas.width !== cw || bgCanvas.height !== ch) {
       bgCanvas.width = cw;
       bgCanvas.height = ch;
@@ -8790,7 +8790,7 @@ function _renderDesktopMusicVizFrame(ts) {
         const c1 = _desktopMusicViz._c1 || '#38bdf8';
         const c2 = _desktopMusicViz._c2 || '#818cf8';
         const count = 42;
-        const areaH = ch * 0.28;
+        const areaH = ch * 0.42;
         const baseY = ch - 18 * dpr;
         const marginX = cw * 0.06;
         const usableW = cw - marginX * 2;
@@ -8802,9 +8802,9 @@ function _renderDesktopMusicVizFrame(ts) {
         sharedGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
         for (let i = 0; i < count; i++) {
           const v = _vizBand(i, count, phase, seed) * energy;
-          const h = Math.min(areaH, areaH * (0.08 + 0.90 * v));
+          const h = Math.min(areaH, areaH * (0.04 + 0.95 * v));
           const prev = _desktopMusicViz.peaks[i] || 0;
-          const nextPeak = h >= prev ? h : Math.max(h, prev - areaH * 0.022);
+          const nextPeak = h >= prev ? h : Math.max(h, prev - areaH * 0.036);
           _desktopMusicViz.peaks[i] = nextPeak;
           const x = marginX + i * (barW + gap);
           const y = baseY - h;
@@ -8826,7 +8826,7 @@ function _renderDesktopMusicVizFrame(ts) {
           ['rgba(255, 230, 153, 0.30)', 0.72, 3.5],
         ];
         const centerY = ch * 0.84;
-        const ampMax = ch * 0.095 * energy;
+        const ampMax = ch * 0.15 * energy;
         for (const [color, freq, off] of layers) {
           ctx.beginPath();
           const steps = 64;
@@ -8846,7 +8846,7 @@ function _renderDesktopMusicVizFrame(ts) {
           ctx.lineCap = 'round';
           ctx.stroke();
         }
-      } else if (style === 'mirror') { const count = 40; const midY = ch * 0.80; const gap = 4 * dpr; const barW = Math.max(3 * dpr, (cw * 0.82 - gap * (count - 1)) / count); const startX = (cw - (barW * count + gap * (count - 1))) / 2; const maxH = ch * 0.16; for (let i = 0; i < count; i++) { const v = _vizBand(i, count, phase, seed) * energy; const h = Math.max(3 * dpr, maxH * v); const x = startX + i * (barW + gap); const grad = ctx.createLinearGradient(x, midY - h, x, midY + h); grad.addColorStop(0, 'rgba(56,217,255,0.92)'); grad.addColorStop(0.5, 'rgba(167,139,250,0.9)'); grad.addColorStop(1, 'rgba(245,196,99,0.92)'); ctx.fillStyle = grad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, midY - h, barW, h * 2, barW / 2); else ctx.rect(x, midY - h, barW, h * 2); ctx.fill(); } } else if (style === 'aurora') { const colors = ['rgba(56,217,255,0.34)', 'rgba(167,139,250,0.30)', 'rgba(245,196,99,0.28)']; for (let layer = 0; layer < 3; layer++) { ctx.beginPath(); ctx.moveTo(0, ch); for (let x = 0; x <= cw; x += 24 * dpr) { const t = x / cw; const y = ch * (0.76 + layer * 0.05) + Math.sin(t * 7 + phase * (0.9 + layer * 0.35) + layer * 1.4) * (28 + 36 * energy) * dpr + Math.cos(t * 11 - phase * 0.6 + layer) * 14 * dpr; ctx.lineTo(x, y); } ctx.lineTo(cw, ch); ctx.closePath(); ctx.fillStyle = colors[layer]; ctx.fill(); } } else if (style === 'pulse_orbs') { const orbColors = ['56,217,255', '167,139,250', '245,196,99']; for (let i = 0; i < 14; i++) { const v = _vizBand(i, 14, phase, seed) * energy; const x = cw * (0.08 + ((i + 0.5) / 14) * 0.84) + Math.sin(phase * 0.7 + i * 1.2) * 18 * dpr; const y = ch * (0.62 + (i % 3) * 0.1) + Math.cos(phase * 0.9 + i * 1.5) * 16 * dpr; const r = (18 + 34 * v + (i % 3) * 8) * dpr; const g = ctx.createRadialGradient(x, y, 2 * dpr, x, y, r); const col = orbColors[i % 3]; g.addColorStop(0, 'rgba(' + col + ',' + (0.48 + 0.35 * v) + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'particles') {
+      } else if (style === 'mirror') { const count = 40; const midY = ch * 0.80; const gap = 4 * dpr; const barW = Math.max(3 * dpr, (cw * 0.82 - gap * (count - 1)) / count); const startX = (cw - (barW * count + gap * (count - 1))) / 2; const maxH = ch * 0.25; for (let i = 0; i < count; i++) { const v = _vizBand(i, count, phase, seed) * energy; const h = Math.max(3 * dpr, maxH * v); const x = startX + i * (barW + gap); const grad = ctx.createLinearGradient(x, midY - h, x, midY + h); grad.addColorStop(0, 'rgba(56,217,255,0.92)'); grad.addColorStop(0.5, 'rgba(167,139,250,0.9)'); grad.addColorStop(1, 'rgba(245,196,99,0.92)'); ctx.fillStyle = grad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, midY - h, barW, h * 2, barW / 2); else ctx.rect(x, midY - h, barW, h * 2); ctx.fill(); const pk = Math.max(v, (_desktopMusicViz.peaks[i] || 0) - 0.018); _desktopMusicViz.peaks[i] = pk; const ph = Math.max(3 * dpr, maxH * pk); const dotR = Math.max(2 * dpr, barW * 0.42); ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(x + barW / 2, midY - ph - dotR * 1.4, dotR, 0, Math.PI * 2); ctx.arc(x + barW / 2, midY + ph + dotR * 1.4, dotR, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'aurora') { const colors = ['rgba(56,217,255,0.34)', 'rgba(167,139,250,0.30)', 'rgba(245,196,99,0.28)']; for (let layer = 0; layer < 3; layer++) { ctx.beginPath(); ctx.moveTo(0, ch); for (let x = 0; x <= cw; x += 24 * dpr) { const t = x / cw; const y = ch * (0.76 + layer * 0.05) + Math.sin(t * 7 + phase * (0.9 + layer * 0.35) + layer * 1.4) * (28 + 36 * energy) * dpr + Math.cos(t * 11 - phase * 0.6 + layer) * 14 * dpr; ctx.lineTo(x, y); } ctx.lineTo(cw, ch); ctx.closePath(); ctx.fillStyle = colors[layer]; ctx.fill(); } } else if (style === 'pulse_orbs') { const orbColors = ['56,217,255', '167,139,250', '245,196,99']; for (let i = 0; i < 14; i++) { const v = _vizBand(i, 14, phase, seed) * energy; const x = cw * (0.08 + ((i + 0.5) / 14) * 0.84) + Math.sin(phase * 0.7 + i * 1.2) * 18 * dpr; const y = ch * (0.62 + (i % 3) * 0.1) + Math.cos(phase * 0.9 + i * 1.5) * 16 * dpr; const r = (18 + 34 * v + (i % 3) * 8) * dpr; const g = ctx.createRadialGradient(x, y, 2 * dpr, x, y, r); const col = orbColors[i % 3]; g.addColorStop(0, 'rgba(' + col + ',' + (0.48 + 0.35 * v) + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } } else if (style === 'particles') {
         const count = 32;
         const bandH = ch * 0.38;
         for (let i = 0; i < count; i++) {
@@ -8869,7 +8869,7 @@ function _renderDesktopMusicVizFrame(ts) {
 
   if (ringCanvas) {
     if (style === 'ring' || style === 'galaxy') {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rw = Math.floor(380 * dpr);
       const rh = Math.floor(380 * dpr);
       if (ringCanvas.width !== rw || ringCanvas.height !== rh) {
@@ -8882,7 +8882,7 @@ function _renderDesktopMusicVizFrame(ts) {
         const cx = rw / 2;
         const cy = rh / 2;
         const baseR = rw * 0.375;
-        const maxLen = rw * 0.105;
+        const maxLen = rw * 0.15;
         const count = 64;
         const energy = _desktopMusicViz.energy;
         const phase = _desktopMusicViz.phase;
@@ -9851,7 +9851,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
 
       banner.querySelector('#btn-music-play-all').onclick = () => playTrackAt(startIdx);
 
-      const boardCoverRaw = detail.vod_pic || item.vod_pic || '';
+      const boardCoverRaw = detail.vod_pic || item.vod_pic || ''; window._solisTrackCoverCache = window._solisTrackCoverCache || new Map();
       const frag = document.createDocumentFragment();
       for (let epIdx = startIdx; epIdx < endIdx; epIdx++) {
         const ep = eps[epIdx];
@@ -9888,7 +9888,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
           <button type="button" class="music-row-fav-btn ${isFav ? 'active' : ''}" title="${isFav ? '取消收藏' : '收藏'}">${isFav ? '♥' : '♡'}</button>
           <span class="music-tree-arrow">▶</span>
         `;
-        if (!ownPic && ep.name) {
+        row.dataset.trackTitle = String(ep.name || '').replace(/^\s*\d+[\.\-、\s]+/, '').trim(); row.dataset.hasOwnPic = (ep.pic || ep.poster) ? '1' : '0'; row._trackObjRef = trackObj; if (!ownPic && ep.name) {
           const coverImg = row.querySelector('.music-track-mini-poster img');
           if (coverImg) _queueTrackCoverEnrich(coverImg, ep.name, trackObj);
         }
@@ -9916,7 +9916,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
         row.onclick = () => playTrackAt(epIdx);
         frag.appendChild(row);
       }
-      container.appendChild(frag);
+      container.appendChild(frag); (() => { const rows = Array.from(container.querySelectorAll('[data-track-title]')).filter((r) => r.dataset.hasOwnPic !== '1' && r.dataset.trackTitle); if (!rows.length) return; const applyCover = (r, url) => { if (!url) return; const box = r.querySelector('.music-track-mini-poster'); if (box) { let img = box.querySelector('img'); if (!img) { img = document.createElement('img'); img.loading = 'lazy'; img.alt = r.dataset.trackTitle || ''; box.insertBefore(img, box.firstChild); } img.src = url; } if (r._trackObjRef) r._trackObjRef.vod_pic = url; }; const queue = []; let active = 0; const pump = () => { while (active < 4 && queue.length) { const r = queue.shift(); const title = r.dataset.trackTitle; if (!title) continue; const cached = window._solisTrackCoverCache.get(title); if (cached) { applyCover(r, cached); continue; } active++; invoke('player_fetch_music_visuals', { vodName: '', episodeName: title, fallbackPoster: '', routeName: route.name || sourceName, durationSecs: 0 }).then((res) => { const url = res && res.cover_url; if (url) { window._solisTrackCoverCache.set(title, url); applyCover(r, url); } }).catch(() => {}).finally(() => { active--; pump(); }); } }; const io = new IntersectionObserver((entries) => { for (const ent of entries) { if (!ent.isIntersecting) continue; io.unobserve(ent.target); queue.push(ent.target); } pump(); }, { rootMargin: '120px' }); rows.forEach((r) => { const c = window._solisTrackCoverCache.get(r.dataset.trackTitle); if (c) applyCover(r, c); else io.observe(r); }); })();
       const bottomPager = buildPagerBar();
       if (bottomPager) container.appendChild(bottomPager);
     };
