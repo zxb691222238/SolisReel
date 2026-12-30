@@ -776,11 +776,11 @@ enum class MusicVisualizerStyle(val label: String) {
 }
 
 enum class MusicCoverStyle(val label: String) {
-    VINYL("黑胶"),
-    GLASS_CARD("玻璃"),
-    CD_JEWEL("光盘"),
-    BREATH_HALO("光晕"),
-    POSTER_STAGE("舞台");
+    VINYL("赛博黑胶"),
+    GLASS_CARD("全息浮卡"),
+    CD_JEWEL("镭射光盘"),
+    BREATH_HALO("引力光晕"),
+    POSTER_STAGE("影院舞台");
 
     fun next(): MusicCoverStyle {
         val all = entries
@@ -1378,6 +1378,171 @@ private fun MusicRingSpectrumCanvas(
     }
 }
 
+@Composable
+private fun SolisFuturisticCoverEffect(
+    coverUrl: String,
+    trackTitle: String,
+    coverStyle: MusicCoverStyle,
+    isPlaying: Boolean,
+    isRingLikeViz: Boolean,
+    isLargeLandscape: Boolean,
+    coverRotationDeg: Float,
+    haloPhase: Float,
+    playerAccent: Color,
+    modifier: Modifier = Modifier
+) {
+    val bass = if (isPlaying) bassEnergyNow(haloPhase) else 0f
+    val coverShape = when (coverStyle) {
+        MusicCoverStyle.GLASS_CARD -> RoundedCornerShape(26.dp)
+        MusicCoverStyle.POSTER_STAGE -> RoundedCornerShape(24.dp)
+        else -> CircleShape
+    }
+    val coverScale = when {
+        isRingLikeViz -> 0.74f
+        coverStyle == MusicCoverStyle.BREATH_HALO -> 0.75f
+        coverStyle == MusicCoverStyle.POSTER_STAGE -> 0.94f
+        else -> 0.90f
+    }
+    val coverBorderBrush = when (coverStyle) {
+        MusicCoverStyle.VINYL -> Brush.sweepGradient(listOf(Color(0x66FFFFFF), Color(0x2238BDF8), Color(0x44000000), Color(0x55FFFFFF), Color(0x22A78BFA), Color(0x66FFFFFF)))
+        MusicCoverStyle.GLASS_CARD -> Brush.linearGradient(listOf(Color(0xCC38BDF8), Color(0x99A78BFA), Color(0xBBF472B6), Color(0xAAF5C463)))
+        MusicCoverStyle.CD_JEWEL -> Brush.linearGradient(listOf(Color(0x88E2E8F0), Color(0x4438BDF8), Color(0x66FFFFFF), Color(0x44F472B6)))
+        MusicCoverStyle.BREATH_HALO -> Brush.sweepGradient(listOf(Color(0xAA00F5FF), Color(0x99A855F7), Color(0xAAFF4EDB), Color(0x8838BDF8), Color(0xAA00F5FF)))
+        MusicCoverStyle.POSTER_STAGE -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f)))
+    }
+    val borderWidth = when (coverStyle) {
+        MusicCoverStyle.GLASS_CARD -> 1.6.dp
+        MusicCoverStyle.CD_JEWEL -> 1.2.dp
+        MusicCoverStyle.BREATH_HALO -> 1.5.dp
+        MusicCoverStyle.POSTER_STAGE -> 1.2.dp
+        MusicCoverStyle.VINYL -> 1.4.dp
+    }
+    Box(contentAlignment = Alignment.Center, modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension * 0.50f
+            val glowAlpha = if (isPlaying) (0.28f + bass * 0.24f) else 0.14f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(playerAccent.copy(alpha = glowAlpha), Color(0xFF00F5FF).copy(alpha = glowAlpha * 0.42f), Color(0xFFA855F7).copy(alpha = glowAlpha * 0.25f), Color.Transparent),
+                    center = c,
+                    radius = maxR * (0.96f + bass * 0.12f)
+                ),
+                radius = maxR * (0.96f + bass * 0.12f),
+                center = c
+            )
+            if (coverStyle == MusicCoverStyle.BREATH_HALO) {
+                val base = size.minDimension * 0.365f
+                val pulse = if (isPlaying) (0.5f + 0.5f * kotlin.math.sin(haloPhase * 2.2f)) else 0.25f
+                val r1 = base + (6.dp.toPx() + 10.dp.toPx() * bass)
+                val r2 = base + (16.dp.toPx() + 14.dp.toPx() * pulse + 6.dp.toPx() * bass)
+                val r3 = base + (27.dp.toPx() + 18.dp.toPx() * (1f - pulse) + 8.dp.toPx() * bass)
+                drawCircle(color = Color(0xFF00F5FF).copy(alpha = (0.42f - 0.16f * pulse + bass * 0.18f).coerceIn(0f, 0.9f)), radius = r1, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx()))
+                drawCircle(color = Color(0xFFA855F7).copy(alpha = (0.34f - 0.12f * pulse + bass * 0.14f).coerceIn(0f, 0.9f)), radius = r2, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx()))
+                drawCircle(color = Color(0xFFFF4EDB).copy(alpha = (0.26f - 0.10f * pulse + bass * 0.12f).coerceIn(0f, 0.9f)), radius = r3, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1.dp.toPx()))
+                val radarR = base + 22.dp.toPx()
+                val radarDeg = (haloPhase * 28f) % 360f
+                drawArc(color = Color(0xFF38BDF8).copy(alpha = 0.58f + bass * 0.22f), startAngle = radarDeg, sweepAngle = 62f, useCenter = false, topLeft = Offset(c.x - radarR, c.y - radarR), size = Size(radarR * 2f, radarR * 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(color = Color(0xFFFF4EDB).copy(alpha = 0.45f + bass * 0.18f), startAngle = radarDeg + 180f, sweepAngle = 44f, useCenter = false, topLeft = Offset(c.x - radarR, c.y - radarR), size = Size(radarR * 2f, radarR * 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+        Surface(
+            shape = coverShape,
+            color = if (coverStyle == MusicCoverStyle.VINYL) Color(0xFF0B0D12) else Color(0x1EFFFFFF),
+            shadowElevation = if (coverStyle == MusicCoverStyle.GLASS_CARD || coverStyle == MusicCoverStyle.POSTER_STAGE) 26.dp else 20.dp,
+            modifier = Modifier
+                .fillMaxSize(coverScale)
+                .border(borderWidth, coverBorderBrush, coverShape)
+                .graphicsLayer {
+                    cameraDistance = 14f * density
+                    when (coverStyle) {
+                        MusicCoverStyle.VINYL -> {
+                            rotationZ = coverRotationDeg
+                            val s = 1f + bass * 0.022f
+                            scaleX = s; scaleY = s
+                        }
+                        MusicCoverStyle.CD_JEWEL -> {
+                            rotationZ = coverRotationDeg
+                            val s = 1f + bass * 0.024f
+                            scaleX = s; scaleY = s
+                        }
+                        MusicCoverStyle.GLASS_CARD -> {
+                            translationY = if (isPlaying) kotlin.math.sin(haloPhase * 1.3f) * 7f else 0f
+                            rotationX = if (isPlaying) kotlin.math.sin(haloPhase * 0.85f) * 5.2f else 0f
+                            rotationY = if (isPlaying) kotlin.math.cos(haloPhase * 0.72f) * 6.5f else 0f
+                            val s = 1f + bass * 0.032f
+                            scaleX = s; scaleY = s
+                        }
+                        MusicCoverStyle.BREATH_HALO -> {
+                            val s = 1f + bass * 0.045f
+                            scaleX = s; scaleY = s
+                        }
+                        MusicCoverStyle.POSTER_STAGE -> {
+                            translationY = if (isPlaying) kotlin.math.sin(haloPhase * 1.0f) * 4f else 0f
+                            rotationX = if (isPlaying) kotlin.math.sin(haloPhase * 0.65f) * 2.8f else 0f
+                            rotationY = if (isPlaying) kotlin.math.cos(haloPhase * 0.55f) * 3.2f else 0f
+                            val s = 1f + bass * 0.02f
+                            scaleX = s; scaleY = s
+                        }
+                    }
+                }
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                if (coverStyle == MusicCoverStyle.VINYL) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val rMax = size.minDimension / 2f
+                        drawCircle(color = Color(0xFF0A0C10), radius = rMax, center = c)
+                        var gr = rMax * 0.68f
+                        while (gr < rMax * 0.96f) {
+                            drawCircle(color = Color.White.copy(alpha = 0.055f), radius = gr, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.9.dp.toPx()))
+                            gr += 4.2.dp.toPx()
+                        }
+                        drawCircle(brush = Brush.sweepGradient(colors = listOf(Color.Transparent, Color(0x38FFFFFF), Color(0x2038BDF8), Color.Transparent, Color(0x2EFFFFFF), Color(0x1838BDF8), Color.Transparent), center = c), radius = rMax, center = c)
+                    }
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize(0.64f).clip(CircleShape).border(1.4.dp, Color(0x55FFFFFF), CircleShape)) {
+                        if (coverUrl.isNotBlank()) {
+                            AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(if (isLargeLandscape) 64.dp else 52.dp))
+                        }
+                    }
+                    Box(modifier = Modifier.size(if (isLargeLandscape) 26.dp else 22.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF1E293B), Color(0xFF090B0E)))).border(2.2.dp, Color(0xAA94A3B8), CircleShape))
+                } else {
+                    if (coverUrl.isNotBlank()) {
+                        AsyncImage(model = coverUrl, contentDescription = trackTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(imageVector = Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(if (isLargeLandscape) 84.dp else 68.dp))
+                    }
+                    when (coverStyle) {
+                        MusicCoverStyle.CD_JEWEL -> {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                val r = size.minDimension / 2f
+                                drawCircle(brush = Brush.sweepGradient(colors = listOf(Color(0x2838BDF8), Color(0x1EA78BFA), Color(0x24F472B6), Color(0x1EFDE047), Color(0x1E34D399), Color(0x2838BDF8)), center = c), radius = r, center = c)
+                                drawCircle(brush = Brush.sweepGradient(colors = listOf(Color.Transparent, Color(0x36FFFFFF), Color.Transparent, Color(0x2CFFFFFF), Color.Transparent), center = c), radius = r, center = c)
+                            }
+                            Box(modifier = Modifier.size(if (isLargeLandscape) 56.dp else 46.dp).clip(CircleShape).background(Color(0x38E2E8F0)).border(1.2.dp, Color(0x88FFFFFF), CircleShape))
+                            Box(modifier = Modifier.size(if (isLargeLandscape) 28.dp else 24.dp).clip(CircleShape).background(Color(0xD80D1117)).border(2.8.dp, Brush.sweepGradient(listOf(Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFFF1F5F9), Color(0xFF475569), Color(0xFFE2E8F0))), CircleShape))
+                        }
+                        MusicCoverStyle.GLASS_CARD -> {
+                            val sheen = (kotlin.math.sin(haloPhase * 0.9f) + 1f) * 0.5f
+                            Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(colorStops = arrayOf(0f to Color.Transparent, (sheen * 0.55f + 0.1f).coerceIn(0.05f, 0.7f) to Color.White.copy(alpha = 0.22f), (sheen * 0.55f + 0.28f).coerceIn(0.15f, 0.95f) to Color.Transparent))))
+                        }
+                        MusicCoverStyle.BREATH_HALO -> {
+                            Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent, Color.Transparent))))
+                        }
+                        MusicCoverStyle.POSTER_STAGE -> {
+                            Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.58f)))))
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicPlayerScreen(
@@ -1917,31 +2082,7 @@ val coverAspect = if (coverStyle == MusicCoverStyle.POSTER_STAGE) 0.82f else 1f
                                             .aspectRatio(coverAspect)
                                             .then(if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier)
                                     ) {
-if (coverStyle == MusicCoverStyle.BREATH_HALO) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val pulse = if (state.isPlaying) (0.5f + 0.5f * kotlin.math.sin(haloPhase * 2.2f)) else 0.25f
-        val c = Offset(size.width / 2f, size.height / 2f)
-        val base = size.minDimension * 0.37f
-        drawCircle(
-            color = Color(0xFF38BDF8).copy(alpha = 0.28f - 0.14f * pulse),
-            radius = base + 8.dp.toPx() + 10.dp.toPx() * pulse,
-            center = c,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
-        )
-        drawCircle(
-            color = Color(0xFFA78BFA).copy(alpha = 0.22f - 0.10f * pulse),
-            radius = base + 18.dp.toPx() + 16.dp.toPx() * pulse,
-            center = c,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
-        )
-        drawCircle(
-            color = Color(0xFFF5C463).copy(alpha = 0.18f - 0.08f * pulse),
-            radius = base + 28.dp.toPx() + 22.dp.toPx() * pulse,
-            center = c,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
-        )
-    }
-}
+
                                         if (isRingLikeViz) {
                                             MusicRingSpectrumCanvas(
     isGalaxy = (vizStyle == MusicVisualizerStyle.GALAXY),
@@ -1950,77 +2091,18 @@ if (coverStyle == MusicCoverStyle.BREATH_HALO) {
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
-val coverShape = when (coverStyle) {
-    MusicCoverStyle.GLASS_CARD -> RoundedCornerShape(26.dp)
-    MusicCoverStyle.POSTER_STAGE -> RoundedCornerShape(24.dp)
-    else -> CircleShape
-}
-val coverScale = when {
-    isRingLikeViz -> 0.74f
-    coverStyle == MusicCoverStyle.BREATH_HALO -> 0.76f
-    coverStyle == MusicCoverStyle.POSTER_STAGE -> 0.96f
-    else -> 0.94f
-}
-val coverBorderBrush = when (coverStyle) {
-    MusicCoverStyle.GLASS_CARD -> Brush.linearGradient(listOf(Color(0xFF38BDF8).copy(alpha = 0.75f), Color(0xFFF5C463).copy(alpha = 0.65f)))
-    MusicCoverStyle.CD_JEWEL -> Brush.sweepGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78BFA), Color(0xFFF472B6), Color(0xFFF5C463), Color(0xFF38BDF8)))
-    MusicCoverStyle.POSTER_STAGE -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f)))
-    else -> Brush.linearGradient(listOf(playerAccent.copy(alpha = if (state.isPlaying) 0.65f else 0.25f), playerAccent.copy(alpha = if (state.isPlaying) 0.45f else 0.20f)))
-}
-Surface(
-    shape = coverShape,
-    color = Color(0x22FFFFFF),
-    shadowElevation = if (coverStyle == MusicCoverStyle.GLASS_CARD || coverStyle == MusicCoverStyle.POSTER_STAGE) 24.dp else 18.dp,
-    modifier = Modifier
-        .fillMaxSize(coverScale)
-        .border(if (coverStyle == MusicCoverStyle.CD_JEWEL) 4.dp else if (coverStyle == MusicCoverStyle.GLASS_CARD) 1.6.dp else 3.dp, coverBorderBrush, coverShape)
-        .graphicsLayer {
-            when (coverStyle) {
-                MusicCoverStyle.VINYL, MusicCoverStyle.CD_JEWEL -> rotationZ = coverRotation.value
-                MusicCoverStyle.GLASS_CARD -> {
-                    translationY = if (state.isPlaying) kotlin.math.sin(haloPhase * 1.4f) * 8f else 0f
-                    rotationZ = if (state.isPlaying) kotlin.math.sin(haloPhase * 0.9f) * 1.6f else 0f
-                }
-                else -> {}
-            }
-        }
-) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (state.coverUrl.isNotBlank()) {
-                                                AsyncImage(
-                                                    model = state.coverUrl,
-                                                    contentDescription = state.trackTitle,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.GraphicEq,
-                                                    contentDescription = null,
-                                                    tint = playerAccent,
-                                                    modifier = Modifier.size(if (isLargeLandscape) 84.dp else 68.dp)
-                                                )
-                                            }
-                                           if (coverStyle == MusicCoverStyle.VINYL || coverStyle == MusicCoverStyle.CD_JEWEL) {
-    Box(
-        modifier = Modifier
-            .size(if (coverStyle == MusicCoverStyle.CD_JEWEL) (if (isLargeLandscape) 34.dp else 28.dp) else (if (isLargeLandscape) 30.dp else 24.dp))
-            .clip(CircleShape)
-            .background(if (coverStyle == MusicCoverStyle.CD_JEWEL) Color(0xCC0D1117) else Color(0xCC120E0B))
-            .border(if (coverStyle == MusicCoverStyle.CD_JEWEL) 4.dp else 2.5.dp, if (coverStyle == MusicCoverStyle.CD_JEWEL) Color(0xFFD1D5DB) else Color(0x55FFFFFF), CircleShape)
-    )
-}
-if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-    )
-}
-                                        }
-                                        }
+SolisFuturisticCoverEffect(
+    coverUrl = state.coverUrl,
+    trackTitle = state.trackTitle,
+    coverStyle = coverStyle,
+    isPlaying = state.isPlaying,
+    isRingLikeViz = isRingLikeViz,
+    isLargeLandscape = isLargeLandscape,
+    coverRotationDeg = coverRotation.value,
+    haloPhase = haloPhase,
+    playerAccent = playerAccent,
+    modifier = Modifier.fillMaxSize()
+)
                                     }
                                 }
 
@@ -2133,31 +2215,7 @@ if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
                     .fillMaxWidth(if (coverStyle == MusicCoverStyle.POSTER_STAGE) 0.54f else if (isRingLikeViz) 0.70f else 0.60f)
                     .aspectRatio(coverAspect)
             ) {
-                if (coverStyle == MusicCoverStyle.BREATH_HALO) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val pulse = if (state.isPlaying) (0.5f + 0.5f * kotlin.math.sin(haloPhase * 2.2f)) else 0.25f
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val base = size.minDimension * 0.37f
-                        drawCircle(
-                            color = Color(0xFF38BDF8).copy(alpha = 0.28f - 0.14f * pulse),
-                            radius = base + 8.dp.toPx() + 10.dp.toPx() * pulse,
-                            center = c,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
-                        )
-                        drawCircle(
-                            color = Color(0xFFA78BFA).copy(alpha = 0.22f - 0.10f * pulse),
-                            radius = base + 18.dp.toPx() + 16.dp.toPx() * pulse,
-                            center = c,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
-                        )
-                        drawCircle(
-                            color = Color(0xFFF5C463).copy(alpha = 0.18f - 0.08f * pulse),
-                            radius = base + 28.dp.toPx() + 22.dp.toPx() * pulse,
-                            center = c,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
-                        )
-                    }
-                }
+                
                                 if (isRingLikeViz) {
                     MusicRingSpectrumCanvas(
                         isGalaxy = (vizStyle == MusicVisualizerStyle.GALAXY),
@@ -2166,75 +2224,18 @@ if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                val coverShape = when (coverStyle) {
-                    MusicCoverStyle.GLASS_CARD -> RoundedCornerShape(26.dp)
-                    MusicCoverStyle.POSTER_STAGE -> RoundedCornerShape(24.dp)
-                    else -> CircleShape
-                }
-                val coverScale = when {
-                    isRingLikeViz -> 0.74f
-                    coverStyle == MusicCoverStyle.BREATH_HALO -> 0.76f
-                    coverStyle == MusicCoverStyle.POSTER_STAGE -> 0.96f
-                    else -> 0.94f
-                }
-                val coverBorderBrush = when (coverStyle) {
-                    MusicCoverStyle.GLASS_CARD -> Brush.linearGradient(listOf(Color(0xFF38BDF8).copy(alpha = 0.75f), Color(0xFFF5C463).copy(alpha = 0.65f)))
-                    MusicCoverStyle.CD_JEWEL -> Brush.sweepGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78BFA), Color(0xFFF472B6), Color(0xFFF5C463), Color(0xFF38BDF8)))
-                    MusicCoverStyle.POSTER_STAGE -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f)))
-                    else -> Brush.linearGradient(listOf(playerAccent.copy(alpha = if (state.isPlaying) 0.65f else 0.25f), playerAccent.copy(alpha = if (state.isPlaying) 0.45f else 0.20f)))
-                }
-                Surface(
-                    shape = coverShape,
-                    color = Color(0x22FFFFFF),
-                    shadowElevation = if (coverStyle == MusicCoverStyle.GLASS_CARD || coverStyle == MusicCoverStyle.POSTER_STAGE) 24.dp else 18.dp,
-                    modifier = Modifier
-                        .fillMaxSize(coverScale)
-                        .border(if (coverStyle == MusicCoverStyle.CD_JEWEL) 4.dp else if (coverStyle == MusicCoverStyle.GLASS_CARD) 1.6.dp else 3.dp, coverBorderBrush, coverShape)
-                        .graphicsLayer {
-                            when (coverStyle) {
-                                MusicCoverStyle.VINYL, MusicCoverStyle.CD_JEWEL -> rotationZ = coverRotation.value
-                                MusicCoverStyle.GLASS_CARD -> {
-                                    translationY = if (state.isPlaying) kotlin.math.sin(haloPhase * 1.4f) * 8f else 0f
-                                    rotationZ = if (state.isPlaying) kotlin.math.sin(haloPhase * 0.9f) * 1.6f else 0f
-                                }
-                                else -> {}
-                            }
-                        }
-                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (state.coverUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = state.coverUrl,
-                                                contentDescription = state.trackTitle,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.GraphicEq,
-                                                contentDescription = null,
-                                                tint = playerAccent,
-                                                modifier = Modifier.size(72.dp)
-                                            )
-                                        }
-                                        if (coverStyle == MusicCoverStyle.VINYL || coverStyle == MusicCoverStyle.CD_JEWEL) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (coverStyle == MusicCoverStyle.CD_JEWEL) 32.dp else 26.dp)
-                                        .clip(CircleShape)
-                                        .background(if (coverStyle == MusicCoverStyle.CD_JEWEL) Color(0xCC0D1117) else Color(0xCC120E0B))
-                                        .border(if (coverStyle == MusicCoverStyle.CD_JEWEL) 4.dp else 2.dp, if (coverStyle == MusicCoverStyle.CD_JEWEL) Color(0xFFD1D5DB) else Color(0x55FFFFFF), CircleShape)
-                                )
-                            }
-                            if (coverStyle == MusicCoverStyle.POSTER_STAGE) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                                )
-                            }
-                                    }
-                                }
+                SolisFuturisticCoverEffect(
+    coverUrl = state.coverUrl,
+    trackTitle = state.trackTitle,
+    coverStyle = coverStyle,
+    isPlaying = state.isPlaying,
+    isRingLikeViz = isRingLikeViz,
+    isLargeLandscape = false,
+    coverRotationDeg = coverRotation.value,
+    haloPhase = haloPhase,
+    playerAccent = playerAccent,
+    modifier = Modifier.fillMaxSize()
+)
                             }
                             if (vizStyle != MusicVisualizerStyle.OFF && !isRingLikeViz) {
                                 Spacer(modifier = Modifier.height(8.dp))
