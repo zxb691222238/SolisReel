@@ -2768,7 +2768,21 @@ pub fn looks_like_live_playlist(raw: &str) -> bool {
     if text.is_empty() {
         return false;
     }
-    if text.starts_with("#EXTM3U") || text.contains(",#genre#") {
+    if text.contains(",#genre#") {
+        return true;
+    }
+    if text.starts_with("#EXTM3U") {
+        let head: String = text.chars().take(2048).collect();
+        let upper = head.to_uppercase();
+        if upper.contains("#EXT-X-TARGETDURATION")
+            || upper.contains("#EXT-X-MEDIA-SEQUENCE")
+            || upper.contains("#EXT-X-PLAYLIST-TYPE")
+            || upper.contains("#EXT-X-STREAM-INF")
+            || upper.contains("#EXT-X-ENDLIST")
+            || upper.contains("#EXT-X-MAP:")
+        {
+            return false;
+        }
         return true;
     }
     if text.starts_with('{')
