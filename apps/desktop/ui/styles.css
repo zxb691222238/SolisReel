@@ -7163,98 +7163,175 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   font-weight: 700;
 }
 
-/* === SolisReel 2.0 现代科技感 5 款光学封面特效 === */
+/* === SolisReel 2.0 5款截然不同风格封面特效 + 彩色流光动态歌词 === */
 #music-disc-wrap {
   --music-bass: 0;
-  transition: border-radius 0.35s ease, box-shadow 0.16s ease, padding 0.3s ease;
-  transform-style: preserve-3d;
+  transition: border-radius 0.35s ease, width 0.35s ease, height 0.35s ease, box-shadow 0.2s ease, transform 0.35s ease;
 }
+/* 1. 黑胶唱机（旋转微纹黑胶 + 右上角金属唱臂） */
 #music-disc-wrap[data-cover-style="vinyl"] {
   border-radius: 50%;
-  padding: 20px;
+  padding: 24px;
   background:
-    conic-gradient(from 35deg, rgba(255,255,255,0.16) 0deg, transparent 36deg, transparent 140deg, rgba(0,245,255,0.14) 180deg, transparent 220deg, transparent 320deg, rgba(255,255,255,0.16) 360deg),
-    repeating-radial-gradient(circle, #141720 0px, #141720 2px, #0b0d14 2px, #0b0d14 4px);
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.72),
-    0 0 calc(22px + var(--music-bass) * 34px) rgba(0, 245, 255, calc(0.16 + var(--music-bass) * 0.28)),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    conic-gradient(from 30deg, rgba(255,248,230,0.14) 0deg, transparent 40deg, transparent 150deg, rgba(246,210,122,0.12) 190deg, transparent 230deg, transparent 320deg, rgba(255,248,230,0.14) 360deg),
+    repeating-radial-gradient(circle, #14151a 0px, #14151a 2px, #0a0b0f 2px, #0a0b0f 4px);
+  box-shadow: 0 24px 56px rgba(0,0,0,0.72), 0 0 calc(20px + var(--music-bass) * 26px) rgba(246,210,122,0.22);
 }
+#music-disc-wrap[data-cover-style="vinyl"]::after {
+  content: "";
+  position: absolute;
+  top: -14px;
+  right: 8px;
+  width: 6px;
+  height: 112px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f3e2b8, #a7926a 65%, #e8c77b);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+  transform-origin: top center;
+  transform: rotate(24deg);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 4;
+}
+#music-disc-wrap[data-cover-style="vinyl"].paused::after {
+  transform: rotate(-4deg);
+}
+/* 2. 悬浮棱镜（45°菱形水晶造型 + 反旋正立画面） */
 #music-disc-wrap[data-cover-style="glass"] {
-  border-radius: 26px;
-  padding: 6px;
-  background: linear-gradient(135deg, rgba(0, 245, 255, 0.42), rgba(139, 92, 246, 0.36), rgba(255, 46, 147, 0.34));
-  animation: solisGlassFloat3d 7s ease-in-out infinite;
-  box-shadow:
-    0 26px 64px rgba(0, 0, 0, 0.65),
-    0 0 calc(24px + var(--music-bass) * 38px) rgba(139, 92, 246, calc(0.24 + var(--music-bass) * 0.35)),
-    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+  width: 196px;
+  height: 196px;
+  border-radius: 28px;
+  padding: 5px;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(255,247,230,0.55), rgba(246,210,122,0.45), rgba(242,166,141,0.4));
+  animation: solisDiamondFloat 6.5s ease-in-out infinite;
+  box-shadow: 0 24px 54px rgba(0,0,0,0.62), 0 0 calc(24px + var(--music-bass) * 32px) rgba(246,210,122,0.30);
 }
 #music-disc-wrap[data-cover-style="glass"] .music-poster-img {
-  border-radius: 22px;
+  border-radius: 24px;
+  transform: rotate(-45deg) scale(1.42);
 }
 #music-disc-wrap[data-cover-style="glass"] .music-disc-center {
   display: none !important;
 }
-#music-disc-wrap[data-cover-style="glass"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 26px;
-  background: linear-gradient(125deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 32%, transparent 55%, rgba(0,245,255,0.12) 100%);
-  pointer-events: none;
-  z-index: 3;
+@keyframes solisDiamondFloat {
+  0%, 100% { transform: rotate(45deg) translateY(0px) scale(calc(1 + var(--music-bass) * 0.035)); }
+  50% { transform: rotate(45deg) translateY(-9px) scale(calc(1 + var(--music-bass) * 0.035)); }
 }
-@keyframes solisGlassFloat3d {
-  0%, 100% { transform: perspective(900px) rotateX(6deg) rotateY(-8deg) translateY(0px) scale(calc(1 + var(--music-bass) * 0.035)); }
-  50% { transform: perspective(900px) rotateX(-5deg) rotateY(8deg) translateY(-8px) scale(calc(1 + var(--music-bass) * 0.035)); }
-}
+/* 3. 透明卡带（横向复古透明磁带卡座 + 双旋转卷带轮） */
 #music-disc-wrap[data-cover-style="cd"] {
-  border-radius: 50%;
-  padding: 5px;
-  background: conic-gradient(from 0deg, rgba(0,245,255,0.55), rgba(139,92,246,0.55), rgba(255,46,147,0.55), rgba(240,251,255,0.65), rgba(0,245,255,0.55));
-  box-shadow:
-    0 22px 58px rgba(0, 0, 0, 0.68),
-    0 0 calc(20px + var(--music-bass) * 32px) rgba(0, 245, 255, calc(0.22 + var(--music-bass) * 0.30));
+  width: 288px;
+  height: 184px;
+  border-radius: 18px;
+  padding: 12px;
+  animation: none !important;
+  background: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(20,22,28,0.68));
+  border: 1.5px solid rgba(255,245,220,0.35);
+  box-shadow: 0 24px 56px rgba(0,0,0,0.68), inset 0 1px 1px rgba(255,255,255,0.38);
 }
+#music-disc-wrap[data-cover-style="cd"] .music-poster-img {
+  border-radius: 11px;
+  opacity: 0.78;
+}
+#music-disc-wrap[data-cover-style="cd"] .music-disc-center {
+  display: none !important;
+}
+#music-disc-wrap[data-cover-style="cd"]::before,
 #music-disc-wrap[data-cover-style="cd"]::after {
   content: "";
   position: absolute;
-  inset: 5px;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
   border-radius: 50%;
-  background: conic-gradient(from 40deg, rgba(0,245,255,0.18), rgba(255,255,255,0.22) 45deg, transparent 90deg, rgba(139,92,246,0.18) 180deg, rgba(255,46,147,0.16) 240deg, transparent 300deg, rgba(0,245,255,0.18));
-  mix-blend-mode: screen;
+  border: 3px dashed rgba(255,244,214,0.82);
+  background: radial-gradient(circle, rgba(16,18,24,0.92) 32%, rgba(246,210,122,0.22) 36%, rgba(16,18,24,0.75) 100%);
+  animation: solisDiscSpin 5.5s linear infinite;
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
 }
+#music-disc-wrap[data-cover-style="cd"]::before { left: 54px; }
+#music-disc-wrap[data-cover-style="cd"]::after { right: 54px; }
+#music-disc-wrap[data-cover-style="cd"].paused::before,
+#music-disc-wrap[data-cover-style="cd"].paused::after { animation-play-state: paused; }
+/* 4. 水波圆镜（液态水波同心涟漪） */
 #music-disc-wrap[data-cover-style="halo"] {
   border-radius: 50%;
-  padding: 4px;
-  background: linear-gradient(135deg, rgba(0,245,255,0.85), rgba(139,92,246,0.85), rgba(255,46,147,0.85));
+  padding: 5px;
   animation: none !important;
-  transform: scale(calc(1 + var(--music-bass) * 0.05));
-  box-shadow:
-    0 0 calc(26px + var(--music-bass) * 48px) rgba(0, 245, 255, calc(0.28 + var(--music-bass) * 0.42)),
-    0 0 calc(44px + var(--music-bass) * 72px) rgba(139, 92, 246, calc(0.22 + var(--music-bass) * 0.35)),
-    0 20px 50px rgba(0, 0, 0, 0.65);
+  transform: scale(calc(1 + var(--music-bass) * 0.04));
+  background: linear-gradient(135deg, rgba(255,247,230,0.65), rgba(246,210,122,0.55));
+  box-shadow: 0 0 calc(26px + var(--music-bass) * 44px) rgba(246,210,122,0.34), 0 20px 50px rgba(0,0,0,0.62);
 }
-#music-disc-wrap[data-cover-style="halo"] .music-disc-center {
-  display: none !important;
+#music-disc-wrap[data-cover-style="halo"] .music-disc-center { display: none !important; }
+#music-disc-wrap[data-cover-style="halo"]::before,
+#music-disc-wrap[data-cover-style="halo"]::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255,244,214,0.42);
+  animation: solisWaterRipple 3.6s ease-out infinite;
+  pointer-events: none;
 }
+#music-disc-wrap[data-cover-style="halo"]::after { animation-delay: 1.8s; }
+@keyframes solisWaterRipple {
+  0% { transform: scale(0.98); opacity: 0.65; }
+  100% { transform: scale(1.36); opacity: 0; }
+}
+/* 5. 唱片封套（方形封套 + 右侧抽拉旋转黑胶） */
 #music-disc-wrap[data-cover-style="stage"] {
-  width: 224px;
-  height: 276px;
-  border-radius: 22px;
+  width: 214px;
+  height: 214px;
+  border-radius: 14px;
   padding: 3px;
-  background: linear-gradient(180deg, rgba(255,255,255,0.48), rgba(139,92,246,0.22), rgba(0,0,0,0.25));
-  animation: solisGlassFloat3d 8.5s ease-in-out infinite;
-  box-shadow:
-    0 30px 72px rgba(0, 0, 0, 0.78),
-    0 0 calc(22px + var(--music-bass) * 34px) rgba(255, 46, 147, calc(0.18 + var(--music-bass) * 0.28));
+  margin-right: 48px;
+  animation: none !important;
+  background: linear-gradient(145deg, rgba(255,255,255,0.45), rgba(246,210,122,0.18));
+  box-shadow: 0 24px 58px rgba(0,0,0,0.75);
 }
-#music-disc-wrap[data-cover-style="stage"] .music-poster-img {
-  border-radius: 19px;
+#music-disc-wrap[data-cover-style="stage"] .music-poster-img { border-radius: 11px; position: relative; z-index: 2; }
+#music-disc-wrap[data-cover-style="stage"] .music-disc-center { display: none !important; }
+#music-disc-wrap[data-cover-style="stage"]::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 78px;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #f6d27a 0%, #f6d27a 14%, #16171d 15%, #16171d 100%),
+    repeating-radial-gradient(circle, #171820 0px, #171820 2px, #0b0c10 2px, #0b0c10 4px);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.68);
+  animation: solisDiscSpin 16s linear infinite;
+  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 1;
 }
-#music-disc-wrap[data-cover-style="stage"] .music-disc-center {
-  display: none !important;
+#music-disc-wrap[data-cover-style="stage"].paused::before {
+  left: 16px;
+  animation-play-state: paused;
+}
+
+/* === 彩色流光动态歌词 === */
+.music-lyric-line {
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease, filter 0.32s ease;
+  opacity: 0.48;
+}
+.music-lyric-line.active {
+  opacity: 1 !important;
+  transform: scale(1.09);
+  font-weight: 700 !important;
+  background: linear-gradient(90deg, #fff6d6 0%, #f6c667 28%, #f4978e 55%, #a8d8ff 80%, #fff6d6 100%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: solisLyricShimmer 4.5s linear infinite;
+  filter: drop-shadow(0 0 14px rgba(246, 198, 103, 0.45));
+}
+@keyframes solisLyricShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 240% 50%; }
 }
