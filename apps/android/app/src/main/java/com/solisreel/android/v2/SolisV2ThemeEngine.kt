@@ -629,13 +629,35 @@ fun buildHighResImageRequest(
     isHero: Boolean = false,
     skipUrlUpgrade: Boolean = false
 ): coil.request.ImageRequest {
+    val isTv = com.solisreel.android.TvMode.isTv(context)
     val upgraded = if (skipUrlUpgrade) rawUrl.trim() else upgradePosterUrl(rawUrl, isHero = isHero)
-    val cacheTag = if (isHero) "${upgraded}#hd11_hero" else "${upgraded}#hd11_card"
+    val cacheTag = when {
+        isTv && isHero -> "${upgraded}#hd12_tv_4k_hero"
+        isTv -> "${upgraded}#hd12_tv_card"
+        isHero -> "${upgraded}#hd11_hero"
+        else -> "${upgraded}#hd11_card"
+    }
+    val targetSize = when {
+        isTv && isHero -> coil.size.Size(3840, 2160)
+        isTv -> coil.size.Size(960, 1440)
+        isHero -> coil.size.Size(1440, 2160)
+        else -> coil.size.Size(720, 1080)
+    }
     return com.solisreel.android.buildPosterRequest(context, upgraded)
         .newBuilder()
-        .size(if (isHero) coil.size.Size(1440, 2160) else coil.size.Size(720, 1080))
+        .size(targetSize)
         .precision(coil.size.Precision.INEXACT)
-        .allowRgb565(false).allowHardware(false).apply { if (!rawUrl.contains("@User-Agent=", ignoreCase = true) && !rawUrl.contains("@UA=", ignoreCase = true)) setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"); val lower = upgraded.lowercase(); if (lower.contains("doubanio.com") || lower.contains("douban.com")) setHeader("Referer", "https://movie.douban.com/") }
+        .allowRgb565(false)
+        .allowHardware(isTv)
+        .apply {
+            if (!rawUrl.contains("@User-Agent=", ignoreCase = true) && !rawUrl.contains("@UA=", ignoreCase = true)) {
+                setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+            }
+            val lower = upgraded.lowercase()
+            if (lower.contains("doubanio.com") || lower.contains("douban.com")) {
+                setHeader("Referer", "https://movie.douban.com/")
+            }
+        }
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
         .crossfade(200)
@@ -704,6 +726,8 @@ fun SolisV2DynamicBackdrop(
             label = "slowSpin"
         )
 
+        val backdropCtx = androidx.compose.ui.platform.LocalContext.current
+        val isTvBackdrop = remember(backdropCtx) { com.solisreel.android.TvMode.isTv(backdropCtx) }
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -729,6 +753,7 @@ fun SolisV2DynamicBackdrop(
                     )
                     val step = 64f
                     var y = drift * step
+                    if (!isTvBackdrop) {
                     while (y < h) {
                         drawLine(
                             color = theme.accentPrimary.copy(alpha = 0.065f),
@@ -737,6 +762,7 @@ fun SolisV2DynamicBackdrop(
                             strokeWidth = 1f
                         )
                         y += step
+                    }
                     }
                 }
 
@@ -846,6 +872,7 @@ fun SolisV2DynamicBackdrop(
                         radius = w * 0.95f,
                         center = Offset(w * (0.25f + drift * 0.10f), h * 0.10f)
                     )
+                    if (!isTvBackdrop) {
                     var gy = 18f
                     while (gy < h) {
                         drawLine(
@@ -855,6 +882,7 @@ fun SolisV2DynamicBackdrop(
                             strokeWidth = 1f
                         )
                         gy += 26f
+                    }
                     }
                 }
 
