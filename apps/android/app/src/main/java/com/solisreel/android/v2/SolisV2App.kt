@@ -281,12 +281,14 @@ fun SolisV2App(
                                 })
                             }
                             val obj = res as? JSONObject ?: JSONObject()
-                            val count = obj.optInt("imported_count", obj.optInt("sources_count", 0))
+                            val count = obj.optInt("source_count", obj.optInt("imported_count", obj.optInt("sources_count", 0)))
+                            val liveCount = obj.optInt("live_count", 0)
+                            val summary = if (liveCount > 0) "共 $count 个线路 / $liveCount 个直播源" else "共 $count 个线路"
                             Handler(Looper.getMainLooper()).post {
                                 homeRefreshTick++
-                                Toast.makeText(context, "扫码推源成功，已导入 $count 个线路", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "扫码推源成功，$summary", Toast.LENGTH_LONG).show()
                             }
-                            true to "导入成功（共 $count 个线路）"
+                            true to "导入成功（$summary）"
                         } catch (t: Throwable) {
                             false to (t.message ?: "订阅解析失败")
                         }
@@ -796,8 +798,10 @@ fun SolisV2App(
                                                         if (nameText.isNotBlank()) put("name", nameText)
                                                     }) as? JSONObject
                                                 }
-                                                val cnt = res?.optInt("imported_count", res.optInt("sources_count", 0)) ?: 0
-                                                Toast.makeText(context, "订阅导入成功（共 $cnt 个线路）", Toast.LENGTH_LONG).show()
+                                                val cnt = res?.optInt("source_count", res.optInt("imported_count", res.optInt("sources_count", 0))) ?: 0
+                                                val liveCnt = res?.optInt("live_count", 0) ?: 0
+                                                val msg = if (liveCnt > 0) "订阅导入成功（$cnt 个线路 / $liveCnt 个直播源）" else "订阅导入成功（共 $cnt 个线路）"
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 quickSubName = ""
                                                 quickSubUrl = ""
                                                 showQuickSubDialog = false
@@ -1052,6 +1056,14 @@ fun SolisV2App(
                         }
                     }
                     if (showMusicImportDialog) {
+                        val isLightMusicDlg = visualTheme.isLight
+                        val mDlgBg = if (isLightMusicDlg) Color(0xFFFCFBF8) else Color(0xFF0E1525).copy(alpha = 0.96f)
+                        val mDlgBorder = if (isLightMusicDlg) visualTheme.borderColor else visualTheme.accentPrimary.copy(alpha = 0.42f)
+                        val mFieldBgFocused = if (isLightMusicDlg) Color.White else Color(0xFF0A1020).copy(alpha = 0.78f)
+                        val mFieldBgUnfocused = if (isLightMusicDlg) Color(0xFFF3F4F8) else Color(0xFF0A1020).copy(alpha = 0.56f)
+                        val mFieldBorderUnfocused = if (isLightMusicDlg) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)
+                        val mDlgTextPrimary = if (isLightMusicDlg) Color(0xFF0F172A) else Color.White
+                        val mDlgTextSecondary = if (isLightMusicDlg) Color(0xFF475569) else Color.White.copy(alpha = 0.68f)
                         Dialog(
                             onDismissRequest = { if (!importingMusicSub) showMusicImportDialog = false },
                             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1060,24 +1072,16 @@ fun SolisV2App(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp),
-                                shape = RoundedCornerShape(28.dp),
-                                color = Color(0xFF0C1426).copy(alpha = 0.95f),
-                                border = BorderStroke(
-                                    1.2.dp,
-                                    Brush.linearGradient(
-                                        listOf(
-                                            visualTheme.accentPrimary.copy(alpha = 0.65f),
-                                            visualTheme.accentSecondary.copy(alpha = 0.45f),
-                                            Color.White.copy(alpha = 0.14f)
-                                        )
-                                    )
-                                )
+                                shape = RoundedCornerShape(26.dp),
+                                color = mDlgBg,
+                                shadowElevation = 18.dp,
+                                border = BorderStroke(1.dp, mDlgBorder)
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(22.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1091,37 +1095,33 @@ fun SolisV2App(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(44.dp)
+                                                    .size(40.dp)
                                                     .background(
                                                         brush = Brush.linearGradient(
-                                                            listOf(
-                                                                visualTheme.accentPrimary.copy(alpha = 0.95f),
-                                                                visualTheme.accentSecondary.copy(alpha = 0.85f)
-                                                            )
+                                                            listOf(visualTheme.accentPrimary, visualTheme.accentSecondary)
                                                         ),
-                                                        shape = CircleShape
+                                                        shape = RoundedCornerShape(14.dp)
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
                                                     text = "♪",
-                                                    color = Color(0xFF06101E),
-                                                    fontSize = 22.sp,
+                                                    color = Color.White,
+                                                    fontSize = 21.sp,
                                                     fontWeight = FontWeight.Black
                                                 )
                                             }
                                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(
                                                     text = "导入音乐音源",
-                                                    color = Color.White,
-                                                    fontSize = 18.sp,
+                                                    color = mDlgTextPrimary,
+                                                    fontSize = 17.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    maxLines = 1
                                                 )
                                                 Text(
-                                                    text = "支持洛雪 .js 音源 · .zip 批量音源包 · 在线订阅",
-                                                    color = Color.White.copy(alpha = 0.68f),
+                                                    text = "洛雪 .js · .zip 音源包 · 在线订阅",
+                                                    color = mDlgTextSecondary,
                                                     fontSize = 11.5.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -1130,36 +1130,36 @@ fun SolisV2App(
                                         }
                                         Surface(
                                             modifier = Modifier
-                                                .size(34.dp)
+                                                .size(32.dp)
                                                 .clickable(enabled = !importingMusicSub) { showMusicImportDialog = false },
                                             shape = CircleShape,
-                                            color = Color.White.copy(alpha = 0.08f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                                            color = if (isLightMusicDlg) Color(0xFF0F172A).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f),
+                                            border = BorderStroke(0.8.dp, if (isLightMusicDlg) Color(0xFF0F172A).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f))
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,
                                                     contentDescription = "关闭",
-                                                    tint = Color.White.copy(alpha = 0.82f),
-                                                    modifier = Modifier.size(18.dp)
+                                                    tint = mDlgTextSecondary,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                         }
                                     }
-                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         OutlinedTextField(
                                             value = musicImportName,
                                             onValueChange = { musicImportName = it },
-                                            label = { Text("音源分组名称（可选）", color = Color.White.copy(alpha = 0.65f)) },
+                                            label = { Text("分组名称（可选）", color = mDlgTextSecondary, fontSize = 13.sp, maxLines = 1) },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
-                                                focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
-                                                unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
-                                                focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
-                                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                                                focusedTextColor = Color.White,
-                                                unfocusedTextColor = Color.White,
+                                                focusedContainerColor = mFieldBgFocused,
+                                                unfocusedContainerColor = mFieldBgUnfocused,
+                                                focusedBorderColor = visualTheme.accentPrimary,
+                                                unfocusedBorderColor = mFieldBorderUnfocused,
+                                                focusedTextColor = mDlgTextPrimary,
+                                                unfocusedTextColor = mDlgTextPrimary,
                                                 cursorColor = visualTheme.accentPrimary
                                             ),
                                             modifier = Modifier.fillMaxWidth()
@@ -1167,16 +1167,16 @@ fun SolisV2App(
                                         OutlinedTextField(
                                             value = musicImportUrl,
                                             onValueChange = { musicImportUrl = it },
-                                            label = { Text("在线音源链接（.js / .zip 音乐订阅地址）", color = Color.White.copy(alpha = 0.65f)) },
+                                            label = { Text("在线音源链接（.js / .zip）", color = mDlgTextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
-                                                focusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.72f),
-                                                unfocusedContainerColor = Color(0xFF0A1020).copy(alpha = 0.56f),
-                                                focusedBorderColor = visualTheme.accentPrimary.copy(alpha = 0.85f),
-                                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                                                focusedTextColor = Color.White,
-                                                unfocusedTextColor = Color.White,
+                                                focusedContainerColor = mFieldBgFocused,
+                                                unfocusedContainerColor = mFieldBgUnfocused,
+                                                focusedBorderColor = visualTheme.accentPrimary,
+                                                unfocusedBorderColor = mFieldBorderUnfocused,
+                                                focusedTextColor = mDlgTextPrimary,
+                                                unfocusedTextColor = mDlgTextPrimary,
                                                 cursorColor = visualTheme.accentPrimary
                                             ),
                                             modifier = Modifier.fillMaxWidth()
@@ -1186,32 +1186,32 @@ fun SolisV2App(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable(enabled = !importingMusicSub) { musicLocalFilePicker.launch(arrayOf("*/*")) },
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = Color(0xFF0EA5E9).copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f))
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isLightMusicDlg) Color(0xFF0284C7).copy(alpha = 0.08f) else Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                                        border = BorderStroke(0.9.dp, if (isLightMusicDlg) Color(0xFF0284C7).copy(alpha = 0.28f) else Color(0xFF38BDF8).copy(alpha = 0.35f))
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                .padding(horizontal = 14.dp, vertical = 11.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Column(
                                                 modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
                                                 Text(
-                                                    text = "📂 选择本地 .js / .zip 音源压缩包",
-                                                    color = Color(0xFF7DD3FC),
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    text = "选择本地 .js / .zip 文件",
+                                                    color = if (isLightMusicDlg) Color(0xFF0369A1) else Color(0xFF7DD3FC),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "支持单个洛雪脚本或 ZIP 压缩包批量导入",
-                                                    color = Color.White.copy(alpha = 0.60f),
+                                                    text = "支持单脚本或 ZIP 批量导入",
+                                                    color = mDlgTextSecondary,
                                                     fontSize = 11.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -1220,15 +1220,16 @@ fun SolisV2App(
                                             Spacer(Modifier.width(8.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(999.dp),
-                                                color = Color.White.copy(alpha = 0.10f),
-                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                                                color = if (isLightMusicDlg) Color(0xFF0284C7).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.10f),
+                                                border = BorderStroke(0.8.dp, if (isLightMusicDlg) Color(0xFF0284C7).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.18f))
                                             ) {
                                                 Text(
-                                                    text = "选择",
-                                                    color = Color.White.copy(alpha = 0.90f),
+                                                    text = "浏览",
+                                                    color = if (isLightMusicDlg) Color(0xFF0369A1) else Color.White.copy(alpha = 0.90f),
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                                 )
                                             }
                                         }
@@ -1241,26 +1242,26 @@ fun SolisV2App(
                                         Surface(
                                             modifier = Modifier
                                                 .weight(0.9f)
-                                                .height(46.dp)
+                                                .height(44.dp)
                                                 .clickable(enabled = !importingMusicSub) { showMusicImportDialog = false },
                                             shape = RoundedCornerShape(999.dp),
-                                            color = Color.White.copy(alpha = 0.08f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                                            color = if (isLightMusicDlg) Color(0xFFF1F5F9) else Color.White.copy(alpha = 0.08f),
+                                            border = BorderStroke(0.9.dp, if (isLightMusicDlg) Color(0xFF0F172A).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f))
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Text("取消", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("取消", color = mDlgTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                         val canSubmitMusic = !importingMusicSub && musicImportUrl.isNotBlank()
                                         Box(
                                             modifier = Modifier
                                                 .weight(1.3f)
-                                                .height(46.dp)
+                                                .height(44.dp)
                                                 .background(
                                                     brush = Brush.horizontalGradient(
                                                         listOf(
-                                                            visualTheme.accentPrimary.copy(alpha = if (canSubmitMusic) 1f else 0.35f),
-                                                            visualTheme.accentSecondary.copy(alpha = if (canSubmitMusic) 0.95f else 0.30f)
+                                                            visualTheme.accentPrimary.copy(alpha = if (canSubmitMusic) 1f else 0.28f),
+                                                            visualTheme.accentSecondary.copy(alpha = if (canSubmitMusic) 0.95f else 0.24f)
                                                         )
                                                     ),
                                                     shape = RoundedCornerShape(999.dp)
@@ -1296,7 +1297,7 @@ fun SolisV2App(
                                         ) {
                                             Text(
                                                 text = if (importingMusicSub) "导入中..." else "立即导入",
-                                                color = Color(0xFF06101E).copy(alpha = if (canSubmitMusic) 1f else 0.55f),
+                                                color = if (canSubmitMusic) Color.White else (if (isLightMusicDlg) visualTheme.accentPrimary.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.58f)),
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
