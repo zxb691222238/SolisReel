@@ -759,14 +759,14 @@ private fun activeLyricIndex(lyrics: List<LyricLine>, posMs: Long): Int {
 
 
 enum class MusicVisualizerStyle(val label: String) {
-    BARS("律动"),
-    RING("环波"),
-    WAVE("波浪"),
-    PARTICLES("星尘"),
-    MIRROR("镜像"),
-    AURORA("极光"),
-    PULSE_ORBS("脉冲"),
-    GALAXY("星轨"),
+    BARS("霓虹律动"),
+    RING("引力环波"),
+    WAVE("赛博声浪"),
+    PARTICLES("能量星尘"),
+    MIRROR("矩阵镜波"),
+    AURORA("流体极光"),
+    PULSE_ORBS("脉冲星核"),
+    GALAXY("量子星环"),
     OFF("关");
 
     fun next(): MusicVisualizerStyle {
@@ -854,6 +854,38 @@ private fun bandValue(index: Int, total: Int, phase: Float, seed: Int): Float {
     return ((bass * 0.48f + mid * 0.34f + treble * 0.18f) * envelope).coerceIn(0.08f, 1f)
 }
 
+private fun symBandValue(index: Int, total: Int, phase: Float, seed: Int): Float {
+    val mid = (total - 1) / 2f
+    val dist = (kotlin.math.abs(index - mid) / mid.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    if (MusicPlaybackManager.hasLiveSpectrum()) {
+        val rawIdx = (dist * 28f).toInt().coerceIn(0, 47)
+        val c = MusicPlaybackManager.sampleSpectrumBand(rawIdx, 48)
+        val l = MusicPlaybackManager.sampleSpectrumBand((rawIdx - 1).coerceIn(0, 47), 48)
+        val r = MusicPlaybackManager.sampleSpectrumBand((rawIdx + 1).coerceIn(0, 47), 48)
+        return (c * 0.58f + (l + r) * 0.21f).coerceIn(0.04f, 1f)
+    }
+    val s = (seed % 97) * 0.13f
+    val bass = 0.56f + 0.44f * sin(phase * 2.1f - dist * 3.4f + s)
+    val midWave = 0.5f + 0.5f * sin(phase * 3.7f - dist * 7.6f + s * 1.6f)
+    val treble = 0.5f + 0.5f * cos(phase * 5.6f + dist * 13.8f - s * 0.8f)
+    val centerBoost = (1f - dist * 0.42f).coerceIn(0.45f, 1f)
+    val envelope = 0.55f + 0.45f * sin((1f - dist) * PI.toFloat() * 0.85f).coerceAtLeast(0.18f)
+    return ((bass * 0.50f + midWave * 0.32f + treble * 0.18f) * centerBoost * envelope).coerceIn(0.06f, 1f)
+}
+
+private fun bassEnergyNow(phase: Float): Float {
+    if (MusicPlaybackManager.hasLiveSpectrum()) {
+        var sum = 0f
+        for (i in 0..5) {
+            sum += MusicPlaybackManager.sampleSpectrumBand(i, 48)
+        }
+        return (sum / 6f).coerceIn(0.05f, 1f)
+    }
+    val pulse = 0.5f + 0.5f * sin(phase * 2.3f)
+    val sub = 0.5f + 0.5f * cos(phase * 1.15f)
+    return (0.28f + pulse * 0.52f + sub * 0.20f).coerceIn(0.08f, 1f)
+}
+
 @Composable
 private fun MusicSpectrumOverlay(
     style: MusicVisualizerStyle,
@@ -872,177 +904,336 @@ private fun MusicSpectrumOverlay(
 
         when (style) {
             MusicVisualizerStyle.BARS -> {
-                val count = (w / 14.dp.toPx()).toInt().coerceIn(32, 84)
-                val gap = 4.dp.toPx()
+                val count = (w / 10.dp.toPx()).toInt().coerceIn(32, 64)
+                val gap = 3.2.dp.toPx()
                 val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(3f)
+                val baseY = h * 0.78f
+                val maxBarH = h * 0.72f
+                val reflMaxH = h * 0.22f
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color(0x6600F5FF), Color(0x99A855F7), Color(0x66EC4899), Color.Transparent)
+                    ),
+                    start = Offset(0f, baseY),
+                    end = Offset(w, baseY),
+                    strokeWidth = 1.dp.toPx()
+                )
+                val mid = (count - 1) / 2f
                 for (i in 0 until count) {
-                    val v = bandValue(i, count, phase, seed) * energy
-                    val curH = (h * 0.05f + h * 0.92f * v).coerceAtMost(h)
+                    val dist = (kotlin.math.abs(i - mid) / mid.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val v = symBandValue(i, count, phase, seed) * energy
+                    val curH = (maxBarH * 0.06f + maxBarH * 0.94f * v).coerceAtMost(maxBarH)
                     val prevPeak = peakLevels[i]
-                    val nextPeak = if (curH >= prevPeak) curH else (prevPeak - h * 0.032f).coerceAtLeast(curH)
+                    val nextPeak = if (curH >= prevPeak) curH else (prevPeak - maxBarH * 0.032f).coerceAtLeast(curH)
                     peakLevels[i] = nextPeak
-
                     val x = i * (barW + gap)
-                    val topY = h - curH
+                    val topY = baseY - curH
+                    val topCol = androidx.compose.ui.graphics.lerp(Color(0xFF00F5FF), Color(0xFFFF4EDB), dist)
+                    val midCol = androidx.compose.ui.graphics.lerp(Color(0xFF6366F1), Color(0xFFA855F7), dist)
+                    drawRoundRect(
+                        color = topCol.copy(alpha = 0.20f + 0.16f * v),
+                        topLeft = Offset(x - barW * 0.35f, (topY - 3.dp.toPx()).coerceAtLeast(0f)),
+                        size = Size(barW * 1.7f, curH + 4.dp.toPx()),
+                        cornerRadius = CornerRadius(barW, barW)
+                    )
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFFFFDE7D), Color(0xFFF3B848), Color(0x55F3B848)),
+                            colors = listOf(Color(0xFFF0FDFF), topCol, midCol, midCol.copy(alpha = 0.35f)),
                             startY = topY,
-                            endY = h
+                            endY = baseY
                         ),
                         topLeft = Offset(x, topY),
                         size = Size(barW, curH),
                         cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                     )
+                    val reflH = (curH * 0.34f).coerceAtMost(reflMaxH)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(topCol.copy(alpha = 0.32f), Color.Transparent),
+                            startY = baseY + 1.5.dp.toPx(),
+                            endY = baseY + 1.5.dp.toPx() + reflH
+                        ),
+                        topLeft = Offset(x, baseY + 1.5.dp.toPx()),
+                        size = Size(barW, reflH),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
                     if (energy > 0.02f) {
-                        val capY = (h - nextPeak - 4.dp.toPx()).coerceAtLeast(0f)
+                        val capY = (baseY - nextPeak - 4.dp.toPx()).coerceAtLeast(0f)
                         drawRoundRect(
-                            color = Color(0xEEFFF2C2),
+                            color = Color(0xFFF0F9FF),
                             topLeft = Offset(x, capY),
-                            size = Size(barW, 2.5.dp.toPx()),
-                            cornerRadius = CornerRadius(2f, 2f)
+                            size = Size(barW, 2.4.dp.toPx()),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                         )
                     }
                 }
             }
-
             MusicVisualizerStyle.WAVE -> {
-                val layers = listOf(
-                    Triple(Color(0xAAF5C463), 1.0f, 0f),
-                    Triple(Color(0x66FF9E44), 1.45f, 1.8f),
-                    Triple(Color(0x44FFE699), 0.72f, 3.5f)
+                val midY = h * 0.50f
+                val segs = 40
+                val step = w / segs
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color(0x8800F5FF), Color(0xCCFFFFFF), Color(0x88EC4899), Color.Transparent)
+                    ),
+                    start = Offset(0f, midY),
+                    end = Offset(w, midY),
+                    strokeWidth = 1.2.dp.toPx()
                 )
-                val centerY = h * 0.56f
-                val steps = if (w > 600.dp.toPx()) 96 else 48
-                for ((color, freqScale, phaseOff) in layers) {
-                    val path = Path()
-                    for (i in 0..steps) {
-                        val t = i.toFloat() / steps
-                        val x = t * w
-                        val edgeFade = sin(t * PI.toFloat())
-                        val liveBand = bandValue(i, steps, phase, seed)
-                        val amp = h * 0.46f * energy * edgeFade * (0.28f + 1.15f * liveBand)
-                        val y = centerY +
-                            sin(t * 9.5f * freqScale + phase * 1.6f + phaseOff) * amp * 0.65f +
-                            cos(t * 17f * freqScale - phase * 2.3f + phaseOff) * amp * 0.35f
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                for (layer in 0 until 2) {
+                    val isPrimary = layer == 0
+                    val ampScale = if (isPrimary) 0.44f else 0.28f
+                    val phaseShift = if (isPrimary) 0f else 1.45f
+                    val fillColor = if (isPrimary) Color(0xFF00F5FF) else Color(0xFFFF4EDB)
+                    val strokeColor = if (isPrimary) Color(0xFF80FAFF) else Color(0xFFE879F9)
+                    val upper = Path()
+                    val lower = Path()
+                    val fillPath = Path()
+                    val ptsU = Array(segs + 1) { i ->
+                        val x = i * step
+                        val v = symBandValue(i, segs + 1, phase + phaseShift, seed + layer * 17) * energy
+                        Offset(x, midY - v * h * ampScale)
                     }
+                    val ptsL = Array(segs + 1) { i ->
+                        val x = i * step
+                        val v = symBandValue(i, segs + 1, phase + phaseShift, seed + layer * 17) * energy
+                        Offset(x, midY + v * h * ampScale)
+                    }
+                    upper.moveTo(ptsU[0].x, ptsU[0].y)
+                    lower.moveTo(ptsL[0].x, ptsL[0].y)
+                    fillPath.moveTo(ptsU[0].x, ptsU[0].y)
+                    for (i in 0 until segs) {
+                        val midX = (ptsU[i].x + ptsU[i + 1].x) * 0.5f
+                        val midYU = (ptsU[i].y + ptsU[i + 1].y) * 0.5f
+                        val midYL = (ptsL[i].y + ptsL[i + 1].y) * 0.5f
+                        upper.quadraticTo(ptsU[i].x, ptsU[i].y, midX, midYU)
+                        lower.quadraticTo(ptsL[i].x, ptsL[i].y, midX, midYL)
+                        fillPath.quadraticTo(ptsU[i].x, ptsU[i].y, midX, midYU)
+                    }
+                    upper.lineTo(ptsU[segs].x, ptsU[segs].y)
+                    lower.lineTo(ptsL[segs].x, ptsL[segs].y)
+                    fillPath.lineTo(ptsU[segs].x, ptsU[segs].y)
+                    fillPath.lineTo(ptsL[segs].x, ptsL[segs].y)
+                    for (i in segs downTo 1) {
+                        val midX = (ptsL[i].x + ptsL[i - 1].x) * 0.5f
+                        val midYL = (ptsL[i].y + ptsL[i - 1].y) * 0.5f
+                        fillPath.quadraticTo(ptsL[i].x, ptsL[i].y, midX, midYL)
+                    }
+                    fillPath.close()
                     drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(fillColor.copy(alpha = 0.28f), fillColor.copy(alpha = 0.05f), Color(0xFFA855F7).copy(alpha = 0.24f)),
+                            startY = 0f,
+                            endY = h
+                        )
                     )
+                    drawPath(upper, color = fillColor.copy(alpha = 0.26f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (isPrimary) 8f else 6f).dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(lower, color = fillColor.copy(alpha = 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (isPrimary) 8f else 6f).dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(upper, color = strokeColor.copy(alpha = if (isPrimary) 0.95f else 0.78f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (isPrimary) 2.2f else 1.5f).dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(lower, color = strokeColor.copy(alpha = if (isPrimary) 0.85f else 0.68f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (isPrimary) 2.0f else 1.4f).dp.toPx(), cap = StrokeCap.Round))
                 }
             }
-
             MusicVisualizerStyle.PARTICLES -> {
-                val count = (w / 22.dp.toPx()).toInt().coerceIn(28, 64)
+                val bass = bassEnergyNow(phase) * energy
+                val count = 36
                 for (i in 0 until count) {
-                    val frac = (i + 0.5f) / count
-                    val drift = (phase * (0.28f + (i % 5) * 0.07f) + i * 0.37f) % 1f
-                    val y = h * (1f - drift)
-                    val sway = sin(phase * 1.4f + i * 1.3f) * 14.dp.toPx() * energy
-                    val x = (frac * w + sway).coerceIn(4f, w - 4f)
-                    val pulse = bandValue(i, count, phase, seed) * energy
-                    val radius = (2.2.dp.toPx() + 3.8.dp.toPx() * pulse) * (1f - drift * 0.55f)
-                    val alpha = ((1f - drift) * (0.25f + 0.75f * energy)).coerceIn(0f, 1f)
+                    val fi = i.toFloat()
+                    val lane = (i + 0.5f) / count
+                    val drift = sin(phase * (0.9f + (i % 5) * 0.14f) + fi * 1.7f) * w * 0.025f
+                    val x = (lane * w + drift).coerceIn(0f, w)
+                    val speed = 0.22f + (i % 7) * 0.045f + bass * 0.28f
+                    val life = ((phase * speed + (i * 0.173f) + (seed % 11) * 0.07f) % 1f)
+                    val y = h * (0.96f - life * 0.90f)
+                    val v = symBandValue(i % 24, 24, phase, seed) * energy
+                    val fade = sin(life * PI.toFloat()).coerceIn(0f, 1f)
+                    val radius = (3.5f + (i % 4) * 1.8f + v * 6.5f).dp.toPx()
+                    val col = when (i % 3) {
+                        0 -> Color(0xFF00F5FF)
+                        1 -> Color(0xFFA855F7)
+                        else -> Color(0xFFFF4EDB)
+                    }
+                    val tailLen = (14f + bass * 22f + (i % 3) * 6f).dp.toPx()
+                    drawLine(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(col.copy(alpha = 0.55f * fade), Color.Transparent),
+                            startY = y,
+                            endY = (y + tailLen).coerceAtMost(h)
+                        ),
+                        start = Offset(x, y),
+                        end = Offset(x, (y + tailLen).coerceAtMost(h)),
+                        strokeWidth = (1.2f + v * 1.6f).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
                     drawCircle(
-                        color = if (i % 3 == 0) Color(0xFFFFE7A3).copy(alpha = alpha) else Color(0xFFF3B848).copy(alpha = alpha),
-                        radius = radius,
+                        brush = Brush.radialGradient(
+                            colors = listOf(col.copy(alpha = 0.52f * fade), col.copy(alpha = 0.16f * fade), Color.Transparent),
+                            center = Offset(x, y),
+                            radius = radius * 2.1f
+                        ),
+                        radius = radius * 2.1f,
+                        center = Offset(x, y)
+                    )
+                    drawCircle(
+                        color = Color(0xFFF0FDFF).copy(alpha = 0.90f * fade),
+                        radius = (radius * 0.36f).coerceAtLeast(1.4.dp.toPx()),
                         center = Offset(x, y)
                     )
                 }
             }
-
             MusicVisualizerStyle.MIRROR -> {
-                val count = (w / 11.dp.toPx()).toInt().coerceIn(28, 72)
+                val count = (w / 10.dp.toPx()).toInt().coerceIn(32, 64)
                 val gap = 3.dp.toPx()
-                val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2.5f)
-                val midY = h / 2f
+                val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(3f)
+                val midY = h * 0.50f
+                val halfMax = h * 0.44f
                 drawLine(
-                    color = Color(0xFF38BDF8).copy(alpha = 0.25f),
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color(0x9900F5FF), Color(0xCCFFFFFF), Color(0x99FF4EDB), Color.Transparent)
+                    ),
                     start = Offset(0f, midY),
                     end = Offset(w, midY),
                     strokeWidth = 1.dp.toPx()
                 )
+                val mid = (count - 1) / 2f
                 for (i in 0 until count) {
-                    val v = bandValue(i, count, phase, seed) * energy
-                    val danced = (v * 1.18f).coerceIn(0f, 1f)
-                    val halfH = (2.5.dp.toPx() + (midY - 6.dp.toPx()) * danced).coerceAtMost(midY - 3f)
+                    val dist = (kotlin.math.abs(i - mid) / mid.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val v = symBandValue(i, count, phase, seed) * energy
+                    val curHalf = (halfMax * 0.08f + halfMax * 0.92f * v).coerceAtMost(halfMax)
                     val prevPeak = peakLevels[i]
-                    val nextPeak = if (halfH >= prevPeak) halfH else (prevPeak - midY * 0.045f).coerceAtLeast(halfH)
+                    val nextPeak = if (curHalf >= prevPeak) curHalf else (prevPeak - halfMax * 0.036f).coerceAtLeast(curHalf)
                     peakLevels[i] = nextPeak
                     val x = i * (barW + gap)
-                    val ratio = i.toFloat() / count.coerceAtLeast(1)
-                    val barColor = androidx.compose.ui.graphics.lerp(Color(0xFF38BDF8), Color(0xFFF472B6), ratio)
-                    drawRoundRect(
-                        color = barColor.copy(alpha = 0.42f + 0.55f * v),
-                        topLeft = Offset(x, midY - halfH),
-                        size = androidx.compose.ui.geometry.Size(barW, halfH * 2f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.65f + 0.35f * danced),
-                        radius = (barW * 0.48f).coerceAtLeast(2.0f),
-                        center = Offset(x + barW / 2f, (midY - nextPeak - 4.dp.toPx()).coerceAtLeast(2f))
-                    )
-                    drawCircle(
-                        color = barColor.copy(alpha = 0.45f + 0.45f * danced),
-                        radius = (barW * 0.38f).coerceAtLeast(1.6f),
-                        center = Offset(x + barW / 2f, (midY + nextPeak + 4.dp.toPx()).coerceAtMost(h - 2f))
-                    )
-                }
-            }
-
-            MusicVisualizerStyle.AURORA -> {
-                val ribbons = listOf(
-                    Triple(Color(0xFF38BDF8), 1.0f, 0.0f),
-                    Triple(Color(0xFFA78BFA), 0.78f, 1.4f),
-                    Triple(Color(0xFFF5C463), 0.62f, 2.7f)
-                )
-                ribbons.forEach { (col, ampScale, offsetPhase) ->
-                    val path = androidx.compose.ui.graphics.Path()
-                    val steps = 44
-                    for (s in 0..steps) {
-                        val frac = s.toFloat() / steps
-                        val x = frac * w
-                        val liveBand = bandValue(s, steps, phase, seed)
-                        val wave = sin(frac * 6.5f + phase * (1.8f + ampScale) + offsetPhase) *
-                            cos(frac * 3.1f - phase * 1.1f) * energy * (h * 0.45f * ampScale * (0.25f + 1.2f * liveBand))
-                        val y = h * 0.55f + wave
-                        if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    val colTop = if (dist < 0.5f) {
+                        androidx.compose.ui.graphics.lerp(Color(0xFF00F5FF), Color(0xFFA855F7), dist * 2f)
+                    } else {
+                        androidx.compose.ui.graphics.lerp(Color(0xFFA855F7), Color(0xFFFF4EDB), (dist - 0.5f) * 2f)
                     }
+                    drawRoundRect(
+                        color = colTop.copy(alpha = 0.22f + 0.14f * v),
+                        topLeft = Offset(x - barW * 0.35f, (midY - curHalf - 2.dp.toPx()).coerceAtLeast(0f)),
+                        size = Size(barW * 1.7f, (curHalf * 2f + 4.dp.toPx()).coerceAtMost(h)),
+                        cornerRadius = CornerRadius(barW, barW)
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFFF0FDFF), colTop, colTop.copy(alpha = 0.65f), colTop, Color(0xFFF0FDFF)),
+                            startY = midY - curHalf,
+                            endY = midY + curHalf
+                        ),
+                        topLeft = Offset(x, midY - curHalf),
+                        size = Size(barW, curHalf * 2f),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                    if (energy > 0.02f) {
+                        val dotR = (barW * 0.44f).coerceAtLeast(1.4.dp.toPx())
+                        val cx = x + barW / 2f
+                        drawCircle(
+                            color = Color(0xFFF0F9FF),
+                            radius = dotR,
+                            center = Offset(cx, (midY - nextPeak - 4.dp.toPx()).coerceAtLeast(dotR))
+                        )
+                        drawCircle(
+                            color = colTop.copy(alpha = 0.90f),
+                            radius = dotR,
+                            center = Offset(cx, (midY + nextPeak + 4.dp.toPx()).coerceAtMost(h - dotR))
+                        )
+                    }
+                }
+            }
+            MusicVisualizerStyle.AURORA -> {
+                val segs = 36
+                val step = w / segs
+                val layerColors = listOf(Color(0xFF00F5FF), Color(0xFFA855F7), Color(0xFFFF4EDB))
+                for (layer in 0 until 3) {
+                    val col = layerColors[layer]
+                    val baseLine = h * (0.48f + layer * 0.14f)
+                    val amp = h * (0.30f - layer * 0.04f)
+                    val phaseShift = layer * 1.15f
+                    val crest = Path()
+                    val silk = Path()
+                    val pts = Array(segs + 1) { i ->
+                        val x = i * step
+                        val v = symBandValue((i + layer * 4) % (segs + 1), segs + 1, phase * (1f + layer * 0.18f) + phaseShift, seed + layer * 23) * energy
+                        val wave = sin(i * 0.34f + phase * (1.4f + layer * 0.25f) + phaseShift) * h * 0.07f
+                        Offset(x, (baseLine - v * amp + wave).coerceIn(4f, h - 2f))
+                    }
+                    crest.moveTo(pts[0].x, pts[0].y)
+                    silk.moveTo(pts[0].x, h)
+                    silk.lineTo(pts[0].x, pts[0].y)
+                    for (i in 0 until segs) {
+                        val midX = (pts[i].x + pts[i + 1].x) * 0.5f
+                        val midY = (pts[i].y + pts[i + 1].y) * 0.5f
+                        crest.quadraticTo(pts[i].x, pts[i].y, midX, midY)
+                        silk.quadraticTo(pts[i].x, pts[i].y, midX, midY)
+                    }
+                    crest.lineTo(pts[segs].x, pts[segs].y)
+                    silk.lineTo(pts[segs].x, pts[segs].y)
+                    silk.lineTo(w, h)
+                    silk.close()
                     drawPath(
-                        path = path,
-                        color = col.copy(alpha = 0.35f + 0.45f * energy),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                        path = silk,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, col.copy(alpha = 0.28f - layer * 0.04f), col.copy(alpha = 0.44f - layer * 0.06f)),
+                            startY = h * 0.12f,
+                            endY = h
+                        )
                     )
+                    drawPath(crest, color = col.copy(alpha = 0.28f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(crest, color = androidx.compose.ui.graphics.lerp(col, Color(0xFFF0FDFF), 0.55f).copy(alpha = 0.85f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
                 }
             }
-
             MusicVisualizerStyle.PULSE_ORBS -> {
-                val orbs = 9
-                for (i in 0 until orbs) {
-                    val frac = (i + 0.5f) / orbs
-                    val v = bandValue(i, orbs, phase, seed) * energy
-                    val cx = frac * w
-                    val cy = h * 0.52f + sin(phase * 1.6f + i * 0.9f) * (h * 0.16f)
-                    val baseR = 4.dp.toPx() + v * 11.dp.toPx()
-                    val col = if (i % 2 == 0) Color(0xFF38BDF8) else Color(0xFFF5C463)
-                    drawCircle(
-                        color = col.copy(alpha = 0.18f + 0.28f * v),
-                        radius = baseR * 1.75f,
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val bass = bassEnergyNow(phase) * energy
+                val coreR = (h * (0.28f + bass * 0.22f)).coerceAtLeast(10f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFF0FDFF).copy(alpha = 0.82f), Color(0xFF00F5FF).copy(alpha = 0.52f), Color(0xFFA855F7).copy(alpha = 0.22f), Color.Transparent),
                         center = Offset(cx, cy),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                        radius = coreR * 2.1f
+                    ),
+                    radius = coreR * 2.1f,
+                    center = Offset(cx, cy)
+                )
+                for (ring in 0 until 4) {
+                    val t = ((phase * 0.55f + ring * 0.25f) % 1f)
+                    val rx = (w * (0.10f + t * 0.42f)) * (0.88f + bass * 0.16f)
+                    val ry = (h * (0.14f + t * 0.34f)) * (0.86f + bass * 0.18f)
+                    val alpha = (1f - t) * (0.45f + bass * 0.45f)
+                    val rCol = when (ring % 3) {
+                        0 -> Color(0xFF00F5FF)
+                        1 -> Color(0xFFA855F7)
+                        else -> Color(0xFFFF4EDB)
+                    }
+                    drawOval(
+                        color = rCol.copy(alpha = alpha * 0.32f),
+                        topLeft = Offset(cx - rx, cy - ry),
+                        size = Size(rx * 2f, ry * 2f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = (4.2f - t * 2.0f).dp.toPx())
                     )
-                    drawCircle(
-                        color = col.copy(alpha = 0.55f + 0.42f * v),
-                        radius = baseR,
-                        center = Offset(cx, cy)
+                    drawOval(
+                        color = androidx.compose.ui.graphics.lerp(rCol, Color(0xFFF0FDFF), 0.35f).copy(alpha = alpha),
+                        topLeft = Offset(cx - rx, cy - ry),
+                        size = Size(rx * 2f, ry * 2f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.6f - t * 0.5f).coerceAtLeast(0.7f).dp.toPx())
                     )
                 }
+                val dotPairs = 12
+                for (i in 1..dotPairs) {
+                    val frac = i / (dotPairs + 1f)
+                    val v = symBandValue(dotPairs - i, dotPairs * 2, phase, seed) * energy
+                    val dx = w * 0.08f + w * 0.40f * frac
+                    val dy = sin(phase * 3.1f + i * 0.72f) * h * 0.14f * (0.5f + v)
+                    val dotR = (1.6f + v * 3.4f).dp.toPx()
+                    val dotCol = androidx.compose.ui.graphics.lerp(Color(0xFF00F5FF), Color(0xFFFF4EDB), frac)
+                    drawCircle(dotCol.copy(alpha = 0.32f), dotR * 2.0f, Offset(cx - dx, cy + dy))
+                    drawCircle(dotCol.copy(alpha = 0.32f), dotR * 2.0f, Offset(cx + dx, cy - dy))
+                    drawCircle(Color(0xFFF0FDFF).copy(alpha = 0.90f), dotR * 0.65f, Offset(cx - dx, cy + dy))
+                    drawCircle(Color(0xFFF0FDFF).copy(alpha = 0.90f), dotR * 0.65f, Offset(cx + dx, cy - dy))
+                }
             }
-
             else -> {}
         }
     }
@@ -1060,63 +1251,127 @@ private fun MusicRingSpectrumCanvas(
         val cx = size.width / 2f
         val cy = size.height / 2f
         val baseRadius = size.minDimension * 0.40f
-        val maxBarLen = size.minDimension * 0.10f
+        val maxBarLen = size.minDimension * 0.11f
+        val bass = bassEnergyNow(phase) * energy
         if (isGalaxy) {
-            val orbitR1 = baseRadius + 4.dp.toPx()
-            val orbitR2 = baseRadius + maxBarLen * 0.72f
+            val nebulaR = baseRadius + maxBarLen * (0.95f + bass * 0.35f)
             drawCircle(
-                color = Color(0xFF38BDF8).copy(alpha = 0.22f + 0.20f * energy),
-                radius = orbitR1,
-                center = Offset(cx, cy),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x0000F5FF), Color(0x3800F5FF), Color(0x44A855F7), Color(0x28FF4EDB), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = nebulaR
+                ),
+                radius = nebulaR,
+                center = Offset(cx, cy)
             )
-            drawCircle(
-                color = Color(0xFFA78BFA).copy(alpha = 0.18f + 0.18f * energy),
-                radius = orbitR2,
-                center = Offset(cx, cy),
+            val orbitRx1 = baseRadius + maxBarLen * 0.48f
+            val orbitRy1 = baseRadius * (0.84f + bass * 0.04f)
+            val orbitRx2 = baseRadius * (0.88f + bass * 0.04f)
+            val orbitRy2 = baseRadius + maxBarLen * 0.56f
+            drawOval(
+                color = Color(0xFF00F5FF).copy(alpha = 0.24f + bass * 0.22f),
+                topLeft = Offset(cx - orbitRx1, cy - orbitRy1),
+                size = Size(orbitRx1 * 2f, orbitRy1 * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.dp.toPx())
+            )
+            drawOval(
+                color = Color(0xFF80FAFF).copy(alpha = 0.65f + bass * 0.25f),
+                topLeft = Offset(cx - orbitRx1, cy - orbitRy1),
+                size = Size(orbitRx1 * 2f, orbitRy1 * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+            )
+            drawOval(
+                color = Color(0xFFFF4EDB).copy(alpha = 0.22f + bass * 0.20f),
+                topLeft = Offset(cx - orbitRx2, cy - orbitRy2),
+                size = Size(orbitRx2 * 2f, orbitRy2 * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4.5.dp.toPx())
+            )
+            drawOval(
+                color = Color(0xFFE879F9).copy(alpha = 0.58f + bass * 0.25f),
+                topLeft = Offset(cx - orbitRx2, cy - orbitRy2),
+                size = Size(orbitRx2 * 2f, orbitRy2 * 2f),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
             )
             val count = 48
             for (i in 0 until count) {
-                val baseAngle = (i.toFloat() / count) * (2.0 * PI) - PI / 2.0 + phase * 0.35
-                val v = bandValue(i, count, phase, seed) * energy
-                val r = orbitR1 + (orbitR2 - orbitR1) * (0.25f + 0.75f * v)
-                val cosA = cos(baseAngle).toFloat()
-                val sinA = sin(baseAngle).toFloat()
-                val col = androidx.compose.ui.graphics.lerp(Color(0xFF38BDF8), Color(0xFFA78BFA), (i % 24) / 24f)
+                val fi = i.toFloat()
+                val v = symBandValue(i, count, phase, seed) * energy
+                val burst = (bass * 0.65f + v * 0.55f) * maxBarLen * 0.72f
+                val dir = if (i % 2 == 0) 1f else -1f
+                val ang = (fi / count) * (2.0 * PI) - PI / 2.0 + phase * (0.38 + (i % 3) * 0.08) * dir
+                val rBase = if (i % 2 == 0) baseRadius + maxBarLen * 0.26f else baseRadius + maxBarLen * 0.52f
+                val r = rBase + burst
+                val col = when (i % 3) {
+                    0 -> Color(0xFF00F5FF)
+                    1 -> Color(0xFFA855F7)
+                    else -> Color(0xFFFF4EDB)
+                }
+                val tailSpan = 0.14 + v * 0.16
+                val tailStart = Offset(cx + cos(ang - tailSpan * dir).toFloat() * r, cy + sin(ang - tailSpan * dir).toFloat() * r)
+                val head = Offset(cx + cos(ang).toFloat() * r, cy + sin(ang).toFloat() * r)
                 drawLine(
-                    color = col.copy(alpha = 0.45f + 0.50f * v),
-                    start = Offset(cx + cosA * orbitR1, cy + sinA * orbitR1),
-                    end = Offset(cx + cosA * r, cy + sinA * r),
-                    strokeWidth = 2.4.dp.toPx(),
+                    brush = Brush.linearGradient(listOf(Color.Transparent, col.copy(alpha = 0.55f + v * 0.35f)), start = tailStart, end = head),
+                    start = tailStart,
+                    end = head,
+                    strokeWidth = (1.6f + v * 1.4f).dp.toPx(),
                     cap = StrokeCap.Round
                 )
-                if (i % 3 == 0) {
-                    val starAngle = -phase * 0.55 + (i.toFloat() / count) * (2.0 * PI)
-                    drawCircle(
-                        color = Color(0xFFF5C463).copy(alpha = 0.50f + 0.45f * v),
-                        radius = (2.0.dp.toPx() + 2.5.dp.toPx() * v),
-                        center = Offset(cx + cos(starAngle).toFloat() * (orbitR2 + 6.dp.toPx()), cy + sin(starAngle).toFloat() * (orbitR2 + 6.dp.toPx()))
-                    )
-                }
+                drawCircle(col.copy(alpha = 0.34f + v * 0.22f), (3.8f + v * 3.2f).dp.toPx(), head)
+                drawCircle(Color(0xFFF0FDFF).copy(alpha = 0.90f), (1.5f + v * 1.6f).dp.toPx(), head)
             }
             return@Canvas
         }
         val count = 64
-        for (i in 0 until count) {
+        val wavePts = Array(count) { i ->
             val angle = (i.toFloat() / count) * (2.0 * PI) - PI / 2.0
-            val v = bandValue(i, count, phase, seed) * energy
-            val len = 3.dp.toPx() + maxBarLen * v
+            val v = symBandValue(i, count, phase, seed) * energy
+            val r = baseRadius + 4.dp.toPx() + maxBarLen * (0.16f + 0.84f * v)
+            Offset(cx + cos(angle).toFloat() * r, cy + sin(angle).toFloat() * r)
+        }
+        val ringPath = Path()
+        val firstMid = Offset((wavePts[count - 1].x + wavePts[0].x) * 0.5f, (wavePts[count - 1].y + wavePts[0].y) * 0.5f)
+        ringPath.moveTo(firstMid.x, firstMid.y)
+        for (i in 0 until count) {
+            val next = wavePts[(i + 1) % count]
+            val midPt = Offset((wavePts[i].x + next.x) * 0.5f, (wavePts[i].y + next.y) * 0.5f)
+            ringPath.quadraticTo(wavePts[i].x, wavePts[i].y, midPt.x, midPt.y)
+        }
+        ringPath.close()
+        drawPath(
+            path = ringPath,
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, Color(0x2800F5FF), Color(0x38A855F7), Color(0x24FF4EDB)),
+                center = Offset(cx, cy),
+                radius = baseRadius + maxBarLen
+            )
+        )
+        drawPath(ringPath, color = Color(0xFF00F5FF).copy(alpha = 0.30f + bass * 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 7.dp.toPx()))
+        drawPath(ringPath, color = Color(0xFFF0FDFF).copy(alpha = 0.90f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.0.dp.toPx()))
+        val sweepDeg = (phase * 58f) % 360f
+        val arcR = baseRadius + maxBarLen * 0.94f
+        drawArc(
+            color = Color(0xFF00F5FF).copy(alpha = 0.58f + bass * 0.25f),
+            startAngle = sweepDeg,
+            sweepAngle = 72f,
+            useCenter = false,
+            topLeft = Offset(cx - arcR, cy - arcR),
+            size = Size(arcR * 2f, arcR * 2f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+        )
+        val tickCount = 48
+        for (i in 0 until tickCount) {
+            val angle = (i.toFloat() / tickCount) * (2.0 * PI) - PI / 2.0
+            val v = symBandValue(i, tickCount, phase, seed) * energy
+            val innerR = baseRadius - 2.dp.toPx()
+            val outerR = innerR + (3.dp.toPx() + maxBarLen * 0.36f * (v * 0.65f + bass * 0.35f))
             val cosA = cos(angle).toFloat()
             val sinA = sin(angle).toFloat()
-            val start = Offset(cx + cosA * baseRadius, cy + sinA * baseRadius)
-            val end = Offset(cx + cosA * (baseRadius + len), cy + sinA * (baseRadius + len))
+            val col = androidx.compose.ui.graphics.lerp(Color(0xFF00F5FF), Color(0xFFFF4EDB), (i % 24) / 24f)
             drawLine(
-                color = if (i % 2 == 0) Color(0xFFF5C463).copy(alpha = 0.45f + 0.55f * v)
-                else Color(0xFFFF9E44).copy(alpha = 0.35f + 0.55f * v),
-                start = start,
-                end = end,
-                strokeWidth = 2.6.dp.toPx(),
+                color = col.copy(alpha = 0.45f + 0.50f * v),
+                start = Offset(cx + cosA * innerR, cy + sinA * innerR),
+                end = Offset(cx + cosA * outerR, cy + sinA * outerR),
+                strokeWidth = 1.8.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }
