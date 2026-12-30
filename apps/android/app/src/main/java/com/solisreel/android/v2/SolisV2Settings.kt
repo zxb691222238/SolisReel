@@ -631,7 +631,7 @@ Text(text = item.styleTag, color = if (active) item.accentPrimary else v2Theme.t
             )
         }
 
-        SettingsGlassCard(title = "海报入场特效", subtitle = "CatTV 同款 6 模式海报网格动画，修改后即时生效") {
+        SettingsGlassCard(title = "海报入场特效", subtitle = "6 种海报网格入场动效，修改后即时生效") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     modifier = Modifier
