@@ -490,11 +490,43 @@ class MainActivity : AppCompatActivity() {
     private fun applyTvImmersiveFullscreen() {
         if (!TvMode.isTv(this)) return
         runCatching {
+            // 强制 32 位 RGBA_8888 色彩缓冲与抖动，消除 TV 大屏渐变色带/布条纹
+            window.setFormat(android.graphics.PixelFormat.RGBA_8888)
+            @Suppress("DEPRECATION")
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DITHER)
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 window.attributes = window.attributes.apply {
                     layoutInDisplayCutoutMode =
                         android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            // 优先请求电视/盒子支持的最高物理分辨率（原生 4K@60Hz UI 模式）
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                val disp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    display
+                } else {
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay
+                }
+                val modes = disp?.supportedModes
+                if (modes != null && modes.isNotEmpty()) {
+                    val bestMode = modes
+                        .filter { it.refreshRate >= 50f }
+                        .maxWithOrNull(
+                            compareBy<android.view.Display.Mode> {
+                                it.physicalWidth.toLong() * it.physicalHeight.toLong()
+                            }.thenBy { it.refreshRate }
+                        ) ?: modes.maxWithOrNull(
+                            compareBy<android.view.Display.Mode> {
+                                it.physicalWidth.toLong() * it.physicalHeight.toLong()
+                            }.thenBy { it.refreshRate }
+                        )
+                    if (bestMode != null && window.attributes.preferredDisplayModeId != bestMode.modeId) {
+                        window.attributes = window.attributes.apply {
+                            preferredDisplayModeId = bestMode.modeId
+                        }
+                    }
                 }
             }
             @Suppress("DEPRECATION")
