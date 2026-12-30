@@ -242,6 +242,17 @@
     document.documentElement.style.setProperty('--v2-blur', `${blurPx}px`);
     document.documentElement.style.setProperty('--v2-entrance-ms', `${entranceMs}ms`);
 
+    const savedFontPx = Number(localStorage.getItem('solis_v2_font_px') || 0);
+    document.documentElement.style.fontSize = savedFontPx >= 12 && savedFontPx <= 22 ? `${savedFontPx}px` : '';
+
+    const savedCols = Number(localStorage.getItem('solis_v2_cols') || 0);
+    const posterGrid = document.getElementById('home-poster-grid');
+    if (posterGrid) {
+      posterGrid.style.gridTemplateColumns = savedCols > 0 ? `repeat(${savedCols}, minmax(0, 1fr))` : '';
+    }
+
+    syncImmersiveHomeHeroClass();
+
     BackdropEngine.init();
     BackdropEngine.configure(themeObj);
     updateSettingsTelemetry();
@@ -407,6 +418,14 @@
     const srcQuickBox = document.getElementById('v2-sources-quick-box');
     if (srcQuickBox) srcQuickBox.style.display = target.id === 'sources' ? 'flex' : 'none';
 
+    const tmdbSlot = document.getElementById('v2-tmdb-settings-slot');
+    if (tmdbSlot) {
+      tmdbSlot.style.display = target.id === 'sources' ? 'block' : 'none';
+      if (target.id === 'sources' && typeof window.mountDesktopTmdbSettingsCard === 'function') {
+        window.mountDesktopTmdbSettingsCard();
+      }
+    }
+
     document.querySelectorAll('#view-settings .settings-pane').forEach((pane) => {
       const name = pane.getAttribute('data-settings-pane');
       const show = target.panes.includes(name);
@@ -480,17 +499,6 @@
             <input type="range" min="8" max="34" value="${blurPx}" id="v2-blur-slider" style="width:100%;margin-top:6px;accent-color:var(--v2-accent-1);" />
           </div>
         </div>
-
-        <div class="v2-control-box">
-          <div>
-            <strong>首页热播货架形态</strong>
-            <small>自由切换 3D 立体旋转木马或横向影院货架</small>
-          </div>
-          <div class="v2-chip-row">
-            <button type="button" class="v2-pill-btn ${trendingMode === '3d' ? 'active' : ''}" data-trend-mode="3d">3D 影院</button>
-            <button type="button" class="v2-pill-btn ${trendingMode === 'shelf' ? 'active' : ''}" data-trend-mode="shelf">横排货架</button>
-          </div>
-        </div>
       </div>
 
       <div class="v2-studio-sec-title">
@@ -535,7 +543,7 @@
           </div>
         </div>
 
-        <div class="v2-control-box">
+        <div class="v2-control-box v2-control-wide">
           <div>
             <strong>页面过渡特效</strong>
             <small>同步手机端 2.0 切换页面过渡动效（立即生效）</small>
@@ -550,7 +558,7 @@
             ]
               .map(
                 ([tid, tlbl]) =>
-                  `<button type="button" class="v2-pill-btn ${(localStorage.getItem(LS.transition) || getCurrentThemeObj().transition || 'slide_fade') === tid ? 'active' : ''}" data-pick-tx="${tid}">${tlbl}</button>`
+                  `<button type="button" class="v2-pill-btn ${(localStorage.getItem(LS.transition) || getCurrentThemeObj().pageTransition || 'slide_fade') === tid ? 'active' : ''}" data-pick-tx="${tid}">${tlbl}</button>`
               )
               .join('')}
           </div>
@@ -612,14 +620,6 @@
       const lbl = box.querySelector('#v2-blur-val');
       if (lbl) lbl.textContent = `${v}px`;
       applyV2VisualPrefs();
-    });
-
-    box.querySelectorAll('[data-trend-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        localStorage.setItem(LS.trendingMode, btn.dataset.trendMode);
-        applyV2VisualPrefs();
-        renderAppearanceStudioInner();
-      });
     });
 
     box.querySelectorAll('[data-pick-entrance]').forEach((btn) => {
@@ -715,6 +715,7 @@
             <button type="button" class="v2-pill-btn" data-v2-drive-quick="1">🔑 网盘扫码与 Cookie 授权</button>
           </div>
         </div>
+        <div id="v2-tmdb-settings-slot" style="display:none;"></div>
       `;
       view.prepend(shell);
 

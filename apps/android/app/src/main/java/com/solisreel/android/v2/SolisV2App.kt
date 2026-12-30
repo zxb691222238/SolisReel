@@ -350,10 +350,17 @@ fun SolisV2App(
                     )
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    val tvTxVer = com.solisreel.android.tv.SolisTvPageTransitionPrefs.version
+                    val effectivePageTx = remember(visualTheme.pageTransition, tvTxVer, isTvLayout) {
+                        if (isTvLayout) {
+                            val override = com.solisreel.android.tv.SolisTvPageTransitionPrefs.get(context)
+                            if (override == "follow_theme") visualTheme.pageTransition else override
+                        } else visualTheme.pageTransition
+                    }
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            val dir = if (targetState >= initialState) 1 else -1; when (visualTheme.pageTransition) { "scale_bloom" -> (fadeIn(tween(260)) + scaleIn(tween(280), initialScale = 0.92f)) togetherWith (fadeOut(tween(180)) + androidx.compose.animation.scaleOut(tween(200), targetScale = 1.04f)); "cyber_snap" -> fadeIn(tween(110)) togetherWith fadeOut(tween(90)); "editorial_dissolve" -> (fadeIn(tween(340)) + scaleIn(tween(340), initialScale = 0.985f)) togetherWith fadeOut(tween(260)); else -> (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 7 * dir } + scaleIn(tween(260), initialScale = 0.97f)) togetherWith (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it / 10 * dir }) }
+                            val dir = if (targetState >= initialState) 1 else -1; when (effectivePageTx) { "scale_bloom" -> (fadeIn(tween(260)) + scaleIn(tween(280), initialScale = 0.92f)) togetherWith (fadeOut(tween(180)) + androidx.compose.animation.scaleOut(tween(200), targetScale = 1.04f)); "cyber_snap" -> fadeIn(tween(110)) togetherWith fadeOut(tween(90)); "editorial_dissolve" -> (fadeIn(tween(340)) + scaleIn(tween(340), initialScale = 0.985f)) togetherWith fadeOut(tween(260)); else -> (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 7 * dir } + scaleIn(tween(260), initialScale = 0.97f)) togetherWith (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it / 10 * dir }) }
                         },
                         label = "solis_v2_tab"
                     ) { tabIdx ->

@@ -985,16 +985,24 @@ private fun TvGlassPill(
     icon: ImageVector,
     accent: Color,
     highlighted: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val v2Theme = LocalSolisV2Theme.current
+    val pillBg = when {
+        highlighted && v2Theme.isLight -> accent
+        highlighted -> accent.copy(alpha = 0.24f)
+        else -> Color(0xFF0A101D).copy(alpha = 0.72f)
+    }
+    val pillText = Color.White
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (highlighted) accent.copy(alpha = 0.24f) else Color(0xFF0A101D).copy(alpha = 0.72f),
+        color = pillBg,
         border = BorderStroke(
             1.dp,
-            if (highlighted) accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.22f)
+            if (highlighted) accent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f)
         ),
-        modifier = Modifier
+        modifier = modifier
             .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
             .clickable(onClick = onClick)
     ) {
@@ -1006,12 +1014,12 @@ private fun TvGlassPill(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (highlighted) Color.White else accent,
+                tint = if (highlighted) pillText else accent,
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = text,
-                color = Color.White,
+                color = pillText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -1026,13 +1034,14 @@ private fun TvGlassPill(
 private fun TvGlassActionChip(
     label: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = Color(0xFF0A101D).copy(alpha = 0.68f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-        modifier = Modifier
+        modifier = modifier
             .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
             .clickable(onClick = onClick)
     ) {
@@ -1452,6 +1461,11 @@ fun SolisTvV2DiscoverScreen(
     val hotKeywords = remember {
         listOf("沙丘", "奥本海默", "庆余年", "繁花", "人生切割术", "凡人修仙传", "黑神话", "进击的巨人", "星际穿越", "流浪地球")
     }
+    val discoverFirstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(90)
+        runCatching { discoverFirstFocus.requestFocus() }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -1465,7 +1479,7 @@ fun SolisTvV2DiscoverScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                TvGlassActionChip("返回首页", Icons.AutoMirrored.Rounded.ArrowBack, onBack)
+                TvGlassActionChip("返回首页", Icons.AutoMirrored.Rounded.ArrowBack, onBack, modifier = Modifier.focusRequester(discoverFirstFocus))
                 Column {
                     Text(
                         text = "大屏发现 · 全球流媒体与影业片厂",
@@ -2097,6 +2111,24 @@ fun SolisTvV2DetailScreen(
 /**
  * TV 2.0 液态玻璃设置中心（零 TextField 焦点陷阱，100% 遥控器 D-pad 顺畅操作）
  */
+object SolisTvPageTransitionPrefs {
+    private const val PREFS_NAME = "solis_tv_pin_prefs"
+    private const val KEY_TX = "tv_page_transition"
+    var version by mutableIntStateOf(0)
+
+    fun get(ctx: android.content.Context): String =
+        ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .getString(KEY_TX, "follow_theme")
+            ?.takeIf { it in setOf("follow_theme", "slide_fade", "scale_bloom", "cyber_snap", "editorial_dissolve") }
+            ?: "follow_theme"
+
+    fun set(ctx: android.content.Context, value: String) {
+        ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY_TX, value).apply()
+        version += 1
+    }
+}
+
 @Composable
 fun SolisTvV2SettingsScreen(
     themeName: String,
@@ -2116,10 +2148,20 @@ fun SolisTvV2SettingsScreen(
     var sourceCount by remember { mutableIntStateOf(0) }
     var mediaServerKindToAdd by remember { mutableStateOf<String?>(null) }
     var audioPassthrough by remember { mutableStateOf(PlayerPrefs.getAudioPassthrough(context)) }
+    var playerEngine by remember { mutableStateOf(PlayerPrefs.getPlayerEngine(context)) }
+    var defaultSpeed by remember { mutableStateOf(PlayerPrefs.getDefaultSpeed(context)) }
+    var skipIntroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipIntroSec(context)) }
+    var skipOutroSec by remember { mutableIntStateOf(PlayerPrefs.getSkipOutroSec(context)) }
+    var autoNextEp by remember { mutableStateOf(PlayerPrefs.getAutoNext(context)) }
     var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
     var runtimeSummary by remember { mutableStateOf("正在检测运行组件...") }
     val appVer = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("2.0")
+    }
+    val settingsFirstTabFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(90)
+        runCatching { settingsFirstTabFocus.requestFocus() }
     }
 
     LaunchedEffect(Unit) {
@@ -2193,7 +2235,8 @@ fun SolisTvV2SettingsScreen(
                     icon = icon,
                     accent = v2Theme.accentPrimary,
                     highlighted = activeSection == idx,
-                    onClick = { activeSection = idx }
+                    onClick = { activeSection = idx },
+                    modifier = if (idx == 0) Modifier.focusRequester(settingsFirstTabFocus) else Modifier
                 )
             }
         }
@@ -2327,6 +2370,31 @@ fun SolisTvV2SettingsScreen(
                     }
 
                     item {
+                        val tvTxVer = SolisTvPageTransitionPrefs.version
+                        val curTvTx = remember(tvTxVer) { SolisTvPageTransitionPrefs.get(context) }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("页面过渡特效（切换页面动效 · 即时生效）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(
+                                    listOf(
+                                        "follow_theme" to "跟随主题",
+                                        "slide_fade" to "丝滑推移",
+                                        "scale_bloom" to "景深绽放",
+                                        "cyber_snap" to "赛博瞬切",
+                                        "editorial_dissolve" to "胶片溶入"
+                                    )
+                                ) { (tid, tlabel) ->
+                                    TvCategoryCapsule(
+                                        label = tlabel,
+                                        selected = curTvTx == tid,
+                                        onClick = { SolisTvPageTransitionPrefs.set(context, tid) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             TvToggleSettingCard(
                                 title = "液态玻璃材质",
@@ -2360,6 +2428,10 @@ fun SolisTvV2SettingsScreen(
                                 },
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             TvToggleSettingCard(
                                 title = "OLED 纯黑视界",
                                 subtitle = if (SolisV2Prefs.oledPureBlack) "已开启 · 关闭动态背景更省电" else "已关闭 · 10 套极光氛围动态背景",
@@ -2397,22 +2469,113 @@ fun SolisTvV2SettingsScreen(
                                 },
                                 modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
 
-                1 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TvToggleSettingCard(
-                        title = "音频源码直通（Audio Passthrough）",
-                        subtitle = if (audioPassthrough) "已开启 · 杜比/DTS 源码直通功放输出" else "已关闭 · 由电视/系统本地解码",
-                        checked = audioPassthrough,
-                        onToggle = {
-                            val next = !audioPassthrough
-                            audioPassthrough = next
-                            PlayerPrefs.setAudioPassthrough(context, next)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                1 -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        val engineLabel = when (playerEngine) {
+                            "exo" -> "ExoPlayer 硬件优先"
+                            "mpv" -> "MPV 全格式软硬解"
+                            else -> "智能切换（推荐）"
+                        }
+                        TvToggleSettingCard(
+                            title = "默认播放解码引擎",
+                            subtitle = "当前：$engineLabel（点击循环切换）",
+                            checked = playerEngine != "auto",
+                            onToggle = {
+                                val next = when (playerEngine) {
+                                    "auto" -> "exo"
+                                    "exo" -> "mpv"
+                                    else -> "auto"
+                                }
+                                playerEngine = next
+                                PlayerPrefs.setPlayerEngine(context, next)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TvToggleSettingCard(
+                            title = "默认播放倍速",
+                            subtitle = "当前：${String.format("%.2fx", defaultSpeed).replace(".00x", ".0x")}（点击循环切换）",
+                            checked = defaultSpeed > 1.01f,
+                            onToggle = {
+                                val next = when {
+                                    defaultSpeed < 1.15f -> 1.25f
+                                    defaultSpeed < 1.4f -> 1.5f
+                                    defaultSpeed < 1.8f -> 2.0f
+                                    else -> 1.0f
+                                }
+                                defaultSpeed = next
+                                PlayerPrefs.setDefaultSpeed(context, next)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        TvToggleSettingCard(
+                            title = "自动跳过片头",
+                            subtitle = if (skipIntroSec > 0) "当前：跳过前 ${skipIntroSec} 秒（点击切换）" else "已关闭（点击设为 60 / 90 / 120 秒）",
+                            checked = skipIntroSec > 0,
+                            onToggle = {
+                                val next = when (skipIntroSec) {
+                                    0 -> 60
+                                    60 -> 90
+                                    90 -> 120
+                                    else -> 0
+                                }
+                                skipIntroSec = next
+                                PlayerPrefs.setSkipIntroSec(context, next)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TvToggleSettingCard(
+                            title = "自动跳过片尾",
+                            subtitle = if (skipOutroSec > 0) "当前：提前 ${skipOutroSec} 秒切集（点击切换）" else "已关闭（点击设为 60 / 90 / 120 秒）",
+                            checked = skipOutroSec > 0,
+                            onToggle = {
+                                val next = when (skipOutroSec) {
+                                    0 -> 60
+                                    60 -> 90
+                                    90 -> 120
+                                    else -> 0
+                                }
+                                skipOutroSec = next
+                                PlayerPrefs.setSkipOutroSec(context, next)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        TvToggleSettingCard(
+                            title = "剧集自动连播下一集",
+                            subtitle = if (autoNextEp) "已开启 · 当前集播完自动衔接下一集" else "已关闭 · 播完后停留在当前集",
+                            checked = autoNextEp,
+                            onToggle = {
+                                val next = !autoNextEp
+                                autoNextEp = next
+                                PlayerPrefs.setAutoNext(context, next)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TvToggleSettingCard(
+                            title = "音频源码直通（Audio Passthrough）",
+                            subtitle = if (audioPassthrough) "已开启 · 杜比/DTS 源码直通功放输出" else "已关闭 · 由电视/系统本地解码",
+                            checked = audioPassthrough,
+                            onToggle = {
+                                val next = !audioPassthrough
+                                audioPassthrough = next
+                                PlayerPrefs.setAudioPassthrough(context, next)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         TvToggleSettingCard(
                             title = "播放器池预热（秒开引擎）",
@@ -2463,8 +2626,8 @@ fun SolisTvV2SettingsScreen(
                         ).forEach { (kind, label, color) ->
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = color.copy(alpha = 0.18f),
-                                border = BorderStroke(1.2.dp, color.copy(alpha = 0.65f)),
+                                color = if (v2Theme.isLight) color.copy(alpha = 0.14f) else color.copy(alpha = 0.18f),
+                                border = BorderStroke(1.2.dp, color.copy(alpha = if (v2Theme.isLight) 0.55f else 0.65f)),
                                 modifier = Modifier
                                     .weight(1f)
                                     .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.05f)
@@ -2474,8 +2637,8 @@ fun SolisTvV2SettingsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("点击添加服务器", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                                    Text(label, color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("点击添加服务器", color = if (v2Theme.isLight) v2Theme.textSecondary else Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                                 }
                             }
                         }
@@ -2695,7 +2858,7 @@ fun SolisTvV2SettingsScreen(
                                         ) {
                                             Text(
                                                 text = "整组删除",
-                                                color = Color(0xFFFCA5A5),
+                                                color = if (v2Theme.isLight) Color(0xFFB91C1C) else Color(0xFFFCA5A5),
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
@@ -2757,7 +2920,7 @@ fun SolisTvV2SettingsScreen(
                                                     ) {
                                                         Text(
                                                             text = "删除",
-                                                            color = Color(0xFFFCA5A5),
+                                                            color = if (v2Theme.isLight) Color(0xFFB91C1C) else Color(0xFFFCA5A5),
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Bold,
                                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -2773,7 +2936,12 @@ fun SolisTvV2SettingsScreen(
                     }
                 }
 
-                else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                else -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     TvToggleSettingCard(
                         title = "清理图片与临时缓存",
                         subtitle = "释放 Coil 海报磁盘缓存与临时解析文件（不影响订阅与收藏）",
@@ -2852,11 +3020,11 @@ private fun TvToggleSettingCard(
             }
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = if (checked) v2Theme.accentPrimary else Color.White.copy(alpha = 0.14f)
+                color = if (checked) v2Theme.accentPrimary else if (v2Theme.isLight) Color(0xFF0F172A).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.14f)
             ) {
                 Text(
                     text = if (checked) "开启" else "关闭",
-                    color = if (checked) Color(0xFF04101B) else v2Theme.textSecondary,
+                    color = if (checked) (if (v2Theme.isLight) Color.White else Color(0xFF04101B)) else v2Theme.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -2892,6 +3060,13 @@ fun SolisTvV2FloatingRail(
             Triple(-2, "推源", Icons.Rounded.QrCode2),
             Triple(4, "设置", Icons.Rounded.Settings)
         )
+    }
+    val railRequesters = remember { navItems.associate { it.first to FocusRequester() } }
+    LaunchedEffect(visible) {
+        if (visible) {
+            kotlinx.coroutines.delay(70)
+            runCatching { (railRequesters[selectedTab] ?: railRequesters[0])?.requestFocus() }
+        }
     }
 
     Box(
@@ -2942,6 +3117,7 @@ fun SolisTvV2FloatingRail(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(railRequesters[tabId]?.let { Modifier.focusRequester(it) } ?: Modifier)
                                 .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.08f)
                                 .onFocusChanged { if (it.isFocused) onInteraction() }
                                 .clickable {

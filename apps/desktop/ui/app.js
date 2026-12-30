@@ -11241,25 +11241,31 @@ if (typeof renderHomeHeroCarousel === 'function') {
 }
 
 function mountDesktopTmdbSettingsCard() {
-  if ($('v2-tmdb-settings-card')) return;
-  const host = document.querySelector('#view-settings .settings-panel.active, #view-settings [data-settings-panel="appearance"], #settings-appearance-panel, #view-settings');
+  const slot = document.getElementById('v2-tmdb-settings-slot');
+  const existing = $('v2-tmdb-settings-card');
+  if (existing) {
+    if (slot && existing.parentElement !== slot) {
+      slot.appendChild(existing);
+    }
+    return;
+  }
+  const host = slot || document.querySelector('#view-settings [data-settings-pane="sources"], #view-settings .settings-pane[data-settings-pane="sources"], #view-settings');
   if (!host) return;
   const cfg = getDesktopTmdbConfig();
   const card = document.createElement('div');
   card.id = 'v2-tmdb-settings-card';
-  card.className = 'glass-card';
-  card.style.cssText = 'margin:14px 0;padding:16px 18px;border-radius:16px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);';
+  card.className = 'glass-card v2-tmdb-card';
   card.innerHTML = `
-    <div style="font-size:14px;font-weight:700;margin-bottom:6px;">TMDB 高清海报与艺术标题 Logo</div>
-    <div style="font-size:12px;opacity:0.78;margin-bottom:12px;">配置后首页轮播将自动拉取高清横版剧照、官方透明艺术标题 Logo、TMDB 评分与中文简介（支持 v3 API Key 或 eyJ 开头的 v4 Bearer Token）。</div>
-    <div style="display:grid;grid-template-columns:1fr;gap:8px;">
-      <input id="v2-tmdb-api-key" type="password" placeholder="TMDB API Key / v4 Bearer Token" value="${escapeHtml(cfg.apiKey)}" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.2);color:inherit;" />
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <input id="v2-tmdb-api-base" type="text" placeholder="API 反代域名 (默认 api.themoviedb.org)" value="${escapeHtml(cfg.apiBase)}" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.2);color:inherit;" />
-        <input id="v2-tmdb-img-base" type="text" placeholder="图片加速域名 (默认 image.tmdb.org)" value="${escapeHtml(cfg.imageBase)}" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.2);color:inherit;" />
+    <div class="v2-tmdb-title">TMDB 高清海报与艺术标题 Logo</div>
+    <div class="v2-tmdb-desc">配置后首页轮播将自动拉取高清横版剧照、官方透明艺术标题 Logo、TMDB 评分与中文简介（支持 v3 API Key 或 eyJ 开头的 v4 Bearer Token）。</div>
+    <div class="v2-tmdb-form">
+      <input id="v2-tmdb-api-key" class="v2-tmdb-input" type="password" placeholder="TMDB API Key / v4 Bearer Token" value="${escapeHtml(cfg.apiKey)}" />
+      <div class="v2-tmdb-row">
+        <input id="v2-tmdb-api-base" class="v2-tmdb-input" type="text" placeholder="API 反代域名 (默认 api.themoviedb.org)" value="${escapeHtml(cfg.apiBase)}" />
+        <input id="v2-tmdb-img-base" class="v2-tmdb-input" type="text" placeholder="图片加速域名 (默认 image.tmdb.org)" value="${escapeHtml(cfg.imageBase)}" />
       </div>
-      <div style="display:flex;justify-content:flex-end;margin-top:4px;">
-        <button id="v2-tmdb-save-btn" type="button" class="pill-btn primary" style="padding:7px 16px;border-radius:999px;font-weight:700;cursor:pointer;">保存并立即生效</button>
+      <div class="v2-tmdb-actions">
+        <button id="v2-tmdb-save-btn" type="button" class="pill-btn primary">保存并立即生效</button>
       </div>
     </div>
   `;
@@ -11281,6 +11287,8 @@ function mountDesktopTmdbSettingsCard() {
     });
   }
 }
+
+window.mountDesktopTmdbSettingsCard = mountDesktopTmdbSettingsCard;
 
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(mountDesktopTmdbSettingsCard, 600);
