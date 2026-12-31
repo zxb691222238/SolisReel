@@ -1204,15 +1204,26 @@ html[data-v2-theme] #view-search {
   margin-right: 4px;
 }
 
-/* ==================== 详情页 V2（高清无虚化背景 + 透明悬浮信息区） ==================== */
+/* ==================== 详情页 V2（高清无虚化背景 + 影院可读暗幕 + 全主题高对比白字） ==================== */
 html[data-v2-theme] #detail-backdrop,
 html[data-v2-theme] .detail-backdrop {
   filter: none !important;
   -webkit-filter: none !important;
   transform: none !important;
-  opacity: 0.78 !important;
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.72) 58%, rgba(0, 0, 0, 0.14) 92%, transparent 100%) !important;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.72) 58%, rgba(0, 0, 0, 0.14) 92%, transparent 100%) !important;
+  opacity: 0.94 !important;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.88) 65%, rgba(0, 0, 0, 0.35) 92%, rgba(0, 0, 0, 0.08) 100%) !important;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.88) 65%, rgba(0, 0, 0, 0.35) 92%, rgba(0, 0, 0, 0.08) 100%) !important;
+}
+/* 保持剧照 0 虚化高清显示的同时，叠加柔和影院级暗角幕布，彻底解决剧照与文字冲突看不清的问题 */
+html[data-v2-theme] #detail-backdrop::after,
+html[data-v2-theme] .detail-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(6, 10, 20, 0.82) 0%, rgba(6, 10, 20, 0.56) 46%, rgba(6, 10, 20, 0.28) 100%),
+    linear-gradient(180deg, rgba(6, 10, 20, 0.36) 0%, rgba(6, 10, 20, 0.58) 48%, rgba(6, 10, 20, 0.88) 100%);
 }
 html[data-v2-theme] #view-detail .detail-shell {
   padding: 18px 28px 40px 24px;
@@ -1225,54 +1236,95 @@ html[data-v2-theme] #view-detail .detail-hero {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+/* 深浅主题统一在全屏高清剧照上采用高对比亮白字 + 细腻暗影，绝不与花哨剧照冲突 */
 html[data-v2-theme] #view-detail .detail-hero h1,
 html[data-v2-theme] #view-detail .detail-hero h2,
-html[data-v2-theme] #view-detail .detail-hero .detail-title {
+html[data-v2-theme] #view-detail .detail-hero .detail-title,
+html[data-v2-light="1"] #view-detail .detail-hero h1,
+html[data-v2-light="1"] #view-detail .detail-hero h2,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-title {
   color: #ffffff !important;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.68) !important;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.82) !important;
 }
 html[data-v2-theme] #view-detail .detail-hero .detail-desc,
 html[data-v2-theme] #view-detail .detail-hero .detail-meta-label,
-html[data-v2-theme] #view-detail .detail-hero p {
-  color: rgba(248, 250, 252, 0.90) !important;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.62) !important;
+html[data-v2-theme] #view-detail .detail-hero .detail-credits-label,
+html[data-v2-theme] #view-detail .detail-hero p,
+html[data-v2-theme] #view-detail .detail-hero span,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-desc,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-meta-label,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-credits-label,
+html[data-v2-light="1"] #view-detail .detail-hero p,
+html[data-v2-light="1"] #view-detail .detail-hero span {
+  color: rgba(248, 250, 252, 0.95) !important;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.78) !important;
 }
 html[data-v2-theme] #view-detail .detail-hero .detail-tag,
 html[data-v2-theme] #view-detail .detail-hero .meta-pill,
 html[data-v2-theme] #view-detail .detail-hero .cast-chip,
-html[data-v2-theme] #view-detail .detail-hero .btn-glass {
-  background: rgba(12, 16, 28, 0.42) !important;
-  border-color: rgba(255, 255, 255, 0.24) !important;
-  color: #ffffff !important;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
-}
-/* 浅色主题下详情页信息区采用深墨字 + 柔白光晕，在樱花/白瓷/薄荷/暖纸浅色底上极致清晰 */
-html[data-v2-light="1"] #view-detail .detail-hero h1,
-html[data-v2-light="1"] #view-detail .detail-hero h2,
-html[data-v2-light="1"] #view-detail .detail-hero .detail-title {
-  color: #0f172a !important;
-  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.92) !important;
-}
-html[data-v2-light="1"] #view-detail .detail-hero .detail-desc,
-html[data-v2-light="1"] #view-detail .detail-hero .detail-meta-label,
-html[data-v2-light="1"] #view-detail .detail-hero p,
-html[data-v2-light="1"] #view-detail .detail-hero span {
-  color: #1e293b !important;
-  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.88) !important;
-}
+html[data-v2-theme] #view-detail .detail-hero .detail-credit-chip,
+html[data-v2-theme] #view-detail .detail-hero .btn-glass,
 html[data-v2-light="1"] #view-detail .detail-hero .detail-tag,
 html[data-v2-light="1"] #view-detail .detail-hero .meta-pill,
 html[data-v2-light="1"] #view-detail .detail-hero .cast-chip,
+html[data-v2-light="1"] #view-detail .detail-hero .detail-credit-chip,
 html[data-v2-light="1"] #view-detail .detail-hero .btn-glass {
-  background: rgba(255, 255, 255, 0.78) !important;
-  border-color: rgba(15, 23, 42, 0.14) !important;
-  color: #0f172a !important;
-  text-shadow: none !important;
+  background: rgba(10, 14, 24, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55) !important;
+  backdrop-filter: blur(10px) !important;
 }
+html[data-v2-theme] #view-detail .detail-hero .btn-gold,
+html[data-v2-theme] #view-detail .detail-hero .btn-gold *,
 html[data-v2-light="1"] #view-detail .detail-hero .btn-gold,
 html[data-v2-light="1"] #view-detail .detail-hero .btn-gold * {
   color: #ffffff !important;
   text-shadow: none !important;
+}
+/* 详情页选集工具栏、集数统计与分页胶囊统一深透毛玻璃高对比 */
+html[data-v2-theme] #view-detail #detail-ep-tools,
+html[data-v2-theme] #view-detail #detail-ep-count {
+  color: rgba(248, 250, 252, 0.94) !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.72) !important;
+}
+html[data-v2-theme] #view-detail #detail-ep-tools button,
+html[data-v2-theme] #view-detail #detail-ep-tools input {
+  background: rgba(10, 14, 24, 0.58) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+  backdrop-filter: blur(10px) !important;
+}
+html[data-v2-theme] #view-detail #detail-ep-tools input::placeholder {
+  color: rgba(226, 232, 240, 0.68) !important;
+}
+html[data-v2-theme] #view-detail .solis-ep-pager {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  margin: 10px 0 14px !important;
+}
+html[data-v2-theme] #view-detail .solis-ep-page-btn {
+  padding: 5px 14px !important;
+  border-radius: 999px !important;
+  background: rgba(10, 14, 24, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: rgba(248, 250, 252, 0.92) !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  backdrop-filter: blur(10px) !important;
+  transition: all 160ms ease !important;
+}
+html[data-v2-theme] #view-detail .solis-ep-page-btn:hover {
+  background: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+}
+html[data-v2-theme] #view-detail .solis-ep-page-btn.active {
+  background: linear-gradient(135deg, var(--v2-accent-1, #f59e0b), var(--v2-accent-2, #f97316)) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--v2-accent-1, #f59e0b) 40%, transparent) !important;
 }
 /* 详情页已有顶部统一「返回上一级」，隐藏内部重复的旧返回按钮 */
 html[data-v2-theme] #view-detail #btn-back-from-detail {
@@ -1287,9 +1339,9 @@ html[data-v2-theme] #view-detail .detail-episodes-card {
 }
 html[data-v2-theme] #detail-episode-grid .ep-btn {
   border-radius: 12px !important;
-  border: 1px solid var(--v2-glass-border) !important;
-  background: color-mix(in srgb, var(--v2-surface-strong) 75%, transparent) !important;
-  color: var(--v2-text) !important;
+  border: 1px solid rgba(255, 255, 255, 0.20) !important;
+  background: rgba(12, 16, 28, 0.66) !important;
+  color: #ffffff !important;
   transition: transform 160ms ease, border-color 160ms ease !important;
 }
 html[data-v2-theme] #detail-episode-grid .ep-btn:hover {
@@ -2016,10 +2068,16 @@ html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn {
   min-height: 0 !important;
   border-radius: 14px !important;
   overflow: hidden !important;
-  background: var(--v2-surface) !important;
-  border: 1px solid var(--v2-glass-border) !important;
+  background: rgba(12, 16, 28, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.20) !important;
+  color: #ffffff !important;
   text-align: left !important;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease !important;
+}
+/* 修复剧集翻页失效：确保 .solis-ep-hidden 优先级高于缩略图模式的 display: flex */
+html[data-v2-theme] #detail-episode-grid button.ep-btn.solis-ep-hidden,
+html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn.solis-ep-hidden {
+  display: none !important;
 }
 html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn:hover {
   transform: translateY(-3px) scale(1.02) !important;

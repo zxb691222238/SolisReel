@@ -2555,7 +2555,7 @@ function _bumpHomeTrendingActivity(idleDelayMs = 2200) {
   }, idleDelayMs);
 }
 
-function _applyHomeHeroSlide(idx) {
+function _applyHomeHeroSlide(idx, opts = {}) {
   const host = $('home-hero-carousel');
   if (!host || _homeHeroCarousel.items.length === 0) return;
   const total = _homeHeroCarousel.items.length;
@@ -2571,7 +2571,7 @@ function _applyHomeHeroSlide(idx) {
   host.querySelectorAll('.v2-cinema-thumb-card').forEach((card, i) => {
     const isAct = i === nextIdx;
     card.classList.toggle('is-active', isAct);
-    if (isAct && thumbRail) {
+    if (isAct && thumbRail && !opts.skipScroll) {
       const targetLeft = card.offsetLeft - (thumbRail.clientWidth - card.clientWidth) / 2;
       thumbRail.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
     }
@@ -2801,17 +2801,28 @@ function renderHomeHeroCarousel(items) {
       startHomeHeroCarouselTimer();
     });
     let hoverSwitchTimer = null;
+    let lastHoverIdx = -1;
     host.addEventListener('mouseover', (ev) => {
       const thumbBtn = ev.target && ev.target.closest ? ev.target.closest('[data-hero-thumb]') : null;
       if (thumbBtn) {
         const idx = Number(thumbBtn.dataset.heroThumb || 0);
-        if (idx !== _homeHeroCarousel.index) {
+        if (idx !== lastHoverIdx) {
+          lastHoverIdx = idx;
           clearTimeout(hoverSwitchTimer);
-          hoverSwitchTimer = setTimeout(() => {
-            _applyHomeHeroSlide(idx);
-          }, 55);
+          if (idx !== _homeHeroCarousel.index) {
+            hoverSwitchTimer = setTimeout(() => {
+              _applyHomeHeroSlide(idx, { skipScroll: true });
+            }, 85);
+          }
         }
+      } else {
+        lastHoverIdx = -1;
+        clearTimeout(hoverSwitchTimer);
       }
+    });
+    host.addEventListener('mouseleave', () => {
+      lastHoverIdx = -1;
+      clearTimeout(hoverSwitchTimer);
     });
     host.addEventListener('click', (ev) => {
       const target = ev.target;
@@ -11103,6 +11114,67 @@ async function fetchDesktopTmdbMeta(rawTitle) {
     return null;
   }
 }
+
+const _desktopTmdbEpStillsCache = new Map();
+async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240) {
+  const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
+  if (!cleanTitle) return [];
+  const cfg = getDesktopTmdbConfig();
+  if (!cfg.apiKey) return [];
+  const cacheKey = `${cfg.apiBase}|${cfg.imageBase}|${cleanTitle}`;
+  if (_desktopTmdbEpStillsCache.has(cacheKey)) return _desktopTmdbEpStillsCache.get(cacheKey);
+
+  const isBearer = cfg.apiKey.startsWith('eyJ');
+  const headers = isBearer ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
+  const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cfg.apiKey)}`;
+
+  try {
+    const sUrl = `https://${cfg.apiBase}/3/search/tv?language=zh-CN&query=${encodeURIComponent(cleanTitle)}${authQuery}`;
+    const sRes = await fetch(sUrl, { headers });
+    if (!sRes.ok) throw new Error('tv search failed');
+    const sJson = await sRes.json();
+    const results = Array.isArray(sJson?.results) ? sJson.results : [];
+    const tvHit = results.find((r) => r && r.id);
+    if (!tvHit) {
+      _desktopTmdbEpStillsCache.set(cacheKey, []);
+      return [];
+    }
+
+    const dUrl = `https://${cfg.apiBase}/3/tv/${tvHit.id}?language=zh-CN${authQuery}`;
+    const dRes = await fetch(dUrl, { headers });
+    const dJson = dRes.ok ? await dRes.json() : null;
+    const seasons = Array.isArray(dJson?.seasons)
+      ? dJson.seasons
+          .filter((s) => s && Number(s.season_number) > 0 && Number(s.episode_count || 0) > 0)
+          .sort((a, b) => Number(a.season_number) - Number(b.season_number))
+      : [{ season_number: 1 }];
+
+    const stills = [];
+    // 最多拉取前 8 季，满足长篇剧集与国漫年番剧照覆盖
+    for (const s of seasons.slice(0, 8)) {
+      if (stills.length >= maxCount) break;
+      const sNum = Number(s.season_number || 1);
+      const epUrl = `https://${cfg.apiBase}/3/tv/${tvHit.id}/season/${sNum}?language=zh-CN${authQuery}`;
+      const epRes = await fetch(epUrl, { headers }).catch(() => null);
+      if (!epRes || !epRes.ok) continue;
+      const epJson = await epRes.json().catch(() => null);
+      const episodes = Array.isArray(epJson?.episodes) ? epJson.episodes : [];
+      for (const ep of episodes) {
+        if (stills.length >= maxCount) break;
+        const sp = String(ep?.still_path || '').trim();
+        stills.push(sp ? `https://${cfg.imageBase}/t/p/w500${sp}` : '');
+      }
+    }
+    const validCount = stills.filter(Boolean).length;
+    const finalList = validCount >= 2 ? stills : [];
+    _desktopTmdbEpStillsCache.set(cacheKey, finalList);
+    return finalList;
+  } catch (_) {
+    _desktopTmdbEpStillsCache.set(cacheKey, []);
+    return [];
+  }
+}
+window.fetchDesktopTmdbEpisodeStills = fetchDesktopTmdbEpisodeStills;
 
 function extractDesktopHeroSeedColor(imgUrl, isLight) {
   const url = String(imgUrl || '').trim();

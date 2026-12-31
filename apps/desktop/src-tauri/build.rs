@@ -2,7 +2,13 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SOLIS_BUILD_NUMBER");
     println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
 
-    let pkg_ver = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_string());
+    let pkg_ver = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "2.0.0".to_string());
+    let base_minor = {
+        let mut parts = pkg_ver.trim().split('.');
+        let maj = parts.next().unwrap_or("2");
+        let min = parts.next().unwrap_or("0");
+        format!("{maj}.{min}")
+    };
     let resolved = std::env::var("SOLIS_BUILD_NUMBER")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -11,7 +17,7 @@ fn main() {
                 .ok()
                 .filter(|s| !s.trim().is_empty())
         })
-        .map(|num| format!("0.1.{}", num.trim()))
+        .map(|num| format!("{base_minor}.{}", num.trim()))
         .unwrap_or_else(|| {
             if pkg_ver != "0.1.0" {
                 pkg_ver
@@ -24,7 +30,7 @@ fn main() {
                     .and_then(|o| String::from_utf8(o.stdout).ok())
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-                    .map(|n| format!("0.1.{n}"))
+                    .map(|n| format!("{base_minor}.{n}"))
                     .unwrap_or(pkg_ver)
             }
         });

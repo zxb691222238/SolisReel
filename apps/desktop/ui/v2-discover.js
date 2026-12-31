@@ -1766,8 +1766,9 @@
       return 0;
     };
     const paintThumbs = (stillsList) => {
+      const curButtons = Array.from(epGrid.querySelectorAll('button.ep-btn'));
       const hasStills = Array.isArray(stillsList) && stillsList.length > 0;
-      buttons.forEach((btn, idx) => {
+      curButtons.forEach((btn, idx) => {
         if (!isThumbMode) {
           btn.querySelector('.v2-ep-thumb-box')?.remove();
           return;
@@ -1775,7 +1776,8 @@
         const epNum = extractEpNum(btn.title || btn.textContent || '');
         const pickIdx = (epNum > 0 && hasStills && stillsList[epNum - 1]) ? (epNum - 1) : idx;
         const rawUrl = (hasStills && stillsList[pickIdx]) ? stillsList[pickIdx] : fallbackPoster;
-        const src = rawUrl && typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawUrl, true) : rawUrl;
+        const isTmdbUrl = Boolean(rawUrl && (/\/t\/p\/w\d+\//i.test(rawUrl) || /tmdb\.org/i.test(rawUrl)));
+        const src = rawUrl && !isTmdbUrl && typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawUrl, true) : rawUrl;
         let box = btn.querySelector('.v2-ep-thumb-box');
         if (!box) {
           box = document.createElement('div');
@@ -1813,30 +1815,45 @@
     paintThumbs([]);
     if (title) {
       const seq = ++detailStillsReqSeq;
-      tauriInvoke('fetch_media_stills', { title })
-        .then((stills) => {
-          if (seq !== detailStillsReqSeq) return;
-          const arr = Array.isArray(stills) ? stills.filter(Boolean) : [];
-          detailStillsCache = { title, stills: arr };
-          if (arr.length) {
-            paintThumbs(arr);
-            const backdropEl = document.getElementById('detail-backdrop');
-            if (backdropEl) {
-              const bd = typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(arr[0], true) : arr[0];
-              const pre = new Image();
-              pre.referrerPolicy = 'no-referrer';
-              pre.onload = () => {
-                if (seq === detailStillsReqSeq && backdropEl.dataset.hdBackdrop !== '1' && pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight) {
-                  backdropEl.style.backgroundImage = `url("${bd}")`;
-                  backdropEl.dataset.hdBackdrop = '1';
-                }
-              };
-              pre.src = bd;
-              
-            }
+      const tmdbPromise = typeof window.fetchDesktopTmdbEpisodeStills === 'function'
+        ? window.fetchDesktopTmdbEpisodeStills(title, Math.max(buttons.length, 120)).catch(() => [])
+        : Promise.resolve([]);
+      const spiderPromise = tauriInvoke('fetch_media_stills', { title }).catch(() => []);
+
+      Promise.all([tmdbPromise, spiderPromise]).then(([tmdbStills, spiderStills]) => {
+        if (seq !== detailStillsReqSeq) return;
+        const tArr = Array.isArray(tmdbStills) ? tmdbStills : [];
+        const sArr = Array.isArray(spiderStills) ? spiderStills.filter(Boolean) : [];
+        const tValid = tArr.filter(Boolean).length;
+        // 若配置了 TMDB 且拿到每集独立剧照，优先用 TMDB 每集剧照，缺失的集数平滑用平台爬虫图补齐
+        let merged = [];
+        if (tValid >= 2) {
+          const maxLen = Math.max(tArr.length, sArr.length);
+          for (let i = 0; i < maxLen; i++) {
+            merged.push(tArr[i] || sArr[i] || '');
           }
-        })
-        .catch(() => {});
+        } else {
+          merged = sArr;
+        }
+        detailStillsCache = { title, stills: merged };
+        if (merged.some(Boolean)) {
+          paintThumbs(merged);
+          const firstValid = merged.find(Boolean);
+          const backdropEl = document.getElementById('detail-backdrop');
+          if (backdropEl && firstValid && backdropEl.dataset.hdBackdrop !== '1') {
+            const bd = typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(firstValid, true) : firstValid;
+            const pre = new Image();
+            pre.referrerPolicy = 'no-referrer';
+            pre.onload = () => {
+              if (seq === detailStillsReqSeq && backdropEl.dataset.hdBackdrop !== '1' && pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight) {
+                backdropEl.style.backgroundImage = `url("${bd}")`;
+                backdropEl.dataset.hdBackdrop = '1';
+              }
+            };
+            pre.src = bd;
+          }
+        }
+      });
     }
   }
 
