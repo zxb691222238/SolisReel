@@ -1612,37 +1612,59 @@
     if (!sidebar || document.getElementById('v2-rail-edge-hint')) return;
     const hint = document.createElement('div');
     hint.id = 'v2-rail-edge-hint';
-    hint.title = '移至此处呼出导航栏';
+    hint.title = '移动鼠标或触碰边缘呼出导航';
     document.body.appendChild(hint);
 
-    let hideTimer = null;
-    const openRail = () => {
-      clearTimeout(hideTimer);
-      sidebar.classList.add('v2-rail-open');
-    };
-    const scheduleHide = (ms = 2200) => {
-      clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => {
-        if (!sidebar.matches(':hover') && !hint.matches(':hover')) {
-          sidebar.classList.remove('v2-rail-open');
-        }
-      }, ms);
+    let idleTimer = null;
+    let lastWakeTs = 0;
+    const IDLE_HIDE_MS = 5000;
+
+    const isHoveringHud = () => {
+      const topbar = document.getElementById('topbar');
+      const secHeader = document.querySelector('#view-home > .section-header');
+      return Boolean(
+        sidebar.matches(':hover') ||
+        hint.matches(':hover') ||
+        (topbar && topbar.matches(':hover')) ||
+        (secHeader && secHeader.matches(':hover'))
+      );
     };
 
-    hint.addEventListener('mouseenter', openRail);
-    hint.addEventListener('click', openRail);
-    sidebar.addEventListener('mouseenter', openRail);
-    sidebar.addEventListener('mouseleave', () => scheduleHide(1600));
-    sidebar.addEventListener('click', () => scheduleHide(900));
-    document.addEventListener('mousemove', (e) => {
-      if (e.clientX <= 22) {
-        openRail();
-        scheduleHide(2600);
+    const scheduleIdleHide = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (isHoveringHud()) {
+          scheduleIdleHide();
+          return;
+        }
+        sidebar.classList.remove('v2-rail-open');
+        document.body.classList.add('v2-hud-idle');
+      }, IDLE_HIDE_MS);
+    };
+
+    const wakeHud = (force = false) => {
+      const now = Date.now();
+      if (!force && !document.body.classList.contains('v2-hud-idle') && sidebar.classList.contains('v2-rail-open') && now - lastWakeTs < 120) {
+        scheduleIdleHide();
+        return;
       }
-    }, { passive: true });
-    // 启动时短暂展示 2.5 秒提示位置，随后自动收起
-    openRail();
-    scheduleHide(2500);
+      lastWakeTs = now;
+      document.body.classList.remove('v2-hud-idle');
+      sidebar.classList.add('v2-rail-open');
+      scheduleIdleHide();
+    };
+
+    hint.addEventListener('mouseenter', () => wakeHud(true));
+    hint.addEventListener('click', () => wakeHud(true));
+    sidebar.addEventListener('mouseenter', () => wakeHud(true));
+    sidebar.addEventListener('mouseleave', scheduleIdleHide);
+    document.addEventListener('mousemove', () => wakeHud(false), { passive: true });
+    document.addEventListener('mousedown', () => wakeHud(true), { passive: true });
+    document.addEventListener('wheel', () => wakeHud(false), { passive: true });
+    document.addEventListener('keydown', () => wakeHud(true), { passive: true });
+
+    // 启动时展示，鼠标 5 秒不动后与顶部胶囊一起自动隐藏
+    wakeHud(true);
   }
 
   function bootstrap() {

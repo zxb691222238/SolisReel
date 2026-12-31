@@ -2222,6 +2222,23 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home {
   padding-top: 0 !important;
   position: relative !important;
   overflow-x: hidden !important;
+  contain: none !important;
+}
+/* 顶部胶囊（顶栏 + 源与分类胶囊行）始终固定在视口顶部，且随鼠标 5 秒静止自动隐藏、移动立刻弹出 */
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar,
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header {
+  transition: opacity 320ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  will-change: opacity, transform;
+}
+html[data-v2-theme] body.v2-home-hero-immersive.v2-hud-idle #topbar.topbar,
+html[data-v2-theme] body.v2-home-hero-immersive.v2-hud-idle #view-home > .section-header {
+  opacity: 0 !important;
+  transform: translate3d(0, -18px, 0) !important;
+  pointer-events: none !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive.v2-hud-idle #topbar.topbar *,
+html[data-v2-theme] body.v2-home-hero-immersive.v2-hud-idle #view-home > .section-header * {
+  pointer-events: none !important;
 }
 html[data-v2-theme] body.v2-home-hero-immersive #view-home > #home-search-bar {
   display: none !important;
