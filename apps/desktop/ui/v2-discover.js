@@ -1271,81 +1271,7 @@
   let lastPreviewCardEl = null;
 
   function mountLivePreviewStage() {
-    const viewLive = document.getElementById('view-live');
-    const grid = document.getElementById('live-channel-grid');
-    if (!viewLive || !grid) return;
-
-    let stage = document.getElementById('v2-live-preview-stage');
-    if (!stage) {
-      stage = document.createElement('div');
-      stage.id = 'v2-live-preview-stage';
-      stage.className = 'v2-live-preview-stage';
-      stage.innerHTML = `
-        <div class="v2-live-video-box">
-          <video id="v2-live-preview-video" autoplay playsinline muted></video>
-          <div id="v2-live-video-empty" class="v2-live-video-empty">
-            <span style="font-size:28px;">📺</span>
-            <span>点击下方任意频道即可在小窗预览，双击或点击右侧按钮全屏 libmpv 播放</span>
-          </div>
-        </div>
-        <div class="v2-live-preview-info">
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <span class="v2-live-now-badge">● LIVE 小窗预览模式</span>
-            <h3 id="v2-live-now-title" class="v2-live-now-title">选择下方频道开始预览</h3>
-            <div id="v2-live-now-sub" class="v2-live-now-sub">支持一键静音切换与极速切入 libmpv 全屏硬解播放</div>
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button type="button" class="v2-pill-btn active" id="v2-live-btn-full">⛶ 全屏 libmpv 播放</button>
-            <button type="button" class="v2-pill-btn" id="v2-live-btn-mute">🔇 静音中</button>
-          </div>
-        </div>
-      `;
-      viewLive.insertBefore(stage, grid);
-
-      const video = stage.querySelector('#v2-live-preview-video');
-      const muteBtn = stage.querySelector('#v2-live-btn-mute');
-      muteBtn?.addEventListener('click', () => {
-        if (!video) return;
-        video.muted = !video.muted;
-        muteBtn.textContent = video.muted ? '🔇 静音中' : '🔊 已开启声音';
-      });
-      stage.querySelector('#v2-live-btn-full')?.addEventListener('click', () => {
-        if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
-        if (lastPreviewCardEl) {
-          lastPreviewCardEl.dataset.v2BypassPreview = '1';
-          lastPreviewCardEl.click();
-        }
-      });
-
-      // 捕获单击频道卡片先走小窗预览，双击直接全屏
-      grid.addEventListener('click', (e) => {
-        const card = e.target.closest('.live-channel-card');
-        if (!card) return;
-        if (card.dataset.v2BypassPreview === '1') {
-          delete card.dataset.v2BypassPreview;
-          return;
-        }
-        if (lastPreviewCardEl === card) {
-          // 再次点击当前正在预览的频道 -> 直接进全屏 libmpv 播放
-          if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
-          return;
-        }
-        e.stopImmediatePropagation();
-        e.preventDefault();
-        lastPreviewCardEl = card;
-        grid.querySelectorAll('.live-channel-card').forEach((c) => c.classList.toggle('active', c === card));
-        const nameEl = card.querySelector('.live-ch-name, .channel-name, strong, div');
-        const subEl = card.querySelector('.live-ch-group, .channel-group, small');
-        const chName = (nameEl?.textContent || card.textContent || '').trim();
-        const chSub = (subEl?.textContent || '点击右侧「全屏 libmpv 播放」享受完整硬解与切台').trim();
-        const titleEl = document.getElementById('v2-live-now-title');
-        const subBox = document.getElementById('v2-live-now-sub');
-        if (titleEl) titleEl.textContent = chName;
-        if (subBox) subBox.textContent = chSub;
-        const emptyHint = document.getElementById('v2-live-video-empty');
-        if (emptyHint) emptyHint.innerHTML = `<span style="font-size:22px;">▶</span><span>已选中「${esc(chName)}」· 点击「全屏 libmpv 播放」或再次点击该频道立即全屏起播</span>`;
-      }, true);
-    }
+    document.getElementById('v2-live-preview-stage')?.remove();
   }
 
   /* ==================== 6C. 修复 Emby/Jellyfin/Plex/WebDAV 协议选择胶囊 ==================== */
@@ -1591,19 +1517,8 @@
   }
 
   function mountPlayerDrawerButton() {
-    const topRight = document.querySelector('#view-player .player-top-right, #view-player .player-top-hud');
-    if (!topRight || document.getElementById('v2-btn-open-eq')) return;
-    const btn = document.createElement('button');
-    btn.id = 'v2-btn-open-eq';
-    btn.type = 'button';
-    btn.className = 'v2-pill-btn';
-    btn.style.cssText = 'padding:6px 13px;font-size:12px;margin-right:4px;';
-    btn.textContent = '🎨 画质 / 超分';
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      ensurePlayerDrawer().classList.toggle('open');
-    });
-    topRight.prepend(btn);
+    document.getElementById('v2-btn-open-eq')?.remove();
+    document.getElementById('v2-player-drawer')?.remove();
   }
 
   /* ==================== 8. 启动初始化 ==================== */
