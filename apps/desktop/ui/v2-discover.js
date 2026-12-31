@@ -750,24 +750,31 @@
       shell.querySelectorAll('[data-v2-emby-quick]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const kind = btn.dataset.v2EmbyQuick;
-          const openBtn = document.getElementById('btn-open-emby-modal');
+          const openBtn = document.getElementById('btn-open-media-server-modal') || document.getElementById('btn-open-emby-modal');
           if (openBtn) openBtn.click();
           setTimeout(() => {
-            const sel = document.getElementById('emby-kind-select');
+            const sel = document.getElementById('ms-kind-select') || document.getElementById('emby-kind-select');
             if (sel) {
               sel.value = kind;
               sel.dispatchEvent(new Event('change', { bubbles: true }));
             }
+            const pill = document.querySelector(`#v2-ms-kind-pills [data-ms-kind="${kind}"]`);
+            if (pill) pill.click();
           }, 80);
         });
       });
       shell.querySelector('[data-v2-drive-quick]')?.addEventListener('click', () => {
-        const driveBtn = document.getElementById('btn-open-drive-modal') || document.getElementById('btn-open-quark-login');
-        if (driveBtn) {
-          driveBtn.click();
-        } else {
-          switchSettingsTab('system');
+        const listEl = document.getElementById('drive-accounts-list');
+        if (listEl) {
+          listEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const firstAction = listEl.querySelector('button');
+          if (firstAction) {
+            firstAction.focus({ preventScroll: true });
+          }
+          return;
         }
+        const driveBtn = document.getElementById('btn-open-drive-modal') || document.getElementById('btn-open-quark-login');
+        if (driveBtn) driveBtn.click();
       });
     }
 

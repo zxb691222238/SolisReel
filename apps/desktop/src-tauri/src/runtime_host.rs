@@ -699,38 +699,47 @@ impl RuntimeHost {
                 let shaders_dir = runtimes_dir.join("shaders");
                 tokio::fs::create_dir_all(&shaders_dir).await?;
                 let raw_host = format!("https://{}.com/bloc97/Anime4K/master/glsl", "raw.githubusercontent");
-                let items: Vec<(&str, String)> = vec![
+                let jsd_host = "https://fastly.jsdelivr.net/gh/bloc97/Anime4K@master/glsl";
+                let items: Vec<(&str, String, Option<String>)> = vec![
                     (
                         "FSRCNNX_x2_8-0-4-1.glsl",
                         "https://github.com/igv/FSRCNN-TensorFlow/releases/download/1.1/FSRCNNX_x2_8-0-4-1.glsl".to_string(),
+                        None,
                     ),
                     (
                         "Anime4K_Clamp_Highlights.glsl",
-                        format!("{raw_host}/Clamp_Highlights/Anime4K_Clamp_Highlights.glsl"),
+                        format!("{raw_host}/Restore/Anime4K_Clamp_Highlights.glsl"),
+                        Some(format!("{jsd_host}/Restore/Anime4K_Clamp_Highlights.glsl")),
                     ),
                     (
                         "Anime4K_Restore_CNN_M.glsl",
                         format!("{raw_host}/Restore/Anime4K_Restore_CNN_M.glsl"),
+                        Some(format!("{jsd_host}/Restore/Anime4K_Restore_CNN_M.glsl")),
                     ),
                     (
                         "Anime4K_Restore_CNN_Soft_M.glsl",
                         format!("{raw_host}/Restore/Anime4K_Restore_CNN_Soft_M.glsl"),
+                        Some(format!("{jsd_host}/Restore/Anime4K_Restore_CNN_Soft_M.glsl")),
                     ),
                     (
                         "Anime4K_Upscale_CNN_x2_M.glsl",
                         format!("{raw_host}/Upscale/Anime4K_Upscale_CNN_x2_M.glsl"),
+                        Some(format!("{jsd_host}/Upscale/Anime4K_Upscale_CNN_x2_M.glsl")),
                     ),
                 ];
                 on_progress(5, "准备安装 GLSL 超分着色器...");
-                for (idx, (filename, raw_url)) in items.iter().enumerate() {
+                for (idx, (filename, raw_url, jsd_url)) in items.iter().enumerate() {
                     let pct = 10 + ((idx * 85) / items.len().max(1)) as u8;
                     on_progress(pct.min(95), &format!("下载着色器 {filename} ({}/{})...", idx + 1, items.len()));
                     let dest = shaders_dir.join(filename);
-                    let urls = vec![
-                        format!("https://gh-proxy.com/{raw_url}"),
-                        format!("https://gh-proxy.org/{raw_url}"),
-                        raw_url.clone(),
-                    ];
+                    let mut urls = Vec::new();
+                    if let Some(j) = jsd_url {
+                        urls.push(j.clone());
+                    }
+                    urls.push(format!("https://ghfast.top/{raw_url}"));
+                    urls.push(format!("https://gh-proxy.com/{raw_url}"));
+                    urls.push(format!("https://gh-proxy.org/{raw_url}"));
+                    urls.push(raw_url.clone());
                     download_with_mirrors_progress(client, &urls, &dest, |_, _| {})
                         .await
                         .with_context(|| format!("下载 {filename} 失败"))?;

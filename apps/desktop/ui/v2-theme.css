@@ -52,10 +52,15 @@ html[data-v2-theme="amoled_void"] {
   --v2-surface: rgba(12, 14, 20, 0.84); --v2-surface-strong: rgba(8, 10, 14, 0.96);
 }
 
-/* 浅色 4 套（高对比清晰文字 + 柔光琉璃表面） */
+/* 浅色 4 套（高对比清晰文字 + 柔光琉璃表面 + 同步覆盖旧样式变量根治白底白字） */
 html[data-v2-light="1"] {
   --v2-text: #0f172a;
-  --v2-text-muted: rgba(30, 41, 59, 0.72);
+  --v2-text-muted: rgba(30, 41, 59, 0.76);
+  --text-primary: #0f172a !important;
+  --text-main: #0f172a !important;
+  --text-secondary: #475569 !important;
+  --text-muted: #64748b !important;
+  --border-subtle: rgba(15, 23, 42, 0.14) !important;
   --v2-glass-border: rgba(15, 23, 42, 0.12);
   --v2-glass-specular: rgba(255, 255, 255, 0.85);
 }
@@ -3989,14 +3994,27 @@ html[data-v2-light="1"] #view-settings h3,
 html[data-v2-light="1"] #view-settings h4,
 html[data-v2-light="1"] #view-settings strong,
 html[data-v2-light="1"] #view-settings label,
+html[data-v2-light="1"] #view-settings label span,
 html[data-v2-light="1"] #view-settings .setting-row > div:first-child,
 html[data-v2-light="1"] #view-settings .setting-title,
 html[data-v2-light="1"] #view-settings .setting-name,
 html[data-v2-light="1"] #view-settings .card-title,
 html[data-v2-light="1"] #view-settings .sub-group-title,
+html[data-v2-light="1"] #view-settings .drive-account-name,
+html[data-v2-light="1"] #view-settings .drive-name,
+html[data-v2-light="1"] #view-settings .runtime-name,
 html[data-v2-light="1"] #view-settings .v2-studio-sec-title {
   color: #0f172a !important;
   text-shadow: none !important;
+}
+html[data-v2-light="1"] #view-settings select,
+html[data-v2-light="1"] #view-settings input[type="text"],
+html[data-v2-light="1"] #view-settings input[type="number"],
+html[data-v2-light="1"] #view-settings input[type="password"],
+html[data-v2-light="1"] #view-settings textarea {
+  color: #0f172a !important;
+  background: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
 }
 html[data-v2-light="1"] #view-settings small,
 html[data-v2-light="1"] #view-settings .setting-desc,
