@@ -393,20 +393,54 @@ private var solisSafeBootMode: Boolean = false
 class MainActivity : AppCompatActivity() {
     companion object {
         @Volatile var configActionGuardUntilMs: Long = 0L
+        @JvmStatic
+        fun extendSpiderFinishGuard(durationMs: Long = 5000L) {
+            val target = System.currentTimeMillis() + durationMs
+            if (target > configActionGuardUntilMs) {
+                configActionGuardUntilMs = target
+            }
+        }
     }
     private var spiderBridge: AndroidSpiderBridge? = null
+    @Volatile private var allowUserFinish: Boolean = false
 
-    override fun finish() {
-        if (System.currentTimeMillis() < configActionGuardUntilMs) return
+    fun finishByUser() {
+        allowUserFinish = true
         super.finish()
     }
+
+    private fun isSpiderStackFrame(): Boolean {
+        return Thread.currentThread().stackTrace.any { frame ->
+            val cls = frame.className
+            cls.startsWith("com.github.catvod.") || cls.startsWith("com.fongmi.")
+        }
+    }
+
+    private fun isBlockedSpiderExit(): Boolean {
+        if (allowUserFinish) return false
+        if (System.currentTimeMillis() < configActionGuardUntilMs) return true
+        return isSpiderStackFrame()
+    }
+
+    override fun finish() {
+        if (isBlockedSpiderExit()) return
+        super.finish()
+    }
+    override fun finishAffinity() {
+        if (isBlockedSpiderExit()) return
+        super.finishAffinity()
+    }
+    override fun finishAndRemoveTask() {
+        if (isBlockedSpiderExit()) return
+        super.finishAndRemoveTask()
+    }
     override fun moveTaskToBack(nonRoot: Boolean): Boolean {
-        if (System.currentTimeMillis() < configActionGuardUntilMs) return false
+        if (isBlockedSpiderExit()) return false
         return super.moveTaskToBack(nonRoot)
     }
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (System.currentTimeMillis() < configActionGuardUntilMs) return
+        if (isSpiderStackFrame()) return
         super.onBackPressed()
     }
     private fun hasAllFilesAccess(): Boolean {
@@ -870,7 +904,7 @@ quickPendingLocal = Pair(displayName, resolvedPath)
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - tvLastBackPressMs <= 2000L) {
-                    (context as? android.app.Activity)?.finish()
+                    (context as? MainActivity)?.finishByUser() ?: (context as? android.app.Activity)?.finish()
                 } else {
                     tvLastBackPressMs = now
                     Toast.makeText(context, "再按一次返回键退出 SolisReel", Toast.LENGTH_SHORT).show()
