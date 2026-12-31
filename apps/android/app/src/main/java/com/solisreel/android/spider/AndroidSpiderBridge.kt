@@ -1350,9 +1350,14 @@ File(filesDir, "moyu"),
         }
 
         private fun invokeString(name: String, paramTypes: Array<Class<*>>, args: Array<Any>): String {
+            com.solisreel.android.MainActivity.extendSpiderFinishGuard(5000L)
             val method = try { clazz.getMethod(name, *paramTypes) } catch (_: NoSuchMethodException) { clazz.methods.firstOrNull { it.name == name && it.parameterTypes.size == args.size } ?: throw NoSuchMethodException(name) }
-            val res = method.invoke(instance, *args)
-            return res?.toString() ?: JSONObject().toString()
+            return try {
+                val res = method.invoke(instance, *args)
+                res?.toString() ?: JSONObject().toString()
+            } finally {
+                com.solisreel.android.MainActivity.extendSpiderFinishGuard(5000L)
+            }
         }
 
         companion object {
