@@ -3885,7 +3885,8 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
       const bdInitEl = $('detail-backdrop');
       if (bdInitEl) bdInitEl.dataset.hdBackdrop = '';
       if (typeof fetchDesktopTmdbMeta === 'function') {
-        fetchDesktopTmdbMeta(curVodTitle).then((meta) => {
+        const detailHint = `${detail?.type_name || ''} ${detail?.vod_class || ''}`;
+        fetchDesktopTmdbMeta(curVodTitle, detailHint).then((meta) => {
           if (state._doubanNonce !== doubanNonce || !meta?.backdrop) return;
           const bdEl = $('detail-backdrop');
           if (!bdEl || bdEl.dataset.hdBackdrop === '1') return;
@@ -11096,30 +11097,89 @@ function _pickTmdbBestLogo(logos, imageBase) {
   return '';
 }
 
-async function fetchDesktopTmdbMeta(rawTitle) {
+function _getTmdbContextBucket(rawTitle, hint = '') {
+  let activeCatName = '';
+  try {
+    const cats = Array.isArray(state?.homeCategories) ? state.homeCategories : [];
+    const cid = String(state?.homeCategoryId || '');
+    if (cid) {
+      const found = cats.find((c) => String(c.type_id) === cid);
+      if (found) activeCatName = String(found.type_name || '');
+    }
+  } catch (_) {}
+  const ctx = `${rawTitle || ''} ${hint || ''} ${activeCatName}`;
+  if (/动漫|动画|番剧|国漫|日漫|美漫|少儿|年番|3D|特别篇|之战|缘起|重制版|动态漫/i.test(ctx)) return 'anime';
+  if (/剧场版|电影|影院|院线/i.test(ctx)) return 'movie';
+  if (/剧集|电视剧|连续剧|国产剧|陆剧|美剧|韩剧|日剧|港剧|台剧/i.test(ctx)) return 'drama';
+  return 'any';
+}
+
+function _pickBestTmdbCandidate(results, cleanTitle, bucket) {
+  const candidates = (Array.isArray(results) ? results : []).filter(
+    (r) => r && r.id && (r.media_type === 'movie' || r.media_type === 'tv' || !r.media_type)
+  );
+  if (!candidates.length) return null;
+  const normQ = String(cleanTitle || '').replace(/[\s:：·\-—_]+/g, '').toLowerCase();
+  let best = candidates[0];
+  let bestScore = -1e9;
+  candidates.forEach((r, idx) => {
+    let score = -idx * 2;
+    const gids = Array.isArray(r.genre_ids) ? r.genre_ids : [];
+    const isAnim = gids.includes(16);
+    const mtype = r.media_type || (r.first_air_date ? 'tv' : 'movie');
+    if (bucket === 'anime') {
+      score += isAnim ? 120 : -80;
+    } else if (bucket === 'drama') {
+      score += mtype === 'tv' && !isAnim ? 65 : isAnim ? -55 : 0;
+    } else if (bucket === 'movie') {
+      score += mtype === 'movie' ? 65 : -25;
+    }
+    const rTitle = String(r.name || r.title || r.original_name || r.original_title || '')
+      .replace(/[\s:：·\-—_]+/g, '')
+      .toLowerCase();
+    if (normQ && rTitle === normQ) score += 35;
+    else if (normQ && (rTitle.startsWith(normQ) || normQ.startsWith(rTitle))) score += 15;
+    if (r.backdrop_path) score += 14;
+    if (score > bestScore) {
+      bestScore = score;
+      best = r;
+    }
+  });
+  return best;
+}
+
+async function fetchDesktopTmdbMeta(rawTitle, hint = '') {
   const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
   if (!cleanTitle) return null;
   const cfg = getDesktopTmdbConfig();
   if (!cfg.apiKey) return null;
-  const cacheKey = `${cfg.apiBase}|${cfg.imageBase}|${cleanTitle}`;
+  const bucket = _getTmdbContextBucket(rawTitle, hint);
+  const cacheKey = `${cfg.apiBase}|${cfg.imageBase}|${bucket}|${cleanTitle}`;
   if (_desktopTmdbCache.has(cacheKey)) return _desktopTmdbCache.get(cacheKey);
 
   const isBearer = cfg.apiKey.startsWith('eyJ');
   const headers = isBearer ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
   const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cfg.apiKey)}`;
 
+  const queryList = [cleanTitle];
+  const baseTitle = cleanTitle.split(/[:：·\-—]/)[0].trim();
+  if (baseTitle && baseTitle.length >= 2 && baseTitle !== cleanTitle) queryList.push(baseTitle);
+
   try {
-    const searchUrl = `https://${cfg.apiBase}/3/search/multi?language=zh-CN&query=${encodeURIComponent(cleanTitle)}${authQuery}`;
-    const sRes = await fetch(searchUrl, { headers });
-    if (!sRes.ok) throw new Error('search failed');
-    const sJson = await sRes.json();
-    const results = Array.isArray(sJson?.results) ? sJson.results : [];
-    const hit = results.find((r) => r && (r.media_type === 'movie' || r.media_type === 'tv'));
+    let hit = null;
+    for (const q of queryList) {
+      const searchUrl = `https://${cfg.apiBase}/3/search/multi?language=zh-CN&query=${encodeURIComponent(q)}${authQuery}`;
+      const sRes = await fetch(searchUrl, { headers });
+      if (!sRes.ok) continue;
+      const sJson = await sRes.json();
+      hit = _pickBestTmdbCandidate(sJson?.results, q, bucket);
+      if (hit) break;
+    }
     if (!hit || !hit.id) {
       _desktopTmdbCache.set(cacheKey, null);
       return null;
     }
-    const mediaType = hit.media_type;
+    const mediaType = hit.media_type === 'movie' ? 'movie' : 'tv';
     const detailUrl = `https://${cfg.apiBase}/3/${mediaType}/${hit.id}?language=zh-CN&append_to_response=images&include_image_language=zh,zh-CN,zh-TW,en,null${authQuery}`;
     const dRes = await fetch(detailUrl, { headers });
     const dJson = dRes.ok ? await dRes.json() : hit;
@@ -11143,25 +11203,34 @@ async function fetchDesktopTmdbMeta(rawTitle) {
 }
 
 const _desktopTmdbEpStillsCache = new Map();
-async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240) {
+async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240, hint = '') {
   const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
   if (!cleanTitle) return [];
   const cfg = getDesktopTmdbConfig();
   if (!cfg.apiKey) return [];
-  const cacheKey = `${cfg.apiBase}|${cfg.imageBase}|${cleanTitle}`;
+  const detailHint = hint || `${state?.detail?.type_name || ''} ${state?.detail?.vod_class || ''}`;
+  const bucket = _getTmdbContextBucket(rawTitle, detailHint);
+  const cacheKey = `${cfg.apiBase}|${cfg.imageBase}|${bucket}|${cleanTitle}`;
   if (_desktopTmdbEpStillsCache.has(cacheKey)) return _desktopTmdbEpStillsCache.get(cacheKey);
 
   const isBearer = cfg.apiKey.startsWith('eyJ');
   const headers = isBearer ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
   const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cfg.apiKey)}`;
 
+  const queryList = [cleanTitle];
+  const baseTitle = cleanTitle.split(/[:：·\-—]/)[0].trim();
+  if (baseTitle && baseTitle.length >= 2 && baseTitle !== cleanTitle) queryList.push(baseTitle);
+
   try {
-    const sUrl = `https://${cfg.apiBase}/3/search/tv?language=zh-CN&query=${encodeURIComponent(cleanTitle)}${authQuery}`;
-    const sRes = await fetch(sUrl, { headers });
-    if (!sRes.ok) throw new Error('tv search failed');
-    const sJson = await sRes.json();
-    const results = Array.isArray(sJson?.results) ? sJson.results : [];
-    const tvHit = results.find((r) => r && r.id);
+    let tvHit = null;
+    for (const q of queryList) {
+      const sUrl = `https://${cfg.apiBase}/3/search/tv?language=zh-CN&query=${encodeURIComponent(q)}${authQuery}`;
+      const sRes = await fetch(sUrl, { headers });
+      if (!sRes.ok) continue;
+      const sJson = await sRes.json();
+      tvHit = _pickBestTmdbCandidate(sJson?.results, q, bucket);
+      if (tvHit) break;
+    }
     if (!tvHit) {
       _desktopTmdbEpStillsCache.set(cacheKey, []);
       return [];
@@ -11426,7 +11495,8 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
   }
   slide.dataset.tmdbEnriched = '1';
 
-  const meta = await fetchDesktopTmdbMeta(item.vod_name || '');
+  const itemHint = `${item.type_name || ''} ${item.vod_remarks || ''}`;
+  const meta = await fetchDesktopTmdbMeta(item.vod_name || '', itemHint);
   if (!slide.isConnected) return;
   let betterImg = meta?.backdrop || '';
   if (!betterImg) {
