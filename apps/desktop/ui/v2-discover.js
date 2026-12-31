@@ -1790,6 +1790,7 @@
     const paintThumbs = (stillsList) => {
       const curButtons = Array.from(epGrid.querySelectorAll('button.ep-btn'));
       const hasStills = Array.isArray(stillsList) && stillsList.length > 0;
+      const validPool = hasStills ? stillsList.filter(Boolean) : [];
       curButtons.forEach((btn, idx) => {
         if (!isThumbMode) {
           btn.querySelector('.v2-ep-thumb-box')?.remove();
@@ -1797,7 +1798,12 @@
         }
         const epNum = extractEpNum(btn.title || btn.textContent || '');
         const pickIdx = (epNum > 0 && hasStills && stillsList[epNum - 1]) ? (epNum - 1) : idx;
-        const rawUrl = (hasStills && stillsList[pickIdx]) ? stillsList[pickIdx] : fallbackPoster;
+        let rawUrl = (hasStills && stillsList[pickIdx]) ? stillsList[pickIdx] : '';
+        // 长篇年番部分集数缺失独立剧照时，用本剧已拉取的高清横版剧照池循环补齐，避免整片重复单调竖图
+        if (!rawUrl && validPool.length > 0) {
+          rawUrl = validPool[(epNum > 0 ? epNum - 1 : idx) % validPool.length];
+        }
+        if (!rawUrl) rawUrl = fallbackPoster;
         const isTmdbUrl = Boolean(rawUrl && (/\/t\/p\/w\d+\//i.test(rawUrl) || /tmdb\.org/i.test(rawUrl)));
         const src = rawUrl && !isTmdbUrl && typeof window.proxyPosterUrl === 'function' ? window.proxyPosterUrl(rawUrl, true) : rawUrl;
         let box = btn.querySelector('.v2-ep-thumb-box');

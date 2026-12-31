@@ -11281,7 +11281,7 @@ async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240, hint = ''
       return [];
     }
 
-    const dUrl = `https://${cfg.apiBase}/3/tv/${tvHit.id}?language=zh-CN${authQuery}`;
+    const dUrl = `https://${cfg.apiBase}/3/tv/${tvHit.id}?language=zh-CN&append_to_response=images&include_image_language=zh,zh-CN,en,null${authQuery}`;
     const dRes = await fetch(dUrl, { headers });
     const dJson = dRes.ok ? await dRes.json() : null;
     const seasons = Array.isArray(dJson?.seasons)
@@ -11290,24 +11290,45 @@ async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240, hint = ''
           .sort((a, b) => Number(a.season_number) - Number(b.season_number))
       : [{ season_number: 1 }];
 
+    const seasonSlice = seasons.slice(0, 20);
+    const seasonResults = new Array(seasonSlice.length).fill(null);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < seasonSlice.length) {
+        const idx = cursor++;
+        const sNum = Number(seasonSlice[idx].season_number || 1);
+        const epUrl = `https://${cfg.apiBase}/3/tv/${tvHit.id}/season/${sNum}?language=zh-CN${authQuery}`;
+        const epRes = await fetch(epUrl, { headers }).catch(() => null);
+        if (!epRes || !epRes.ok) continue;
+        const epJson = await epRes.json().catch(() => null);
+        seasonResults[idx] = Array.isArray(epJson?.episodes) ? epJson.episodes : [];
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, seasonSlice.length) }, worker));
+
     const stills = [];
-    // 最多拉取前 8 季，满足长篇剧集与国漫年番剧照覆盖
-    for (const s of seasons.slice(0, 8)) {
-      if (stills.length >= maxCount) break;
-      const sNum = Number(s.season_number || 1);
-      const epUrl = `https://${cfg.apiBase}/3/tv/${tvHit.id}/season/${sNum}?language=zh-CN${authQuery}`;
-      const epRes = await fetch(epUrl, { headers }).catch(() => null);
-      if (!epRes || !epRes.ok) continue;
-      const epJson = await epRes.json().catch(() => null);
-      const episodes = Array.isArray(epJson?.episodes) ? epJson.episodes : [];
+    for (const episodes of seasonResults) {
+      if (!Array.isArray(episodes)) continue;
       for (const ep of episodes) {
         if (stills.length >= maxCount) break;
         const sp = String(ep?.still_path || '').trim();
         stills.push(sp ? `https://${cfg.imageBase}/t/p/w500${sp}` : '');
       }
+      if (stills.length >= maxCount) break;
     }
+    // 收集该剧自身的高清横版剧照池，供超长年番 TMDB 缺失单集剧照时无缝补齐
+    const extraBackdrops = Array.isArray(dJson?.images?.backdrops)
+      ? dJson.images.backdrops
+          .map((b) => String(b?.file_path || '').trim())
+          .filter(Boolean)
+          .slice(0, 24)
+          .map((fp) => `https://${cfg.imageBase}/t/p/w500${fp}`)
+      : [];
     const validCount = stills.filter(Boolean).length;
-    const finalList = validCount >= 2 ? stills : [];
+    const finalList = validCount >= 2 ? stills : extraBackdrops;
+    if (finalList.length && extraBackdrops.length) {
+      finalList._backdropPool = extraBackdrops;
+    }
     _desktopTmdbEpStillsCache.set(cacheKey, finalList);
     return finalList;
   } catch (_) {
