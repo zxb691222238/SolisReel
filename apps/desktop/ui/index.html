@@ -112,12 +112,23 @@
           <div class="brand-title">
             <span class="solis-anim-logo solis-anim-logo-sm" aria-hidden="true">
               <svg class="solis-logo-svg" viewBox="0 0 64 64" width="22" height="22" fill="none">
-                <rect class="solis-logo-bg" x="4" y="4" width="56" height="56" rx="18" fill="rgba(10,14,26,0.9)" stroke="url(#solisLogoGrad)" stroke-width="2"/>
+                <defs>
+                  <linearGradient id="solisTopLogoGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="var(--v2-accent-1, #38bdf8)"/>
+                    <stop offset="55%" stop-color="var(--v2-accent-2, #818cf8)"/>
+                    <stop offset="100%" stop-color="#f472b6"/>
+                  </linearGradient>
+                  <linearGradient id="solisTopLogoCore" x1="22" y1="20" x2="46" y2="44" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="100%" stop-color="var(--v2-accent-1, #38bdf8)"/>
+                  </linearGradient>
+                </defs>
+                <rect class="solis-logo-bg" x="4" y="4" width="56" height="56" rx="18" fill="rgba(10,14,26,0.9)" stroke="url(#solisTopLogoGrad)" stroke-width="2"/>
                 <g class="solis-logo-orbit-cw">
-                  <circle cx="32" cy="32" r="19" stroke="url(#solisLogoGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="36 22"/>
+                  <circle cx="32" cy="32" r="19" stroke="url(#solisTopLogoGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="36 22"/>
                   <circle cx="51" cy="32" r="3" fill="var(--v2-accent-1, #38bdf8)"/>
                 </g>
-                <path class="solis-logo-play" d="M27.5 23.8C27.5 22.3 29.1 21.4 30.4 22.1L42.8 29.3C44.1 30.0 44.1 32.0 42.8 32.7L30.4 39.9C29.1 40.6 27.5 39.7 27.5 38.2V23.8Z" fill="url(#solisLogoCore)"/>
+                <path class="solis-logo-play" d="M27.5 23.8C27.5 22.3 29.1 21.4 30.4 22.1L42.8 29.3C44.1 30.0 44.1 32.0 42.8 32.7L30.4 39.9C29.1 40.6 27.5 39.7 27.5 38.2V23.8Z" fill="url(#solisTopLogoCore)"/>
               </svg>
             </span>
             <span class="brand-name">SolisReel</span>

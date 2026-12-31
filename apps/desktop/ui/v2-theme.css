@@ -3189,15 +3189,15 @@ html[data-v2-theme] #sidebar .nav-item span {
   line-height: 1.15 !important;
   letter-spacing: 0.2px !important;
 }
-/* 浅色主题在非全屏剧照页采用深字 90% 透明玻璃，保证高可读性 */
-html[data-v2-light="1"] body:not(.v2-home-hero-immersive) #sidebar .nav-item {
+/* 浅色主题在非全屏剧照页（排除首页与详情页暗幕剧照）采用深字 90% 透明玻璃，保证高可读性 */
+html[data-v2-light="1"] body:not(.v2-home-hero-immersive):not(:has(#view-detail.active)) #sidebar .nav-item {
   background: rgba(15, 23, 42, 0.10) !important;
   border-color: rgba(15, 23, 42, 0.18) !important;
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
   color: #0f172a !important;
   text-shadow: none !important;
 }
-html[data-v2-light="1"] body:not(.v2-home-hero-immersive) #sidebar .nav-item svg {
+html[data-v2-light="1"] body:not(.v2-home-hero-immersive):not(:has(#view-detail.active)) #sidebar .nav-item svg {
   filter: none !important;
 }
 /* 逐颗错峰弹簧弹出动效（展开波浪飞入） */
