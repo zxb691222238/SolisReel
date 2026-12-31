@@ -3391,6 +3391,9 @@ html[data-v2-theme] .hero-carousel-title {
   -webkit-box-orient: vertical !important;
   overflow: hidden !important;
 }
+html[data-v2-theme] .hero-carousel-title.v2-title-replaced-by-logo {
+  display: none !important;
+}
 html[data-v2-theme] .v2-hero-logo {
   max-height: 92px !important;
   max-width: 420px !important;

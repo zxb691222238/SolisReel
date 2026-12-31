@@ -11597,10 +11597,14 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
       logoImg.referrerPolicy = 'no-referrer';
       logoImg.onerror = () => {
         logoImg.remove();
-        if (titleEl) titleEl.style.display = '';
+        if (titleEl) {
+          titleEl.classList.remove('v2-title-replaced-by-logo');
+          titleEl.style.display = '';
+        }
       };
       if (titleEl) {
         titleEl.parentNode.insertBefore(logoImg, titleEl);
+        titleEl.classList.add('v2-title-replaced-by-logo');
         titleEl.style.display = 'none';
       }
     }
