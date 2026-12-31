@@ -533,8 +533,49 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
     let mut subj_id = String::new();
     let mut suggest_poster = String::new();
     if let Some(items) = search_json.as_array() {
+        let norm_db = |s: &str| -> String {
+            s.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(|c| c.to_lowercase())
+                .collect()
+        };
+        let q_norm = norm_db(&cleaned);
+        let q_strip = norm_db(
+            cleaned
+                .trim_end_matches("动画版")
+                .trim_end_matches("动漫版")
+                .trim_end_matches("动画")
+                .trim_end_matches("动漫")
+                .trim(),
+        );
+        let is_db_rel = |cand: &str| -> bool {
+            let cn = norm_db(cand);
+            if cn.is_empty() {
+                return false;
+            }
+            for qn in [&q_norm, &q_strip] {
+                if qn.is_empty() {
+                    continue;
+                }
+                if cn == *qn {
+                    return true;
+                }
+                let (cl, ql) = (cn.chars().count(), qn.chars().count());
+                if (ql >= 2 && cn.starts_with(qn.as_str()) && cl <= ql + 4)
+                    || (cl >= 2 && qn.starts_with(cn.as_str()) && cl * 10 >= ql * 6)
+                {
+                    return true;
+                }
+            }
+            false
+        };
         for it in items {
             let t = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let dt = it.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let dst = it.get("sub_title").and_then(|v| v.as_str()).unwrap_or("");
+            if !is_db_rel(dt) && !is_db_rel(dst) {
+                continue;
+            }
             let id_str = it
                 .get("id")
                 .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string())))

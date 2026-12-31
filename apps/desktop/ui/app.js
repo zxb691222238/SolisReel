@@ -11114,31 +11114,63 @@ function _getTmdbContextBucket(rawTitle, hint = '') {
   return 'any';
 }
 
+function _isTmdbTitleRelevant(candTitle, normQ) {
+  const rt = String(candTitle || '')
+    .replace(/[\s:：·\-—_，。,.!！?？'"“”‘’《》()（）\[\]【】]+/g, '')
+    .toLowerCase();
+  if (!rt || !normQ) return false;
+  if (rt === normQ) return true;
+  if (normQ.length >= 2 && rt.startsWith(normQ) && rt.length <= normQ.length + 4) return true;
+  if (rt.length >= 2 && normQ.startsWith(rt) && rt.length >= normQ.length * 0.6) return true;
+  const minLen = Math.min(rt.length, normQ.length);
+  if (minLen >= 3 && Math.abs(rt.length - normQ.length) <= 2) {
+    const setA = new Set(normQ.split(''));
+    let common = 0;
+    for (const ch of new Set(rt.split(''))) {
+      if (setA.has(ch)) common++;
+    }
+    if (common / Math.max(setA.size, 1) >= 0.78) return true;
+  }
+  return false;
+}
+
 function _pickBestTmdbCandidate(results, cleanTitle, bucket) {
   const candidates = (Array.isArray(results) ? results : []).filter(
     (r) => r && r.id && (r.media_type === 'movie' || r.media_type === 'tv' || !r.media_type)
   );
   if (!candidates.length) return null;
-  const normQ = String(cleanTitle || '').replace(/[\s:：·\-—_]+/g, '').toLowerCase();
-  let best = candidates[0];
+  const normQ = String(cleanTitle || '')
+    .replace(/[\s:：·\-—_，。,.!！?？'"“”‘’《》()（）\[\]【】]+/g, '')
+    .toLowerCase();
+  if (!normQ) return null;
+  let best = null;
   let bestScore = -1e9;
   candidates.forEach((r, idx) => {
-    let score = -idx * 2;
+    const titles = [r.name, r.title, r.original_name, r.original_title].filter(Boolean);
+    const matched = titles.some((t) => _isTmdbTitleRelevant(t, normQ));
+    if (!matched) return;
+
     const gids = Array.isArray(r.genre_ids) ? r.genre_ids : [];
     const isAnim = gids.includes(16);
     const mtype = r.media_type || (r.first_air_date ? 'tv' : 'movie');
+    // 明确是动漫分类/动漫标题时，拒绝非动画真人剧，宁缺毋滥
+    if (bucket === 'anime' && !isAnim) return;
+
+    let score = -idx * 2;
     if (bucket === 'anime') {
-      score += isAnim ? 120 : -80;
+      score += 120;
     } else if (bucket === 'drama') {
       score += mtype === 'tv' && !isAnim ? 65 : isAnim ? -55 : 0;
     } else if (bucket === 'movie') {
       score += mtype === 'movie' ? 65 : -25;
     }
-    const rTitle = String(r.name || r.title || r.original_name || r.original_title || '')
-      .replace(/[\s:：·\-—_]+/g, '')
-      .toLowerCase();
-    if (normQ && rTitle === normQ) score += 35;
-    else if (normQ && (rTitle.startsWith(normQ) || normQ.startsWith(rTitle))) score += 15;
+    const exactMatch = titles.some(
+      (t) =>
+        String(t || '')
+          .replace(/[\s:：·\-—_，。,.!！?？'"“”‘’《》()（）\[\]【】]+/g, '')
+          .toLowerCase() === normQ
+    );
+    if (exactMatch) score += 40;
     if (r.backdrop_path) score += 14;
     if (score > bestScore) {
       bestScore = score;
