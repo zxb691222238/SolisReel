@@ -3018,41 +3018,191 @@ html[data-v2-light="1"] .v2-fullbleed-hero-badge {
   100% { transform: scale(1.065) translate3d(-0.6%, -0.4%, 0); }
 }
 
-/* 1. 左侧一体式磨砂玻璃悬浮胶囊导航（与 TV 端同源） */
-html[data-v2-theme] #sidebar.sidebar {
-  margin: 14px 0 14px 14px !important;
-  height: calc(100vh - 28px) !important;
-  border-radius: 26px !important;
-  background: linear-gradient(180deg, rgba(10, 15, 28, 0.84) 0%, rgba(7, 11, 22, 0.88) 100%) !important;
-  backdrop-filter: blur(26px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(165%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
-  overflow: hidden !important;
+/* 1. 左侧独立悬浮小按钮群（去掉长竖条底框 · 90% 透明玻璃 · 错峰弹簧波浪弹出动效 · 合并音乐入口） */
+html[data-v2-theme] #topbar #btn-topbar-music-switch {
+  display: none !important;
 }
-html[data-v2-light="1"] #sidebar.sidebar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(244, 247, 252, 0.88) 100%) !important;
-  border-color: rgba(15, 23, 42, 0.12) !important;
-  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.75) !important;
+html[data-v2-theme] #sidebar.sidebar {
+  position: fixed !important;
+  left: 16px !important;
+  top: 50% !important;
+  transform: translate(0, -50%) !important;
+  margin: 0 !important;
+  padding: 6px 2px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: auto !important;
+  max-height: calc(100vh - 88px) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
+html[data-v2-light="1"] #sidebar.sidebar,
+body:not(.solis-v2-glass) #sidebar.sidebar {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open,
+html[data-v2-theme] #sidebar.sidebar:hover {
+  transform: translate(0, -50%) !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+html[data-v2-theme] #sidebar.sidebar > .brand-logo,
+html[data-v2-theme] #sidebar.sidebar > .sidebar-bottom {
+  display: none !important;
+}
+html[data-v2-theme] #sidebar .nav-list {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 9px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: visible !important;
 }
 html[data-v2-theme] #sidebar .nav-item {
+  width: 50px !important;
+  height: 50px !important;
+  min-width: 50px !important;
+  min-height: 50px !important;
+  padding: 5px 4px !important;
   border-radius: 16px !important;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, box-shadow 220ms ease !important;
+  gap: 2px !important;
+  background: rgba(12, 16, 28, 0.10) !important;
+  backdrop-filter: blur(14px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(145%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72) !important;
+  opacity: 0 !important;
+  transform: translate3d(-44px, 0, 0) scale(0.52) rotate(-14deg) !important;
+  filter: blur(4px) !important;
+  pointer-events: none !important;
+  will-change: transform, opacity;
+  transition:
+    transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 240ms ease,
+    filter 260ms ease,
+    background 200ms ease,
+    border-color 200ms ease,
+    box-shadow 220ms ease !important;
 }
-html[data-v2-theme] #sidebar .nav-item:hover,
-html[data-v2-theme] #sidebar .nav-item:focus-visible {
-  transform: translateX(3px) scale(1.02) !important;
-  background: rgba(255, 255, 255, 0.10) !important;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22) !important;
+html[data-v2-theme] #sidebar .nav-item svg {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.55));
 }
-html[data-v2-theme] #sidebar .nav-item.active {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent, #38bdf8) 28%, transparent), color-mix(in srgb, var(--v2-accent-2, #f59e0b) 16%, transparent)) !important;
-  box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--v2-accent, #38bdf8) 70%, #ffffff), 0 8px 22px color-mix(in srgb, var(--v2-accent, #38bdf8) 22%, transparent) !important;
+html[data-v2-theme] #sidebar .nav-item span {
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+  letter-spacing: 0.2px !important;
+}
+/* 浅色主题在非全屏剧照页采用深字 90% 透明玻璃，保证高可读性 */
+html[data-v2-light="1"] body:not(.v2-home-hero-immersive) #sidebar .nav-item {
+  background: rgba(15, 23, 42, 0.10) !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+html[data-v2-light="1"] body:not(.v2-home-hero-immersive) #sidebar .nav-item svg {
+  filter: none !important;
+}
+/* 逐颗错峰弹簧弹出动效（展开波浪飞入） */
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item,
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item {
+  opacity: 1 !important;
+  transform: translate3d(0, 0, 0) scale(1) rotate(0deg) !important;
+  filter: blur(0) !important;
+  pointer-events: auto !important;
+}
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(1),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(1) { transition-delay: 0ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(2),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(2) { transition-delay: 34ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(3),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(3) { transition-delay: 68ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(4),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(4) { transition-delay: 102ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(5),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(5) { transition-delay: 136ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(6),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(6) { transition-delay: 170ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(7),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(7) { transition-delay: 204ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(8),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(8) { transition-delay: 238ms !important; }
+html[data-v2-theme] #sidebar.sidebar.v2-rail-open .nav-item:nth-child(9),
+html[data-v2-theme] #sidebar.sidebar:hover .nav-item:nth-child(9) { transition-delay: 272ms !important; }
+
+html[data-v2-theme] #sidebar.sidebar .nav-item:hover,
+html[data-v2-theme] #sidebar.sidebar .nav-item:focus-visible {
+  transition-delay: 0ms !important;
+  transform: translate3d(8px, 0, 0) scale(1.12) !important;
+  background: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 22%, rgba(12, 16, 28, 0.14)) !important;
+  border-color: rgba(255, 255, 255, 0.62) !important;
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 34%, rgba(0, 0, 0, 0.35)), inset 0 0 0 1px rgba(255, 255, 255, 0.40) !important;
+}
+html[data-v2-theme] #sidebar.sidebar .nav-item.active {
+  background: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 20%, rgba(12, 16, 28, 0.10)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 78%, #ffffff) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 55%, #ffffff), 0 8px 22px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 28%, transparent) !important;
 }
 html[data-v2-theme] #sidebar .nav-item:hover svg,
 html[data-v2-theme] #sidebar .nav-item.active svg {
-  transform: scale(1.14) !important;
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+  transform: scale(1.16) rotate(-4deg) !important;
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+html[data-v2-theme] body:has(#view-player.active) #sidebar.sidebar {
+  display: none !important;
+}
+
+/* 彻底消除所有视图与首页右侧 6px 白色滚动条竖条，保持滚轮顺滑滚动 */
+html[data-v2-theme],
+html[data-v2-theme] body,
+html[data-v2-theme] #app-shell,
+html[data-v2-theme] #main-stage,
+html[data-v2-theme] #main-stage > .view {
+  scrollbar-width: none !important;
+}
+html[data-v2-theme]::-webkit-scrollbar,
+html[data-v2-theme] body::-webkit-scrollbar,
+html[data-v2-theme] #app-shell::-webkit-scrollbar,
+html[data-v2-theme] #main-stage::-webkit-scrollbar,
+html[data-v2-theme] #main-stage > .view::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel {
+  margin: 0 0 18px 0 !important;
+  width: 100% !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > :not(#home-hero-carousel):not(.section-header):not(#home-search-bar) {
+  padding-left: 24px !important;
+  padding-right: 24px !important;
+  box-sizing: border-box !important;
 }
 
 /* 2. 全分类 100vh 影院全屏剧照贯通舞台 + 底部悬浮分类条 & 16:9 横版预览卡片带 + 下滑完整宫格 */
