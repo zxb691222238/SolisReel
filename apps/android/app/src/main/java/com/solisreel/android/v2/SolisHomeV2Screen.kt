@@ -653,7 +653,8 @@ fun SolisHomeV2Screen(
                             android.widget.Toast.makeText(context, "已切换：${chosen.name}", android.widget.Toast.LENGTH_SHORT).show()
                         showSourceSheet = false
                     },
-                    onDismiss = { showSourceSheet = false }
+                    onDismiss = { showSourceSheet = false },
+                    onReordered = { sources = it }
                 )
             }
         }
