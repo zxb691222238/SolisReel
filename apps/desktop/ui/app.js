@@ -2970,6 +2970,9 @@ card.style.setProperty('--card-idx', String(Math.min(idx, 14)));
           }
         }, 2800);
       }
+      if (!isFolder && typeof _observeCardPosterTmdbUpgrade === 'function') {
+        _observeCardPosterTmdbUpgrade(thumbImg, item);
+      }
     }
     const vid = String(item.vod_id || '').trim();
     const act = String(item.action || '').trim();
@@ -11663,6 +11666,75 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
         }
       }
     } catch (_) {}
+  }
+}
+
+const _cardPosterUpgradeQueue = [];
+let _cardPosterUpgradeActive = 0;
+let _cardPosterUpgradeObserver = null;
+
+function _pumpCardPosterUpgradeQueue() {
+  while (_cardPosterUpgradeActive < 3 && _cardPosterUpgradeQueue.length > 0) {
+    const job = _cardPosterUpgradeQueue.shift();
+    if (!job || !job.img || !job.img.isConnected) continue;
+    _cardPosterUpgradeActive++;
+    fetchDesktopTmdbMeta(job.title, job.hint)
+      .then((meta) => {
+        if (!meta?.poster || !job.img.isConnected) return;
+        const nw = job.img.naturalWidth || 0;
+        const nh = job.img.naturalHeight || 0;
+        // 仅当原图分辨率低(<420px)、裂图或横图被硬塞进竖版卡片时，升级为 TMDB 官方 w780 超清竖版海报
+        const needsUpgrade = nw === 0 || nw < 420 || nw >= nh;
+        if (!needsUpgrade) return;
+        const pre = new Image();
+        pre.referrerPolicy = 'no-referrer';
+        pre.onload = () => {
+          if (!job.img.isConnected) return;
+          if (pre.naturalWidth >= 420 && pre.naturalHeight > pre.naturalWidth) {
+            job.img.classList.remove('broken');
+            job.img.src = meta.poster;
+          }
+        };
+        pre.src = meta.poster;
+      })
+      .catch(() => {})
+      .finally(() => {
+        _cardPosterUpgradeActive = Math.max(0, _cardPosterUpgradeActive - 1);
+        _pumpCardPosterUpgradeQueue();
+      });
+  }
+}
+
+function _observeCardPosterTmdbUpgrade(imgEl, item) {
+  if (!imgEl || !item?.vod_name) return;
+  const cfg = typeof getDesktopTmdbConfig === 'function' ? getDesktopTmdbConfig() : null;
+  if (!cfg?.apiKey) return;
+  if (!_cardPosterUpgradeObserver && typeof IntersectionObserver === 'function') {
+    _cardPosterUpgradeObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target;
+          _cardPosterUpgradeObserver.unobserve(el);
+          if (el.dataset.tmdbCardQueued === '1') continue;
+          el.dataset.tmdbCardQueued = '1';
+          _cardPosterUpgradeQueue.push({
+            img: el,
+            title: el.dataset.vodTitle || '',
+            hint: el.dataset.tmdbHint || '',
+          });
+          if (_cardPosterUpgradeQueue.length > 60) {
+            _cardPosterUpgradeQueue.splice(0, _cardPosterUpgradeQueue.length - 60);
+          }
+          _pumpCardPosterUpgradeQueue();
+        }
+      },
+      { rootMargin: '160px 0px' }
+    );
+  }
+  imgEl.dataset.tmdbHint = `${item.type_name || ''} ${item.vod_remarks || ''}`;
+  if (_cardPosterUpgradeObserver) {
+    _cardPosterUpgradeObserver.observe(imgEl);
   }
 }
 
