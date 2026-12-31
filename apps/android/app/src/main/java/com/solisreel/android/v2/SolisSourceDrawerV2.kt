@@ -42,9 +42,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,24 +68,37 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.solisreel.android.VodSource
+import com.solisreel.android.core.SolisNative
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 @Composable
 fun SolisSourceDrawerV2(
     sources: List<VodSource>,
     activeSource: VodSource?,
     onSelect: (VodSource) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onReordered: (List<VodSource>) -> Unit = {}
 ) {
     val v2Theme = LocalSolisV2Theme.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var orderedSources by remember(sources) { mutableStateOf(sources) }
+    var sortMode by remember { mutableStateOf(false) }
+    var orderDirty by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val groups = remember(sources) {
-        val raw = sources.map { it.group.ifBlank { "默认" } }.distinct()
+    val groups = remember(orderedSources) {
+        val raw = orderedSources.map { it.group.ifBlank { "默认" } }.distinct()
         listOf("全部") + raw
     }
     val activeGroup = remember(activeSource?.key, groups) {
@@ -95,13 +114,60 @@ fun SolisSourceDrawerV2(
         }
     }
 
-    val filtered = remember(sources, query, selectedGroup) {
+    val filtered = remember(orderedSources, query, selectedGroup) {
         val q = query.trim().lowercase()
-        sources.filter { s ->
+        orderedSources.filter { s ->
             val g = s.group.ifBlank { "默认" }
             val matchGroup = selectedGroup == "全部" || g == selectedGroup
             val matchQuery = q.isEmpty() || s.name.lowercase().contains(q) || g.lowercase().contains(q)
             matchGroup && matchQuery
+        }
+    }
+
+    fun moveSource(srcKey: String, delta: Int) {
+        val visibleIdx = filtered.indexOfFirst { it.key == srcKey }
+        if (visibleIdx < 0) return
+        val targetVisibleIdx = when (delta) {
+            Int.MIN_VALUE -> 0
+            else -> (visibleIdx + delta).coerceIn(0, filtered.lastIndex)
+        }
+        if (targetVisibleIdx == visibleIdx) return
+
+        val newFiltered = filtered.toMutableList()
+        val item = newFiltered.removeAt(visibleIdx)
+        newFiltered.add(targetVisibleIdx, item)
+
+        val visibleKeys = filtered.map { it.key }.toSet()
+        var cursor = 0
+        orderedSources = orderedSources.map { src ->
+            if (src.key in visibleKeys) newFiltered[cursor++] else src
+        }
+        orderDirty = true
+    }
+
+    fun saveOrderIfNeeded() {
+        if (!orderDirty) return
+        val snapshot = orderedSources.toList()
+        orderDirty = false
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    SolisNative.call(
+                        "reorder_sources",
+                        JSONObject().put("ids", JSONArray(snapshot.map { it.key }))
+                    )
+                }.isSuccess
+            }
+            if (ok) {
+                onReordered(snapshot)
+                android.widget.Toast.makeText(
+                    context,
+                    "已保存片源顺序",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                orderDirty = true
+            }
         }
     }
 
@@ -207,7 +273,10 @@ fun SolisSourceDrawerV2(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = "切换片源站",
                         color = v2Theme.textPrimary,
@@ -215,26 +284,83 @@ fun SolisSourceDrawerV2(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "当前：${activeSource?.name ?: "未选择"} · 共 ${sources.size} 个站点",
+                        text = if (sortMode) {
+                            "排序模式：点 ↑↓ 或 置顶 调整顺序，点「完成」保存"
+                        } else {
+                            "当前：${activeSource?.name ?: "未选择"} · 共 ${orderedSources.size} 个站点"
+                        },
                         color = v2Theme.textSecondary,
                         fontSize = 11.5.sp
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(v2Theme.capsuleBg)
-                        .border(0.9.dp, v2Theme.posterBorderBrush, CircleShape)
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = "关闭",
-                        tint = v2Theme.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    val sortShape = RoundedCornerShape(v2Theme.capsuleRadius)
+                    Row(
+                        modifier = Modifier
+                            .clip(sortShape)
+                            .background(
+                                if (sortMode) v2Theme.activeFillBrush
+                                else Brush.horizontalGradient(listOf(v2Theme.capsuleBg, v2Theme.capsuleBg))
+                            )
+                            .border(
+                                width = if (sortMode) v2Theme.activeBorderWidth else 0.9.dp,
+                                brush = if (sortMode) v2Theme.activeBorderBrush else v2Theme.posterBorderBrush,
+                                shape = sortShape
+                            )
+                            .clickable {
+                                if (sortMode) {
+                                    saveOrderIfNeeded()
+                                    sortMode = false
+                                } else {
+                                    sortMode = true
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val sortTint = if (sortMode) {
+                            if (v2Theme.isLight) v2Theme.accentPrimary else Color.White
+                        } else {
+                            v2Theme.textPrimary
+                        }
+                        Icon(
+                            imageVector = if (sortMode) Icons.Rounded.Check else Icons.Rounded.SwapVert,
+                            contentDescription = if (sortMode) "完成" else "排序",
+                            tint = sortTint,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (sortMode) "完成" else "排序",
+                            color = sortTint,
+                            fontSize = 12.sp,
+                            fontWeight = if (sortMode) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(v2Theme.capsuleBg)
+                            .border(0.9.dp, v2Theme.posterBorderBrush, CircleShape)
+                            .clickable {
+                                if (orderDirty) saveOrderIfNeeded()
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "关闭",
+                            tint = v2Theme.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -363,12 +489,18 @@ fun SolisSourceDrawerV2(
                         SourceGlassCardV2(
                             source = src,
                             selected = isActive,
+                            sortMode = sortMode,
+                            canMoveUp = idx > 0,
+                            canMoveDown = idx < filtered.lastIndex,
+                            onMoveTop = { moveSource(src.key, Int.MIN_VALUE) },
+                            onMoveUp = { moveSource(src.key, -1) },
+                            onMoveDown = { moveSource(src.key, 1) },
                             modifier = Modifier.solisPosterEntrance(
                                 index = idx,
                                 columns = 2,
                                 triggerKey = "src_drawer_${selectedGroup}_${query}"
                             ),
-                            onClick = { onSelect(src) }
+                            onClick = { if (!sortMode) onSelect(src) }
                         )
                     }
                 }
@@ -381,6 +513,12 @@ fun SolisSourceDrawerV2(
 private fun SourceGlassCardV2(
     source: VodSource,
     selected: Boolean,
+    sortMode: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveTop: () -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -478,6 +616,62 @@ private fun SourceGlassCardV2(
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = 18.sp
                 )
+                if (sortMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(v2Theme.capsuleBg)
+                                .border(0.8.dp, v2Theme.posterBorderBrush, CircleShape)
+                                .clickable(enabled = canMoveUp, onClick = onMoveTop),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.VerticalAlignTop,
+                                contentDescription = "置顶",
+                                tint = if (canMoveUp) v2Theme.textPrimary else v2Theme.textTertiary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(v2Theme.capsuleBg)
+                                .border(0.8.dp, v2Theme.posterBorderBrush, CircleShape)
+                                .clickable(enabled = canMoveUp, onClick = onMoveUp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.ArrowUpward,
+                                contentDescription = "上移",
+                                tint = if (canMoveUp) v2Theme.textPrimary else v2Theme.textTertiary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(v2Theme.capsuleBg)
+                                .border(0.8.dp, v2Theme.posterBorderBrush, CircleShape)
+                                .clickable(enabled = canMoveDown, onClick = onMoveDown),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.ArrowDownward,
+                                contentDescription = "下移",
+                                tint = if (canMoveDown) v2Theme.textPrimary else v2Theme.textTertiary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
