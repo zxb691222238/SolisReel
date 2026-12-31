@@ -17,6 +17,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -106,13 +112,18 @@ fun SolisSourceDrawerV2(
     }
     var selectedGroup by remember(activeGroup) { mutableStateOf(activeGroup) }
     val groupRowState = rememberLazyListState()
+var draggingGroup by remember { mutableStateOf<String?>(null) }
+var groupDragOffsetX by remember { mutableStateOf(0f) }
+val haptic = LocalHapticFeedback.current
     val gridState = rememberLazyGridState()
-    LaunchedEffect(activeGroup, groups) {
-        val idx = groups.indexOf(activeGroup)
-        if (idx >= 0) {
-            groupRowState.scrollToItem(idx)
+        LaunchedEffect(activeGroup) {
+        if (!sortMode) {
+            val idx = groups.indexOf(activeGroup)
+            if (idx >= 0) {
+                groupRowState.scrollToItem(idx)
+            }
         }
-    }
+        }
 
     val filtered = remember(orderedSources, query, selectedGroup) {
         val q = query.trim().lowercase()
@@ -122,6 +133,29 @@ fun SolisSourceDrawerV2(
             val matchQuery = q.isEmpty() || s.name.lowercase().contains(q) || g.lowercase().contains(q)
             matchGroup && matchQuery
         }
+    }
+
+    fun moveGroupToRawIndex(groupName: String, targetRawIdx: Int) {
+        if (groupName == "全部") return
+        val curRawGroups = orderedSources.map { it.group.ifBlank { "默认" } }.distinct().toMutableList()
+        val fromIdx = curRawGroups.indexOf(groupName)
+        if (fromIdx < 0) return
+        val toIdx = targetRawIdx.coerceIn(0, curRawGroups.lastIndex)
+        if (fromIdx == toIdx) return
+        curRawGroups.removeAt(fromIdx)
+        curRawGroups.add(toIdx, groupName)
+        val byGroup = orderedSources.groupBy { it.group.ifBlank { "默认" } }
+        orderedSources = curRawGroups.flatMap { g -> byGroup[g].orEmpty() }
+        orderDirty = true
+    }
+
+    fun moveGroupByDelta(groupName: String, delta: Int) {
+        if (groupName == "全部") return
+        val curRawGroups = orderedSources.map { it.group.ifBlank { "默认" } }.distinct()
+        val fromIdx = curRawGroups.indexOf(groupName)
+        if (fromIdx < 0) return
+        val target = if (delta == Int.MIN_VALUE) 0 else (fromIdx + delta).coerceIn(0, curRawGroups.lastIndex)
+        moveGroupToRawIndex(groupName, target)
     }
 
     fun moveSource(srcKey: String, delta: Int) {
@@ -285,7 +319,7 @@ fun SolisSourceDrawerV2(
                     )
                     Text(
                         text = if (sortMode) {
-                            "排序模式：点 ↑↓ 或 置顶 调整顺序，点「完成」保存"
+                           "排序模式：长按横排源分组左右拖动排序（或点下方按钮），点「完成」保存"
                         } else {
                             "当前：${activeSource?.name ?: "未选择"} · 共 ${orderedSources.size} 个站点"
                         },
@@ -314,6 +348,8 @@ fun SolisSourceDrawerV2(
                                 if (sortMode) {
                                     saveOrderIfNeeded()
                                     sortMode = false
+                                    draggingGroup = null
+                                    groupDragOffsetX = 0f
                                 } else {
                                     sortMode = true
                                 }
@@ -426,20 +462,86 @@ fun SolisSourceDrawerV2(
             // 订阅分组流光胶囊栏
             if (groups.size > 2) {
                 Spacer(Modifier.height(12.dp))
-                LazyRow(state = groupRowState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              LazyRow(
+                    state = groupRowState,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (sortMode) {
+                                Modifier.pointerInput(sortMode) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { startOffset ->
+                                            val hit = groupRowState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                                startOffset.x >= info.offset && startOffset.x <= info.offset + info.size
+                                            }
+                                            val hitKey = hit?.key as? String
+                                            if (hitKey != null && hitKey != "全部") {
+                                                draggingGroup = hitKey
+                                                selectedGroup = hitKey
+                                                groupDragOffsetX = 0f
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            val activeKey = draggingGroup ?: return@detectDragGesturesAfterLongPress
+                                            change.consume()
+                                            groupDragOffsetX += dragAmount.x
+                                            val visible = groupRowState.layoutInfo.visibleItemsInfo
+                                            val draggedInfo = visible.firstOrNull { it.key == activeKey }
+                                                ?: return@detectDragGesturesAfterLongPress
+                                            val centerX = draggedInfo.offset + draggedInfo.size / 2f + groupDragOffsetX
+                                            val targetInfo = visible.firstOrNull { info ->
+                                                info.key != activeKey && info.key != "全部" &&
+                                                    centerX >= info.offset && centerX <= info.offset + info.size
+                                            }
+                                            if (targetInfo != null && targetInfo.index >= 1) {
+                                                moveGroupToRawIndex(activeKey, targetInfo.index - 1)
+                                                groupDragOffsetX -= (targetInfo.offset - draggedInfo.offset).toFloat()
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            val vpEnd = groupRowState.layoutInfo.viewportEndOffset.toFloat()
+                                            if (centerX < 72f) {
+                                                scope.launch { groupRowState.scrollBy(-22f) }
+                                            } else if (centerX > vpEnd - 72f) {
+                                                scope.launch { groupRowState.scrollBy(22f) }
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            draggingGroup = null
+                                            groupDragOffsetX = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingGroup = null
+                                            groupDragOffsetX = 0f
+                                        }
+                                    )
+                                }
+                            } else Modifier
+                        )
+                ) {
                     items(groups, key = { it }) { g ->
                         val active = selectedGroup == g
+                        val isDraggingPill = draggingGroup == g
                         val pillShape = RoundedCornerShape(v2Theme.capsuleRadius)
                         Box(
                             modifier = Modifier
+                                .zIndex(if (isDraggingPill) 10f else 0f)
+                                .graphicsLayer {
+                                    if (isDraggingPill) {
+                                        translationX = groupDragOffsetX
+                                        scaleX = 1.06f
+                                        scaleY = 1.06f
+                                    }
+                                }
                                 .clip(pillShape)
                                 .background(
-                                    if (active) v2Theme.activeFillBrush
+                                    if (active || isDraggingPill) v2Theme.activeFillBrush
                                     else Brush.horizontalGradient(listOf(v2Theme.capsuleBg, v2Theme.capsuleBg))
                                 )
                                 .border(
-                                    width = if (active) v2Theme.activeBorderWidth else v2Theme.borderWidth,
-                                    brush = if (active) v2Theme.activeBorderBrush else v2Theme.posterBorderBrush,
+                                    width = if (active || isDraggingPill) v2Theme.activeBorderWidth else v2Theme.borderWidth,
+                                    brush = if (active || isDraggingPill) v2Theme.activeBorderBrush else v2Theme.posterBorderBrush,
                                     shape = pillShape
                                 )
                                 .clickable { selectedGroup = g }
@@ -447,11 +549,90 @@ fun SolisSourceDrawerV2(
                         ) {
                             Text(
                                 text = g,
-                                color = if (active) {
+                                color = if (active || isDraggingPill) {
                                     if (v2Theme.isLight) v2Theme.accentPrimary else Color.White
                                 } else v2Theme.textSecondary,
                                 fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (active || isDraggingPill) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                if (sortMode && selectedGroup != "全部") {
+                    Spacer(Modifier.height(8.dp))
+                    val rawGroups = remember(orderedSources) {
+                        orderedSources.map { it.group.ifBlank { "默认" } }.distinct()
+                    }
+                    val selIdx = rawGroups.indexOf(selectedGroup)
+                    val canMoveLeft = selIdx > 0
+                    val canMoveRight = selIdx >= 0 && selIdx < rawGroups.lastIndex
+                    val btnShape = RoundedCornerShape(v2Theme.capsuleRadius)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(btnShape)
+                                .background(if (canMoveLeft) v2Theme.activeFillBrush else Brush.horizontalGradient(listOf(v2Theme.capsuleBg, v2Theme.capsuleBg)))
+                                .border(
+                                    width = v2Theme.borderWidth,
+                                    brush = if (canMoveLeft) v2Theme.activeBorderBrush else v2Theme.posterBorderBrush,
+                                    shape = btnShape
+                                )
+                                .clickable(enabled = canMoveLeft) { moveGroupByDelta(selectedGroup, Int.MIN_VALUE) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "置顶最前",
+                                color = if (canMoveLeft) (if (v2Theme.isLight) v2Theme.accentPrimary else Color.White) else v2Theme.textSecondary.copy(alpha = 0.45f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(btnShape)
+                                .background(v2Theme.capsuleBg)
+                                .border(
+                                    width = v2Theme.borderWidth,
+                                    brush = v2Theme.posterBorderBrush,
+                                    shape = btnShape
+                                )
+                                .clickable(enabled = canMoveLeft) { moveGroupByDelta(selectedGroup, -1) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "← 左移",
+                                color = if (canMoveLeft) v2Theme.textPrimary else v2Theme.textSecondary.copy(alpha = 0.45f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(btnShape)
+                                .background(v2Theme.capsuleBg)
+                                .border(
+                                    width = v2Theme.borderWidth,
+                                    brush = v2Theme.posterBorderBrush,
+                                    shape = btnShape
+                                )
+                                .clickable(enabled = canMoveRight) { moveGroupByDelta(selectedGroup, 1) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "右移 →",
+                                color = if (canMoveRight) v2Theme.textPrimary else v2Theme.textSecondary.copy(alpha = 0.45f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false
                             )
