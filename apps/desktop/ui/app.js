@@ -11148,6 +11148,26 @@ function _pickBestTmdbCandidate(results, cleanTitle, bucket) {
   return best;
 }
 
+function _buildTmdbSearchQueries(cleanTitle) {
+  const out = [];
+  const pushUnique = (s) => {
+    const t = String(s || '').trim();
+    if (t.length >= 2 && !out.includes(t)) out.push(t);
+  };
+  const stripSuffix = (s) =>
+    String(s || '')
+      .replace(/[\s·\-—]*(?:第[一二三四五六七八九十百\d]+[季部篇辑]|Season\s*\d+|S\d{1,2})\b.*$/i, '')
+      .replace(/(?:动画版|动漫版|真人版|电影版|剧场版|特别篇|重制版|动态漫画|动态漫|完整版|未删减版|精编版|国语版|粤语版|动画|动漫|年番|3D|2D|OVA|OAD|SP)+$/i, '')
+      .trim();
+
+  pushUnique(cleanTitle);
+  pushUnique(stripSuffix(cleanTitle));
+  const baseTitle = cleanTitle.split(/[:：·\-—]/)[0].trim();
+  pushUnique(baseTitle);
+  pushUnique(stripSuffix(baseTitle));
+  return out;
+}
+
 async function fetchDesktopTmdbMeta(rawTitle, hint = '') {
   const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
   if (!cleanTitle) return null;
@@ -11160,10 +11180,7 @@ async function fetchDesktopTmdbMeta(rawTitle, hint = '') {
   const isBearer = cfg.apiKey.startsWith('eyJ');
   const headers = isBearer ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
   const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cfg.apiKey)}`;
-
-  const queryList = [cleanTitle];
-  const baseTitle = cleanTitle.split(/[:：·\-—]/)[0].trim();
-  if (baseTitle && baseTitle.length >= 2 && baseTitle !== cleanTitle) queryList.push(baseTitle);
+  const queryList = _buildTmdbSearchQueries(cleanTitle);
 
   try {
     let hit = null;
@@ -11216,10 +11233,7 @@ async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240, hint = ''
   const isBearer = cfg.apiKey.startsWith('eyJ');
   const headers = isBearer ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
   const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cfg.apiKey)}`;
-
-  const queryList = [cleanTitle];
-  const baseTitle = cleanTitle.split(/[:：·\-—]/)[0].trim();
-  if (baseTitle && baseTitle.length >= 2 && baseTitle !== cleanTitle) queryList.push(baseTitle);
+  const queryList = _buildTmdbSearchQueries(cleanTitle);
 
   try {
     let tvHit = null;

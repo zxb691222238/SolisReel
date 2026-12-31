@@ -276,7 +276,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
-          $ver = "2.0.0"
+          $ver = "2.0.${{ github.run_number }}"
           $shortSha = "${{ github.sha }}".Substring(0, 7)
           git fetch --depth=12 origin "${{ github.sha }}" 2>$null
           $rawLogs = git log --no-merges -n 16 --pretty=%s 2>$null
