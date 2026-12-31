@@ -3867,3 +3867,90 @@ html[data-v2-theme] #detail-episode-grid .episode-btn:focus-visible {
   border-color: rgba(255, 255, 255, 0.85) !important;
   box-shadow: 0 8px 22px color-mix(in srgb, var(--v2-accent, #38bdf8) 28%, transparent) !important;
 }
+
+/* 5. 全站胶囊统一琉璃液态玻璃质感（90% 透明通透折射 + 镜面高光边 + 主题双色流光焦点） */
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .brand-title,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .engine-pill,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-pill-btn,
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .site-picker-trigger,
+html[data-v2-theme] #v2-cinema-cat-strip .v2-cinema-cat-pill,
+html[data-v2-theme] #global-nav-back-bar #btn-global-nav-back,
+html[data-v2-theme] .v2-cinema-dock-toggle {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(10, 14, 24, 0.10) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    0 4px 16px rgba(0, 0, 0, 0.18) !important;
+  backdrop-filter: blur(14px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(160%) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65) !important;
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 200ms ease,
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    color 180ms ease !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar #btn-topbar-add-sub {
+  border-color: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 54%, rgba(255, 255, 255, 0.28)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 4px 16px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 20%, rgba(0, 0, 0, 0.18)) !important;
+}
+/* 源类型小徽章精致化 */
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .site-type-pill {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent-1, #38bdf8) 72%, #ffffff 10%), color-mix(in srgb, var(--v2-accent-2, #818cf8) 68%, transparent)) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 38%, transparent) !important;
+  font-weight: 800 !important;
+}
+/* 悬停态：轻弹上浮 + 主题色琉璃柔光 */
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .brand-title:hover,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .engine-pill:hover,
+html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-pill-btn:hover,
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .site-picker-trigger:hover,
+html[data-v2-theme] #v2-cinema-cat-strip .v2-cinema-cat-pill:hover,
+html[data-v2-theme] #global-nav-back-bar #btn-global-nav-back:hover,
+html[data-v2-theme] .v2-cinema-dock-toggle:hover {
+  transform: translateY(-1.5px) scale(1.035) !important;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--v2-accent-1, #38bdf8) 28%, rgba(255, 255, 255, 0.14)),
+    color-mix(in srgb, var(--v2-accent-2, #818cf8) 20%, rgba(10, 14, 24, 0.12))
+  ) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 72%, rgba(255, 255, 255, 0.72)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    0 8px 24px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 32%, rgba(0, 0, 0, 0.28)) !important;
+  color: #ffffff !important;
+}
+/* 激活/焦点态：主题双色流光琉璃焦点（随 10 套深浅主题实时联动色彩） */
+html[data-v2-theme] #v2-cinema-cat-strip .v2-cinema-cat-pill.active,
+html[data-v2-theme] #v2-cinema-cat-strip .v2-cinema-cat-pill:focus-visible,
+html[data-v2-theme] #sidebar.sidebar .nav-item.active,
+html[data-v2-theme] .tab-pill.active {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--v2-accent-1, #38bdf8) 76%, rgba(255, 255, 255, 0.16)),
+    color-mix(in srgb, var(--v2-accent-2, #818cf8) 72%, var(--v2-accent-1, #38bdf8))
+  ) !important;
+  border-color: color-mix(in srgb, #ffffff 68%, var(--v2-accent-1, #38bdf8)) !important;
+  color: #ffffff !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.42) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.56),
+    0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 8px 24px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 46%, transparent) !important;
+}
+/* 左侧独立小按钮静息态同步 90% 透明镜面琉璃质感 */
+html[data-v2-theme] #sidebar.sidebar .nav-item:not(.active) {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(10, 14, 24, 0.10) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 6px 18px rgba(0, 0, 0, 0.22) !important;
+}
