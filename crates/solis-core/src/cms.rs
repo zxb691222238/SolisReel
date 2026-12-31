@@ -1061,12 +1061,35 @@ async fn fetch_text_tvbox(client: &Client, url: &str) -> Result<String> {
     } else {
         20
     };
+    let tolerant_client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .tcp_nodelay(true)
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .ok();
     let mut last_err: Option<anyhow::Error> = None;
     for candidate in candidates {
         match fetch_text_single(client, &candidate, timeout_secs, is_js).await {
             Ok(text) if !text.trim().is_empty() => return Ok(text),
             Ok(_) => last_err = Some(anyhow!("在线订阅返回内容为空")),
-            Err(e) => last_err = Some(e),
+            Err(e) => {
+                if let Some(ref tc) = tolerant_client {
+                    if let Some(rest) = candidate.strip_prefix("https://") {
+                        if let Ok(text) = fetch_text_single(tc, &candidate, timeout_secs, is_js).await {
+                            if !text.trim().is_empty() {
+                                return Ok(text);
+                            }
+                        }
+                        let http_fallback = format!("http://{rest}");
+                        if let Ok(text) = fetch_text_single(tc, &http_fallback, timeout_secs, is_js).await {
+                            if !text.trim().is_empty() {
+                                return Ok(text);
+                            }
+                        }
+                    }
+                }
+                last_err = Some(e);
+            }
         }
     }
     Err(last_err.unwrap_or_else(|| anyhow!("请求在线订阅失败")))
