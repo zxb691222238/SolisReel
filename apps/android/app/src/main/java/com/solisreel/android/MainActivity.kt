@@ -6669,7 +6669,6 @@ fun Media3PlayerOverlay(
                     autoFallbackUsedForEp = true
                     playErrorMsg = null
                     isBuffering = true
-                    Toast.makeText(context, "Exo 内核不兼容该直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
                     switchPlayerEngine("mpv")
                     return
                 }
@@ -7563,7 +7562,6 @@ fun Media3PlayerOverlay(
             LaunchedEffect(unsupportedVideoGroup, useMpv, preferredEngineMode, resolving, exoPlaybackState, hasVideoFrame) {
                 if (preferredEngineMode == "auto" && !useMpv && !resolving && exoPlaybackState == Player.STATE_READY && !hasVideoFrame && !autoFallbackUsedForEp && unsupportedVideoGroup != null) {
                     autoFallbackUsedForEp = true
-                    Toast.makeText(context, "检测到不支持编码，已自动切换 MPV 播放", Toast.LENGTH_SHORT).show()
                     switchPlayerEngine("mpv")
                 }
             }
