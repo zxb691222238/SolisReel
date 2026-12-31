@@ -156,10 +156,10 @@ fun SolisDetailV2Screen(
             return@LaunchedEffect
         }
         val fetched = withContext(Dispatchers.IO) {
-            var res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }.getOrNull()
+            var res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime, platformHint = detail.description) }.getOrNull()
             if (res == null || (res.cast.isEmpty() && res.stills.isEmpty())) {
                 kotlinx.coroutines.delay(700L)
-                res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime) }.getOrNull() ?: res
+                res = runCatching { SolisMediaEnricher.enrich(detail.title, preferAnime = detailPreferAnime, platformHint = detail.description) }.getOrNull() ?: res
             }
             res
         }
