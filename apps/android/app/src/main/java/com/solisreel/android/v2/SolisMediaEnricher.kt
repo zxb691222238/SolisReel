@@ -705,6 +705,7 @@ object SolisMediaEnricher {
                     val obj = results.optJSONObject(i) ?: continue
                     val rawCandTitle = obj.optString("title", "").replace(Regex("""<[^>]+>"""), "").trim()
                     if (!isTitleRelevant(rawCandTitle, q)) continue
+                    if (q.contains("3D", ignoreCase = true) && !rawCandTitle.contains("3D", ignoreCase = true) && !rawCandTitle.contains("年番")) continue
                     val seasonId = obj.optLong("season_id", 0L).takeIf { it > 0L }?.toString()
                         ?: obj.optString("season_id", "").trim()
                     if (seasonId.isBlank() || seasonId == "0") continue
@@ -827,6 +828,7 @@ object SolisMediaEnricher {
                     if (subTitle == "全网搜" || playFlag == 2) continue
                     if (typeName.contains("短剧") || subTitle.contains("短剧") || title.contains("短剧")) continue
                     if (title.isBlank() || !isTitleRelevant(title, q)) continue
+                    if (q.contains("3D", ignoreCase = true) && !title.contains("3D", ignoreCase = true) && !title.contains("年番") && !subTitle.contains("3D", ignoreCase = true)) continue
                     var score = 0
                     val candSeason = extractSeasonNumber(title)
                     if (reqSeason != null) {
@@ -940,21 +942,25 @@ object SolisMediaEnricher {
         val q = query.trim()
         if (q.isBlank()) return "" to emptyList()
         val reqSeason = extractSeasonNumber(q)
+        val want3d = q.contains("3D", ignoreCase = true)
+        val candidates = linkedSetOf(q)
+        val stripped = q.replace(Regex("""(?i)\s*(?:3D版?|2D版?|动画版?|动漫版?)+$"""), "").trim()
+        if (stripped.isNotBlank() && stripped != q) candidates.add(stripped)
         return runCatching {
-            val encoded = URLEncoder.encode(q, "UTF-8")
-            val url = buildHttps("search.video.iqiyi.com", "/o?if=html5&key=" + encoded + "&pageNum=1&pageSize=6")
             val referer = buildHttps("www.iqiyi.com", "/")
-            val str = httpGet(url, referer) ?: return@runCatching "" to emptyList()
-            val docs = JSONObject(str).optJSONObject("data")?.optJSONArray("docinfos")
-                ?: return@runCatching "" to emptyList()
             var bestScore = Int.MIN_VALUE
             var bestPoster = ""
             var bestAlbumId = ""
             var bestStills: List<String> = emptyList()
-            for (i in 0 until docs.length()) {
-                val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
-                val albumTitle = info.optString("albumTitle", "").trim()
-                if (albumTitle.isBlank() || !isTitleRelevant(albumTitle, q)) continue
+            for (kw in candidates) {
+                val encoded = URLEncoder.encode(kw, "UTF-8")
+                val url = buildHttps("search.video.iqiyi.com", "/o?if=html5&key=" + encoded + "&pageNum=1&pageSize=6")
+                val str = httpGet(url, referer) ?: continue
+                val docs = JSONObject(str).optJSONObject("data")?.optJSONArray("docinfos") ?: continue
+                for (i in 0 until docs.length()) {
+                    val info = docs.optJSONObject(i)?.optJSONObject("albumDocInfo") ?: continue
+                    val albumTitle = info.optString("albumTitle", "").trim()
+                    if (albumTitle.isBlank() || !isTitleRelevant(albumTitle, kw)) continue
                 val ugcKeywords = listOf("解说", "深度解析", "深度解说", "一口气", "盘点", "速看", "讲解", "吐槽", "订阅", "复播", "开播", "花絮", "预告", "抢先", "片段", "名场面")
                 if (ugcKeywords.any { albumTitle.contains(it) } || Regex("""第\s*\d+\s*集|EP\s*\d+""", RegexOption.IGNORE_CASE).containsMatchIn(albumTitle)) continue
                 var score = 0
@@ -978,6 +984,8 @@ object SolisMediaEnricher {
                 if (preferAnime && (ch.contains("动漫") || ch.contains("动画"))) {
                     score += 60
                 }
+                    if (preferAnime && reqSeason == null && albumTitle.contains("年番")) score += 25
+                    if (want3d && (albumTitle.contains("3D", ignoreCase = true) || albumTitle.contains("年番"))) score += 40
                 if (ch.contains("电影")) {
                     score -= 40
                 }
@@ -1016,6 +1024,8 @@ object SolisMediaEnricher {
                     bestPoster = if (vImg.startsWith("https://")) vImg else ""
                     bestStills = epItems.sortedBy { it.first }.map { it.second }
                 }
+            }
+            if (bestScore > 0) break
             }
             if (bestScore > 0 && bestAlbumId.isNotBlank()) {
                 val fullEps = mutableListOf<Pair<Int, String>>()
@@ -1315,12 +1325,12 @@ object SolisMediaEnricher {
         return result
     }
 
-    fun enrich(rawTitle: String, preferAnime: Boolean = false): EnrichedMediaMeta? {
+    fun enrich(rawTitle: String, preferAnime: Boolean = false, platformHint: String = ""): EnrichedMediaMeta? {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
         val cacheKey = if (preferAnime) "$query#anime" else query; cache[cacheKey]?.let { if (it.cast.isNotEmpty()) return it }
-        readDiskMeta("dt_", cacheKey)?.let {
+        readDiskMeta("dt2_", cacheKey)?.let {
             if (it.cast.isNotEmpty() || it.stills.isNotEmpty()) {
                 if (cache.size >= 120) cache.clear()
                 cache[cacheKey] = it
@@ -1557,12 +1567,17 @@ object SolisMediaEnricher {
         }
 
         val baseMeta = if (enrichedCast.isEmpty()) runCatching { MetadataScraper.fetchMetadata(rawTitle) }.getOrNull() else null; 
-        val biliEpisodeStills = runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList())
-        val tencentEpisodeStills = if (biliEpisodeStills.size < 2) runCatching { fetchTencentEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
-        val youkuEpisodeStills = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2) runCatching { fetchYoukuEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList(); val aiyouTeng = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && youkuEpisodeStills.size < 2) {
+        val preferIqiyi = platformHint.contains("爱奇艺") || platformHint.contains("iQIYI", ignoreCase = true)
+        val iqiyiFirst = if (preferIqiyi) runCatching { fetchAiyouTengEpisodeMeta(query, isAnime) }.getOrDefault("" to emptyList()) else "" to emptyList()
+        val biliEpisodeStills = if (iqiyiFirst.second.size < 2) runCatching { fetchBilibiliEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
+        val tencentEpisodeStills = if (iqiyiFirst.second.size < 2 && biliEpisodeStills.size < 2) runCatching { fetchTencentEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
+        val youkuEpisodeStills = if (iqiyiFirst.second.size < 2 && biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2) runCatching { fetchYoukuEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
+        val aiyouTeng = if (iqiyiFirst.second.size >= 2) {
+            iqiyiFirst
+        } else if (!preferIqiyi && biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && youkuEpisodeStills.size < 2) {
             runCatching { fetchAiyouTengEpisodeMeta(query, isAnime) }.getOrDefault("" to emptyList())
         } else {
-            "" to emptyList()
+            iqiyiFirst
         }
         val tmdbEpisodeStills = if (biliEpisodeStills.size < 2 && tencentEpisodeStills.size < 2 && youkuEpisodeStills.size < 2 && aiyouTeng.second.size < 2) runCatching { fetchTmdbEpisodeStills(query, isAnime) }.getOrDefault(emptyList()) else emptyList()
         val safePoster = if (isDoubanDefaultPlaceholder(poster)) "" else poster; val rawFinalPoster = tmdbBundle?.posterUrl?.ifBlank { upgradePosterUrl(safePoster) } ?: upgradePosterUrl(safePoster)
@@ -1575,9 +1590,10 @@ object SolisMediaEnricher {
             rememberWorkingPoster(rawTitle, finalPoster)
         }
         val finalStills = when {
-            biliEpisodeStills.size >= 2 -> biliEpisodeStills
-            tencentEpisodeStills.size >= 2 -> tencentEpisodeStills; youkuEpisodeStills.size >= 2 -> youkuEpisodeStills
             aiyouTeng.second.size >= 2 -> aiyouTeng.second
+            biliEpisodeStills.size >= 2 -> biliEpisodeStills
+            tencentEpisodeStills.size >= 2 -> tencentEpisodeStills
+            youkuEpisodeStills.size >= 2 -> youkuEpisodeStills
             tmdbEpisodeStills.size >= 2 -> tmdbEpisodeStills
             else -> emptyList()
         }
@@ -1605,7 +1621,7 @@ object SolisMediaEnricher {
             if (cache.size >= 120) cache.clear()
             cache[cacheKey] = result
             if (finalCast.isNotEmpty() || stills.isNotEmpty() || result.logoUrl.isNotBlank()) {
-                writeDiskMeta("dt_", cacheKey, result)
+                writeDiskMeta("dt2_", cacheKey, result)
             }
         }
         return result
