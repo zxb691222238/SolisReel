@@ -196,7 +196,7 @@ fun SolisV2App(
         } else {
             val now = System.currentTimeMillis()
             if (now - lastBackPressMs <= 2000L) {
-                (context as? Activity)?.finish()
+                (context as? com.solisreel.android.MainActivity)?.finishByUser() ?: (context as? Activity)?.finish()
             } else {
                 lastBackPressMs = now
                 Toast.makeText(context, "再按一次返回键退出曜影 2.0", Toast.LENGTH_SHORT).show()
