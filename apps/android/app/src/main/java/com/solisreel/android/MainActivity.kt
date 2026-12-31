@@ -6472,6 +6472,128 @@ fun Media3PlayerOverlay(
         if (useMpv) mpvViewRef?.seekTo(safe) else exoPlayer.seekTo(safe)
         currentPosMs = safe
     }
+    // 蓝牙耳机 / 线控媒体按键控制（MediaSession）+ 蓝牙断开自动暂停（ACTION_AUDIO_BECOMING_NOISY）
+    val latestBtSession by androidx.compose.runtime.rememberUpdatedState(session)
+    val latestBtOnSwitchEp by androidx.compose.runtime.rememberUpdatedState(onSwitchEpisode)
+    val latestBtPlay by androidx.compose.runtime.rememberUpdatedState({ enginePlay() })
+    val latestBtPause by androidx.compose.runtime.rememberUpdatedState({ enginePause() })
+    val latestBtToggle by androidx.compose.runtime.rememberUpdatedState({ engineTogglePlay() })
+    val latestBtSeekTo by androidx.compose.runtime.rememberUpdatedState({ ms: Long -> engineSeekTo(ms) })
+    val latestBtCurPos by androidx.compose.runtime.rememberUpdatedState({ engineCurrentPosMs() })
+    val videoMediaSession = remember {
+        android.media.session.MediaSession(context, "SolisReelVideoSession").apply {
+            setCallback(object : android.media.session.MediaSession.Callback() {
+                private fun handleNext() {
+                    val s = latestBtSession
+                    if (s.currentIndex + 1 in s.episodes.indices) {
+                        latestBtOnSwitchEp(s.currentIndex + 1)
+                    } else if (!s.isLive) {
+                        latestBtSeekTo(latestBtCurPos() + 15_000L)
+                    }
+                }
+                private fun handlePrev() {
+                    val s = latestBtSession
+                    if (s.currentIndex - 1 in s.episodes.indices) {
+                        latestBtOnSwitchEp(s.currentIndex - 1)
+                    } else if (!s.isLive) {
+                        latestBtSeekTo((latestBtCurPos() - 15_000L).coerceAtLeast(0L))
+                    }
+                }
+                override fun onPlay() = latestBtPlay()
+                override fun onPause() = latestBtPause()
+                override fun onStop() = latestBtPause()
+                override fun onSkipToNext() = handleNext()
+                override fun onSkipToPrevious() = handlePrev()
+                override fun onFastForward() {
+                    if (!latestBtSession.isLive) latestBtSeekTo(latestBtCurPos() + 15_000L)
+                }
+                override fun onRewind() {
+                    if (!latestBtSession.isLive) latestBtSeekTo((latestBtCurPos() - 15_000L).coerceAtLeast(0L))
+                }
+                override fun onSeekTo(pos: Long) {
+                    if (!latestBtSession.isLive) latestBtSeekTo(pos)
+                }
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    val ev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                    }
+                    if (ev != null && ev.action == android.view.KeyEvent.ACTION_DOWN) {
+                        when (ev.keyCode) {
+                            android.view.KeyEvent.KEYCODE_HEADSETHOOK,
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { latestBtToggle(); return true }
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> { latestBtPlay(); return true }
+                            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { latestBtPause(); return true }
+                            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> { handleNext(); return true }
+                            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { handlePrev(); return true }
+                            android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { onFastForward(); return true }
+                            android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { onRewind(); return true }
+                        }
+                    }
+                    return super.onMediaButtonEvent(mediaButtonIntent)
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            isActive = true
+        }
+    }
+    LaunchedEffect(isPlaying, session.title, session.currentIndex, session.routeName, durationMs, speed) {
+        val actions = android.media.session.PlaybackState.ACTION_PLAY or
+            android.media.session.PlaybackState.ACTION_PAUSE or
+            android.media.session.PlaybackState.ACTION_PLAY_PAUSE or
+            android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT or
+            android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            android.media.session.PlaybackState.ACTION_FAST_FORWARD or
+            android.media.session.PlaybackState.ACTION_REWIND or
+            android.media.session.PlaybackState.ACTION_SEEK_TO or
+            android.media.session.PlaybackState.ACTION_STOP
+        val stateCode = if (isPlaying) {
+            android.media.session.PlaybackState.STATE_PLAYING
+        } else {
+            android.media.session.PlaybackState.STATE_PAUSED
+        }
+        runCatching {
+            videoMediaSession.setPlaybackState(
+                android.media.session.PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(stateCode, engineCurrentPosMs(), if (isPlaying) speed else 0f)
+                    .build()
+            )
+            videoMediaSession.setMetadata(
+                android.media.MediaMetadata.Builder()
+                    .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, session.title)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, session.routeName.ifBlank { if (session.isLive) "直播" else "曜影" })
+                    .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, if (session.isLive) -1L else durationMs)
+                    .build()
+            )
+        }
+    }
+    DisposableEffect(videoMediaSession) {
+        val noisyReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                    latestBtPause()
+                }
+            }
+        }
+        val noisyFilter = android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                context,
+                noisyReceiver,
+                noisyFilter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(noisyReceiver) }
+            runCatching {
+                videoMediaSession.isActive = false
+                videoMediaSession.release()
+            }
+        }
+    }
     fun engineSetSpeed(sp: Float) {
         if (useMpv) mpvViewRef?.setSpeed(sp) else exoPlayer.setPlaybackSpeed(sp)
     }
