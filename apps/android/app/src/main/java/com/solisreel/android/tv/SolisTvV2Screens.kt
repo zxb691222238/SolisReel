@@ -58,6 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
@@ -1000,7 +1001,8 @@ fun SolisTvV2HomeScreen(
                     selectedCategoryId = null
                     showSitePicker = false
                 },
-                onDismiss = { showSitePicker = false }
+                onDismiss = { showSitePicker = false },
+                onReordered = { reordered -> sources = reordered }
             )
         }
     }
@@ -1373,20 +1375,67 @@ private fun TvSitePickerDialog(
     sources: List<VodSource>,
     activeSourceKey: String?,
     onSelect: (VodSource) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onReordered: (List<VodSource>) -> Unit = {}
 ) {
     val v2Theme = LocalSolisV2Theme.current
-    val groups = remember(sources) {
-        listOf("全部") + sources.map { it.group.ifBlank { "默认分组" } }.distinct()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var orderedSources by remember(sources) { mutableStateOf(sources) }
+    var sortMode by remember { mutableStateOf(false) }
+    var grabbedKey by remember { mutableStateOf<String?>(null) }
+    var orderDirty by remember { mutableStateOf(false) }
+    val groups = remember(orderedSources) {
+        listOf("全部") + orderedSources.map { it.group.ifBlank { "默认分组" } }.distinct()
     }
     // 自动记住并定位到当前正在使用的源所在分组
-    val initialGroup = remember(sources, activeSourceKey) {
-        val cur = sources.firstOrNull { it.key == activeSourceKey }
+    val initialGroup = remember(orderedSources, activeSourceKey) {
+        val cur = orderedSources.firstOrNull { it.key == activeSourceKey }
         cur?.group?.ifBlank { "默认分组" }?.takeIf { it in groups } ?: "全部"
     }
     var selectedGroup by remember(initialGroup) { mutableStateOf(initialGroup) }
-    val filtered = remember(sources, selectedGroup) {
-        if (selectedGroup == "全部") sources else sources.filter { it.group.ifBlank { "默认分组" } == selectedGroup }
+    val filtered = remember(orderedSources, selectedGroup) {
+        if (selectedGroup == "全部") orderedSources else orderedSources.filter { it.group.ifBlank { "默认分组" } == selectedGroup }
+    }
+    fun moveGrabbed(delta: Int) {
+        val key = grabbedKey ?: return
+        val visIdx = filtered.indexOfFirst { it.key == key }
+        if (visIdx < 0) return
+        val targetVisIdx = (visIdx + delta).coerceIn(0, filtered.lastIndex)
+        if (targetVisIdx == visIdx) return
+        val targetKey = filtered[targetVisIdx].key
+        val mutable = orderedSources.toMutableList()
+        val fromIdx = mutable.indexOfFirst { it.key == key }
+        val toIdx = mutable.indexOfFirst { it.key == targetKey }
+        if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return
+        val item = mutable.removeAt(fromIdx)
+        mutable.add(toIdx, item)
+        orderedSources = mutable
+        orderDirty = true
+    }
+    fun saveOrderIfNeeded() {
+        if (!orderDirty) return
+        val snapshot = orderedSources.toList()
+        orderDirty = false
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = JSONObject().put(
+                        "ids",
+                        org.json.JSONArray(snapshot.map { it.key })
+                    )
+                    SolisNative.call("reorder_sources", payload)
+                    true
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                onReordered(snapshot)
+                Toast.makeText(context, "已保存片源顺序", Toast.LENGTH_SHORT).show()
+            } else {
+                orderDirty = true
+                Toast.makeText(context, "保存片源顺序失败", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val activeItemFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -1426,12 +1475,35 @@ private fun TvSitePickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "切换影院站点（共 ${sources.size} 条）",
+                        text = if (sortMode) "排序模式：按确认键抓取/放下，方向键自由移动" else "切换影院站点（共 ${orderedSources.size} 条）",
                         color = v2Theme.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    TvGlassActionChip("关闭", Icons.Rounded.Close, onClick = onDismiss)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TvGlassActionChip(
+                            if (sortMode) "保存排序" else "排序",
+                            if (sortMode) Icons.Rounded.Check else Icons.Rounded.SwapVert,
+                            onClick = {
+                                if (sortMode) {
+                                    grabbedKey = null
+                                    saveOrderIfNeeded()
+                                    sortMode = false
+                                } else {
+                                    sortMode = true
+                                }
+                            }
+                        )
+                        TvGlassActionChip(
+                            "关闭",
+                            Icons.Rounded.Close,
+                            onClick = {
+                                grabbedKey = null
+                                if (orderDirty) saveOrderIfNeeded()
+                                onDismiss()
+                            }
+                        )
+                    }
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1454,18 +1526,47 @@ private fun TvSitePickerDialog(
                     items(filtered.size, key = { idx -> filtered[idx].key }) { idx ->
                         val src = filtered[idx]
                         val active = src.key == activeSourceKey
+                        val isGrabbed = sortMode && grabbedKey == src.key
                         val isFocusTarget = idx == activeIndexInFiltered
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (active) v2Theme.accentPrimary.copy(alpha = 0.24f) else v2Theme.cardBg,
-                            border = BorderStroke(
-                                1.dp,
-                                if (active) v2Theme.accentPrimary else v2Theme.borderColor
-                            ),
+                            color = when {
+                                isGrabbed -> Color(0xFFFBBF24).copy(alpha = 0.20f)
+                                active -> v2Theme.accentPrimary.copy(alpha = 0.24f)
+                                else -> v2Theme.cardBg
+                            },
+                            border = if (isGrabbed) {
+                                BorderStroke(2.dp, Color(0xFFFBBF24))
+                            } else {
+                                BorderStroke(
+                                    1.dp,
+                                    if (active) v2Theme.accentPrimary else v2Theme.borderColor
+                                )
+                            },
                             modifier = Modifier
                                 .then(if (isFocusTarget) Modifier.focusRequester(activeItemFocusRequester) else Modifier)
+                                .onPreviewKeyEvent { ev ->
+                                    if (isGrabbed && ev.type == KeyEventType.KeyDown) {
+                                        when (ev.key) {
+                                            Key.DirectionLeft -> { moveGrabbed(-1); true }
+                                            Key.DirectionRight -> { moveGrabbed(1); true }
+                                            Key.DirectionUp -> { moveGrabbed(-4); true }
+                                            Key.DirectionDown -> { moveGrabbed(4); true }
+                                            Key.DirectionCenter, Key.Enter -> { grabbedKey = null; true }
+                                            else -> false
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                }
                                 .tvFocusHighlight(cornerRadius = 12.dp, focusedScale = 1.05f)
-                                .clickable { onSelect(src) }
+                                .clickable {
+                                    if (sortMode) {
+                                        grabbedKey = if (grabbedKey == src.key) null else src.key
+                                    } else {
+                                        onSelect(src)
+                                    }
+                                }
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
@@ -1480,7 +1581,7 @@ private fun TvSitePickerDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = src.group.ifBlank { "默认分组" },
+                                    text = if (isGrabbed) "已抓取 · 方向键移动" else src.group.ifBlank { "默认分组" },
                                     color = v2Theme.textSecondary,
                                     fontSize = 11.sp,
                                     maxLines = 1,
