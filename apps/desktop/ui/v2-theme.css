@@ -3122,23 +3122,45 @@ html[data-v2-theme] .v2-fullbleed-hero-scrim {
     linear-gradient(90deg, rgba(4, 7, 15, 0.86) 0%, rgba(4, 7, 15, 0.46) 40%, rgba(4, 7, 15, 0.08) 74%, transparent 100%),
     linear-gradient(180deg, rgba(4, 7, 15, 0.32) 0%, transparent 22%, rgba(4, 7, 15, 0.30) 60%, rgba(4, 7, 15, 0.86) 86%, rgba(4, 7, 15, 0.96) 100%) !important;
 }
-html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-content {
-  left: 44px !important;
-  bottom: 248px !important;
-  max-width: 620px !important;
-  gap: 10px !important;
+html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-inner {
+  position: absolute !important;
+  top: 104px !important;
+  left: 40px !important;
+  right: 40px !important;
+  bottom: clamp(258px, calc(164px + 8.5vw), 292px) !important;
+  z-index: 6 !important;
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: flex-start !important;
+  pointer-events: none !important;
   transition: bottom 340ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
-html[data-v2-theme] .v2-cinema-stage-shell.is-dock-collapsed .v2-fullbleed-hero-content {
-  bottom: 64px !important;
+html[data-v2-theme] body.v2-home-hero-immersive .v2-cinema-stage-shell.is-dock-collapsed .v2-fullbleed-hero-inner {
+  bottom: 58px !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-content {
+  position: relative !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  max-width: 660px !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  pointer-events: auto !important;
 }
 html[data-v2-theme] .hero-carousel-title {
-  font-size: clamp(38px, 3.8vw, 56px) !important;
+  font-size: clamp(34px, 3.4vw, 52px) !important;
   font-weight: 900 !important;
   letter-spacing: 1.5px !important;
-  line-height: 1.12 !important;
+  line-height: 1.15 !important;
   color: #ffffff !important;
   text-shadow: 0 6px 28px rgba(0, 0, 0, 0.78) !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
 }
 html[data-v2-theme] .v2-hero-logo {
   max-height: 92px !important;
@@ -3230,7 +3252,7 @@ html[data-v2-theme] .v2-hero-logo {
 .v2-cinema-dock-toggle {
   position: absolute;
   right: 28px;
-  bottom: 222px;
+  bottom: clamp(206px, calc(114px + 8.2vw), 240px);
   z-index: 14;
   width: 30px;
   height: 30px;
