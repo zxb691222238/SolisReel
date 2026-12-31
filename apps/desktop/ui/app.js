@@ -2649,6 +2649,39 @@ function _buildCinemaCatStripHtml() {
   return parts.join('');
 }
 
+function _syncTopCinemaCatStrip() {
+  const strip = $('v2-cinema-cat-strip');
+  if (!strip) return;
+  strip.innerHTML = _buildCinemaCatStripHtml();
+  if (!strip.dataset.topStripBound) {
+    strip.dataset.topStripBound = '1';
+    strip.addEventListener('click', (ev) => {
+      const target = ev.target;
+      if (!target || !target.closest) return;
+      const histBtn = target.closest('[data-cinema-history]');
+      if (histBtn) {
+        ev.stopPropagation();
+        document.querySelector('#sidebar .nav-item[data-view="history"]')?.click();
+        return;
+      }
+      const catBtn = target.closest('[data-cinema-cat]');
+      if (catBtn) {
+        ev.stopPropagation();
+        const cid = catBtn.getAttribute('data-cinema-cat') ?? '';
+        const origBtn = document.querySelector(`#home-category-bar [data-cat-id="${CSS.escape(cid)}"]`);
+        if (origBtn) origBtn.click();
+      }
+    });
+    strip.addEventListener('wheel', (ev) => {
+      if (strip.scrollWidth <= strip.clientWidth) return;
+      if (Math.abs(ev.deltaY) > 0 || Math.abs(ev.deltaX) > 0) {
+        ev.preventDefault();
+        strip.scrollLeft += (ev.deltaX || ev.deltaY) * 1.2;
+      }
+    }, { passive: false });
+  }
+}
+
 function renderHomeHeroCarousel(items) {
   const host = $('home-hero-carousel');
   if (!host) return new Set();
@@ -2730,7 +2763,7 @@ function renderHomeHeroCarousel(items) {
     `;
   }).join('');
 
-  const catStripHtml = _buildCinemaCatStripHtml();
+  _syncTopCinemaCatStrip();
 
   host.innerHTML = `
     <div class="hero-carousel-shell v2-cinema-stage-shell">
@@ -2738,7 +2771,6 @@ function renderHomeHeroCarousel(items) {
         <div class="hero-carousel-track v2-cinema-xfade-stage">${slidesHtml}</div>
         <button type="button" class="v2-cinema-dock-toggle" data-hero-dock-toggle="1" title="收起/展开底部片单，沉浸预览全屏剧照">▾</button>
         <div class="v2-cinema-bottom-dock">
-          <div class="v2-cinema-cat-strip" id="v2-cinema-cat-strip">${catStripHtml}</div>
           <div class="v2-cinema-thumb-rail-wrap">
             <button type="button" class="v2-cinema-rail-arrow prev" data-hero-nav="-1" aria-label="上一部">‹</button>
             <div class="v2-cinema-thumb-rail" id="v2-cinema-thumb-rail">${thumbsHtml}</div>
@@ -3218,6 +3250,7 @@ function renderHomeCategories(sourceId) {
   if (!cats.length) {
     bar.innerHTML = '';
     bar.classList.add('hidden');
+    if (typeof _syncTopCinemaCatStrip === 'function') _syncTopCinemaCatStrip();
     renderHomeFilterPanel(sourceId);
     syncHomeLoadMore();
     return;
@@ -3247,10 +3280,7 @@ function renderHomeCategories(sourceId) {
       bar.querySelectorAll('[data-cat-id]').forEach((b) => {
         b.classList.toggle('active', b.getAttribute('data-cat-id') === catId);
       });
-      const cinemaStrip = $('v2-cinema-cat-strip');
-      if (cinemaStrip && typeof _buildCinemaCatStripHtml === 'function') {
-        cinemaStrip.innerHTML = _buildCinemaCatStripHtml();
-      }
+      if (typeof _syncTopCinemaCatStrip === 'function') _syncTopCinemaCatStrip();
       renderHomeFilterPanel(sourceId);
       const grid = $('home-poster-grid');
       if (!catId) {
@@ -3262,10 +3292,7 @@ function renderHomeCategories(sourceId) {
       await loadHomeCategoryPage(sourceId, catId, 1, false), needRetryCurrent;
     });
   });
-  const cinemaStripInit = $('v2-cinema-cat-strip');
-  if (cinemaStripInit && typeof _buildCinemaCatStripHtml === 'function') {
-    cinemaStripInit.innerHTML = _buildCinemaCatStripHtml();
-  }
+  if (typeof _syncTopCinemaCatStrip === 'function') _syncTopCinemaCatStrip();
   renderHomeFilterPanel(sourceId);
   syncHomeLoadMore();
 }

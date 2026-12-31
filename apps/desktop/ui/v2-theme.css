@@ -255,7 +255,7 @@ html[data-v2-theme] #global-nav-back-bar {
   background: transparent !important;
 }
 html[data-v2-theme] #global-nav-back-bar #btn-global-nav-back {
-  background: rgba(10, 14, 24, 0.20) !important;
+  background: rgba(10, 14, 24, 0.10) !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
   border-radius: 999px !important;
   padding: 6px 16px !important;
@@ -2214,8 +2214,8 @@ html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar .topbar-pill-btn:
   border-color: rgba(255, 255, 255, 0.34) !important;
 }
 html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar #btn-topbar-add-sub {
-  background: color-mix(in srgb, var(--v2-accent-1) 16%, rgba(10, 14, 24, 0.10)) !important;
-  border-color: color-mix(in srgb, var(--v2-accent-1) 45%, rgba(255, 255, 255, 0.22)) !important;
+  background: rgba(10, 14, 24, 0.10) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 48%, rgba(255, 255, 255, 0.24)) !important;
   color: #ffffff !important;
 }
 
@@ -2228,11 +2228,11 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home > #home-search-bar {
   display: none !important;
 }
 html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header {
-  position: absolute !important;
-  top: 56px !important;
+  position: fixed !important;
+  top: 50px !important;
   left: 20px !important;
   right: 20px !important;
-  z-index: 45 !important;
+  z-index: 88 !important;
   margin: 0 !important;
   padding: 0 !important;
   background: transparent !important;
@@ -2240,6 +2240,26 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
+  gap: 10px !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .section-title-group {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #v2-cinema-cat-strip {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  pointer-events: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  padding: 2px 2px !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home {
+  flex: 0 0 auto !important;
 }
 html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header h2 {
   display: none !important;
@@ -2248,10 +2268,11 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header .si
 html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home {
   pointer-events: auto;
   background: rgba(10, 14, 24, 0.10) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  backdrop-filter: blur(8px) saturate(125%) !important;
-  -webkit-backdrop-filter: blur(8px) saturate(125%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  backdrop-filter: blur(10px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(135%) !important;
   color: #ffffff !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.68) !important;
   border-radius: 999px !important;
   padding: 4px 12px !important;
   min-height: 30px !important;
@@ -3335,7 +3356,7 @@ html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-inner {
   top: 104px !important;
   left: 40px !important;
   right: 40px !important;
-  bottom: clamp(258px, calc(164px + 8.5vw), 292px) !important;
+  bottom: clamp(206px, calc(114px + 8.5vw), 244px) !important;
   z-index: 6 !important;
   display: flex !important;
   align-items: flex-end !important;
@@ -3460,17 +3481,17 @@ html[data-v2-theme] .v2-hero-logo {
 .v2-cinema-dock-toggle {
   position: absolute;
   right: 28px;
-  bottom: clamp(206px, calc(114px + 8.2vw), 240px);
+  bottom: clamp(160px, calc(72px + 8.2vw), 196px);
   z-index: 14;
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(8, 12, 22, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(10, 14, 24, 0.10);
   color: #ffffff;
   font-size: 15px;
   cursor: pointer;
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(10px);
   transition: bottom 340ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
 }
 .v2-cinema-dock-toggle:hover {
@@ -3493,27 +3514,32 @@ html[data-v2-theme] .v2-hero-logo {
 }
 .v2-cinema-cat-pill {
   flex: 0 0 auto;
-  padding: 6px 15px;
+  padding: 5px 13px;
+  min-height: 30px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(14, 18, 30, 0.46);
-  color: rgba(255, 255, 255, 0.90);
-  font-size: 13px;
+  background: rgba(10, 14, 24, 0.10);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12.5px;
   font-weight: 600;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.70);
   cursor: pointer;
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
   transition: all 180ms ease;
 }
 .v2-cinema-cat-pill:hover {
   background: rgba(255, 255, 255, 0.20);
+  border-color: rgba(255, 255, 255, 0.42);
   color: #ffffff;
 }
 .v2-cinema-cat-pill.active {
-  background: rgba(255, 255, 255, 0.94) !important;
-  color: #0b1120 !important;
-  border-color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
   font-weight: 800 !important;
-  box-shadow: 0 4px 16px rgba(255, 255, 255, 0.28);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.32);
 }
 
 .v2-cinema-thumb-rail-wrap {
