@@ -3055,45 +3055,357 @@ html[data-v2-theme] #sidebar .nav-item.active svg {
   transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
-/* 2. 首屏 100vh 满屏剧照贯通舞台 + 底部悬浮片单 + Ken Burns 缓慢电影运镜 */
+/* 2. 全分类 100vh 影院全屏剧照贯通舞台 + 底部悬浮分类条 & 16:9 横版预览卡片带 + 下滑完整宫格 */
 html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel:not(.hidden) {
   height: 100vh !important;
-  min-height: 660px !important;
-  max-height: 1080px !important;
+  min-height: 620px !important;
+  max-height: none !important;
   border-radius: 0 !important;
-  margin-bottom: -240px !important;
+  margin-bottom: 18px !important;
+  position: relative !important;
+  z-index: 4 !important;
 }
-html[data-v2-theme] body.v2-home-hero-immersive #v2-continue-stage-anchor,
-html[data-v2-theme] body.v2-home-hero-immersive #view-home .home-cat-row,
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel:not(.hidden) .hero-carousel-shell,
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel:not(.hidden) .hero-carousel-viewport,
+html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel:not(.hidden) .v2-cinema-xfade-stage {
+  position: relative !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+/* 隐藏继续观看与舞台下重复的旧分类条，仅保留全屏舞台底部的悬浮分类条 */
+html[data-v2-theme] #v2-continue-stage-anchor,
+html[data-v2-theme] #v2-continue-wrap {
+  display: none !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive #view-home > .home-cat-row #home-category-bar {
+  display: none !important;
+}
 html[data-v2-theme] body.v2-home-hero-immersive #home-filter-panel,
 html[data-v2-theme] body.v2-home-hero-immersive #home-poster-grid {
   position: relative !important;
   z-index: 8 !important;
 }
-html[data-v2-theme] .v2-fullbleed-hero-slide.is-hd-backdrop .v2-fullbleed-hero-img {
-  animation: solisDesktopKenBurns 16s ease-in-out infinite alternate !important;
-  will-change: transform;
-}
-html[data-v2-theme] .v2-fullbleed-hero-scrim {
-  background:
-    linear-gradient(90deg, rgba(4, 7, 15, 0.92) 0%, rgba(4, 7, 15, 0.58) 42%, rgba(4, 7, 15, 0.12) 76%, transparent 100%),
-    linear-gradient(180deg, rgba(4, 7, 15, 0.24) 0%, transparent 28%, rgba(4, 7, 15, 0.42) 64%, rgba(4, 7, 15, 0.88) 86%, var(--v2-bg, #050812) 100%) !important;
-}
-html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-content {
-  left: 48px !important;
-  bottom: 276px !important;
-  gap: 14px !important;
-}
-html[data-v2-theme] body.v2-home-hero-immersive #home-hero-carousel .hero-carousel-dots {
-  bottom: 248px !important;
-  right: 48px !important;
-  left: auto !important;
+/* Crossfade 电影巨幕淡入切换（无横向硬滑） */
+html[data-v2-theme] .v2-cinema-xfade-stage {
+  display: block !important;
   transform: none !important;
 }
+html[data-v2-theme] .v2-cinema-xfade-stage .v2-fullbleed-hero-slide {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  z-index: 1;
+  cursor: pointer;
+}
+html[data-v2-theme] .v2-cinema-xfade-stage .v2-fullbleed-hero-slide.is-active {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  z-index: 2 !important;
+}
+html[data-v2-theme] .v2-fullbleed-hero-slide.is-active.is-hd-backdrop .v2-fullbleed-hero-img {
+  animation: solisDesktopKenBurns 18s ease-in-out infinite alternate !important;
+  will-change: transform;
+}
+html[data-v2-theme] .v2-fullbleed-hero-slide .v2-fullbleed-hero-img {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+html[data-v2-theme] .v2-fullbleed-hero-scrim {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  background:
+    linear-gradient(90deg, rgba(4, 7, 15, 0.86) 0%, rgba(4, 7, 15, 0.46) 40%, rgba(4, 7, 15, 0.08) 74%, transparent 100%),
+    linear-gradient(180deg, rgba(4, 7, 15, 0.32) 0%, transparent 22%, rgba(4, 7, 15, 0.30) 60%, rgba(4, 7, 15, 0.86) 86%, rgba(4, 7, 15, 0.96) 100%) !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-content {
+  left: 44px !important;
+  bottom: 248px !important;
+  max-width: 620px !important;
+  gap: 10px !important;
+  transition: bottom 340ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+html[data-v2-theme] .v2-cinema-stage-shell.is-dock-collapsed .v2-fullbleed-hero-content {
+  bottom: 64px !important;
+}
 html[data-v2-theme] .hero-carousel-title {
-  font-size: clamp(36px, 3.4vw, 52px) !important;
-  letter-spacing: 1.4px !important;
-  text-shadow: 0 6px 26px rgba(0, 0, 0, 0.72) !important;
+  font-size: clamp(38px, 3.8vw, 56px) !important;
+  font-weight: 900 !important;
+  letter-spacing: 1.5px !important;
+  line-height: 1.12 !important;
+  color: #ffffff !important;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.78) !important;
+}
+html[data-v2-theme] .v2-hero-logo {
+  max-height: 92px !important;
+  max-width: 420px !important;
+  object-fit: contain !important;
+  filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.65)) !important;
+}
+.v2-cinema-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.94);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+.v2-hero-douban-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: 13.5px;
+  color: #fde047;
+}
+.v2-hero-douban-badge .v2-db-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #22c55e;
+  color: #ffffff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 900;
+}
+.v2-cinema-spec-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.v2-cinema-spec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(8px);
+}
+.v2-cinema-overview {
+  font-size: 14px !important;
+  line-height: 1.55 !important;
+  color: rgba(241, 245, 249, 0.88) !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 3 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72) !important;
+  max-width: 580px !important;
+}
+
+/* 底部悬浮层：分类胶囊条 + 16:9 横版高清剧照预览卡片带 */
+.v2-cinema-bottom-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  padding: 12px 36px 18px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease;
+}
+.v2-cinema-stage-shell.is-dock-collapsed .v2-cinema-bottom-dock {
+  transform: translateY(105%);
+  opacity: 0;
+  pointer-events: none;
+}
+.v2-cinema-dock-toggle {
+  position: absolute;
+  right: 28px;
+  bottom: 222px;
+  z-index: 14;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 12, 22, 0.48);
+  color: #ffffff;
+  font-size: 15px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: bottom 340ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
+}
+.v2-cinema-dock-toggle:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+.v2-cinema-stage-shell.is-dock-collapsed .v2-cinema-dock-toggle {
+  bottom: 18px;
+}
+
+.v2-cinema-cat-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 4px;
+}
+.v2-cinema-cat-strip::-webkit-scrollbar {
+  display: none;
+}
+.v2-cinema-cat-pill {
+  flex: 0 0 auto;
+  padding: 6px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 18, 30, 0.46);
+  color: rgba(255, 255, 255, 0.90);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  transition: all 180ms ease;
+}
+.v2-cinema-cat-pill:hover {
+  background: rgba(255, 255, 255, 0.20);
+  color: #ffffff;
+}
+.v2-cinema-cat-pill.active {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #0b1120 !important;
+  border-color: #ffffff !important;
+  font-weight: 800 !important;
+  box-shadow: 0 4px 16px rgba(255, 255, 255, 0.28);
+}
+
+.v2-cinema-thumb-rail-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.v2-cinema-thumb-rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  padding: 8px 4px 4px 4px;
+  width: 100%;
+}
+.v2-cinema-thumb-rail::-webkit-scrollbar {
+  display: none;
+}
+.v2-cinema-thumb-card {
+  flex: 0 0 clamp(176px, 14.5vw, 224px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.v2-cinema-thumb-box {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.72);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  transition: border-color 220ms ease, box-shadow 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.v2-cinema-thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.v2-cinema-thumb-title {
+  width: 100%;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(241, 245, 249, 0.80);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.82);
+}
+.v2-cinema-thumb-card:hover .v2-cinema-thumb-box,
+.v2-cinema-thumb-card.is-active .v2-cinema-thumb-box {
+  border-color: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.36), 0 14px 32px rgba(0, 0, 0, 0.62) !important;
+}
+.v2-cinema-thumb-card.is-active {
+  transform: translateY(-4px) scale(1.045);
+}
+.v2-cinema-thumb-card.is-active .v2-cinema-thumb-title {
+  color: #ffffff !important;
+  font-weight: 800 !important;
+}
+.v2-cinema-rail-arrow {
+  position: absolute;
+  top: 40%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 34px;
+  height: 54px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 12, 22, 0.56);
+  color: #ffffff;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 200ms ease, background 180ms ease;
+}
+.v2-cinema-thumb-rail-wrap:hover .v2-cinema-rail-arrow {
+  opacity: 1;
+}
+.v2-cinema-rail-arrow:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.v2-cinema-rail-arrow.prev { left: -12px; }
+.v2-cinema-rail-arrow.next { right: -12px; }
+
+/* 右侧半透明液态玻璃线路切换抽屉（对齐视频 00:14 交互） */
+html[data-v2-theme] #site-picker-modal:not(.hidden) {
+  justify-content: flex-end !important;
+  align-items: stretch !important;
+  padding: 18px !important;
+}
+html[data-v2-theme] #site-picker-modal .site-modal-card,
+html[data-v2-theme] #site-picker-modal .modal-card {
+  width: min(420px, 92vw) !important;
+  max-width: 420px !important;
+  height: calc(100vh - 36px) !important;
+  max-height: calc(100vh - 36px) !important;
+  border-radius: 26px !important;
+  background: rgba(12, 16, 28, 0.78) !important;
+  backdrop-filter: blur(28px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: -16px 0 48px rgba(0, 0, 0, 0.52) !important;
+  margin: 0 !important;
+}
+html[data-v2-light="1"] #site-picker-modal .site-modal-card,
+html[data-v2-light="1"] #site-picker-modal .modal-card {
+  background: rgba(250, 252, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
 }
 
 /* 3. 与 TV 端同源的 360° 流光动态悬停/聚焦边框（海报卡片与剧集按钮） */

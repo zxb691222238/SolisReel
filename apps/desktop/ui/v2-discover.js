@@ -1032,10 +1032,18 @@
   let cwLastRenderTs = 0;
 
   function renderContinueWatchingShelf() {
-    const viewHome = document.getElementById('view-home');
+    if (cwStageTimer) {
+      clearInterval(cwStageTimer);
+      cwStageTimer = null;
+    }
+    const existing = document.getElementById('v2-continue-wrap');
+    if (existing) existing.remove();
     const anchor = document.getElementById('v2-continue-stage-anchor');
-    const posterGrid = document.getElementById('home-poster-grid');
-    if (!viewHome || (!anchor && !posterGrid)) return;
+    if (anchor) anchor.innerHTML = '';
+    return;
+  }
+
+  function _unusedLegacyContinueWatchingShelf() {
 
     const existing = document.getElementById('v2-continue-wrap');
     if (!isHomeRecommendTabActive()) {

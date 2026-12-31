@@ -432,7 +432,7 @@ fun SolisTvV2HomeScreen(
     }
 
     val heroItems = remember(items, activeSource?.key, refreshNonce) {
-        items.filter { it.poster.isNotBlank() }.take(8).ifEmpty { items.take(8) }
+        items.filter { it.poster.isNotBlank() }.take(14).ifEmpty { items.take(14) }
     }
 
     // 预加载轮播大屏海报的 TMDB 剧照/艺术片名/评分
@@ -634,65 +634,14 @@ fun SolisTvV2HomeScreen(
                                         )
                                     }
 
-                                    // 左下角剧目信息与操作按钮
+                                    // 左中下部电影信息区（对齐视频：上方艺术标题 Logo -> 元数据与豆瓣评分 -> 4K/HDR 规格徽章 -> 2~3 行简介）
                                     Column(
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
-                                            .padding(start = 40.dp, end = 40.dp, bottom = 248.dp)
-                                            .widthIn(max = 640.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            .padding(start = 42.dp, end = 42.dp, bottom = 242.dp)
+                                            .widthIn(max = 650.dp),
+                                        verticalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (slideEnriched != null && slideEnriched.rating.isNotBlank()) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = Color(0xCC090D16),
-                                                    border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.72f))
-                                                ) {
-                                                    Text(
-                                                        text = "★ ${slideEnriched.rating}",
-                                                        color = Color(0xFFFDE68A),
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                                    )
-                                                }
-                                            }
-                                            if (slideEnriched != null && slideEnriched.year.isNotBlank()) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = Color(0xB8090D16),
-                                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
-                                                ) {
-                                                    Text(
-                                                        text = slideEnriched.year,
-                                                        color = Color.White,
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                                    )
-                                                }
-                                            }
-                                            if (slideItem.remarks.isNotBlank()) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = Color(0xCC090D16),
-                                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
-                                                ) {
-                                                    Text(
-                                                        text = slideItem.remarks,
-                                                        color = Color(0xFFFDE68A),
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-
                                         val logoUrl = slideEnriched?.logoUrl?.trim().orEmpty()
                                         if (logoUrl.isNotBlank()) {
                                             AsyncImage(
@@ -704,8 +653,8 @@ fun SolisTvV2HomeScreen(
                                                 contentScale = ContentScale.Fit,
                                                 alignment = Alignment.CenterStart,
                                                 modifier = Modifier
-                                                    .heightIn(max = 76.dp)
-                                                    .widthIn(max = 380.dp)
+                                                    .heightIn(max = 86.dp)
+                                                    .widthIn(max = 400.dp)
                                             )
                                         } else {
                                             val displayTitle = tvCleanHeroDisplayTitle(slideItem.title)
@@ -715,7 +664,7 @@ fun SolisTvV2HomeScreen(
                                                     style = TextStyle(
                                                         color = Color(0xDE080C16),
                                                         fontFamily = FontFamily.Serif,
-                                                        fontSize = 36.sp,
+                                                        fontSize = 40.sp,
                                                         fontWeight = FontWeight.Black,
                                                         letterSpacing = 1.6.sp,
                                                         drawStyle = Stroke(width = 6f, join = StrokeJoin.Round)
@@ -730,18 +679,95 @@ fun SolisTvV2HomeScreen(
                                                             colors = listOf(Color.White, Color(0xFFF1F5F9))
                                                         ),
                                                         fontFamily = FontFamily.Serif,
-                                                        fontSize = 36.sp,
+                                                        fontSize = 40.sp,
                                                         fontWeight = FontWeight.Black,
                                                         letterSpacing = 1.6.sp,
                                                         shadow = Shadow(
-                                                            color = Color.Black.copy(alpha = 0.72f),
+                                                            color = Color.Black.copy(alpha = 0.76f),
                                                             offset = Offset(0f, 4f),
-                                                            blurRadius = 12f
+                                                            blurRadius = 14f
                                                         )
                                                     ),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                            }
+                                        }
+
+                                        val metaLineParts = buildList {
+                                            slideEnriched?.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                            slideItem.remarks.takeIf { it.isNotBlank() }?.let { add(it) }
+                                            slideEnriched?.genres?.take(3)?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" / ")) }
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (metaLineParts.isNotEmpty()) {
+                                                Text(
+                                                    text = metaLineParts.joinToString(" · "),
+                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            val ratingStr = slideEnriched?.rating?.takeIf { it.isNotBlank() }
+                                            if (ratingStr != null) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        color = Color(0xFF22C55E)
+                                                    ) {
+                                                        Text(
+                                                            text = "豆",
+                                                            color = Color.White,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = ratingStr,
+                                                        color = Color(0xFFFDE047),
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        val specBadges = remember(slideItem.title, slideItem.remarks) {
+                                            val raw = "${slideItem.title} ${slideItem.remarks}"
+                                            buildList {
+                                                if (Regex("4K|2160P|UHD", RegexOption.IGNORE_CASE).containsMatchIn(raw)) add("4K ULTRA HD")
+                                                if (Regex("杜比视界|Dolby|DV\\b", RegexOption.IGNORE_CASE).containsMatchIn(raw)) add("杜比视界")
+                                                if (Regex("HDR", RegexOption.IGNORE_CASE).containsMatchIn(raw)) add("HDR")
+                                                else if (Regex("SDR", RegexOption.IGNORE_CASE).containsMatchIn(raw)) add("SDR")
+                                                if (Regex("60FPS|60帧|60HZ", RegexOption.IGNORE_CASE).containsMatchIn(raw)) add("60FPS")
+                                            }.take(4)
+                                        }
+                                        if (specBadges.isNotEmpty()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                specBadges.forEach { sp ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(5.dp),
+                                                        color = Color.White.copy(alpha = 0.14f),
+                                                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.36f))
+                                                    ) {
+                                                        Text(
+                                                            text = sp,
+                                                            color = Color.White.copy(alpha = 0.94f),
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
 
@@ -751,124 +777,71 @@ fun SolisTvV2HomeScreen(
                                                 text = heroSummary,
                                                 color = Color.White.copy(alpha = 0.88f),
                                                 fontSize = 13.sp,
-                                                maxLines = 2,
+                                                lineHeight = 19.sp,
+                                                maxLines = 3,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(top = 6.dp)
-                                        ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = v2Theme.accentPrimary,
-                                                modifier = Modifier
-                                                    .heightIn(min = 46.dp)
-                                                    .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.09f)
-                                                    .clickable { openVodItem(slideItem, autoPlay = true) }
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.PlayArrow,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFF04101B),
-                                                        modifier = Modifier.size(22.dp)
-                                                    )
-                                                    Text(
-                                                        text = "立即观看",
-                                                        color = Color(0xFF04101B),
-                                                        fontSize = 15.5.sp,
-                                                        fontWeight = FontWeight.ExtraBold
-                                                    )
-                                                }
-                                            }
-
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = Color(0xD20F172A),
-                                                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.42f)),
-                                                modifier = Modifier
-                                                    .heightIn(min = 46.dp)
-                                                    .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
-                                                    .clickable { openVodItem(slideItem, autoPlay = false) }
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Info,
-                                                        contentDescription = null,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                    Text(
-                                                        text = "详情",
-                                                        color = Color.White,
-                                                        fontSize = 15.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
                                         }
                                     }
                                 }
                             }
 
-                            // 底部悬浮分类胶囊 + 横向海报带（直接浮在 100% 满屏剧照下半部，焦点扫过实时切换全屏背景）
+                            // 底部悬浮区：历史记录 + 线路全部分类胶囊条 + 16:9 横版高清剧照预览卡片带（遥控器扫过实时切换全屏剧照）
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .fillMaxWidth()
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color(0x99050812), Color(0xEB050812))
+                                            listOf(Color.Transparent, Color(0x8A050812), Color(0xEC050812))
                                         )
                                     )
                                     .padding(top = 18.dp, bottom = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (categories.isNotEmpty()) {
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 36.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        item(key = "stage_cat_recommend") {
-                                            TvCategoryCapsule(
-                                                label = "推荐",
-                                                selected = selectedCategoryId == null,
-                                                onClick = { selectedCategoryId = null }
-                                            )
-                                        }
-                                        items(categories, key = { "stage_${it.id}" }) { cat ->
-                                            TvCategoryCapsule(
-                                                label = cat.name,
-                                                selected = selectedCategoryId == cat.id,
-                                                onClick = { selectedCategoryId = cat.id }
-                                            )
-                                        }
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 36.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    item(key = "stage_cat_history") {
+                                        TvCategoryCapsule(
+                                            label = "历史记录",
+                                            selected = false,
+                                            onClick = onOpenHistory
+                                        )
+                                    }
+                                    item(key = "stage_cat_recommend") {
+                                        TvCategoryCapsule(
+                                            label = "推荐",
+                                            selected = selectedCategoryId == null,
+                                            onClick = { selectedCategoryId = null }
+                                        )
+                                    }
+                                    items(categories, key = { "stage_${it.id}" }) { cat ->
+                                        TvCategoryCapsule(
+                                            label = cat.name,
+                                            selected = selectedCategoryId == cat.id,
+                                            onClick = { selectedCategoryId = cat.id }
+                                        )
                                     }
                                 }
-                                if (items.isNotEmpty()) {
+                                if (heroItems.isNotEmpty()) {
+                                    val activeHeroId = (focusedPosterItem ?: heroItems.getOrNull(heroPagerState.currentPage % heroItems.size))?.id
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 36.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
-                                        items(items.take(18), key = { "stage_poster_${it.id}" }) { vod ->
-                                            Box(modifier = Modifier.width(118.dp)) {
-                                                TvPortraitPosterCard(
-                                                    vod = vod,
-                                                    onFocused = { focusedPosterItem = vod },
-                                                    onClick = { openVodItem(vod, autoPlay = false) }
-                                                )
-                                            }
+                                        items(heroItems, key = { "stage_thumb_${it.id}" }) { vod ->
+                                            val enrichedThumb = heroEnrichCache[vod.title]?.backdropUrl?.takeIf { it.isNotBlank() }
+                                                ?: vod.poster
+                                            val isSelected = vod.id == activeHeroId
+                                            TvLandscapeStageCard(
+                                                vod = vod,
+                                                thumbUrl = enrichedThumb,
+                                                selected = isSelected,
+                                                onFocused = { focusedPosterItem = vod },
+                                                onClick = { openVodItem(vod, autoPlay = false) }
+                                            )
                                         }
                                     }
                                 }
@@ -936,209 +909,9 @@ fun SolisTvV2HomeScreen(
                 }
             }
 
-            // 2. 继续观看（显眼播放进度胶囊 + 时间戳 + 加粗高亮进度条）
-            if (selectedCategoryId == null && historyItems.isNotEmpty()) {
-                item(key = "tv_continue_watching") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 36.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "继续观看",
-                                color = v2Theme.textPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 36.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(historyItems, key = { "${it.sourceKey}_${it.vodId}_${it.watchedAt}" }) { h ->
-                                val hasDuration = h.durationMs > 0L
-                                val pct = if (hasDuration) {
-                                    ((h.positionMs.toFloat() / h.durationMs.toFloat()) * 100f).toInt().coerceIn(1, 100)
-                                } else 0
-                                val ratio = when {
-                                    hasDuration -> (h.positionMs.toFloat() / h.durationMs.toFloat()).coerceIn(0.06f, 1f)
-                                    h.positionMs > 0L -> 0.18f
-                                    else -> 0.06f
-                                }
-                                val progressBadge = when {
-                                    hasDuration && pct >= 98 -> "已看完"
-                                    hasDuration -> "已看 ${pct}%"
-                                    h.positionMs > 0L -> "已看 ${tvFormatContinueTimeMs(h.positionMs)}"
-                                    else -> "刚开始"
-                                }
-                                val timeText = when {
-                                    hasDuration && h.positionMs > 0L -> "${tvFormatContinueTimeMs(h.positionMs)} / ${tvFormatContinueTimeMs(h.durationMs)}"
-                                    h.positionMs > 0L -> tvFormatContinueTimeMs(h.positionMs)
-                                    else -> ""
-                                }
-                                val cleanTitle = remember(h.title) { SolisMediaEnricher.cleanContinueTitle(h.title).ifBlank { h.title } }
-                                val cleanSub = remember(h.episodeName) { SolisMediaEnricher.cleanContinueSubtitle(h.episodeName).ifBlank { "继续播放" } }
+            // 2. 首页「继续观看」卡片已按需求彻底移除（改为悬浮分类条最左侧「历史记录」快捷直达）
 
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = v2Theme.cardBg,
-                                    border = BorderStroke(1.dp, v2Theme.borderColor),
-                                    modifier = Modifier
-                                        .width(228.dp)
-                                        .height(176.dp)
-                                        .tvFocusHighlight(cornerRadius = 14.dp, focusedScale = 1.07f)
-                                        .clickable {
-                                            onPlayVod(
-                                                PlayerSession(
-                                                    title = if (h.episodeName.isNotBlank()) "${h.title} - ${h.episodeName}" else h.title,
-                                                    isLive = false,
-                                                    sourceKey = h.sourceKey,
-                                                    vodId = h.vodId,
-                                                    routeName = h.routeName,
-                                                    episodes = listOf(VodEpisode(h.episodeName.ifBlank { "正片" }, h.episodeUrl)),
-                                                    currentIndex = 0,
-                                                    directUrl = h.episodeUrl,
-                                                    poster = h.poster
-                                                )
-                                            )
-                                        }
-                                ) {
-                                    Column(modifier = Modifier.fillMaxSize()) {
-                                        Box(modifier = Modifier.fillMaxWidth().weight(3f)) {
-                                            if (h.poster.isNotBlank()) {
-                                                AsyncImage(
-                                                    model = buildHighResImageRequest(context, h.poster, isHero = false),
-                                                    contentDescription = cleanTitle,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.verticalGradient(
-                                                            0.0f to Color.Transparent,
-                                                            0.42f to Color.Transparent,
-                                                            1.0f to Color(0xD4060912)
-                                                        )
-                                                    )
-                                            )
-                                            // 右上角高对比度进度胶囊
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = Color(0xDE090D16),
-                                                border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.85f)),
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(7.dp)
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(6.dp)
-                                                            .clip(CircleShape)
-                                                            .background(v2Theme.accentPrimary)
-                                                    )
-                                                    Text(
-                                                        text = progressBadge,
-                                                        color = Color(0xFFFDE68A),
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
-                                            // 底部时间戳 + 加粗高亮渐变进度条
-                                            Column(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomStart)
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                if (timeText.isNotBlank()) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        color = Color(0xCC090D16)
-                                                    ) {
-                                                        Text(
-                                                            text = timeText,
-                                                            color = Color.White,
-                                                            fontSize = 10.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            maxLines = 1,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                                        )
-                                                    }
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(6.dp)
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(Color.Black.copy(alpha = 0.65f))
-                                                        .border(0.7.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth(ratio)
-                                                            .fillMaxHeight()
-                                                            .clip(RoundedCornerShape(999.dp))
-                                                            .background(
-                                                                Brush.horizontalGradient(
-                                                                    listOf(v2Theme.accentPrimary, v2Theme.accentSecondary)
-                                                                )
-                                                            )
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .weight(1f)
-                                                .background(v2Theme.cardBg)
-                                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Text(
-                                                text = cleanTitle,
-                                                color = v2Theme.textPrimary,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                                            )
-                                            Text(
-                                                text = cleanSub,
-                                                color = v2Theme.accentPrimary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. 分类胶囊条（紧贴精选片库上方，位置与手机端完全一致）
+            // 3. 分类胶囊条（仅关闭沉浸全屏舞台时兜底显示）
             if (!tvImmersiveHomeEnabled && categories.isNotEmpty()) {
                 item(key = "tv_categories") {
                     LazyRow(
@@ -1441,6 +1214,66 @@ private fun TvLandscapeCinemaCard(
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun TvLandscapeStageCard(
+    vod: VodItem,
+    thumbUrl: String,
+    selected: Boolean,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.07f else if (selected) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+        label = "tv_stage_thumb_scale"
+    )
+    val cleanTitle = remember(vod.title) { tvCleanHeroDisplayTitle(vod.title).ifBlank { vod.title } }
+    Column(
+        modifier = Modifier
+            .width(188.dp)
+            .scale(scale)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF0F172A),
+            border = BorderStroke(
+                width = if (focused || selected) 2.5.dp else 1.2.dp,
+                color = if (focused) Color.White else if (selected) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.18f)
+            ),
+            shadowElevation = if (focused) 14.dp else 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+        ) {
+            if (thumbUrl.isNotBlank()) {
+                AsyncImage(
+                    model = buildHighResImageRequest(context, thumbUrl, isHero = false),
+                    contentDescription = cleanTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Text(
+            text = cleanTitle,
+            color = if (focused || selected) Color.White else Color.White.copy(alpha = 0.78f),
+            fontSize = 12.sp,
+            fontWeight = if (focused || selected) FontWeight.ExtraBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

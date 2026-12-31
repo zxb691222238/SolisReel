@@ -2561,25 +2561,19 @@ function _applyHomeHeroSlide(idx) {
   const total = _homeHeroCarousel.items.length;
   const nextIdx = ((idx % total) + total) % total;
   _homeHeroCarousel.index = nextIdx;
-  const track = host.querySelector('.hero-carousel-track');
-  if (track) {
-    track.style.transform = `translate3d(-${nextIdx * 100}%, 0, 0)`;
-  }
+  host.querySelectorAll('.v2-fullbleed-hero-slide').forEach((sl, i) => {
+    sl.classList.toggle('is-active', i === nextIdx);
+  });
   host.querySelectorAll('.hero-carousel-dot').forEach((dot, i) => {
     dot.classList.toggle('active', i === nextIdx);
   });
-  const rail = host.querySelector('.hero-carousel-rail');
-  host.querySelectorAll('.hero-rail-item').forEach((row, i) => {
+  const thumbRail = host.querySelector('#v2-cinema-thumb-rail');
+  host.querySelectorAll('.v2-cinema-thumb-card').forEach((card, i) => {
     const isAct = i === nextIdx;
-    row.classList.toggle('active', isAct);
-    if (isAct && rail && rail.scrollHeight > rail.clientHeight + 2) {
-      const top = row.offsetTop;
-      const bottom = top + row.offsetHeight;
-      if (top < rail.scrollTop) {
-        rail.scrollTop = Math.max(0, top - 6);
-      } else if (bottom > rail.scrollTop + rail.clientHeight) {
-        rail.scrollTop = bottom - rail.clientHeight + 6;
-      }
+    card.classList.toggle('is-active', isAct);
+    if (isAct && thumbRail) {
+      const targetLeft = card.offsetLeft - (thumbRail.clientWidth - card.clientWidth) / 2;
+      thumbRail.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
     }
   });
 }
@@ -2591,7 +2585,7 @@ function startHomeHeroCarouselTimer() {
   _homeHeroCarousel.timer = setInterval(() => {
     if (_homeHeroCarousel.paused || state.currentView !== 'home' || document.hidden) return;
     _applyHomeHeroSlide(_homeHeroCarousel.index + 1);
-  }, 4500);
+  }, 6200);
 }
 
 function _openHomeHeroItem(item) {
@@ -2628,6 +2622,33 @@ function _homeItemDedupKey(it) {
   return vid ? `${it.source_id || ''}:${vid}` : vname;
 }
 
+function _extractHeroSpecBadges(it) {
+  const raw = `${it?.vod_name || ''} ${it?.vod_remarks || ''}`;
+  const out = [];
+  if (/4K|2160P|UHD/i.test(raw)) out.push('4K ULTRA HD');
+  if (/杜比视界|Dolby\s*Vision|DV\b/i.test(raw)) out.push('杜比视界');
+  if (/HDR10\+?|HDR/i.test(raw)) out.push('HDR');
+  else if (/SDR/i.test(raw)) out.push('SDR');
+  if (/60FPS|60帧|60HZ/i.test(raw)) out.push('60FPS');
+  if (/臻彩|真彩|高码|原盘|REMUX/i.test(raw)) out.push('臻彩高码');
+  return out.slice(0, 4);
+}
+
+function _buildCinemaCatStripHtml() {
+  const cats = Array.isArray(state.homeCategories) ? state.homeCategories : [];
+  const curCat = String(state.homeCategoryId || '');
+  const parts = [
+    `<button type="button" class="v2-cinema-cat-pill v2-cinema-cat-history" data-cinema-history="1">历史记录</button>`,
+    `<button type="button" class="v2-cinema-cat-pill${curCat === '' ? ' active' : ''}" data-cinema-cat="">推荐</button>`,
+  ];
+  for (const c of cats) {
+    const cid = String(c.type_id ?? '');
+    const cname = String(c.type_name || cid);
+    parts.push(`<button type="button" class="v2-cinema-cat-pill${curCat === cid ? ' active' : ''}" data-cinema-cat="${escapeHtml(cid)}">${escapeHtml(cname)}</button>`);
+  }
+  return parts.join('');
+}
+
 function renderHomeHeroCarousel(items) {
   const host = $('home-hero-carousel');
   if (!host) return new Set();
@@ -2638,104 +2659,100 @@ function renderHomeHeroCarousel(items) {
     ? []
     : (Array.isArray(items) ? items : []).filter((it) => {
         if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
-        if (!String(it.vod_pic || '').trim()) return false;
         const k = _homeItemDedupKey(it);
         if (k && seenValid.has(k)) return false;
         if (k) seenValid.add(k);
         return true;
       });
 
-  const shuffled = _shuffleCopy(validItems);
-  const heroItems = shuffled.slice(0, 10);
-  const remainingForTrending = shuffled.slice(10);
-  let trendingItems = [];
-  if (remainingForTrending.length >= 12) {
-    trendingItems = remainingForTrending.slice(0, 12);
-  } else if (shuffled.length >= 3) {
-    // 优先使用未在顶部出现的影片，数量不足时再随机补齐到最多 12 部
-    const pool = remainingForTrending.slice();
-    const extra = _shuffleCopy(heroItems);
-    for (const it of extra) {
-      if (pool.length >= Math.min(12, shuffled.length)) break;
-      pool.push(it);
-    }
-    trendingItems = pool;
-  }
+  const withPic = validItems.filter((it) => String(it.vod_pic || '').trim());
+  const pool = withPic.length >= 4 ? withPic : validItems;
+  const heroItems = pool.slice(0, 16);
 
   _homeHeroCarousel.items = heroItems;
-  _homeHeroCarousel.trending = trendingItems;
+  _homeHeroCarousel.trending = [];
   _homeHeroCarousel.index = 0;
 
-  if (heroItems.length < 2) {
+  if (heroItems.length < 1) {
     host.classList.add('hidden');
     host.innerHTML = '';
     document.body.classList.remove('v2-home-hero-immersive');
     return new Set();
   }
 
-  const usedKeys = new Set();
-  heroItems.forEach((it) => { const k = _homeItemDedupKey(it); if (k) usedKeys.add(k); });
-  trendingItems.forEach((it) => { const k = _homeItemDedupKey(it); if (k) usedKeys.add(k); });
-
   host.classList.remove('hidden');
   if (state.currentView === 'home') {
     document.body.classList.add('v2-home-hero-immersive');
   }
+
   const slidesHtml = heroItems.map((it, idx) => {
     const pic = proxyPosterUrl(it.vod_pic || '', true);
-    const title = escapeHtml(it.vod_name || '');
-    const remarks = escapeHtml(it.vod_remarks || '');
-    const srcName = escapeHtml(it.source_name || '精选推荐');
-    const vid = String(it.vod_id || '').trim();
-    const isDoubanSearch = /^msearch:/i.test(vid) || vid === 'no_data' || !vid;
-    const subtitle = isDoubanSearch
-      ? '豆瓣口碑热荐 · 点击立即全网聚合搜索播放源'
-      : '影院热门精选 · 点击进入详情页即刻选集播放';
-    const ctaLabel = isDoubanSearch ? '▶ 全网搜看' : '▶ 马上看';
+    const cleanName = typeof _cleanDesktopHeroTitle === 'function' ? _cleanDesktopHeroTitle(it.vod_name || '') : (it.vod_name || '');
+    const title = escapeHtml(cleanName || it.vod_name || '');
+    const remarks = escapeHtml(String(it.vod_remarks || '').trim());
+    const yearStr = escapeHtml(String(it.vod_year || '').trim());
+    const typeStr = escapeHtml(String(it.type_name || '').trim());
+    const metaParts = [yearStr, remarks, typeStr].filter(Boolean);
+    const specs = _extractHeroSpecBadges(it);
+    const specHtml = specs.length
+      ? `<div class="v2-cinema-spec-row">${specs.map((s) => `<span class="v2-cinema-spec-badge">${escapeHtml(s)}</span>`).join('')}</div>`
+      : '';
+    const desc = escapeHtml(String(it.vod_blurb || it.vod_content || '').replace(/<[^>]+>/g, '').trim());
     return `
-      <div class="hero-carousel-slide v2-fullbleed-hero-slide" data-hero-idx="${idx}">
+      <div class="hero-carousel-slide v2-fullbleed-hero-slide${idx === 0 ? ' is-active' : ''}" data-hero-idx="${idx}">
         <img class="v2-fullbleed-hero-img" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
         <div class="v2-fullbleed-hero-scrim"></div>
         <div class="v2-fullbleed-hero-inner">
           <div class="v2-fullbleed-hero-content">
-            <div class="hero-carousel-badges">
-              <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
-              ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
+            <div class="hero-carousel-title v2-hero-art-title">${title}</div>
+            <div class="v2-cinema-meta-line hero-carousel-badges">
+              <span class="v2-cinema-meta-text">${metaParts.join(' · ') || escapeHtml(it.source_name || '影院精选')}</span>
             </div>
-            <div class="hero-carousel-title">${title}</div>
-            <div class="hero-carousel-subtitle">${subtitle}</div>
-            <div class="hero-carousel-actions">
-              <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
-            </div>
+            ${specHtml}
+            <div class="hero-carousel-subtitle v2-cinema-overview">${desc || '点击画面或底部剧照卡片即刻进入详情播放'}</div>
           </div>
         </div>
       </div>
     `;
   }).join('');
 
-  const railHtml = '';
+  const thumbsHtml = heroItems.map((it, idx) => {
+    const pic = proxyPosterUrl(it.vod_pic || '', true);
+    const cleanName = typeof _cleanDesktopHeroTitle === 'function' ? _cleanDesktopHeroTitle(it.vod_name || '') : (it.vod_name || '');
+    const title = escapeHtml(cleanName || it.vod_name || '');
+    return `
+      <button type="button" class="v2-cinema-thumb-card${idx === 0 ? ' is-active' : ''}" data-hero-thumb="${idx}" title="${title}">
+        <div class="v2-cinema-thumb-box">
+          <img src="${escapeHtml(pic)}" alt="${title}" loading="${idx < 8 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" onload="this.classList.remove('broken')" />
+        </div>
+        <div class="v2-cinema-thumb-title">${title}</div>
+      </button>
+    `;
+  }).join('');
 
-  const dotsHtml = heroItems.length > 1
-    ? `<div class="hero-carousel-dots">${heroItems.map((_, i) => `<button type="button" class="hero-carousel-dot${i === 0 ? ' active' : ''}" data-hero-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join('')}</div>`
-    : '';
-  const navHtml = heroItems.length > 1
-    ? `<button type="button" class="hero-carousel-nav prev" data-hero-nav="-1" aria-label="上一张">‹</button><button type="button" class="hero-carousel-nav next" data-hero-nav="1" aria-label="下一张">›</button>`
-    : '';
+  const catStripHtml = _buildCinemaCatStripHtml();
 
   host.innerHTML = `
-    <div class="hero-carousel-shell">
-      <div class="hero-carousel-viewport">
-        <div class="hero-carousel-track">${slidesHtml}</div>
-        ${navHtml}
-        ${dotsHtml}
+    <div class="hero-carousel-shell v2-cinema-stage-shell">
+      <div class="hero-carousel-viewport v2-cinema-stage-viewport">
+        <div class="hero-carousel-track v2-cinema-xfade-stage">${slidesHtml}</div>
+        <button type="button" class="v2-cinema-dock-toggle" data-hero-dock-toggle="1" title="收起/展开底部片单，沉浸预览全屏剧照">▾</button>
+        <div class="v2-cinema-bottom-dock">
+          <div class="v2-cinema-cat-strip" id="v2-cinema-cat-strip">${catStripHtml}</div>
+          <div class="v2-cinema-thumb-rail-wrap">
+            <button type="button" class="v2-cinema-rail-arrow prev" data-hero-nav="-1" aria-label="上一部">‹</button>
+            <div class="v2-cinema-thumb-rail" id="v2-cinema-thumb-rail">${thumbsHtml}</div>
+            <button type="button" class="v2-cinema-rail-arrow next" data-hero-nav="1" aria-label="下一部">›</button>
+          </div>
+        </div>
       </div>
     </div>
   `;
 
-  // 根据当前线路随机抽样的片单，异步逐张拉取 16:9 超清剧照升级画质（每条线路独立随机，不再所有线路千篇一律）
+  // 并发为底部 16:9 横版剧照卡片与全屏背景拉取 16:9 超清横版剧照
   const heroBatchToken = (_homeHeroCarousel._hdToken = (_homeHeroCarousel._hdToken || 0) + 1);
   if (typeof invoke === 'function') {
-    heroItems.forEach((it, idx) => {
+    heroItems.slice(0, 12).forEach((it, idx) => {
       const name = String(it?.vod_name || '').trim();
       if (!name) return;
       invoke('fetch_hero_backdrop', { title: name })
@@ -2744,20 +2761,28 @@ function renderHomeHeroCarousel(items) {
           const clean = String(hdUrl || '').trim();
           if (!clean) return;
           const slide = host.querySelector(`.v2-fullbleed-hero-slide[data-hero-idx="${idx}"]`);
-          if (!slide || slide.dataset.hdBackdrop === '1') return;
-          const img = slide.querySelector('.v2-fullbleed-hero-img');
-          if (!img) return;
+          const thumbImg = host.querySelector(`.v2-cinema-thumb-card[data-hero-thumb="${idx}"] img`);
           const proxied = proxyPosterUrl(clean, true);
           const pre = new Image();
           pre.referrerPolicy = 'no-referrer';
           pre.onload = () => {
-            if (_homeHeroCarousel._hdToken !== heroBatchToken || slide.dataset.hdBackdrop === '1') return;
-            const isHdLandscape = pre.naturalWidth >= 960 && pre.naturalWidth > pre.naturalHeight;
-            if (!isHdLandscape) return;
-            img.dataset.fbStep = '0';
-            img.src = proxied;
-            slide.dataset.hdBackdrop = '1';
-            slide.classList.add('is-hd-backdrop');
+            if (_homeHeroCarousel._hdToken !== heroBatchToken) return;
+            const isLandscape = pre.naturalWidth >= 600 && pre.naturalWidth >= pre.naturalHeight;
+            if (!isLandscape) return;
+            if (slide && slide.dataset.hdBackdrop !== '1') {
+              const img = slide.querySelector('.v2-fullbleed-hero-img');
+              if (img) {
+                img.dataset.fbStep = '0';
+                img.src = proxied;
+              }
+              slide.dataset.hdBackdrop = '1';
+              slide.classList.add('is-hd-backdrop');
+            }
+            if (thumbImg) {
+              thumbImg.dataset.fbStep = '0';
+              thumbImg.classList.remove('broken');
+              thumbImg.src = proxied;
+            }
           };
           pre.src = proxied;
         })
@@ -2774,43 +2799,45 @@ function renderHomeHeroCarousel(items) {
     host.addEventListener('mouseleave', () => {
       _homeHeroCarousel.paused = false;
       startHomeHeroCarouselTimer();
-      if (!_homeHeroCarousel.trendingPaused) startHomeTrending3dTimer();
     });
+    let hoverSwitchTimer = null;
     host.addEventListener('mouseover', (ev) => {
-      const railBtn = ev.target && ev.target.closest ? ev.target.closest('[data-hero-rail]') : null;
-      if (railBtn) {
-        const idx = Number(railBtn.dataset.heroRail || 0);
+      const thumbBtn = ev.target && ev.target.closest ? ev.target.closest('[data-hero-thumb]') : null;
+      if (thumbBtn) {
+        const idx = Number(thumbBtn.dataset.heroThumb || 0);
         if (idx !== _homeHeroCarousel.index) {
-          _applyHomeHeroSlide(idx);
+          clearTimeout(hoverSwitchTimer);
+          hoverSwitchTimer = setTimeout(() => {
+            _applyHomeHeroSlide(idx);
+          }, 55);
         }
       }
     });
     host.addEventListener('click', (ev) => {
       const target = ev.target;
       if (!target || !target.closest) return;
-      const trendingNav = target.closest('[data-trending-nav]');
-      if (trendingNav) {
+      const toggleBtn = target.closest('[data-hero-dock-toggle]');
+      if (toggleBtn) {
         ev.stopPropagation();
-        _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + Number(trendingNav.dataset.trendingNav || 1));
-        _bumpHomeTrendingActivity(2400);
+        const shell = host.querySelector('.v2-cinema-stage-shell');
+        if (shell) {
+          const collapsed = shell.classList.toggle('is-dock-collapsed');
+          toggleBtn.textContent = collapsed ? '▴' : '▾';
+        }
         return;
       }
-      const trendingCard = target.closest('[data-trending-idx]');
-      if (trendingCard) {
-        if (Date.now() < (_homeHeroCarousel.trendingDragSuppressClickUntil || 0)) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          return;
-        }
-        const tIdx = Number(trendingCard.dataset.trendingIdx || -1);
-        if (tIdx !== _homeHeroCarousel.trendingIndex) {
-          _homeHeroCarousel.trendingHoverIdx = -1;
-          _applyHomeTrending3d(tIdx);
-          _bumpHomeTrendingActivity(2400);
-          return;
-        }
-        const tItem = (_homeHeroCarousel.trending || [])[tIdx];
-        _openHomeHeroItem(tItem);
+      const histBtn = target.closest('[data-cinema-history]');
+      if (histBtn) {
+        ev.stopPropagation();
+        document.querySelector('#sidebar .nav-item[data-view="history"]')?.click();
+        return;
+      }
+      const catBtn = target.closest('[data-cinema-cat]');
+      if (catBtn) {
+        ev.stopPropagation();
+        const cid = catBtn.getAttribute('data-cinema-cat') ?? '';
+        const origBtn = document.querySelector(`#home-category-bar [data-cat-id="${CSS.escape(cid)}"]`);
+        if (origBtn) origBtn.click();
         return;
       }
       const navBtn = target.closest('[data-hero-nav]');
@@ -2820,192 +2847,37 @@ function renderHomeHeroCarousel(items) {
         startHomeHeroCarouselTimer();
         return;
       }
-      const dotBtn = target.closest('[data-hero-dot]');
-      if (dotBtn) {
+      const thumbBtn = target.closest('[data-hero-thumb]');
+      if (thumbBtn) {
         ev.stopPropagation();
-        _applyHomeHeroSlide(Number(dotBtn.dataset.heroDot || 0));
-        startHomeHeroCarouselTimer();
+        const idx = Number(thumbBtn.dataset.heroThumb || -1);
+        _openHomeHeroItem(_homeHeroCarousel.items[idx]);
         return;
       }
-      const railBtn = target.closest('[data-hero-rail]');
-      if (railBtn) {
-        ev.stopPropagation();
-        const idx = Number(railBtn.dataset.heroRail || 0);
-        if (idx !== _homeHeroCarousel.index) {
-          _applyHomeHeroSlide(idx);
-          startHomeHeroCarouselTimer();
-          return;
-        }
-      }
-      const slideEl = target.closest('[data-hero-idx], [data-hero-play], [data-hero-rail]');
+      const slideEl = target.closest('[data-hero-idx]');
       if (slideEl) {
-        const idx = Number(slideEl.dataset.heroPlay ?? slideEl.dataset.heroIdx ?? slideEl.dataset.heroRail ?? -1);
+        const idx = Number(slideEl.dataset.heroIdx ?? -1);
         _openHomeHeroItem(_homeHeroCarousel.items[idx]);
       }
     });
     host.addEventListener('wheel', (ev) => {
-      const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
-      if (!stage) return;
-      const isHorizontal = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || ev.shiftKey;
-      if (!isHorizontal) return;
-      ev.preventDefault();
-      const now = Date.now();
-      if (now - (_homeHeroCarousel.trendingWheelAt || 0) < 160) return;
-      _homeHeroCarousel.trendingWheelAt = now;
-      const dir = (ev.deltaX || ev.deltaY) > 0 ? 1 : -1;
-      _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + dir);
-      _bumpHomeTrendingActivity(2400);
+      const rail = ev.target && ev.target.closest ? ev.target.closest('#v2-cinema-thumb-rail') : null;
+      if (!rail) return;
+      if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || ev.shiftKey) {
+        ev.preventDefault();
+        rail.scrollLeft += (ev.deltaX || ev.deltaY) * 1.4;
+      }
     }, { passive: false });
-
-    // 3D 舞台鼠标视差倾斜、实时反光、侧边悬停浮起与左键拖拽旋切
-    let dragActive = false;
-    let dragStartX = 0;
-    let dragMoved = false;
-    let dragStage = null;
-    let dragPointerId = null;
-
-    const resetStageParallax = (stage) => {
-      if (!stage) return;
-      stage.classList.remove('is-interacting');
-      stage.style.setProperty('--active-rx', '0deg');
-      stage.style.setProperty('--active-ry', '0deg');
-      stage.style.setProperty('--glare-x', '50%');
-      stage.style.setProperty('--glare-y', '20%');
-      stage.style.setProperty('--glow-x', '50%');
-      const vp = stage.querySelector('.trending-3d-viewport');
-      if (vp) vp.style.perspectiveOrigin = '50% 48%';
-    };
-
-    host.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
-      const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
-      if (!stage || (ev.target && ev.target.closest && ev.target.closest('.trending-3d-nav'))) return;
-      dragActive = true;
-      dragMoved = false;
-      dragStartX = ev.clientX;
-      dragStage = stage;
-      dragPointerId = ev.pointerId;
-      stage.classList.add('is-dragging');
-      _bumpHomeTrendingActivity(2600);
-    });
-
-    host.addEventListener('pointermove', (ev) => {
-      const stage = dragActive ? dragStage : (ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null);
-      if (!stage) return;
-
-      _bumpHomeTrendingActivity(2200);
-
-      if (dragActive) {
-        const dx = ev.clientX - dragStartX;
-        if (!dragMoved && Math.abs(dx) > 8) {
-          dragMoved = true;
-          try { stage.setPointerCapture(dragPointerId); } catch (_) {}
-        }
-        if (dragMoved) {
-          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex, dx * 0.72);
-          return;
-        }
-      }
-
-      const rect = stage.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = Math.max(-1, Math.min(1, ((ev.clientX - rect.left) / rect.width) * 2 - 1));
-      const ny = Math.max(-1, Math.min(1, ((ev.clientY - rect.top) / rect.height) * 2 - 1));
-      _homeHeroCarousel.trendingPointerNx = nx;
-      _homeHeroCarousel.trendingPointerNy = ny;
-
-      const hoverCard = ev.target && ev.target.closest ? ev.target.closest('.trending-3d-card') : null;
-      const nextHoverIdx = hoverCard ? Number(hoverCard.dataset.trendingIdx ?? -1) : -1;
-      if (nextHoverIdx !== _homeHeroCarousel.trendingHoverIdx) {
-        _homeHeroCarousel.trendingHoverIdx = nextHoverIdx;
-        _applyHomeTrending3d(_homeHeroCarousel.trendingIndex);
-      }
-
-      if (!_homeHeroCarousel.trendingPointerRaf) {
-        _homeHeroCarousel.trendingPointerRaf = requestAnimationFrame(() => {
-          _homeHeroCarousel.trendingPointerRaf = 0;
-          const liveStage = host.querySelector('.home-trending-3d-stage');
-          if (!liveStage) return;
-          const x = _homeHeroCarousel.trendingPointerNx;
-          const y = _homeHeroCarousel.trendingPointerNy;
-          liveStage.classList.add('is-interacting');
-          liveStage.style.setProperty('--active-rx', `${(-y * 8.5).toFixed(2)}deg`);
-          liveStage.style.setProperty('--active-ry', `${(x * 11.5).toFixed(2)}deg`);
-          liveStage.style.setProperty('--glare-x', `${(50 + x * 42).toFixed(1)}%`);
-          liveStage.style.setProperty('--glare-y', `${(50 + y * 42).toFixed(1)}%`);
-          liveStage.style.setProperty('--glow-x', `${(50 + x * 24).toFixed(1)}%`);
-          const vp = liveStage.querySelector('.trending-3d-viewport');
-          if (vp) {
-            vp.style.perspectiveOrigin = `${(50 + x * 10).toFixed(1)}% ${(48 + y * 7).toFixed(1)}%`;
-          }
-        });
-      }
-    });
-
-    const finishDrag = (ev) => {
-      if (!dragActive) return;
-      const stage = dragStage;
-      const dx = ev ? (ev.clientX - dragStartX) : 0;
-      if (stage) {
-        stage.classList.remove('is-dragging');
-        if (dragPointerId !== null) {
-          try { stage.releasePointerCapture(dragPointerId); } catch (_) {}
-        }
-      }
-      dragActive = false;
-      dragStage = null;
-      dragPointerId = null;
-
-      if (dragMoved) {
-        _homeHeroCarousel.trendingDragSuppressClickUntil = Date.now() + 260;
-        if (Math.abs(dx) >= 48) {
-          const steps = Math.max(1, Math.min(3, Math.round(Math.abs(dx) / 110)));
-          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + (dx < 0 ? steps : -steps), 0);
-        } else {
-          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex, 0);
-        }
-        _bumpHomeTrendingActivity(2200);
-      }
-      dragMoved = false;
-    };
-
-    host.addEventListener('pointerup', finishDrag);
-    host.addEventListener('pointercancel', finishDrag);
-
-    host.addEventListener('mouseout', (ev) => {
-      const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
-      const toStage = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest('.home-trending-3d-stage') : null;
-      if (stage && !toStage) {
-        if (dragActive) finishDrag(ev);
-        resetStageParallax(stage);
-        if (_homeHeroCarousel.trendingHoverIdx !== -1) {
-          _homeHeroCarousel.trendingHoverIdx = -1;
-          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex);
-        }
-        if (_homeHeroCarousel.trendingIdleTimer) {
-          clearTimeout(_homeHeroCarousel.trendingIdleTimer);
-          _homeHeroCarousel.trendingIdleTimer = null;
-        }
-        _homeHeroCarousel.trendingPaused = false;
-        startHomeTrending3dTimer();
-      }
-    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopHomeHeroCarouselTimer();
-      else {
-        startHomeHeroCarouselTimer();
-        startHomeTrending3dTimer();
-      }
+      else startHomeHeroCarouselTimer();
     });
   }
 
-  _homeHeroCarousel.trendingIndex = 0;
-  _homeHeroCarousel.trendingHoverIdx = -1;
-  _homeHeroCarousel.trendingPaused = false;
-  _applyHomeTrending3d(0);
+  _homeHeroCarousel.paused = false;
   startHomeHeroCarouselTimer();
-  startHomeTrending3dTimer();
-  return usedKeys;
+  // 返回空集合：保留下方完整宫格海报墙显示该分类全部内容，不扣减影片
+  return new Set();
 }
 
 function renderPosterGrid(container, items, emptyText = '暂无内容', append = false) {
@@ -3364,6 +3236,10 @@ function renderHomeCategories(sourceId) {
       bar.querySelectorAll('[data-cat-id]').forEach((b) => {
         b.classList.toggle('active', b.getAttribute('data-cat-id') === catId);
       });
+      const cinemaStrip = $('v2-cinema-cat-strip');
+      if (cinemaStrip && typeof _buildCinemaCatStripHtml === 'function') {
+        cinemaStrip.innerHTML = _buildCinemaCatStripHtml();
+      }
       renderHomeFilterPanel(sourceId);
       const grid = $('home-poster-grid');
       if (!catId) {
@@ -3375,6 +3251,10 @@ function renderHomeCategories(sourceId) {
       await loadHomeCategoryPage(sourceId, catId, 1, false), needRetryCurrent;
     });
   });
+  const cinemaStripInit = $('v2-cinema-cat-strip');
+  if (cinemaStripInit && typeof _buildCinemaCatStripHtml === 'function') {
+    cinemaStripInit.innerHTML = _buildCinemaCatStripHtml();
+  }
   renderHomeFilterPanel(sourceId);
   syncHomeLoadMore();
 }
@@ -11460,6 +11340,7 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
     betterImg = meta.poster;
   }
   if (betterImg && imgEl) {
+    const thumbImg = host.querySelector(`.v2-cinema-thumb-card[data-hero-thumb="${idx}"] img`);
     const pre = new Image();
     pre.referrerPolicy = 'no-referrer';
     pre.onload = () => {
@@ -11470,6 +11351,11 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
         imgEl.src = betterImg;
         slide.dataset.hdBackdrop = '1';
         slide.classList.add('is-hd-backdrop');
+        if (thumbImg) {
+          thumbImg.dataset.fbStep = '0';
+          thumbImg.classList.remove('broken');
+          thumbImg.src = betterImg;
+        }
       } else if (slide.dataset.hdBackdrop !== '1' && pre.naturalWidth > (imgEl.naturalWidth || 0)) {
         imgEl.dataset.fbStep = '0';
         imgEl.src = betterImg;
@@ -11482,41 +11368,62 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
     const nextIdx = (idx + 1) % _homeHeroCarousel.items.length;
     setTimeout(() => { _enrichDesktopHeroSlide(nextIdx, true); }, 350);
   }
-  if (!meta) return;
   const contentEl = slide.querySelector('.v2-fullbleed-hero-content');
   if (!contentEl) return;
-  if (meta.logoUrl && !contentEl.querySelector('.v2-hero-logo')) {
-    const logoImg = document.createElement('img');
-    logoImg.className = 'v2-hero-logo';
-    logoImg.src = meta.logoUrl;
-    logoImg.alt = cleanTitle;
-    logoImg.referrerPolicy = 'no-referrer';
-    logoImg.onerror = () => {
-      logoImg.remove();
-      if (titleEl) titleEl.style.display = '';
-    };
-    if (titleEl) {
-      titleEl.parentNode.insertBefore(logoImg, titleEl);
-      titleEl.style.display = 'none';
-    }
-  }
   const badgesEl = contentEl.querySelector('.hero-carousel-badges');
-  if (badgesEl && meta.rating > 0 && !badgesEl.querySelector('.v2-hero-tmdb-badge')) {
-    const badge = document.createElement('span');
-    badge.className = 'v2-hero-tmdb-badge';
-    badge.textContent = `TMDB ${meta.rating.toFixed(1)}`;
-    badgesEl.appendChild(badge);
-  }
-  if (meta.overview && !contentEl.querySelector('.v2-hero-overview')) {
-    const ov = document.createElement('p');
-    ov.className = 'v2-hero-overview';
-    ov.textContent = meta.overview;
-    const actionsEl = contentEl.querySelector('.hero-carousel-actions');
-    if (actionsEl) {
-      contentEl.insertBefore(ov, actionsEl);
-    } else {
-      contentEl.appendChild(ov);
+  const overviewEl = contentEl.querySelector('.v2-cinema-overview');
+
+  if (meta) {
+    if (meta.logoUrl && !contentEl.querySelector('.v2-hero-logo')) {
+      const logoImg = document.createElement('img');
+      logoImg.className = 'v2-hero-logo';
+      logoImg.src = meta.logoUrl;
+      logoImg.alt = cleanTitle;
+      logoImg.referrerPolicy = 'no-referrer';
+      logoImg.onerror = () => {
+        logoImg.remove();
+        if (titleEl) titleEl.style.display = '';
+      };
+      if (titleEl) {
+        titleEl.parentNode.insertBefore(logoImg, titleEl);
+        titleEl.style.display = 'none';
+      }
     }
+    if (badgesEl && meta.rating > 0 && !badgesEl.querySelector('.v2-hero-tmdb-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'v2-hero-tmdb-badge';
+      badge.textContent = `TMDB ${meta.rating.toFixed(1)}`;
+      badgesEl.appendChild(badge);
+    }
+    if (meta.overview && overviewEl) {
+      overviewEl.textContent = meta.overview;
+    }
+  }
+
+  // 免 Key 豆瓣元数据兜底：补齐年份、类型、豆瓣评分徽章与 2~3 行中文剧情简介
+  if (typeof invoke === 'function' && cleanTitle) {
+    try {
+      const dbMeta = await invoke('fetch_douban_meta', { title: cleanTitle });
+      if (dbMeta && typeof dbMeta === 'object' && slide.isConnected) {
+        const rating = Number(dbMeta.rating || 0);
+        const year = String(dbMeta.year || '').trim();
+        const genres = Array.isArray(dbMeta.genres) ? dbMeta.genres.slice(0, 3).join(' / ') : '';
+        const metaTextEl = badgesEl?.querySelector('.v2-cinema-meta-text');
+        if (metaTextEl) {
+          const parts = [year, String(item.vod_remarks || '').trim(), genres].filter(Boolean);
+          if (parts.length > 0) metaTextEl.textContent = parts.join(' · ');
+        }
+        if (badgesEl && rating > 0 && !badgesEl.querySelector('.v2-hero-douban-badge')) {
+          const dbBadge = document.createElement('span');
+          dbBadge.className = 'v2-hero-douban-badge';
+          dbBadge.innerHTML = `<i class="v2-db-icon">豆</i> ${rating.toFixed(1)}`;
+          badgesEl.appendChild(dbBadge);
+        }
+        if (overviewEl && dbMeta.summary && (!meta || !meta.overview)) {
+          overviewEl.textContent = String(dbMeta.summary).trim();
+        }
+      }
+    } catch (_) {}
   }
 }
 
