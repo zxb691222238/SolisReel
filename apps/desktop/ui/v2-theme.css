@@ -3976,3 +3976,40 @@ html[data-v2-theme] #sidebar.sidebar .nav-item:not(.active) {
     inset 0 1px 0 rgba(255, 255, 255, 0.30),
     0 6px 18px rgba(0, 0, 0, 0.22) !important;
 }
+
+/* 6. 浅色主题设置中心全局高对比度兜底（彻底修复 4 套浅色主题下卡片主标题白底白字隐身） */
+html[data-v2-light="1"] #view-settings .settings-card,
+html[data-v2-light="1"] #view-settings .card,
+html[data-v2-light="1"] #view-settings .settings-pane {
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] #view-settings h1,
+html[data-v2-light="1"] #view-settings h2,
+html[data-v2-light="1"] #view-settings h3,
+html[data-v2-light="1"] #view-settings h4,
+html[data-v2-light="1"] #view-settings strong,
+html[data-v2-light="1"] #view-settings label,
+html[data-v2-light="1"] #view-settings .setting-row > div:first-child,
+html[data-v2-light="1"] #view-settings .setting-title,
+html[data-v2-light="1"] #view-settings .setting-name,
+html[data-v2-light="1"] #view-settings .card-title,
+html[data-v2-light="1"] #view-settings .sub-group-title,
+html[data-v2-light="1"] #view-settings .v2-studio-sec-title {
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+html[data-v2-light="1"] #view-settings small,
+html[data-v2-light="1"] #view-settings .setting-desc,
+html[data-v2-light="1"] #view-settings .hint,
+html[data-v2-light="1"] #view-settings .muted,
+html[data-v2-light="1"] #view-settings .v2-studio-sec-sub {
+  color: #475569 !important;
+}
+html[data-v2-light="1"] #view-settings button.active,
+html[data-v2-light="1"] #view-settings button.active *,
+html[data-v2-light="1"] #view-settings .btn-gold,
+html[data-v2-light="1"] #view-settings .btn-gold *,
+html[data-v2-light="1"] #view-settings .v2-settings-tab.active,
+html[data-v2-light="1"] #view-settings .v2-settings-tab.active * {
+  color: #ffffff !important;
+}
