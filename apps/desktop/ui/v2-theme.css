@@ -1577,7 +1577,6 @@ html[data-v2-light="1"] .solis-custom-select-option.selected {
 }
 
 /* ==================== 全弹窗、胶囊抽屉与浮层 V2 液态玻璃全覆盖 ==================== */
-html[data-v2-theme] #site-picker-modal,
 html[data-v2-theme] #drive-cookie-modal .modal-card,
 html[data-v2-theme] #drive-qr-modal .modal-card,
 html[data-v2-theme] #media-server-modal .modal-card,
@@ -2259,7 +2258,7 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #v2
   padding: 2px 2px !important;
 }
 html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header #btn-refresh-home {
-  flex: 0 0 auto !important;
+  display: none !important;
 }
 html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header h2 {
   display: none !important;
@@ -3641,30 +3640,157 @@ html[data-v2-theme] .v2-hero-logo {
 .v2-cinema-rail-arrow.prev { left: -12px; }
 .v2-cinema-rail-arrow.next { right: -12px; }
 
-/* 右侧半透明液态玻璃线路切换抽屉（对齐视频 00:14 交互） */
+/* 切换点播源弹窗：最高层级居中悬浮 + 跟随当前主题色 70% 透明液态玻璃 */
 html[data-v2-theme] #site-picker-modal:not(.hidden) {
-  justify-content: flex-end !important;
-  align-items: stretch !important;
-  padding: 18px !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 980 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 28px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
-html[data-v2-theme] #site-picker-modal .site-modal-card,
-html[data-v2-theme] #site-picker-modal .modal-card {
-  width: min(420px, 92vw) !important;
-  max-width: 420px !important;
-  height: calc(100vh - 36px) !important;
-  max-height: calc(100vh - 36px) !important;
-  border-radius: 26px !important;
-  background: rgba(12, 16, 28, 0.78) !important;
-  backdrop-filter: blur(28px) saturate(160%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  box-shadow: -16px 0 48px rgba(0, 0, 0, 0.52) !important;
+html[data-v2-theme] #site-picker-modal #site-picker-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 0 !important;
+  background: rgba(4, 8, 16, 0.26) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+html[data-v2-theme] #site-picker-modal .site-modal-sheet {
+  position: relative !important;
+  z-index: 2 !important;
+  width: min(740px, 90vw) !important;
+  max-width: 740px !important;
+  height: auto !important;
+  max-height: min(78vh, 660px) !important;
   margin: 0 !important;
+  padding: 22px 24px 20px !important;
+  border-radius: 26px !important;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--v2-accent-1, #38bdf8) 18%, color-mix(in srgb, var(--v2-bg-1, #0b1120) 28%, transparent)),
+    color-mix(in srgb, var(--v2-accent-2, #818cf8) 14%, color-mix(in srgb, var(--v2-bg-2, #0f172a) 28%, transparent))
+  ) !important;
+  backdrop-filter: blur(28px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(175%) !important;
+  border: 1px solid color-mix(in srgb, var(--v2-accent-1, #38bdf8) 42%, rgba(255, 255, 255, 0.26)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 24px 64px rgba(0, 0, 0, 0.42),
+    0 0 36px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 18%, transparent) !important;
+  color: #ffffff !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  overflow: hidden !important;
+  animation: v2SiteModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
 }
-html[data-v2-light="1"] #site-picker-modal .site-modal-card,
-html[data-v2-light="1"] #site-picker-modal .modal-card {
-  background: rgba(250, 252, 255, 0.88) !important;
+@keyframes v2SiteModalPop {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+html[data-v2-light="1"] #site-picker-modal .site-modal-sheet {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--v2-accent-1, #ec4899) 16%, rgba(255, 255, 255, 0.28)),
+    color-mix(in srgb, var(--v2-accent-2, #f472b6) 14%, rgba(248, 250, 252, 0.28))
+  ) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1, #ec4899) 38%, rgba(255, 255, 255, 0.55)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 24px 60px rgba(15, 23, 42, 0.20),
+    0 0 32px color-mix(in srgb, var(--v2-accent-1, #ec4899) 16%, transparent) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme] #site-picker-modal .site-modal-handle {
+  display: none !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-title {
+  color: #ffffff !important;
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.4px !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-v2-light="1"] #site-picker-modal #site-picker-title {
+  color: #0f172a !important;
+  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.72) !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-count {
+  color: rgba(241, 245, 249, 0.86) !important;
+  font-size: 12.5px !important;
+}
+html[data-v2-light="1"] #site-picker-modal #site-picker-count {
+  color: #334155 !important;
+}
+html[data-v2-theme] #site-picker-modal .site-picker-toggle-pill,
+html[data-v2-theme] #site-picker-modal #btn-picker-only-ok,
+html[data-v2-theme] #site-picker-modal #btn-close-site-picker {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+  backdrop-filter: blur(10px) !important;
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms ease !important;
+}
+html[data-v2-light="1"] #site-picker-modal .site-picker-toggle-pill,
+html[data-v2-light="1"] #site-picker-modal #btn-picker-only-ok,
+html[data-v2-light="1"] #site-picker-modal #btn-close-site-picker {
+  background: rgba(255, 255, 255, 0.45) !important;
   border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme] #site-picker-modal .site-search-box {
+  background: rgba(8, 12, 22, 0.26) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: 14px !important;
+}
+html[data-v2-light="1"] #site-picker-modal .site-search-box {
+  background: rgba(255, 255, 255, 0.48) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-search {
+  color: #ffffff !important;
+}
+html[data-v2-light="1"] #site-picker-modal #site-picker-search {
+  color: #0f172a !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-list {
+  scrollbar-width: none !important;
+  padding-right: 2px !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-list::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-list button {
+  border-radius: 14px !important;
+  background: rgba(10, 14, 24, 0.24) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+  transition: transform 180ms ease, background 180ms ease, border-color 180ms ease, box-shadow 180ms ease !important;
+}
+html[data-v2-light="1"] #site-picker-modal #site-picker-list button {
+  background: rgba(255, 255, 255, 0.42) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-list button:hover {
+  transform: translateY(-1px) !important;
+  background: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 24%, rgba(255, 255, 255, 0.12)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 65%, #ffffff) !important;
+}
+html[data-v2-theme] #site-picker-modal #site-picker-list button.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent-1, #38bdf8) 42%, transparent), color-mix(in srgb, var(--v2-accent-2, #818cf8) 32%, transparent)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1, #38bdf8) 85%, #ffffff) !important;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 28%, transparent) !important;
 }
 
 /* 3. 与 TV 端同源的 360° 流光动态悬停/聚焦边框（海报卡片与剧集按钮） */

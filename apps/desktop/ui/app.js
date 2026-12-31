@@ -2638,7 +2638,6 @@ function _buildCinemaCatStripHtml() {
   const cats = Array.isArray(state.homeCategories) ? state.homeCategories : [];
   const curCat = String(state.homeCategoryId || '');
   const parts = [
-    `<button type="button" class="v2-cinema-cat-pill v2-cinema-cat-history" data-cinema-history="1">历史记录</button>`,
     `<button type="button" class="v2-cinema-cat-pill${curCat === '' ? ' active' : ''}" data-cinema-cat="">推荐</button>`,
   ];
   for (const c of cats) {
@@ -11648,8 +11647,8 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
 
 if (typeof _applyHomeHeroSlide === 'function') {
   const _origApplyHomeHeroSlide = _applyHomeHeroSlide;
-  _applyHomeHeroSlide = function (idx) {
-    _origApplyHomeHeroSlide(idx);
+  _applyHomeHeroSlide = function (idx, opts) {
+    _origApplyHomeHeroSlide(idx, opts);
     try {
       _enrichDesktopHeroSlide(_homeHeroCarousel.index);
     } catch (_) {}
