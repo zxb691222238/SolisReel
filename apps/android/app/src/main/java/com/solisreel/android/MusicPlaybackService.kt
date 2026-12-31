@@ -666,6 +666,38 @@ object MusicPlaybackManager {
 
     @Volatile
     private var appContext: Context? = null
+
+    private const val MUSIC_PREFS_NAME = "solis_music_prefs"
+    private const val KEY_PLAY_MODE = "music_play_mode"
+    @Volatile private var playModeLoaded: Boolean = false
+
+    private fun loadSavedPlayMode(context: Context): MusicPlayMode {
+        val raw = runCatching {
+            context.applicationContext.getSharedPreferences(MUSIC_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_PLAY_MODE, null)
+        }.getOrNull()
+        return MusicPlayMode.entries.firstOrNull { it.name == raw } ?: MusicPlayMode.SEQUENCE
+    }
+
+    private fun ensurePlayModeLoaded(context: Context) {
+        if (playModeLoaded) return
+        playModeLoaded = true
+        val saved = loadSavedPlayMode(context)
+        if (_state.value.playMode != saved) {
+            _state.update { it.copy(playMode = saved) }
+        }
+    }
+
+    private fun savePlayMode(mode: MusicPlayMode) {
+        appContext?.let { ctx ->
+            runCatching {
+                ctx.getSharedPreferences(MUSIC_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_PLAY_MODE, mode.name)
+                    .apply()
+            }
+        }
+    }
     private var exoPlayer: ExoPlayer? = null
     @Volatile
     private var liveSpectrumBands: FloatArray = FloatArray(48)
@@ -922,6 +954,7 @@ object MusicPlaybackManager {
     private fun ensurePlayer(context: Context): ExoPlayer {
         val ctx = context.applicationContext
         appContext = ctx
+        ensurePlayModeLoaded(ctx)
         exoPlayer?.let { return it }
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -1017,6 +1050,7 @@ object MusicPlaybackManager {
 
     fun startSession(context: Context, session: PlayerSession, forceAudio: Boolean = false) {
         appContext = context.applicationContext
+        ensurePlayModeLoaded(context)
         forceAudioMode = forceAudio
         val idx = session.currentIndex.coerceIn(0, (session.episodes.size - 1).coerceAtLeast(0))
         _state.update {
@@ -1385,14 +1419,16 @@ object MusicPlaybackManager {
     }
 
     fun cyclePlayMode() {
+        var nextMode = MusicPlayMode.SEQUENCE
         _state.update {
-            val next = when (it.playMode) {
+            nextMode = when (it.playMode) {
                 MusicPlayMode.SEQUENCE -> MusicPlayMode.REPEAT_ONE
                 MusicPlayMode.REPEAT_ONE -> MusicPlayMode.SHUFFLE
                 MusicPlayMode.SHUFFLE -> MusicPlayMode.SEQUENCE
             }
-            it.copy(playMode = next)
+            it.copy(playMode = nextMode)
         }
+        savePlayMode(nextMode)
     }
 
     fun switchRoute(route: VodRoute) {
@@ -1672,7 +1708,7 @@ object MusicPlaybackManager {
         lyricJob?.cancel()
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
-        _state.value = MusicPlaybackState()
+        _state.value = MusicPlaybackState(playMode = _state.value.playMode)
         appContext?.let { ctx ->
             runCatching { ctx.stopService(Intent(ctx, MusicPlaybackService::class.java)) }
         }
