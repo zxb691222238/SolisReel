@@ -2968,10 +2968,10 @@ fun SolisTvV2SettingsScreen(
 
                     val tmdbConfigTick = TvLanPushServer.tmdbConfigTick
                     val tmdbCfg = remember(tmdbConfigTick) { SolisMediaEnricher.getTmdbConfig(context) }
-                    val tmdbConfigured = tmdbCfg.first.isNotBlank() || tmdbCfg.second.isNotBlank() || tmdbCfg.third.isNotBlank()
-                    val tmdbKeyMasked = TvLanPushServer.maskApiKey(tmdbCfg.first)
-                    val tmdbApiSummary = tmdbCfg.second.ifBlank { "默认官方" }
-                    val tmdbImgSummary = tmdbCfg.third.ifBlank { "默认官方" }
+                    val tmdbConfigured = tmdbCfg.apiKey.isNotBlank()
+                    val tmdbKeyMasked = TvLanPushServer.maskApiKey(tmdbCfg.apiKey)
+                    val tmdbApiSummary = tmdbCfg.apiBase.ifBlank { "默认官方" }
+                    val tmdbImgSummary = tmdbCfg.imageBase.ifBlank { "默认官方" }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = v2Theme.cardBg,
