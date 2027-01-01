@@ -29,7 +29,9 @@ data class EnrichedMediaMeta(
 data class TmdbConfig(
     val apiKey: String = "",
     val apiBase: String = "api.themoviedb.org",
-    val imageBase: String = "image.tmdb.org"
+    val imageBase: String = "image.tmdb.org",
+val preferredIpWifi: String = "",
+val preferredIpMobile: String = ""
 )
 
 data class CleanEpisodeLabel(
@@ -44,6 +46,8 @@ object SolisMediaEnricher {
     private const val KEY_TMDB_API_KEY = "tmdb_api_key"
     private const val KEY_TMDB_API_BASE = "tmdb_api_base"
     private const val KEY_TMDB_IMAGE_BASE = "tmdb_image_base"
+    private const val KEY_TMDB_IP_WIFI = "tmdb_preferred_ip_wifi"
+    private const val KEY_TMDB_IP_MOBILE = "tmdb_preferred_ip_mobile"
     const val DEFAULT_TMDB_API_BASE = "api.themoviedb.org"
     const val DEFAULT_TMDB_IMAGE_BASE = "image.tmdb.org"
 
@@ -82,6 +86,64 @@ object SolisMediaEnricher {
 
     @Volatile
     private var tmdbImageBase: String = DEFAULT_TMDB_IMAGE_BASE
+    @Volatile private var tmdbPreferredIpWifi: String = ""
+    @Volatile private var tmdbPreferredIpMobile: String = ""
+    @Volatile private var externalImagePool: okhttp3.ConnectionPool? = null
+
+    fun registerImageConnectionPool(pool: okhttp3.ConnectionPool) {
+        externalImagePool = pool
+    }
+
+    private fun isCellularNetwork(): Boolean {
+        val ctx = appCtx ?: return false
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return@runCatching false
+            val net = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(net) ?: return@runCatching false
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        }.getOrDefault(false)
+    }
+
+    private fun parsePreferredIps(raw: String): List<java.net.InetAddress> {
+        if (raw.isBlank()) return emptyList()
+        val ipRegex = Regex("""^[0-9a-fA-F:.]+$""")
+        return raw.split(Regex("""[\s,;，；]+"""))
+            .map { it.trim() }
+            .filter { it.isNotBlank() && ipRegex.matches(it) }
+            .distinct()
+            .mapNotNull { ip -> runCatching { java.net.InetAddress.getByName(ip) }.getOrNull() }
+    }
+
+    val tmdbDns: okhttp3.Dns = object : okhttp3.Dns {
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+            val h = hostname.trim().lowercase(Locale.ROOT)
+            val apiH = normalizeHost(tmdbApiBase, DEFAULT_TMDB_API_BASE).lowercase(Locale.ROOT)
+            val imgH = normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE).lowercase(Locale.ROOT)
+            if (h != apiH && h != imgH) {
+                return okhttp3.Dns.SYSTEM.lookup(hostname)
+            }
+            val rawIps = if (isCellularNetwork()) tmdbPreferredIpMobile else tmdbPreferredIpWifi
+            val preferred = parsePreferredIps(rawIps)
+            if (preferred.isEmpty()) {
+                return okhttp3.Dns.SYSTEM.lookup(hostname)
+            }
+            val fallback = runCatching { okhttp3.Dns.SYSTEM.lookup(hostname) }.getOrDefault(emptyList())
+            return (preferred + fallback).distinctBy { it.hostAddress }
+        }
+    }
+
+    private val tmdbOkHttp: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .dns(tmdbDns)
+            .connectTimeout(TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     private val SIZE_TAG_REGEX = Regex("""^\s*[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]\s*""", RegexOption.IGNORE_CASE)
     private val INLINE_SIZE_REGEX = Regex("""[\[\(【（]\s*(\d+(?:\.\d+)?\s*[KMGT]?B)\s*[\]\)】）]""", RegexOption.IGNORE_CASE)
@@ -142,26 +204,36 @@ object SolisMediaEnricher {
             prefs.getString(KEY_TMDB_IMAGE_BASE, DEFAULT_TMDB_IMAGE_BASE).orEmpty(),
             DEFAULT_TMDB_IMAGE_BASE
         )
+        tmdbPreferredIpWifi = prefs.getString(KEY_TMDB_IP_WIFI, "").orEmpty().trim()
+        tmdbPreferredIpMobile = prefs.getString(KEY_TMDB_IP_MOBILE, "").orEmpty().trim()
     }
 
     fun saveTmdbConfig(
         context: Context,
         apiKey: String,
         apiBase: String = DEFAULT_TMDB_API_BASE,
-        imageBase: String = DEFAULT_TMDB_IMAGE_BASE
+        imageBase: String = DEFAULT_TMDB_IMAGE_BASE,
+        preferredIpWifi: String = "",
+        preferredIpMobile: String = ""
     ) {
         val cleanKey = apiKey.trim()
         val cleanApiBase = normalizeHost(apiBase, DEFAULT_TMDB_API_BASE)
         val cleanImageBase = normalizeHost(imageBase, DEFAULT_TMDB_IMAGE_BASE)
+        val cleanIpWifi = preferredIpWifi.trim()
+        val cleanIpMobile = preferredIpMobile.trim()
         context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_TMDB_API_KEY, cleanKey)
             .putString(KEY_TMDB_API_BASE, cleanApiBase)
             .putString(KEY_TMDB_IMAGE_BASE, cleanImageBase)
+            .putString(KEY_TMDB_IP_WIFI, cleanIpWifi)
+            .putString(KEY_TMDB_IP_MOBILE, cleanIpMobile)
             .apply()
         tmdbApiKey = cleanKey
         tmdbApiBase = cleanApiBase
         tmdbImageBase = cleanImageBase
+        tmdbPreferredIpWifi = cleanIpWifi
+        tmdbPreferredIpMobile = cleanIpMobile
         cache.clear()
         fastPosterCache.clear()
         missCache.clear()
@@ -174,6 +246,8 @@ object SolisMediaEnricher {
             context.applicationContext.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
                 .edit().clear().apply()
         }
+        runCatching { tmdbOkHttp.connectionPool.evictAll() }
+        runCatching { externalImagePool?.evictAll() }
     }
 
     fun getTmdbConfig(context: Context): TmdbConfig {
@@ -187,7 +261,9 @@ object SolisMediaEnricher {
             imageBase = normalizeHost(
                 prefs.getString(KEY_TMDB_IMAGE_BASE, DEFAULT_TMDB_IMAGE_BASE).orEmpty(),
                 DEFAULT_TMDB_IMAGE_BASE
-            )
+            ),
+            preferredIpWifi = prefs.getString(KEY_TMDB_IP_WIFI, "").orEmpty().trim(),
+            preferredIpMobile = prefs.getString(KEY_TMDB_IP_MOBILE, "").orEmpty().trim()
         )
     }
 
@@ -1802,6 +1878,26 @@ object SolisMediaEnricher {
         bearerToken: String? = null,
         userAgent: String = MOBILE_UA
     ): String? {
+        val hasPreferredIp = tmdbPreferredIpWifi.isNotBlank() || tmdbPreferredIpMobile.isNotBlank()
+        val reqHost = runCatching { URL(urlStr).host?.trim()?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        val tmdbApiHost = normalizeHost(tmdbApiBase, DEFAULT_TMDB_API_BASE).lowercase(Locale.ROOT)
+        val tmdbImgHost = normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE).lowercase(Locale.ROOT)
+        if (hasPreferredIp && (reqHost == tmdbApiHost || reqHost == tmdbImgHost)) {
+            return try {
+                val reqBuilder = okhttp3.Request.Builder()
+                    .url(urlStr)
+                    .get()
+                    .header("User-Agent", userAgent)
+                    .header("Accept", "application/json, text/plain, */*")
+                if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
+                if (!bearerToken.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $bearerToken")
+                tmdbOkHttp.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.code in 200..299) resp.body?.string() else null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
