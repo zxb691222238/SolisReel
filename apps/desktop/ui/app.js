@@ -9749,7 +9749,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
         row.innerHTML = `
           <span class="music-tree-index">${String(epIdx + 1).padStart(2, '0')}</span>
           <div class="music-track-mini-poster">
-            ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+            <img src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="${thumbUrl ? '' : 'display:none'}" onerror="this.style.display='none'" />
             <span class="music-track-mini-fallback">♪</span>
           </div>
           <div class="music-tree-info">
@@ -9761,7 +9761,12 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
           <button type="button" class="music-row-fav-btn ${isFav ? 'active' : ''}" title="${isFav ? '取消收藏' : '收藏'}">${isFav ? '♥' : '♡'}</button>
           <span class="music-tree-arrow">▶</span>
         `;
-        row.dataset.trackTitle = String(ep.name || '').replace(/^\s*\d+[\.\-、\s]+/, '').trim(); row.dataset.hasOwnPic = (ep.pic || ep.poster) ? '1' : '0'; row._trackObjRef = trackObj; if (!ownPic && ep.name) {
+        const boardPicUrl = String(detail.vod_pic || item.vod_pic || '').trim();
+        const needsSingleCover = !ownPic || (boardPicUrl && ownPic === boardPicUrl);
+        row.dataset.trackTitle = String(ep.name || '').replace(/^\s*\d+[\.\-、\s]+/, '').trim();
+        row.dataset.hasOwnPic = needsSingleCover ? '0' : '1';
+        row._trackObjRef = trackObj;
+        if (needsSingleCover && ep.name) {
           const coverImg = row.querySelector('.music-track-mini-poster img');
           if (coverImg) _queueTrackCoverEnrich(coverImg, ep.name, trackObj);
         }
@@ -11495,6 +11500,9 @@ function _pumpTrackCoverQueue() {
   }
 }
 
+let _musicTrackCoverObserver = null;
+const _musicTrackCoverJobMap = new WeakMap();
+
 function _queueTrackCoverEnrich(imgEl, rawName, trackObj) {
   const q = _cleanTrackCoverQuery(rawName);
   if (!q || !imgEl) return;
@@ -11506,9 +11514,37 @@ function _queueTrackCoverEnrich(imgEl, rawName, trackObj) {
     return;
   }
   if (cached === '') return;
-  _musicTrackCoverQueue.push({ img: imgEl, q, trackObj });
-  if (_musicTrackCoverQueue.length > 48) _musicTrackCoverQueue.splice(0, _musicTrackCoverQueue.length - 48);
-  _pumpTrackCoverQueue();
+
+  const enqueueNow = (el, query, refObj) => {
+    if (!el || !el.isConnected || el.dataset.coverQueued === '1') return;
+    el.dataset.coverQueued = '1';
+    _musicTrackCoverQueue.push({ img: el, q: query, trackObj: refObj });
+    if (_musicTrackCoverQueue.length > 96) {
+      _musicTrackCoverQueue.splice(96);
+    }
+    _pumpTrackCoverQueue();
+  };
+
+  if (typeof IntersectionObserver === 'function') {
+    if (!_musicTrackCoverObserver) {
+      _musicTrackCoverObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const el = entry.target;
+            _musicTrackCoverObserver.unobserve(el);
+            const meta = _musicTrackCoverJobMap.get(el);
+            if (meta) enqueueNow(el, meta.q, meta.trackObj);
+          }
+        },
+        { rootMargin: '220px 0px' }
+      );
+    }
+    _musicTrackCoverJobMap.set(imgEl, { q, trackObj });
+    _musicTrackCoverObserver.observe(imgEl);
+  } else {
+    enqueueNow(imgEl, q, trackObj);
+  }
 }
 
 function _isDesktopLightTheme() {

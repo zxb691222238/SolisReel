@@ -513,6 +513,74 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
 
     { let norm_h = |s: &str| -> String { let mut o = String::new(); let mut tag = false; for ch in s.chars() { if ch == '<' { tag = true; continue; } if ch == '>' { tag = false; continue; } if !tag && ch.is_alphanumeric() { for lc in ch.to_lowercase() { o.push(lc); } } } o }; let match_h = |cand: &str, q: &str| -> bool { let (c, qn) = (norm_h(cand), norm_h(q)); if c.is_empty() || qn.is_empty() { return false; } if c == qn { return true; } let (cl, ql) = (c.chars().count(), qn.chars().count()); (ql >= 2 && c.starts_with(&qn) && cl <= (ql * 2 + 4).max(ql + 8)) || (cl >= 3 && qn.starts_with(&c) && cl * 10 >= ql * 6) }; let mut h_kws: Vec<String> = vec![cleaned.clone()]; let h_stripped = cleaned.trim_end_matches("动画版").trim_end_matches("动画").trim_end_matches("动漫").trim().to_string(); if h_stripped.chars().count() >= 2 && h_stripped != cleaned { h_kws.push(h_stripped); } let qq_url = "https://pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2"; for kw in &h_kws { let body = serde_json::json!({"version":"25071701","clientType":1,"filterValue":"","uuid":"0379274D-05A0-4EB6-A89C-878C9A460426","query":kw,"retry":0,"pagenum":0,"isPrefetch":true,"pagesize":15,"queryFrom":0,"isneedQc":true,"extraInfo":{"multi_terminal_pc":"1","themeType":"1","sugRelatedIds":"{}","appVersion":""}}); if let Ok(r) = client.post(qq_url).header("Origin","https://v.qq.com").header("Referer","https://v.qq.com/").header("H38","220496a1fb1498325e9be6d938").header("H42","335a00a80ab9bbbef56793d8e7a97e87b9341dee34ebd83d61afc0cdb303214caaece3").header("Uk","8e91af25d3af99d0f0640327e7307666").header("Cookie","tvfe_boss_uuid=ee8f05103d59226f; pgv_pvid=3155633511; video_platform=2; ptag=v_qq_com; main_login=qq").json(&body).send().await { if let Ok(j) = r.json::<serde_json::Value>().await { let list = j.pointer("/data/areaBoxList").and_then(|v| v.as_array()).and_then(|arr| arr.iter().find(|b| b.get("boxId").and_then(|x| x.as_str()) == Some("MainNeed")).and_then(|b| b.get("itemList").and_then(|x| x.as_array()))).or_else(|| j.pointer("/data/normalList/itemList").and_then(|v| v.as_array())); if let Some(items) = list { for it in items { let vi = it.get("videoInfo"); let vt = vi.and_then(|v| v.get("title")).and_then(|v| v.as_str()).unwrap_or(""); let tn = vi.and_then(|v| v.get("typeName")).and_then(|v| v.as_str()).unwrap_or(""); let st = vi.and_then(|v| v.get("subTitle")).and_then(|v| v.as_str()).unwrap_or(""); if st == "全网搜" || tn.contains("短剧") || !h_kws.iter().any(|q| match_h(vt, q)) { continue; } let raw = vi.and_then(|v| v.get("new_pic_hz")).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).or_else(|| vi.and_then(|v| v.get("horizontal_pic_url")).and_then(|v| v.as_str()).filter(|s| !s.is_empty())).or_else(|| it.get("new_pic_hz").and_then(|v| v.as_str()).filter(|s| !s.is_empty())).or_else(|| it.get("horizontal_pic_url").and_then(|v| v.as_str())).unwrap_or("").trim(); if raw.is_empty() { continue; } let mut pic = if raw.starts_with("//") { format!("https:{}", raw) } else { raw.replace("http://", "https://") }; for suf in ["/332", "/496", "/640", "/260", "/220", "/180", "/408", "/350"] { if pic.ends_with(suf) { let new_len = pic.len() - suf.len(); pic.truncate(new_len); pic.push_str("/0"); break; } } if pic.starts_with("https://") { if let Ok(mut guard) = cache.lock() { guard.insert(cleaned, pic.clone()); } return Ok(pic); } } } } } } } // 第一步：使用实测 HTTP 200 的豆瓣 PC suggest 接口获取准确 subject id 与 type
+    // 1.5 爱奇艺官方横版超清海报兜底（专治国产网大/爱奇艺独播新剧与综艺在 TMDB/豆瓣缺失横版剧照的问题）
+    {
+        let norm_iq = |s: &str| -> String {
+            let mut o = String::new();
+            let mut tag = false;
+            for ch in s.chars() {
+                if ch == '<' { tag = true; continue; }
+                if ch == '>' { tag = false; continue; }
+                if !tag && ch.is_alphanumeric() {
+                    for lc in ch.to_lowercase() { o.push(lc); }
+                }
+            }
+            o
+        };
+        let match_iq = |cand: &str, q: &str| -> bool {
+            let (c, qn) = (norm_iq(cand), norm_iq(q));
+            if c.is_empty() || qn.is_empty() { return false; }
+            if c == qn { return true; }
+            let (cl, ql) = (c.chars().count(), qn.chars().count());
+            (ql >= 2 && c.starts_with(&qn) && cl <= ql + 4)
+                || (cl >= 2 && qn.starts_with(&c) && cl * 10 >= ql * 6)
+        };
+        let iq_skip = ["预告", "花絮", "先导", "特辑", "彩蛋", "幕后", "抢先", "片段", "解说", "免费看"];
+        let mut iq_kws = vec![cleaned.clone()];
+        let iq_strip = cleaned
+            .trim_end_matches("动画版")
+            .trim_end_matches("动漫版")
+            .trim_end_matches("动画")
+            .trim_end_matches("动漫")
+            .trim()
+            .to_string();
+        if iq_strip.chars().count() >= 2 && iq_strip != cleaned {
+            iq_kws.push(iq_strip);
+        }
+        for kw in &iq_kws {
+            if let Ok(u) = reqwest::Url::parse_with_params(
+                "https://search.video.iqiyi.com/o",
+                &[("if", "html5"), ("key", kw.as_str()), ("pageNum", "1"), ("pageSize", "8")],
+            ) {
+                if let Ok(r) = client.get(u).header("Referer", "https://www.iqiyi.com/").send().await {
+                    if let Ok(j) = r.json::<serde_json::Value>().await {
+                        if let Some(docs) = j.pointer("/data/docinfos").and_then(|v| v.as_array()) {
+                            for d in docs {
+                                let Some(info) = d.get("albumDocInfo") else { continue };
+                                let at = info.get("albumTitle").and_then(|v| v.as_str()).unwrap_or("");
+                                if at.is_empty() || iq_skip.iter().any(|s| at.contains(s)) { continue; }
+                                if !iq_kws.iter().any(|q| match_iq(at, q)) { continue; }
+                                let raw = info.get("albumHImage").and_then(|v| v.as_str()).unwrap_or("").trim();
+                                if raw.is_empty() { continue; }
+                                let pic = if raw.starts_with("//") {
+                                    format!("https:{raw}")
+                                } else {
+                                    raw.replace("http://", "https://")
+                                };
+                                if pic.starts_with("https://") {
+                                    if let Ok(mut guard) = cache.lock() {
+                                        guard.insert(cleaned.clone(), pic.clone());
+                                    }
+                                    return Ok(pic);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let search_url = reqwest::Url::parse_with_params(
         "https://movie.douban.com/j/subject_suggest",
         &[("q", cleaned.as_str())],
