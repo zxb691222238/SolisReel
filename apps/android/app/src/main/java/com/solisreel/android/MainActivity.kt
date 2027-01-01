@@ -6320,6 +6320,35 @@ fun Media3PlayerOverlay(
     var danmakuEnabled by remember { mutableStateOf(PlayerPrefs.isDanmakuEnabled(context)) }; val currentTitle = session.title.substringBefore(" - "); val currentEpName = session.episodes.getOrNull(session.currentIndex)?.name ?: ""; var danmakuItems by remember(currentTitle, currentEpName) { mutableStateOf<List<DanmakuItem>>(emptyList()) }; var danmakuSource by remember(currentTitle, currentEpName) { mutableStateOf("") }; LaunchedEffect(currentTitle, currentEpName) { val res = withContext(Dispatchers.IO) { DanmakuFetcher.fetchDanmaku(currentTitle, currentEpName, PlayerPrefs.getDanmakuApiUrl(context)) }; danmakuItems = res.items; danmakuSource = res.source }; val skipSeriesKey = "${session.sourceKey}_${session.vodId.ifBlank { session.title.substringBefore(" - ").trim() }}"; var skipIntroSec by remember(skipSeriesKey) { mutableStateOf(PlayerPrefs.getIntroSkipSec(context, skipSeriesKey)) }; var skipOutroSec by remember(skipSeriesKey) { mutableStateOf(PlayerPrefs.getOutroSkipSec(context, skipSeriesKey)) }
     var danmakuList by remember(session.currentIndex, session.directUrl) { mutableStateOf<List<Triple<Long, String, Int>>>(emptyList()) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
+    val subStylePrefs = remember { context.getSharedPreferences("solis_sub_style", Context.MODE_PRIVATE) }
+    var subScale by remember { mutableFloatStateOf(subStylePrefs.getFloat("scale", 1.0f).coerceIn(0.6f, 2.0f)) }
+    var subColorHex by remember { mutableStateOf(subStylePrefs.getString("color", "#FFFFFF").orEmpty().ifBlank { "#FFFFFF" }) }
+    var subBgMode by remember { mutableStateOf(subStylePrefs.getString("bg_mode", "outline").orEmpty().ifBlank { "outline" }) }
+    var subPos by remember { mutableIntStateOf(subStylePrefs.getInt("pos", 95).coerceIn(50, 100)) }
+    var subBold by remember { mutableStateOf(subStylePrefs.getBoolean("bold", false)) }
+    fun updateSubStyle(
+        scale: Float = subScale,
+        colorHex: String = subColorHex,
+        bgMode: String = subBgMode,
+        pos: Int = subPos,
+        bold: Boolean = subBold
+    ) {
+        val s = scale.coerceIn(0.6f, 2.0f)
+        val p = pos.coerceIn(50, 100)
+        subScale = s
+        subColorHex = colorHex
+        subBgMode = bgMode
+        subPos = p
+        subBold = bold
+        subStylePrefs.edit()
+            .putFloat("scale", s)
+            .putString("color", colorHex)
+            .putString("bg_mode", bgMode)
+            .putInt("pos", p)
+            .putBoolean("bold", bold)
+            .apply()
+        mpvViewRef?.setSubtitleStyle(s, colorHex, bgMode, p, bold)
+    }
     var onlineSubQuery by remember(session.title) { mutableStateOf(session.title.substringBefore(" - ")) }
     var onlineSubResults by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var onlineSubSearching by remember { mutableStateOf(false) }; var onlineSubSearched by remember { mutableStateOf(false) }
@@ -7622,6 +7651,7 @@ fun Media3PlayerOverlay(
                             view.setResizeMode(resizeModeIndex)
                             view.setSpeed(speed)
                             view.setVolumePercent(loudnessPercent)
+                            view.setSubtitleStyle(subScale, subColorHex, subBgMode, subPos, subBold)
                             if (mpvPendingUrl.isNotBlank()) {
                                 view.loadMediaIfChanged(mpvLoadNonce, mpvPendingUrl, mpvPendingUa, mpvPendingHeaders, preferDvMapping = isLikelyDolbyVision || detectedDolbyVisionStream, preferSwDecode = TvMode.isTv(context) && session.isLive, startPositionMs = mpvPendingStartMs)
                             }
@@ -7648,6 +7678,20 @@ fun Media3PlayerOverlay(
                                 2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                                 else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                             }
+                        view.subtitleView?.let { sv ->
+                            sv.setApplyEmbeddedStyles(false)
+                            sv.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subScale)
+                            sv.setBottomPaddingFraction(((100 - subPos).coerceIn(0, 40) / 100f).coerceAtLeast(0.04f))
+                            val fgColor = runCatching { android.graphics.Color.parseColor(subColorHex) }.getOrDefault(android.graphics.Color.WHITE)
+                            val bgColor = if (subBgMode == "box") 0x99000000.toInt() else android.graphics.Color.TRANSPARENT
+                            val edgeType = when (subBgMode) {
+                                "outline" -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                                "shadow" -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                                else -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE
+                            }
+                            val tf = if (subBold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                            sv.setStyle(androidx.media3.ui.CaptionStyleCompat(fgColor, bgColor, android.graphics.Color.TRANSPARENT, edgeType, 0xE6000000.toInt(), tf))
+                        }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -8545,7 +8589,7 @@ if (showDownloaderPickerDialog) {
                     onDismissRequest = { showSubtitleDialog = false },
                     title = { Text("字幕（自带 & 在线搜索）", fontWeight = FontWeight.Bold) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("视频自带字幕", style = MaterialTheme.typography.labelLarge)
                             if (useMpv) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -8597,6 +8641,96 @@ if (showDownloaderPickerDialog) {
                                     )
                                 }
                             }
+                            }
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("字幕样式（实时生效）", style = MaterialTheme.typography.labelLarge)
+                                TextButton(onClick = { updateSubStyle(1.0f, "#FFFFFF", "outline", 95, false) }) {
+                                    Text("恢复默认")
+                                }
+                            }
+                            Text("字号与粗细", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                item {
+                                    OutlinedButton(onClick = { updateSubStyle(scale = subScale - 0.1f) }) {
+                                        Text("-")
+                                    }
+                                }
+                                item {
+                                    Text("${(subScale * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                item {
+                                    OutlinedButton(onClick = { updateSubStyle(scale = subScale + 0.1f) }) {
+                                        Text("+")
+                                    }
+                                }
+                                items(listOf(0.8f to "0.8x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x")) { (scaleVal, label) ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(subScale - scaleVal) < 0.03f,
+                                        onClick = { updateSubStyle(scale = scaleVal) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = subBold,
+                                        onClick = { updateSubStyle(bold = !subBold) },
+                                        label = { Text("加粗") }
+                                    )
+                                }
+                            }
+                            Text("字体颜色", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf(
+                                    "#FFFFFF" to "纯白",
+                                    "#FFE066" to "影院黄",
+                                    "#7DE8FF" to "浅青",
+                                    "#D8DDE6" to "浅灰",
+                                    "#86EFAC" to "亮绿"
+                                )) { (hex, label) ->
+                                    FilterChip(
+                                        selected = subColorHex.equals(hex, ignoreCase = true),
+                                        onClick = { updateSubStyle(colorHex = hex) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                            Text("描边与背景", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf(
+                                    "outline" to "黑描边",
+                                    "box" to "半透底",
+                                    "shadow" to "柔和阴影",
+                                    "none" to "无底色"
+                                )) { (mode, label) ->
+                                    FilterChip(
+                                        selected = subBgMode == mode,
+                                        onClick = { updateSubStyle(bgMode = mode) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                            Text("底部位置", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf(
+                                    98 to "偏下",
+                                    95 to "标准",
+                                    86 to "偏高",
+                                    78 to "更高"
+                                )) { (posVal, label) ->
+                                    FilterChip(
+                                        selected = subPos == posVal,
+                                        onClick = { updateSubStyle(pos = posVal) },
+                                        label = { Text(label) }
+                                    )
+                                }
                             }
                             HorizontalDivider()
                             OutlinedButton(onClick = { localSubLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("导入本地字幕 (.srt/.ass/.vtt)") }; Text("在线网络搜索字幕", style = MaterialTheme.typography.labelLarge)
