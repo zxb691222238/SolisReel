@@ -1133,7 +1133,7 @@ object SolisMediaEnricher {
         val dj = JSONObject(detailStr)
 
         val posterPath = dj.optString("poster_path", "").trim()
-        val posterUrl = if (posterPath.isNotBlank() && posterPath != "null") "$imgBase/w780$posterPath" else ""
+        val posterUrl = if (posterPath.isNotBlank() && posterPath != "null") "$imgBase/w500$posterPath" else ""
 
         val backdropPath = dj.optString("backdrop_path", "").trim()
         val backdropUrl = if (backdropPath.isNotBlank() && backdropPath != "null") "$imgBase/w1280$backdropPath" else ""
@@ -1169,7 +1169,7 @@ object SolisMediaEnricher {
                 if (firstPath.isNotBlank() && firstPath != "null") chosenPath = firstPath
             }
             if (chosenPath.isNotBlank()) {
-                val pngPath = if (chosenPath.endsWith(".svg", true)) chosenPath.dropLast(4) + ".png" else chosenPath; logoUrl = "$imgBase/w500$pngPath"
+                val pngPath = if (chosenPath.endsWith(".svg", true)) chosenPath.dropLast(4) + ".png" else chosenPath; logoUrl = "$imgBase/w300$pngPath"
             }
         }
 
