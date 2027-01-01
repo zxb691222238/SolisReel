@@ -830,6 +830,8 @@ SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alph
         var tmdbApiKeyInput by remember { mutableStateOf(initialTmdb.apiKey) }
         var tmdbApiBaseInput by remember { mutableStateOf(initialTmdb.apiBase) }
         var tmdbImageBaseInput by remember { mutableStateOf(initialTmdb.imageBase) }
+        var tmdbIpWifiInput by remember { mutableStateOf(initialTmdb.preferredIpWifi) }
+        var tmdbIpMobileInput by remember { mutableStateOf(initialTmdb.preferredIpMobile) }
         SettingsGlassCard(
             title = "TMDB 高清海报与艺术标题 Logo",
             subtitle = "配置 v3 API Key 或 v4 Bearer Token，开启官方透明艺术标题 Logo 与 TMDB 评分"
@@ -859,6 +861,22 @@ SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alph
                     placeholder = { Text("image.tmdb.org", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth()
                 )
+                androidx.compose.material3.OutlinedTextField(
+                    value = tmdbIpWifiInput,
+                    onValueChange = { tmdbIpWifiInput = it },
+                    singleLine = true,
+                    label = { Text("Wi-Fi 优选 IP（可选，支持逗号填多个）", fontSize = 11.sp) },
+                    placeholder = { Text("例如：172.64.145.10（留空走系统 DNS）", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = tmdbIpMobileInput,
+                    onValueChange = { tmdbIpMobileInput = it },
+                    singleLine = true,
+                    label = { Text("手机流量优选 IP（可选，切 4G/5G 自动切换）", fontSize = 11.sp) },
+                    placeholder = { Text("例如：104.21.85.181（留空走系统 DNS）", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -871,7 +889,9 @@ SettingsOptionPill(label = label, selected = kotlin.math.abs(bgScrimAlpha - alph
                                 context = ctx,
                                 apiKey = tmdbApiKeyInput.trim(),
                                 apiBase = tmdbApiBaseInput.trim(),
-                                imageBase = tmdbImageBaseInput.trim()
+                                imageBase = tmdbImageBaseInput.trim(),
+                                preferredIpWifi = tmdbIpWifiInput.trim(),
+                                preferredIpMobile = tmdbIpMobileInput.trim()
                             )
                             Toast.makeText(ctx, "TMDB 配置已保存并立即生效", Toast.LENGTH_SHORT).show()
                         }
