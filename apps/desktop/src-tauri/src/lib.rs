@@ -562,11 +562,23 @@ async fn fetch_hero_backdrop(title: String) -> Result<String, String> {
                                 if !iq_kws.iter().any(|q| match_iq(at, q)) { continue; }
                                 let raw = info.get("albumHImage").and_then(|v| v.as_str()).unwrap_or("").trim();
                                 if raw.is_empty() { continue; }
-                                let pic = if raw.starts_with("//") {
+                                let mut pic = if raw.starts_with("//") {
                                     format!("https:{raw}")
                                 } else {
                                     raw.replace("http://", "https://")
                                 };
+                                // 实测爱奇艺无尺寸后缀默认仅返回 120x160 缩略图，追加 _1920_1080.jpg 直出原生 1920x1080 超清横图
+                                if let Some(stem) = pic.strip_suffix(".jpg") {
+                                    let already_sized = stem
+                                        .rsplit('_')
+                                        .take(2)
+                                        .filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+                                        .count()
+                                        == 2;
+                                    if !already_sized {
+                                        pic = format!("{stem}_1920_1080.jpg");
+                                    }
+                                }
                                 if pic.starts_with("https://") {
                                     if let Ok(mut guard) = cache.lock() {
                                         guard.insert(cleaned.clone(), pic.clone());

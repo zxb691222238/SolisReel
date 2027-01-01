@@ -2789,6 +2789,20 @@ html[data-v2-light="1"] #music-mini-bar .music-mini-btn.active {
   align-items: center;
   gap: 6px;
 }
+html[data-v2-light="1"] #view-music .music-cat-pill:not(.active) {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06) !important;
+}
+html[data-v2-light="1"] #view-music .music-cat-pill:not(.active):hover {
+  background: color-mix(in srgb, var(--v2-accent-1, #d97706) 12%, rgba(255, 255, 255, 0.92)) !important;
+  border-color: var(--v2-accent-1, #d97706) !important;
+  color: #0f172a !important;
+}
+html[data-v2-light="1"] #view-music .music-cat-pill.active {
+  color: #ffffff !important;
+}
 .music-plat-ico {
   width: 18px;
   height: 18px;
