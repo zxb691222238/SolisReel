@@ -296,8 +296,8 @@ fun SolisHomeV2Screen(
 
     // 预加载 Hero 豆瓣高清海报与背景（并发分批极速增强）
     LaunchedEffect(heroItems) {
-        val targets = heroItems.take(10).filter { vod -> !heroMetaCache.containsKey(vod.title) && (vod.poster.isBlank() || (!vod.poster.contains("doubanio.com") && !vod.poster.contains("tmdb.org") && !vod.poster.contains("hdslb.com"))) }
-        targets.chunked(3).forEach { batch ->
+        val targets = heroItems.take(10).filter { vod -> !heroMetaCache.containsKey(vod.title) && (SolisMediaEnricher.hasTmdbConfig() || vod.poster.isBlank() || (!vod.poster.contains("doubanio.com") && !vod.poster.contains("tmdb.org") && !vod.poster.contains("hdslb.com"))) }
+        targets.chunked(4).forEach { batch ->
             val results = withContext(Dispatchers.IO) {
                 coroutineScope {
                     batch.map { vod ->
@@ -710,7 +710,7 @@ private fun SwipeableCinemaHeroCarousel(
         ) { page ->
             val vod = heroItems[page]
             val meta = metaCache[vod.title]
-           val wpVer = SolisMediaEnricher.workingPosterVersion.intValue; val workingCached = remember(vod.title, wpVer) { SolisMediaEnricher.lookupWorkingPoster(vod.title)?.takeIf { it.isNotBlank() } }; var heroHealedPoster by remember(vod.title) { mutableStateOf<String?>(null) }; var needsHdUpgrade by remember(vod.title, vod.poster) { mutableStateOf(false) }; val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl, workingCached, heroHealedPoster) { val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); val verified = listOfNotNull(workingCached, heroHealedPoster, meta?.posterUrl).filter { it.isNotBlank() }.distinct(); val addWithDouban = fun(list: MutableList<String>, sources: List<String>) { sources.forEach { list.add(it) }; val d = sources.filter { it.contains("doubanio.com", ignoreCase = true) }; d.forEach { u -> list.add(u.replace(re, "https://img3.doubanio.com")); list.add(u.replace(re, "https://img1.doubanio.com")); list.add(u.replace(re, "https://img2.doubanio.com")); list.add(u.replace(re, "https://img9.doubanio.com")) }; d.forEach { u -> if (u.contains("/l/", ignoreCase = true) || u.contains("/l_ratio_poster/", ignoreCase = true) || u.contains("view/photo/", ignoreCase = true)) { val l = u.replace(szRe, "/l/"); if (l != u) { list.add(l.replace(re, "https://img3.doubanio.com")); list.add(l.replace(re, "https://img1.doubanio.com")) } } }; d.forEach { u -> if (u.contains("/l/", ignoreCase = true) || u.contains("/l_ratio_poster/", ignoreCase = true) || u.contains("view/photo/", ignoreCase = true)) { val m = u.replace(szRe, "/m_ratio_poster/"); if (m != u) { list.add(m.replace(re, "https://img3.doubanio.com")); list.add(m.replace(re, "https://img1.doubanio.com")) } } } }; buildList { addWithDouban(this, verified); if (vod.poster.isNotBlank() && !isPlaceholderPoster(vod.poster)) addWithDouban(this, listOf(vod.poster)); meta?.backdropUrl?.takeIf { it.isNotBlank() }?.let { add(it) }; if (vod.poster.isNotBlank() && isPlaceholderPoster(vod.poster)) add(vod.poster) }.distinct() }
+           val wpVer = SolisMediaEnricher.workingPosterVersion.intValue; val workingCached = remember(vod.title, wpVer) { SolisMediaEnricher.lookupWorkingPoster(vod.title)?.takeIf { it.isNotBlank() } }; var heroHealedPoster by remember(vod.title) { mutableStateOf<String?>(null) }; var needsHdUpgrade by remember(vod.title, vod.poster) { mutableStateOf(false) }; val heroCandidates = remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl, workingCached, heroHealedPoster) { val re = Regex("""https?://img[1239]\.doubanio\.com""", RegexOption.IGNORE_CASE); val szRe = Regex("""/(l|l_ratio_poster|s_ratio_poster|m_ratio_poster)/""", RegexOption.IGNORE_CASE); val verified = listOfNotNull(meta?.posterUrl, heroHealedPoster, workingCached).filter { it.isNotBlank() }.distinct(); val addWithDouban = fun(list: MutableList<String>, sources: List<String>) { sources.forEach { list.add(it) }; val d = sources.filter { it.contains("doubanio.com", ignoreCase = true) }; d.forEach { u -> list.add(u.replace(re, "https://img3.doubanio.com")); list.add(u.replace(re, "https://img1.doubanio.com")); list.add(u.replace(re, "https://img2.doubanio.com")); list.add(u.replace(re, "https://img9.doubanio.com")) }; d.forEach { u -> if (u.contains("/l/", ignoreCase = true) || u.contains("/l_ratio_poster/", ignoreCase = true) || u.contains("view/photo/", ignoreCase = true)) { val l = u.replace(szRe, "/l/"); if (l != u) { list.add(l.replace(re, "https://img3.doubanio.com")); list.add(l.replace(re, "https://img1.doubanio.com")) } } }; d.forEach { u -> if (u.contains("/l/", ignoreCase = true) || u.contains("/l_ratio_poster/", ignoreCase = true) || u.contains("view/photo/", ignoreCase = true)) { val m = u.replace(szRe, "/m_ratio_poster/"); if (m != u) { list.add(m.replace(re, "https://img3.doubanio.com")); list.add(m.replace(re, "https://img1.doubanio.com")) } } } }; buildList { addWithDouban(this, verified); if (vod.poster.isNotBlank() && !isPlaceholderPoster(vod.poster)) addWithDouban(this, listOf(vod.poster)); meta?.backdropUrl?.takeIf { it.isNotBlank() }?.let { add(it) }; if (vod.poster.isNotBlank() && isPlaceholderPoster(vod.poster)) add(vod.poster) }.distinct() }
             var heroCandidateIdx by remember(vod.title, vod.poster, meta?.posterUrl, meta?.backdropUrl, workingCached, heroHealedPoster) { mutableIntStateOf(0) }
             val heroPreferAnime = preferAnime || Regex("""(\d+)\s*集""").find(vod.remarks)?.groupValues?.get(1)?.toIntOrNull()?.let { it > 45 } == true || vod.title.contains("动画") || vod.title.contains("动漫"); val imageUrl = heroCandidates.getOrNull(heroCandidateIdx).orEmpty(); val heroLoadFailed = heroCandidateIdx >= heroCandidates.size; LaunchedEffect(vod.title, heroLoadFailed, needsHdUpgrade, heroPreferAnime, workingCached, meta?.posterUrl) { if (heroHealedPoster == null && vod.title.isNotBlank() && (vod.poster.isBlank() || isPlaceholderPoster(vod.poster) || heroLoadFailed || needsHdUpgrade)) { val healed = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrichPosterFast(vod.title, preferAnime = heroPreferAnime)?.posterUrl }.getOrNull()?.takeIf { it.isNotBlank() && it != imageUrl && it != vod.poster } }; if (healed != null) { heroHealedPoster = healed; heroCandidateIdx = 0 } } }
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
@@ -809,7 +809,9 @@ private fun SwipeableCinemaHeroCarousel(
                         .padding(start = 22.dp, end = 22.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    var heroLogoUrl by remember(vod.title) { mutableStateOf(meta?.logoUrl?.trim().orEmpty()) }; LaunchedEffect(vod.title, meta?.logoUrl) { val fromMeta = meta?.logoUrl?.trim().orEmpty(); if (fromMeta.isNotBlank()) { heroLogoUrl = fromMeta } else if (heroLogoUrl.isBlank() && vod.title.isNotBlank()) { val fetched = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.fetchClearLogo(vod.title) }.getOrNull().orEmpty() }; if (fetched.isNotBlank()) heroLogoUrl = fetched } }; val logoUrl = heroLogoUrl; var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }
+                    var heroLogoUrl by remember(vod.title) { mutableStateOf(meta?.logoUrl?.trim().orEmpty()) }; LaunchedEffect(vod.title, meta?.logoUrl) { val fromMeta = meta?.logoUrl?.trim().orEmpty(); if (fromMeta.isNotBlank()) { heroLogoUrl = fromMeta } else if (meta == null && heroLogoUrl.isBlank() && vod.title.isNotBlank()) { val fetched = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.fetchClearLogo(vod.title) }.getOrNull().orEmpty() }; if (fetched.isNotBlank()) heroLogoUrl = fetched } }; val logoUrl = heroLogoUrl; var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }; var logoLoaded by remember(logoUrl) { mutableStateOf(false) }
+                    Box(contentAlignment = Alignment.Center) {
+                    val showArtTitle = logoUrl.isBlank() || logoLoadFailed || !logoLoaded
                     if (logoUrl.isNotBlank() && !logoLoadFailed) {
                         AsyncImage(
                             model = ImageRequest.Builder(context)
@@ -817,13 +819,15 @@ private fun SwipeableCinemaHeroCarousel(
                                 .crossfade(420)
                                 .build(),
                             contentDescription = vod.title,
-                            contentScale = ContentScale.Fit, onError = { logoLoadFailed = true },
+                            contentScale = ContentScale.Fit, onSuccess = { logoLoaded = true }, onError = { logoLoadFailed = true },
                             modifier = Modifier
                                 .heightIn(max = 80.dp)
                                 .widthIn(max = 280.dp)
                                 .padding(bottom = 8.dp)
+                                .graphicsLayer { alpha = if (logoLoaded) 1f else 0f }
                         )
-                    } else {
+                    }
+                    if (showArtTitle) {
                         val displayTitle = cleanHeroDisplayTitle(vod.title)
                        val artFontSize = if (displayTitle.length > 9) 24.sp else 30.sp
 Box(contentAlignment = Alignment.Center) {
@@ -868,6 +872,8 @@ Box(contentAlignment = Alignment.Center) {
         overflow = TextOverflow.Ellipsis
     )
 }
+                    }
+
                     }
 
                     Spacer(Modifier.height(8.dp))
