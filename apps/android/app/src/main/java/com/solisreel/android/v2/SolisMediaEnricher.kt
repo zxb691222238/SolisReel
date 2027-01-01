@@ -59,6 +59,8 @@ object SolisMediaEnricher {
     val workingPosterVersion = androidx.compose.runtime.mutableIntStateOf(0)
     private val missCache = ConcurrentHashMap<String, Long>()
     private val logoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val tmdbBundleCache = ConcurrentHashMap<String, TmdbBundle>()
+    private val tmdbMissSet = ConcurrentHashMap.newKeySet<String>()
     private const val DISK_CACHE_PREFS = "solis_media_enrich_disk_v18"
     private const val DISK_TTL_MS = 7L * 24L * 3600L * 1000L
     @Volatile private var appCtx: Context? = null
@@ -126,6 +128,8 @@ object SolisMediaEnricher {
         }
     }
 
+    fun hasTmdbConfig(): Boolean = tmdbApiKey.isNotBlank()
+
     fun loadTmdbConfig(context: Context) {
         init(context)
         val prefs = context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
@@ -162,6 +166,14 @@ object SolisMediaEnricher {
         fastPosterCache.clear()
         missCache.clear()
         logoCache.clear()
+        tmdbBundleCache.clear()
+        tmdbMissSet.clear()
+        workingPosterByTitle.clear()
+        directMissSet.clear()
+        runCatching {
+            context.applicationContext.getSharedPreferences(DISK_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit().clear().apply()
+        }
     }
 
     fun getTmdbConfig(context: Context): TmdbConfig {
@@ -1081,6 +1093,8 @@ object SolisMediaEnricher {
     private fun fetchTmdbBundle(cleanTitle: String): TmdbBundle? {
         val key = tmdbApiKey.trim()
         if (key.isBlank() || cleanTitle.isBlank()) return null
+        tmdbBundleCache[cleanTitle]?.let { return it }
+        if (tmdbMissSet.contains(cleanTitle)) return null
 
         val isBearer = key.startsWith("eyJ")
         val apiBase = normalizeHost(tmdbApiBase, DEFAULT_TMDB_API_BASE)
@@ -1100,12 +1114,18 @@ object SolisMediaEnricher {
             val mt = obj.optString("media_type", "")
             val id = obj.optInt("id", 0)
             if ((mt == "movie" || mt == "tv") && id > 0) {
+                val candTitles = listOf(obj.optString("title", ""), obj.optString("name", ""), obj.optString("original_title", ""), obj.optString("original_name", "")).filter { it.isNotBlank() }
+                if (candTitles.none { isTitleRelevant(it, cleanTitle) }) continue
                 mediaType = mt
                 mediaId = id
                 break
             }
         }
-        if (mediaType.isBlank() || mediaId <= 0) return null
+        if (mediaType.isBlank() || mediaId <= 0) {
+            if (tmdbMissSet.size >= 600) tmdbMissSet.clear()
+            tmdbMissSet.add(cleanTitle)
+            return null
+        }
 
         val detailUrl =
             "https://$apiBase/3/$mediaType/$mediaId?language=zh-CN&append_to_response=images&include_image_language=zh,zh-CN,zh-TW,en,null$keyQuery"
@@ -1153,7 +1173,7 @@ object SolisMediaEnricher {
             }
         }
 
-        return TmdbBundle(
+        val bundle = TmdbBundle(
             posterUrl = posterUrl,
             backdropUrl = backdropUrl,
             logoUrl = logoUrl,
@@ -1227,7 +1247,8 @@ object SolisMediaEnricher {
         val sanitized = sanitizeTitleForSearch(rawTitle)
         val query = MetadataScraper.cleanTitleForSearch(sanitized)
         if (query.isBlank()) return null
-        val cacheKey = if (preferAnime) "$query#anime" else query; lookupWorkingPoster(rawTitle)?.let { return EnrichedMediaMeta(posterUrl = it) }
+        val cacheKey = if (preferAnime) "$query#anime" else query
+        if (tmdbApiKey.isBlank()) { lookupWorkingPoster(rawTitle)?.let { return EnrichedMediaMeta(posterUrl = it) } }
         cache[cacheKey]?.let { return it }
         fastPosterCache[cacheKey]?.let { return it }
         readDiskMeta("fp_", cacheKey)?.let {
@@ -1245,7 +1266,7 @@ object SolisMediaEnricher {
 
         var poster = ""
         var ratingStr = ""
-        if (tmdbBundle?.posterUrl.isNullOrBlank()) {
+        if (tmdbBundle == null || (tmdbBundle.posterUrl.isBlank() && tmdbBundle.backdropUrl.isBlank())) {
             val coreTitle = extractCoreTitle(query)
             val isAnime = isLikelyAnimeTitle(rawTitle, preferAnime)
             val queryCandidates = if (coreTitle.isNotBlank() && coreTitle != query) listOf(query, coreTitle) else listOf(query)
@@ -1731,7 +1752,7 @@ object SolisMediaEnricher {
             runCatching { fetchTmdbBundle(query)?.logoUrl }.getOrNull()?.takeIf { it.isNotBlank() }
         } else null
 
-        if (url.isNullOrBlank()) {
+        if (url.isNullOrBlank() && tmdbApiKey.isBlank()) {
             url = runCatching {
                 val tmdbWebHost = "www.themoviedb.org"
                 val searchUrl = buildHttps(
