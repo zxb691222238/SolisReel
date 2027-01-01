@@ -4752,6 +4752,7 @@ $('btn-bar-play').textContent = t.paused ? '播放' : '暂停';
   updatePlayerStatusFromTelemetry(t);
   updateMusicVisualFromTelemetry(t);
   const isLive = state.playerContext?.req?.source_id === 'live';
+    if (!state.playbackSeenActive) window._applySubStyle?.();
   if (!t.eof && (t.playing || t.time_pos > 0.5 || t.video_width > 0)) {
     state.playbackSeenActive = true;
   }
@@ -6778,6 +6779,57 @@ function initMisaPlayerControls() {
       showToast(`外部播放失败: ${err}`, 4500);
     }
   });
+  const SUB_STYLE_KEY = 'solis_sub_style_v1';
+  const DEFAULT_SUB_STYLE = { scale: 1.0, color: '#FFFFFF', bgMode: 'outline', pos: 95, bold: false };
+  const loadSubStyle = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SUB_STYLE_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        return {
+          scale: Math.max(0.6, Math.min(2.0, Number(saved.scale) || 1.0)),
+          color: typeof saved.color === 'string' && saved.color ? saved.color : '#FFFFFF',
+          bgMode: typeof saved.bgMode === 'string' && saved.bgMode ? saved.bgMode : 'outline',
+          pos: Math.max(50, Math.min(100, Number(saved.pos) || 95)),
+          bold: Boolean(saved.bold),
+        };
+      }
+    } catch (_) {}
+    return { ...DEFAULT_SUB_STYLE };
+  };
+  let subStyle = loadSubStyle();
+  const applySubStyle = (save = true) => {
+    subStyle.scale = Math.round(Math.max(0.6, Math.min(2.0, Number(subStyle.scale) || 1.0)) * 10) / 10;
+    subStyle.pos = Math.max(50, Math.min(100, Number(subStyle.pos) || 95));
+    const lbl = $('sub-size-label');
+    if (lbl) lbl.textContent = `${Math.round(subStyle.scale * 100)}%`;
+    const colorSel = $('sub-color-select');
+    if (colorSel) colorSel.value = subStyle.color;
+    const bgSel = $('sub-bg-select');
+    if (bgSel) bgSel.value = subStyle.bgMode;
+    const posSel = $('sub-pos-select');
+    if (posSel) posSel.value = String(subStyle.pos);
+    const boldChk = $('sub-bold-toggle');
+    if (boldChk) boldChk.checked = Boolean(subStyle.bold);
+    if (save) {
+      try { localStorage.setItem(SUB_STYLE_KEY, JSON.stringify(subStyle)); } catch (_) {}
+    }
+    invoke('player_set_sub_style', {
+      scale: subStyle.scale,
+      color: subStyle.color,
+      bgMode: subStyle.bgMode,
+      pos: subStyle.pos,
+      bold: subStyle.bold,
+    }).catch(() => {});
+  };
+  window._applySubStyle = () => applySubStyle(false);
+  $('btn-sub-size-minus')?.addEventListener('click', () => { subStyle.scale -= 0.1; applySubStyle(true); });
+  $('btn-sub-size-plus')?.addEventListener('click', () => { subStyle.scale += 0.1; applySubStyle(true); });
+  $('sub-color-select')?.addEventListener('change', (e) => { subStyle.color = e.target.value; applySubStyle(true); });
+  $('sub-bg-select')?.addEventListener('change', (e) => { subStyle.bgMode = e.target.value; applySubStyle(true); });
+  $('sub-pos-select')?.addEventListener('change', (e) => { subStyle.pos = Number(e.target.value) || 95; applySubStyle(true); });
+  $('sub-bold-toggle')?.addEventListener('change', (e) => { subStyle.bold = Boolean(e.target.checked); applySubStyle(true); });
+  $('btn-sub-style-reset')?.addEventListener('click', () => { subStyle = { ...DEFAULT_SUB_STYLE }; applySubStyle(true); });
+  applySubStyle(false);
   const runOnlineSubSearch = async () => {
     const input = $('online-sub-input');
     const q = (input?.value || state.playerContext?.req?.vod_name || '').trim();
