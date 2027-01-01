@@ -58,8 +58,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class TvLanPushServer(
     private val onPushSubscription: (name: String, url: String) -> Pair<Boolean, String>,
     private val onPushBackup: ((rawJson: String) -> Pair<Boolean, String>)? = null,
-    private val onGetTmdbConfig: (() -> Triple<String, String, String>)? = null,
-    private val onPushTmdbConfig: ((apiKey: String, apiBase: String, imageBase: String, clear: Boolean) -> Pair<Boolean, String>)? = null
+    private val onGetTmdbConfig: (() -> com.solisreel.android.v2.TmdbConfig)? = null,
+    private val onPushTmdbConfig: ((apiKey: String, apiBase: String, imageBase: String, preferredIpWifi: String, clear: Boolean) -> Pair<Boolean, String>)? = null
 ) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
@@ -186,13 +186,14 @@ class TvLanPushServer(
                     val respJson = JSONObject().put("ok", ok).put("message", msg).toString()
                     writeHttp(out, 200, "application/json; charset=utf-8", respJson)
                 } else if (method == "GET" && path == "/api/tmdb") {
-                    val (key, apiBase, imageBase) = onGetTmdbConfig?.invoke() ?: Triple("", "", "")
+                    val cfg = onGetTmdbConfig?.invoke() ?: com.solisreel.android.v2.TmdbConfig()
                     val respJson = JSONObject()
                         .put("ok", true)
-                        .put("has_key", key.isNotBlank())
-                        .put("api_key_masked", maskApiKey(key))
-                        .put("api_base", apiBase)
-                        .put("image_base", imageBase)
+                        .put("has_key", cfg.apiKey.isNotBlank())
+                        .put("api_key_masked", maskApiKey(cfg.apiKey))
+                        .put("api_base", cfg.apiBase)
+                        .put("image_base", cfg.imageBase)
+                        .put("preferred_ip_wifi", cfg.preferredIpWifi)
                         .toString()
                     writeHttp(out, 200, "application/json; charset=utf-8", respJson)
                 } else if (method == "POST" && path == "/api/push_tmdb") {
@@ -201,11 +202,12 @@ class TvLanPushServer(
                     val apiKey = obj.optString("api_key", "").trim()
                     val apiBase = obj.optString("api_base", "").trim()
                     val imageBase = obj.optString("image_base", "").trim()
+                    val preferredIpWifi = obj.optString("preferred_ip_wifi", "").trim()
                     val clear = obj.optBoolean("clear", false)
                     val (ok, msg) = if (onPushTmdbConfig == null) {
                         false to "当前版本未启用扫码推送 TMDB 配置"
                     } else {
-                        onPushTmdbConfig.invoke(apiKey, apiBase, imageBase, clear)
+                        onPushTmdbConfig.invoke(apiKey, apiBase, imageBase, preferredIpWifi, clear)
                     }
                     val respJson = JSONObject().put("ok", ok).put("message", msg).toString()
                     writeHttp(out, 200, "application/json; charset=utf-8", respJson)
@@ -328,6 +330,8 @@ class TvLanPushServer(
       <input id="tmdb-api-base" placeholder="例如：https://api.tmdb.org 或自建反代域名" />
       <label>图片加速域名（可选）</label>
       <input id="tmdb-image-base" placeholder="例如：https://image.tmdb.org 或自建图片反代" />
+      <label>Wi-Fi / 有线优选 IP（可选，支持逗号填多个）</label>
+      <input id="tmdb-ip-wifi" placeholder="例如：172.64.145.10, 172.64.148.10（留空走系统 DNS）" />
       <button class="primary" id="btn-tmdb-save" onclick="pushTmdb(false)">推送 TMDB 配置到电视并生效</button>
       <button class="danger" id="btn-tmdb-clear" onclick="pushTmdb(true)">清空电视 TMDB 配置</button>
       <div class="msg" id="msg-tmdb"></div>
@@ -366,11 +370,13 @@ async function loadTmdbStatus() {
       var keyText = j.has_key ? ('已配置（' + (j.api_key_masked || '****') + '）') : '未配置';
       var apiText = j.api_base ? j.api_base : '默认官方';
       var imgText = j.image_base ? j.image_base : '默认官方';
-      box.textContent = '当前状态：' + keyText + '\nAPI 域名：' + apiText + '\n图片域名：' + imgText;
+      box.textContent = '当前状态：' + keyText + '\nAPI 域名：' + apiText + '\n图片域名：' + imgText + '\n优选 IP：' + (j.preferred_ip_wifi ? j.preferred_ip_wifi : '未配置（系统 DNS）');
       var apiEl = document.getElementById('tmdb-api-base');
       var imgEl = document.getElementById('tmdb-image-base');
+      var ipEl = document.getElementById('tmdb-ip-wifi');
       if (!apiEl.value && j.api_base) apiEl.value = j.api_base;
       if (!imgEl.value && j.image_base) imgEl.value = j.image_base;
+      if (!ipEl.value && j.preferred_ip_wifi) ipEl.value = j.preferred_ip_wifi;
     } else {
       box.textContent = '读取 TMDB 配置失败';
     }
@@ -385,6 +391,7 @@ async function pushTmdb(clear) {
   var apiKey = document.getElementById('tmdb-key').value.trim();
   var apiBase = document.getElementById('tmdb-api-base').value.trim();
   var imageBase = document.getElementById('tmdb-image-base').value.trim();
+  var preferredIpWifi = document.getElementById('tmdb-ip-wifi').value.trim();
   btnSave.disabled = true; btnClear.disabled = true;
   msg.style.color = '#9eb7c7';
   msg.textContent = clear ? '正在清空电视 TMDB 配置...' : '正在推送 TMDB 配置到电视...';
@@ -392,7 +399,7 @@ async function pushTmdb(clear) {
     var r = await fetch('/api/push_tmdb', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ api_key: apiKey, api_base: apiBase, image_base: imageBase, clear: !!clear })
+      body: JSON.stringify({ api_key: apiKey, api_base: apiBase, image_base: imageBase, preferred_ip_wifi: preferredIpWifi, clear: !!clear })
     });
     var j = await r.json();
     msg.style.color = j.ok ? '#34d399' : '#f87171';
@@ -402,6 +409,7 @@ async function pushTmdb(clear) {
       if (clear) {
         document.getElementById('tmdb-api-base').value = '';
         document.getElementById('tmdb-image-base').value = '';
+        document.getElementById('tmdb-ip-wifi').value = '';
       }
       await loadTmdbStatus();
     }
@@ -479,25 +487,22 @@ fun TvQrPushDialog(
                 lastStatus = if (res.first) "已恢复备份：${res.second}" else "备份恢复失败：${res.second}"
                 res
             } else null,
-            onGetTmdbConfig = {
-                val cfg = SolisMediaEnricher.getTmdbConfig(context)
-                Triple(cfg.apiKey, cfg.apiBase, cfg.imageBase)
-            },
-            onPushTmdbConfig = { apiKey, apiBase, imageBase, clear ->
+            onGetTmdbConfig = { SolisMediaEnricher.getTmdbConfig(context) },
+            onPushTmdbConfig = { apiKey, apiBase, imageBase, preferredIpWifi, clear ->
                 if (clear) {
-                    SolisMediaEnricher.saveTmdbConfig(context, "", "", "")
+                    SolisMediaEnricher.saveTmdbConfig(context, "", "", "", "", "")
                     TvLanPushServer.notifyTmdbConfigChanged()
                     lastStatus = "已清空电视 TMDB 配置"
                     true to "已清空电视 TMDB 配置"
                 } else {
-                    val (oldKey, _, _) = SolisMediaEnricher.getTmdbConfig(context)
-                    val finalKey = apiKey.ifBlank { oldKey }
-                    if (finalKey.isBlank() && apiBase.isBlank() && imageBase.isBlank()) {
+                    val oldCfg = SolisMediaEnricher.getTmdbConfig(context)
+                    val finalKey = apiKey.ifBlank { oldCfg.apiKey }
+                    if (finalKey.isBlank() && apiBase.isBlank() && imageBase.isBlank() && preferredIpWifi.isBlank()) {
                         val msg = "请至少填写 TMDB API Key / Bearer Token 或反代域名"
                         lastStatus = "TMDB 配置失败：$msg"
                         false to msg
                     } else {
-                        SolisMediaEnricher.saveTmdbConfig(context, finalKey, apiBase, imageBase)
+                        SolisMediaEnricher.saveTmdbConfig(context = context, apiKey = finalKey, apiBase = apiBase, imageBase = imageBase, preferredIpWifi = preferredIpWifi, preferredIpMobile = oldCfg.preferredIpMobile)
                         TvLanPushServer.notifyTmdbConfigChanged()
                         val msg = "已保存 TMDB 配置（${if (finalKey.isNotBlank()) "Key: ${TvLanPushServer.maskApiKey(finalKey)}" else "未填 Key"}）"
                         lastStatus = msg
