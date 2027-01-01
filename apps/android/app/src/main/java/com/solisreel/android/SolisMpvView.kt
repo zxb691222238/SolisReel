@@ -81,6 +81,11 @@ class SolisMpvView @JvmOverloads constructor(
     private var userPaused: Boolean = false
     private var pendingSpeed: Float = 1.0f
     private var pendingVolumePercent: Float = 100f
+    private var subStyleScale: Float = 1.0f
+    private var subStyleColor: String = "#FFFFFF"
+    private var subStyleBgMode: String = "outline"
+    private var subStylePos: Int = 95
+    private var subStyleBold: Boolean = false
     private var pendingResizeMode: Int = 0
     private var lastLoadedNonce: Int = -1
     private var endHandledForCurrentFile: Boolean = false
@@ -389,6 +394,54 @@ class SolisMpvView @JvmOverloads constructor(
 
     override fun postInitOptions() {
         mpv.setOptionString("save-position-on-quit", "no")
+        applySubtitleStyleToMpv()
+    }
+
+    fun setSubtitleStyle(scale: Float, colorHex: String, bgMode: String, pos: Int, bold: Boolean) {
+        val s = scale.coerceIn(0.6f, 2.0f)
+        val c = colorHex.ifBlank { "#FFFFFF" }
+        val b = bgMode.ifBlank { "outline" }
+        val p = pos.coerceIn(50, 100)
+        if (subStyleScale == s && subStyleColor == c && subStyleBgMode == b && subStylePos == p && subStyleBold == bold) return
+        subStyleScale = s
+        subStyleColor = c
+        subStyleBgMode = b
+        subStylePos = p
+        subStyleBold = bold
+        if (initialized && !destroyed) applySubtitleStyleToMpv()
+    }
+
+    private fun applySubtitleStyleToMpv() {
+        runCatching {
+            mpv.setPropertyDouble("sub-scale", subStyleScale.toDouble())
+            mpv.setPropertyString("sub-color", subStyleColor)
+            mpv.setPropertyBoolean("sub-bold", subStyleBold)
+            mpv.setPropertyDouble("sub-pos", subStylePos.toDouble())
+            when (subStyleBgMode) {
+                "box" -> {
+                    mpv.setPropertyString("sub-back-color", "#99000000")
+                    mpv.setPropertyDouble("sub-border-size", 1.5)
+                    mpv.setPropertyDouble("sub-shadow-offset", 0.0)
+                }
+                "shadow" -> {
+                    mpv.setPropertyString("sub-back-color", "#00000000")
+                    mpv.setPropertyDouble("sub-border-size", 0.8)
+                    mpv.setPropertyDouble("sub-shadow-offset", 2.5)
+                    mpv.setPropertyString("sub-shadow-color", "#CC000000")
+                }
+                "none" -> {
+                    mpv.setPropertyString("sub-back-color", "#00000000")
+                    mpv.setPropertyDouble("sub-border-size", 0.0)
+                    mpv.setPropertyDouble("sub-shadow-offset", 0.0)
+                }
+                else -> {
+                    mpv.setPropertyString("sub-back-color", "#00000000")
+                    mpv.setPropertyDouble("sub-border-size", 2.5)
+                    mpv.setPropertyString("sub-border-color", "#E6000000")
+                    mpv.setPropertyDouble("sub-shadow-offset", 0.0)
+                }
+            }
+        }
     }
 
     override fun observeProperties() {
