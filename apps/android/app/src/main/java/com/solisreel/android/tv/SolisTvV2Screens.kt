@@ -2975,7 +2975,7 @@ fun SolisTvV2SettingsScreen(
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = v2Theme.cardBg,
-                        border = BorderStroke(1.dp, if (tmdbConfigured) v2Theme.accentPrimary.copy(alpha = 0.5f) else v2Theme.borderSubtle),
+                        border = BorderStroke(1.dp, if (tmdbConfigured) v2Theme.accentPrimary.copy(alpha = 0.5f) else v2Theme.borderColor),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
