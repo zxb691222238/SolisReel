@@ -80,9 +80,13 @@ val dispatcher = okhttp3.Dispatcher().apply {
 maxRequests = 64
 maxRequestsPerHost = 16
 }
+com.solisreel.android.v2.SolisMediaEnricher.loadTmdbConfig(context)
+val pool = okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES)
+com.solisreel.android.v2.SolisMediaEnricher.registerImageConnectionPool(pool)
 val okHttpClient = okhttp3.OkHttpClient.Builder()
 .dispatcher(dispatcher)
-.connectionPool(okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES))
+.dns(com.solisreel.android.v2.SolisMediaEnricher.tmdbDns)
+.connectionPool(pool)
 .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as javax.net.ssl.X509TrustManager)
 .hostnameVerifier { _, _ -> true }
 .followRedirects(true)
