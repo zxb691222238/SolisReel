@@ -480,7 +480,8 @@ fun TvQrPushDialog(
                 res
             } else null,
             onGetTmdbConfig = {
-                SolisMediaEnricher.getTmdbConfig(context)
+                val cfg = SolisMediaEnricher.getTmdbConfig(context)
+                Triple(cfg.apiKey, cfg.apiBase, cfg.imageBase)
             },
             onPushTmdbConfig = { apiKey, apiBase, imageBase, clear ->
                 if (clear) {
