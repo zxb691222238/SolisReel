@@ -1955,6 +1955,21 @@ async fn player_set_sub_delay(
 }
 
 #[tauri::command]
+async fn player_set_sub_style(
+    state: State<'_, AppState>,
+    scale: f64,
+    color: String,
+    bg_mode: String,
+    pos: i64,
+    bold: bool,
+) -> Result<(), String> {
+    state
+        .mpv
+        .set_sub_style(scale, &color, &bg_mode, pos, bold)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn player_set_shader_preset(
     state: State<'_, AppState>,
     preset: String,
@@ -4910,6 +4925,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             player_set_audio_passthrough,
             player_set_audio_delay,
             player_set_sub_delay,
+            player_set_sub_style,
             player_set_shader_preset,
             player_set_video_eq,
             webdav_sync_push,
