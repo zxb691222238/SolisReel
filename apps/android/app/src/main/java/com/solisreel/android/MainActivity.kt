@@ -6347,7 +6347,6 @@ fun Media3PlayerOverlay(
             .putInt("pos", p)
             .putBoolean("bold", bold)
             .apply()
-        mpvViewRef?.setSubtitleStyle(s, colorHex, bgMode, p, bold)
     }
     var onlineSubQuery by remember(session.title) { mutableStateOf(session.title.substringBefore(" - ")) }
     var onlineSubResults by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
