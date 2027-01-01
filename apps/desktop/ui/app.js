@@ -712,6 +712,9 @@ function stopDesktopMusicCompletely() {
 function switchView(viewName, opts = {}) {
   const fromBack = Boolean(opts && opts.fromBack);
   const resetHistory = Boolean(opts && opts.resetHistory);
+  if (viewName !== 'live' && state.currentView === 'live' && typeof window.solisLiveMini?.stop === 'function') {
+    window.solisLiveMini.stop(viewName === 'player');
+  }
   const leavingToVideoCenter = viewName !== 'music' && viewName !== 'player';
   if (leavingToVideoCenter && (state.bgMusicActive || (state.playerContext && state.playerContext.isAudio))) {
     stopDesktopMusicCompletely();
@@ -2272,16 +2275,67 @@ function renderLiveChannels() {
   grid._livePlaylist = epPlaylist;
   if (!grid.dataset.liveDelegated) {
     grid.dataset.liveDelegated = '1';
-    grid.addEventListener('click', (ev) => {
-      const card = ev.target && ev.target.closest ? ev.target.closest('.live-card[data-live-idx]') : null;
-      if (!card) return;
-      const idx = Number(card.dataset.liveIdx);
-      const list = grid._liveFiltered || [];
-      const ch = list[idx];
-      if (!ch) return;
+    let liveMiniState = {
+      active: false,
+      muted: false,
+      idx: -1,
+      req: null,
+      playlist: [],
+      ch: null,
+      syncBound: false,
+    };
+
+    const syncLiveMiniViewport = () => {
+      if (!liveMiniState.active) return;
+      if (state.currentView !== 'live') {
+        invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {});
+        return;
+      }
+      if (state.settings?.player_window_mode === 'standalone') return;
+      const box = document.querySelector('#v2-live-preview-stage .v2-live-video-box');
+      if (!box) return;
+      const drawerOpen = Boolean(
+        (document.getElementById('live-source-drawer') && !document.getElementById('live-source-drawer').classList.contains('hidden')) ||
+        (document.getElementById('live-group-drawer') && !document.getElementById('live-group-drawer').classList.contains('hidden'))
+      );
+      const rect = box.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const inView = !drawerOpen && rect.width > 40 && rect.height > 40 && rect.top >= 44 && rect.bottom <= window.innerHeight - 10;
+      const x = Math.round(rect.left * dpr);
+      const y = Math.round(rect.top * dpr);
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      invoke('player_set_viewport', { x, y, w, h, visible: inView, hudVisible: false }).catch(() => {});
+    };
+
+    const stopLiveMini = (keepPlaybackForFullscreen = false) => {
+      const wasActive = liveMiniState.active;
+      liveMiniState.active = false;
+      if (!keepPlaybackForFullscreen) {
+        liveMiniState.idx = -1;
+        liveMiniState.req = null;
+        liveMiniState.ch = null;
+        grid.querySelectorAll('.live-card.active').forEach((c) => c.classList.remove('active'));
+        const emptyEl = document.getElementById('v2-live-video-empty');
+        if (emptyEl) {
+          emptyEl.style.display = 'flex';
+          emptyEl.innerHTML = `<span style="font-size:28px;">📺</span><span>点击下方任意频道即可在小窗硬解播放，再次点击或按右侧按钮进入全屏</span>`;
+        }
+        const titleEl = document.getElementById('v2-live-now-title');
+        const subEl = document.getElementById('v2-live-now-sub');
+        if (titleEl) titleEl.textContent = '选择下方频道开始小窗预览';
+        if (subEl) subEl.textContent = '原生 libmpv 硬解渲染 · 支持 HLS / TS / 4K HEVC 与一键全屏切换';
+      }
+      if (wasActive && !keepPlaybackForFullscreen) {
+        invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {});
+        invoke('player_stop').catch(() => {});
+      }
+    };
+
+    const playInLiveMini = async (ch, idx, playlist, cardEl) => {
       const effectiveUa = (ch.ua || state.settings?.live_user_agent || '').trim();
       const custom_headers = effectiveUa ? { 'User-Agent': effectiveUa } : {};
-      startPlayback({
+      const req = {
         key: `live:${ch.url}`,
         vod_id: ch.url,
         source_id: 'live',
@@ -2295,7 +2349,105 @@ function renderLiveChannels() {
         start_pos_secs: 0,
         custom_headers,
         use_relay: false,
-      }, grid._livePlaylist || []);
+      };
+      const stage = document.getElementById('v2-live-preview-stage');
+      if (!stage || state.settings?.player_window_mode === 'standalone') {
+        startPlayback(req, playlist);
+        return;
+      }
+
+      liveMiniState.active = true;
+      liveMiniState.idx = idx;
+      liveMiniState.req = req;
+      liveMiniState.playlist = playlist;
+      liveMiniState.ch = ch;
+
+      grid.querySelectorAll('.live-card.active').forEach((c) => c.classList.remove('active'));
+      cardEl?.classList.add('active');
+
+      const titleEl = document.getElementById('v2-live-now-title');
+      const subEl = document.getElementById('v2-live-now-sub');
+      const emptyEl = document.getElementById('v2-live-video-empty');
+      if (titleEl) titleEl.textContent = ch.name || '直播频道';
+      if (subEl) {
+        const extra = ch._routeCount > 1 ? ` · ${ch._routeCount}路备源` : '';
+        subEl.textContent = `${ch.group || '直播频道'}${extra} · 原生 libmpv 小窗硬解播放中`;
+      }
+      if (emptyEl) {
+        emptyEl.style.display = 'flex';
+        emptyEl.innerHTML = `<span style="font-size:22px;">⚡</span><span>正在缓冲「${escapeHtml(ch.name || '')}」...</span>`;
+      }
+
+      if (!liveMiniState.syncBound) {
+        liveMiniState.syncBound = true;
+        const viewLive = document.getElementById('view-live');
+        viewLive?.addEventListener('scroll', () => requestAnimationFrame(syncLiveMiniViewport), { passive: true });
+        window.addEventListener('resize', () => requestAnimationFrame(syncLiveMiniViewport), { passive: true });
+      }
+
+      // 若小窗滚出了顶部，平滑滚回顶部以展示画面
+      const viewLive = document.getElementById('view-live');
+      if (viewLive && viewLive.scrollTop > 20) {
+        viewLive.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      requestAnimationFrame(() => syncLiveMiniViewport());
+      setTimeout(() => syncLiveMiniViewport(), 220);
+
+      try {
+        await invoke('player_set_volume', { volume: liveMiniState.muted ? 0 : (Number(state.settings?.default_volume) || 100) }).catch(() => {});
+        const playRes = await invoke('player_play', { req: { ...req, incognito: true } });
+        if (!liveMiniState.active || liveMiniState.idx !== idx) return;
+        if (playRes && (playRes.error || playRes.ok === false)) {
+          if (emptyEl) {
+            emptyEl.style.display = 'flex';
+            emptyEl.innerHTML = `<span style="font-size:22px;">⚠️</span><span>小窗缓冲失败：${escapeHtml(playRes.error || '请尝试切换频道或全屏播放')}</span>`;
+          }
+          invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {});
+          return;
+        }
+        if (emptyEl) emptyEl.style.display = 'none';
+        syncLiveMiniViewport();
+      } catch (err) {
+        if (emptyEl) {
+          emptyEl.style.display = 'flex';
+          emptyEl.innerHTML = `<span style="font-size:22px;">⚠️</span><span>播放失败：${escapeHtml(String(err || ''))}</span>`;
+        }
+      }
+    };
+
+    window.solisLiveMini = {
+      stop: stopLiveMini,
+      syncViewport: syncLiveMiniViewport,
+      enterFullscreen: () => {
+        if (!liveMiniState.req) return;
+        const { req, playlist } = liveMiniState;
+        stopLiveMini(true);
+        startPlayback(req, playlist);
+      },
+      toggleMute: () => {
+        liveMiniState.muted = !liveMiniState.muted;
+        const targetVol = liveMiniState.muted ? 0 : (Number(state.settings?.default_volume) || 100);
+        invoke('player_set_volume', { volume: targetVol }).catch(() => {});
+        return liveMiniState.muted;
+      },
+      isMuted: () => liveMiniState.muted,
+    };
+
+    grid.addEventListener('click', (ev) => {
+      const card = ev.target && ev.target.closest ? ev.target.closest('.live-card[data-live-idx]') : null;
+      if (!card) return;
+      const idx = Number(card.dataset.liveIdx);
+      const list = grid._liveFiltered || [];
+      const ch = list[idx];
+      if (!ch) return;
+      const playlist = grid._livePlaylist || [];
+      // 再次点击当前正在小窗播放的频道 -> 直接全屏播放；单击任意频道 -> 在小窗内硬解播放
+      if (liveMiniState.active && liveMiniState.idx === idx && liveMiniState.req) {
+        window.solisLiveMini.enterFullscreen();
+      } else {
+        playInLiveMini(ch, idx, playlist, card);
+      }
     });
   }
 

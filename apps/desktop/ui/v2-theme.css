@@ -1354,8 +1354,7 @@ html[data-v2-theme] #detail-episode-grid .ep-btn:hover {
   border-color: var(--v2-accent-1) !important;
 }
 
-/* ==================== 直播页 V2（清爽频道网格 + 浅色主题高对比度修复） ==================== */
-html[data-v2-theme] #v2-live-preview-stage,
+/* ==================== 直播页 V2（原生 libmpv 小窗预览 + 浅色主题高对比度修复） ==================== */
 html[data-v2-theme] #v2-btn-open-eq {
   display: none !important;
 }
@@ -1367,23 +1366,30 @@ html[data-v2-theme] #view-live .live-header-bar {
   backdrop-filter: blur(var(--v2-blur));
   margin-bottom: 14px;
 }
-html[data-v2-light="1"] #view-live .live-channel-card {
-  background: rgba(255, 255, 255, 0.72) !important;
+html[data-v2-light="1"] #view-live .live-card {
+  background: rgba(255, 255, 255, 0.78) !important;
   border: 1px solid rgba(15, 23, 42, 0.12) !important;
   color: #0f172a !important;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06) !important;
 }
-html[data-v2-light="1"] #view-live .live-channel-card:hover {
-  background: color-mix(in srgb, var(--v2-accent-1, #ec4899) 14%, rgba(255, 255, 255, 0.90)) !important;
-  border-color: var(--v2-accent-1, #ec4899) !important;
+html[data-v2-light="1"] #view-live .live-card:hover {
+  background: color-mix(in srgb, var(--v2-accent-1, #d97706) 14%, rgba(255, 255, 255, 0.92)) !important;
+  border-color: var(--v2-accent-1, #d97706) !important;
 }
-html[data-v2-light="1"] #view-live .live-channel-card .live-ch-name,
-html[data-v2-light="1"] #view-live .live-channel-card strong {
+html[data-v2-light="1"] #view-live .live-card .live-name {
   color: #0f172a !important;
 }
-html[data-v2-light="1"] #view-live .live-channel-card .live-ch-meta,
-html[data-v2-light="1"] #view-live .live-channel-card span {
+html[data-v2-light="1"] #view-live .live-card .live-group {
   color: #475569 !important;
+}
+html[data-v2-theme] #view-live .live-card.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-accent-1, #38bdf8) 76%, rgba(255, 255, 255, 0.14)), color-mix(in srgb, var(--v2-accent-2, #818cf8) 72%, var(--v2-accent-1, #38bdf8))) !important;
+  border-color: color-mix(in srgb, #ffffff 68%, var(--v2-accent-1, #38bdf8)) !important;
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--v2-accent-1, #38bdf8) 38%, transparent) !important;
+}
+html[data-v2-theme] #view-live .live-card.active .live-name,
+html[data-v2-theme] #view-live .live-card.active .live-group {
+  color: #ffffff !important;
 }
 
 /* ==================== 播放器光环起播过渡 + 右侧液态玻璃双栏画质抽屉 ==================== */

@@ -1278,7 +1278,58 @@
   let lastPreviewCardEl = null;
 
   function mountLivePreviewStage() {
-    document.getElementById('v2-live-preview-stage')?.remove();
+    const viewLive = document.getElementById('view-live');
+    const grid = document.getElementById('live-channel-grid');
+    if (!viewLive || !grid) return;
+
+    let stage = document.getElementById('v2-live-preview-stage');
+    if (!stage) {
+      stage = document.createElement('div');
+      stage.id = 'v2-live-preview-stage';
+      stage.className = 'v2-live-preview-stage';
+      stage.innerHTML = `
+        <div class="v2-live-video-box" id="v2-live-mpv-slot">
+          <div id="v2-live-video-empty" class="v2-live-video-empty">
+            <span style="font-size:28px;">📺</span>
+            <span>点击下方任意频道即可在小窗硬解播放，再次点击或按右侧按钮进入全屏</span>
+          </div>
+        </div>
+        <div class="v2-live-preview-info">
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <span class="v2-live-now-badge">● LIVE 原生 libmpv 小窗预览</span>
+            <h3 id="v2-live-now-title" class="v2-live-now-title">选择下方频道开始小窗预览</h3>
+            <div id="v2-live-now-sub" class="v2-live-now-sub">原生 libmpv 硬解渲染 · 支持 HLS / TS / 4K HEVC 与一键全屏切换</div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="v2-pill-btn active" id="v2-live-btn-full">⛶ 全屏播放</button>
+            <button type="button" class="v2-pill-btn" id="v2-live-btn-mute">🔊 声音开启</button>
+            <button type="button" class="v2-pill-btn" id="v2-live-btn-stop">⏹ 停止预览</button>
+          </div>
+        </div>
+      `;
+      viewLive.insertBefore(stage, grid);
+
+      const muteBtn = stage.querySelector('#v2-live-btn-mute');
+      muteBtn?.addEventListener('click', () => {
+        if (typeof window.solisLiveMini?.toggleMute === 'function') {
+          const muted = window.solisLiveMini.toggleMute();
+          muteBtn.textContent = muted ? '🔇 已静音' : '🔊 声音开启';
+        }
+      });
+      stage.querySelector('#v2-live-btn-full')?.addEventListener('click', () => {
+        window.solisLiveMini?.enterFullscreen?.();
+      });
+      stage.querySelector('#v2-live-btn-stop')?.addEventListener('click', () => {
+        window.solisLiveMini?.stop?.(false);
+      });
+
+      // 当展开直播源/分组抽屉时同步隐藏小窗画面，避免 native 窗口盖住下拉抽屉
+      ['btn-live-source-picker', 'btn-live-group-picker'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('click', () => {
+          setTimeout(() => window.solisLiveMini?.syncViewport?.(), 40);
+        });
+      });
+    }
   }
 
   /* ==================== 6C. 修复 Emby/Jellyfin/Plex/WebDAV 协议选择胶囊 ==================== */
