@@ -2160,27 +2160,27 @@ html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn > span:n
   display: block !important;
 }
 
-/* 同步手机端 2.0：4 套页面过渡特效 */
+/* 同步手机端 2.0：4 套页面过渡特效（使用 backwards 避免结束态残留 transform 劫持内部 position: fixed 顶部胶囊） */
 @keyframes v2PageSlideFade {
   from { opacity: 0; transform: translate3d(26px, 0, 0) scale(0.985); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes v2PageScaleBloom {
   from { opacity: 0; transform: scale(0.94); filter: blur(6px); }
-  to { opacity: 1; transform: scale(1); filter: blur(0); }
+  to { opacity: 1; transform: none; filter: none; }
 }
 @keyframes v2PageCyberSnap {
   from { opacity: 0; transform: translate3d(0, 14px, 0) skewX(-1.2deg); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) skewX(0); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes v2PageEditorialDissolve {
   from { opacity: 0; transform: scale(0.985); }
-  to { opacity: 1; transform: scale(1); }
+  to { opacity: 1; transform: none; }
 }
-html[data-v2-theme] .view.v2-tx-slide_fade { animation: v2PageSlideFade 300ms cubic-bezier(0.22, 1, 0.36, 1) both !important; }
-html[data-v2-theme] .view.v2-tx-scale_bloom { animation: v2PageScaleBloom 320ms cubic-bezier(0.22, 1, 0.36, 1) both !important; }
-html[data-v2-theme] .view.v2-tx-cyber_snap { animation: v2PageCyberSnap 190ms cubic-bezier(0.16, 1, 0.3, 1) both !important; }
-html[data-v2-theme] .view.v2-tx-editorial_dissolve { animation: v2PageEditorialDissolve 360ms ease both !important; }
+html[data-v2-theme] .view.v2-tx-slide_fade { animation: v2PageSlideFade 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-scale_bloom { animation: v2PageScaleBloom 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-cyber_snap { animation: v2PageCyberSnap 190ms cubic-bezier(0.16, 1, 0.3, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-editorial_dissolve { animation: v2PageEditorialDissolve 360ms ease backwards !important; }
 html[data-v2-theme] .view.v2-tx-none { animation: none !important; }
 
 /* 2. 首页通顶全宽大屏海报（无边框、无圆角、直抵窗口最顶部与左右边缘，0 虚化高清显示） */
@@ -2250,6 +2250,9 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home {
   position: relative !important;
   overflow-x: hidden !important;
   contain: none !important;
+  animation: none !important;
+  transform: none !important;
+  filter: none !important;
 }
 /* 顶部胶囊（顶栏 + 源与分类胶囊行）始终固定在视口顶部，且随鼠标 5 秒静止自动隐藏、移动立刻弹出 */
 html[data-v2-theme] body.v2-home-hero-immersive #topbar.topbar,
@@ -2275,7 +2278,7 @@ html[data-v2-theme] body.v2-home-hero-immersive #view-home > .section-header {
   top: 50px !important;
   left: 20px !important;
   right: 20px !important;
-  z-index: 88 !important;
+  z-index: 92 !important;
   margin: 0 !important;
   padding: 0 !important;
   background: transparent !important;

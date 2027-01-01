@@ -11719,8 +11719,9 @@ function _pumpCardPosterUpgradeQueue() {
         if (!meta?.poster || !job.img.isConnected) return;
         const nw = job.img.naturalWidth || 0;
         const nh = job.img.naturalHeight || 0;
-        // 仅当原图分辨率低(<420px)、裂图或横图被硬塞进竖版卡片时，升级为 TMDB 官方 w780 超清竖版海报
-        const needsUpgrade = nw === 0 || nw < 420 || nw >= nh;
+        const bucket = typeof _getTmdbContextBucket === 'function' ? _getTmdbContextBucket(job.title, job.hint) : 'any';
+        // 原图模糊(<420px)、裂图、横图硬裁竖卡，或明确为动漫条目（防源站把同名真人剧封面贴错到国漫）时，升级为 TMDB 官方 w780 竖版海报
+        const needsUpgrade = nw === 0 || nw < 420 || nw >= nh || bucket === 'anime';
         if (!needsUpgrade) return;
         const pre = new Image();
         pre.referrerPolicy = 'no-referrer';
