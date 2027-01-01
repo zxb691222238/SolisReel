@@ -224,7 +224,7 @@ fun SolisHomeV2Screen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var refreshNonce by remember { mutableIntStateOf(0) }
-
+var lastRefreshNonce by remember { mutableIntStateOf(0) }
     val historyItems = remember(refreshNonce) {
         runCatching { PlayerPrefs.listWatchHistory(context).take(10) }.getOrDefault(emptyList())
     }
@@ -265,7 +265,29 @@ fun SolisHomeV2Screen(
     // 2. 加载当前片源的首页或分类内容
     LaunchedEffect(activeSource?.key, selectedCategoryId, refreshNonce) {
         val src = activeSource ?: return@LaunchedEffect
+        val forceRefresh = refreshNonce != lastRefreshNonce
+        lastRefreshNonce = refreshNonce
+        val cachedCat = if (!forceRefresh && selectedCategoryId != null) getCachedCategoryPage1V2(src.key, selectedCategoryId!!) else null
+        val cachedHome = if (!forceRefresh && selectedCategoryId == null) getCachedHomeBundleV2(src.key) else null
+        if (cachedHome != null) {
+            if (cachedHome.first.isNotEmpty()) categories = cachedHome.first
+            items = cachedHome.second
+            errorMsg = cachedHome.third
+            currentPage = 1
+            hasMore = cachedHome.second.size >= 8
+            isLoading = false
+            return@LaunchedEffect
+        }
+        if (cachedCat != null) {
+            items = cachedCat
+            errorMsg = null
+            currentPage = 1
+            hasMore = cachedCat.size >= 8
+            isLoading = false
+            return@LaunchedEffect
+        }
         isLoading = true
+        items = emptyList()
         errorMsg = null
         currentPage = 1
         hasMore = true
@@ -273,9 +295,9 @@ fun SolisHomeV2Screen(
 
         val result = withContext(Dispatchers.IO) {
             if (selectedCategoryId == null) {
-                fetchHomeBundleV2(src)
+                fetchHomeBundleV2(src, forceRefresh)
             } else {
-                val catItems = fetchCategoryPageV2(src, selectedCategoryId!!, 1)
+                val catItems = fetchCategoryPageV2(src, selectedCategoryId!!, 1, forceRefresh)
                 Triple(categories, catItems, if (catItems.isEmpty()) "该分类暂无内容" else null)
             }
         }
@@ -2011,7 +2033,27 @@ private fun coerceJsonObjectV2(raw: Any?): JSONObject? = when (raw) {
     else -> null
 }
 
-internal suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
+private const val V2_LIST_CACHE_TTL_MS = 5L * 60L * 1000L
+private val v2HomeBundleCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Triple<List<HomeCategoryV2>, List<VodItem>, String?>>>()
+private val v2CategoryPage1Cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<VodItem>>>()
+
+internal fun getCachedHomeBundleV2(sourceKey: String): Triple<List<HomeCategoryV2>, List<VodItem>, String?>? {
+    val entry = v2HomeBundleCache[sourceKey] ?: return null
+    if (System.currentTimeMillis() - entry.first > V2_LIST_CACHE_TTL_MS) return null
+    return if (entry.second.second.isNotEmpty()) entry.second else null
+}
+
+internal fun getCachedCategoryPage1V2(sourceKey: String, typeId: String): List<VodItem>? {
+    val key = "$sourceKey|$typeId"
+    val entry = v2CategoryPage1Cache[key] ?: return null
+    if (System.currentTimeMillis() - entry.first > V2_LIST_CACHE_TTL_MS) return null
+    return if (entry.second.isNotEmpty()) entry.second else null
+}
+
+internal suspend fun fetchHomeBundleV2(src: VodSource, forceRefresh: Boolean = false): Triple<List<HomeCategoryV2>, List<VodItem>, String?> {
+    if (!forceRefresh) {
+        getCachedHomeBundleV2(src.key)?.let { return it }
+    }
     val payload = JSONObject().apply {
         put("source_id", src.key)
         put("sourceKey", src.key)
@@ -2060,10 +2102,16 @@ internal suspend fun fetchHomeBundleV2(src: VodSource): Triple<List<HomeCategory
     }
 
     val err = if (list.isEmpty()) "该片源首页暂无推荐，请尝试切换分类或站点" else null
+    if (list.isNotEmpty()) {
+        v2HomeBundleCache[src.key] = System.currentTimeMillis() to Triple(cats, list, err)
+    }
     return Triple(cats, list, err)
 }
 
-internal suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int): List<VodItem> {
+internal suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: Int, forceRefresh: Boolean = false): List<VodItem> {
+    if (page == 1 && !forceRefresh) {
+        getCachedCategoryPage1V2(src.key, typeId)?.let { return it }
+    }
     val payload = JSONObject().apply {
         put("sourceKey", src.key)
         put("source_id", src.key)
@@ -2071,14 +2119,25 @@ internal suspend fun fetchCategoryPageV2(src: VodSource, typeId: String, page: I
         put("type_id", typeId)
         put("page", page)
     }
-    val raw = runCatching { SolisNative.call("cms_category", payload) }.getOrNull()
-        ?: return emptyList()
-    val arr = when (raw) {
-        is JSONArray -> raw
-        is JSONObject -> raw.optJSONArray("list") ?: raw.optJSONArray("items") ?: raw.optJSONArray("vods")
-        else -> null
+    fun parseRaw(r: Any?): List<VodItem> {
+        val a = when (r) {
+            is JSONArray -> r
+            is JSONObject -> r.optJSONArray("list") ?: r.optJSONArray("items") ?: r.optJSONArray("vods")
+            else -> null
+        }
+        return parseVodListV2(a, src)
     }
-    return parseVodListV2(arr, src)
+    val raw = runCatching { SolisNative.call("cms_category", payload) }.getOrNull()
+    var list = parseRaw(raw)
+    if (list.isEmpty()) {
+        kotlinx.coroutines.delay(500L)
+        val retryRaw = runCatching { SolisNative.call("cms_category", payload) }.getOrNull()
+        list = parseRaw(retryRaw)
+    }
+    if (page == 1 && list.isNotEmpty()) {
+        v2CategoryPage1Cache["${src.key}|$typeId"] = System.currentTimeMillis() to list
+    }
+    return list
 }
 
 internal suspend fun fetchVodDetailV2(vod: VodItem): VodDetail? {
