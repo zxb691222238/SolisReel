@@ -443,6 +443,33 @@
                 <span class="popover-title">自带字幕</span>
                 <select id="drawer-sub-select" class="pill-select"><option value="0">关闭字幕</option></select>
                 <button id="btn-load-ext-sub" type="button" class="btn-glass btn-xs" title="从本地加载 .srt / .ass / .vtt 外挂字幕">本地字幕</button>
+                <span class="popover-title">字幕样式</span>
+                <div class="pill-group" style="flex-wrap:wrap;gap:6px;align-items:center;">
+                  <button id="btn-sub-size-minus" type="button" class="pill-btn">-</button>
+                  <span id="sub-size-label" style="font-size:12px;min-width:38px;text-align:center;">100%</span>
+                  <button id="btn-sub-size-plus" type="button" class="pill-btn">+</button>
+                  <select id="sub-color-select" class="pill-select" title="字幕颜色">
+                    <option value="#FFFFFF">纯白</option>
+                    <option value="#FFE066">影院黄</option>
+                    <option value="#7DE8FF">浅青</option>
+                    <option value="#D8DDE6">浅灰</option>
+                    <option value="#86EFAC">亮绿</option>
+                  </select>
+                  <select id="sub-bg-select" class="pill-select" title="描边与背景">
+                    <option value="outline">黑描边</option>
+                    <option value="box">半透底</option>
+                    <option value="shadow">柔和阴影</option>
+                    <option value="none">无底色</option>
+                  </select>
+                  <select id="sub-pos-select" class="pill-select" title="底部位置">
+                    <option value="98">偏下</option>
+                    <option value="95" selected>标准</option>
+                    <option value="86">偏高</option>
+                    <option value="78">更高</option>
+                  </select>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;"><input id="sub-bold-toggle" type="checkbox" />加粗</label>
+                  <button id="btn-sub-style-reset" type="button" class="btn-glass btn-xs">重置</button>
+                </div>
                 <span class="popover-title">在线搜字幕</span>
                 <input id="online-sub-input" type="text" class="input-sm" placeholder="输入片名搜索字幕..." style="width:160px" />
                 <button id="btn-search-online-sub" type="button" class="btn-primary btn-xs">搜索</button>
