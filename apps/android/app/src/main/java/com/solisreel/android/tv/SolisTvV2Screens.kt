@@ -2961,7 +2961,104 @@ fun SolisTvV2SettingsScreen(
                             Icon(Icons.Rounded.QrCode2, null, tint = v2Theme.accentPrimary, modifier = Modifier.size(44.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("手机扫码推送订阅源 / 恢复云备份", color = v2Theme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("免遥控器打字！同一局域网下手机浏览器扫码即可一键推送 TVBox 订阅链接与网盘 Cookie", color = v2Theme.textSecondary, fontSize = 13.sp)
+                                Text("免遥控器打字！同一局域网下手机浏览器扫码即可一键推送 TVBox 订阅链接、TMDB 配置与网盘 Cookie", color = v2Theme.textSecondary, fontSize = 13.sp)
+                            }
+                        }
+                    }
+
+                    val tmdbConfigTick = TvLanPushServer.tmdbConfigTick
+                    val tmdbCfg = remember(tmdbConfigTick) { SolisMediaEnricher.getTmdbConfig(context) }
+                    val tmdbConfigured = tmdbCfg.first.isNotBlank() || tmdbCfg.second.isNotBlank() || tmdbCfg.third.isNotBlank()
+                    val tmdbKeyMasked = TvLanPushServer.maskApiKey(tmdbCfg.first)
+                    val tmdbApiSummary = tmdbCfg.second.ifBlank { "默认官方" }
+                    val tmdbImgSummary = tmdbCfg.third.ifBlank { "默认官方" }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = v2Theme.cardBg,
+                        border = BorderStroke(1.dp, if (tmdbConfigured) v2Theme.accentPrimary.copy(alpha = 0.5f) else v2Theme.borderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        "TMDB 高清海报与艺术标题 Logo",
+                                        color = v2Theme.textPrimary,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (tmdbConfigured) v2Theme.accentPrimary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f)
+                                    ) {
+                                        Text(
+                                            if (tmdbConfigured) "已配置" else "未配置",
+                                            color = if (tmdbConfigured) v2Theme.accentPrimary else v2Theme.textSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (tmdbConfigured) {
+                                        "Key：${tmdbKeyMasked.ifBlank { "未填写" }}  ·  API：$tmdbApiSummary  ·  图片：$tmdbImgSummary"
+                                    } else {
+                                        "未配置 TMDB Key 与加速域名，点击右侧「扫码配置」通过手机快速填写"
+                                    },
+                                    color = v2Theme.textSecondary,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = v2Theme.accentPrimary.copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(cornerRadius = 12.dp, focusedScale = 1.04f)
+                                        .clickable(onClick = onOpenQrPush)
+                                ) {
+                                    Text(
+                                        if (tmdbConfigured) "扫码修改" else "扫码配置",
+                                        color = v2Theme.accentPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    )
+                                }
+                                if (tmdbConfigured) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFEF4444).copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .tvFocusHighlight(cornerRadius = 12.dp, focusedScale = 1.04f)
+                                            .clickable {
+                                                SolisMediaEnricher.saveTmdbConfig(context, "", "", "")
+                                                TvLanPushServer.notifyTmdbConfigChanged()
+                                                Toast.makeText(context, "已清空 TMDB 配置", Toast.LENGTH_SHORT).show()
+                                            }
+                                    ) {
+                                        Text(
+                                            "清空",
+                                            color = Color(0xFFFCA5A5),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
