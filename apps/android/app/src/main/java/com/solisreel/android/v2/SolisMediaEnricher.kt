@@ -1181,6 +1181,9 @@ object SolisMediaEnricher {
             summary = summary,
             year = year
         )
+        if (tmdbBundleCache.size >= 300) tmdbBundleCache.clear()
+        tmdbBundleCache[cleanTitle] = bundle
+        return bundle
     }
 
     fun enrichPosterDirectOnly(rawTitle: String, preferAnime: Boolean = false): String? {
