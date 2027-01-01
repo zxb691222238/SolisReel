@@ -1552,6 +1552,44 @@ impl MpvHost {
         Ok(clamped)
     }
 
+    pub fn set_sub_style(&self, scale: f64, color: &str, bg_mode: &str, pos: i64, bold: bool) -> Result<()> {
+        let s = scale.clamp(0.6, 2.0);
+        let p = pos.clamp(50, 100);
+        let c = if color.trim().is_empty() { "#FFFFFF" } else { color.trim() };
+        let guard = self.inner.lock().unwrap();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_double("sub-scale", s);
+            inst.set_prop_str("sub-color", c);
+            inst.set_prop_flag("sub-bold", bold);
+            inst.set_prop_i64("sub-pos", p);
+            match bg_mode {
+                "box" => {
+                    inst.set_prop_str("sub-back-color", "#99000000");
+                    inst.set_prop_double("sub-border-size", 1.5);
+                    inst.set_prop_double("sub-shadow-offset", 0.0);
+                }
+                "shadow" => {
+                    inst.set_prop_str("sub-back-color", "#00000000");
+                    inst.set_prop_double("sub-border-size", 0.8);
+                    inst.set_prop_double("sub-shadow-offset", 2.5);
+                    inst.set_prop_str("sub-shadow-color", "#CC000000");
+                }
+                "none" => {
+                    inst.set_prop_str("sub-back-color", "#00000000");
+                    inst.set_prop_double("sub-border-size", 0.0);
+                    inst.set_prop_double("sub-shadow-offset", 0.0);
+                }
+                _ => {
+                    inst.set_prop_str("sub-back-color", "#00000000");
+                    inst.set_prop_double("sub-border-size", 2.5);
+                    inst.set_prop_str("sub-border-color", "#E6000000");
+                    inst.set_prop_double("sub-shadow-offset", 0.0);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_shader_preset(&self, preset: &str, shaders_dir: &std::path::Path) -> Result<String> {
         let files: &[&str] = match preset {
             "anime4k_a" => &[
