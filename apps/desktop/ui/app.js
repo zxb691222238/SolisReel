@@ -11803,10 +11803,17 @@ function showLxUpdateAlertModal(alert) {
     btn.disabled = true;
     btn.textContent = '更新中...';
     try {
-      await invoke('import_subscription', { input: alert.updateUrl, customName: `音乐·${alert.name || '落雪音源'}` });
+        const cleanCustomName = String(alert.name || '').replace(/^(?:音乐|音源|落雪|洛雪)[·\-_\s]+/, '').trim() || null;
+      const impRes = await invoke('import_subscription', { input: alert.updateUrl, customName: cleanCustomName });
+      if (Array.isArray(impRes?.sources)) {
+        state.sources = impRes.sources;
+      } else if (typeof refreshSources === 'function') {
+        await refreshSources();
+      }
       _markLxAlertDismissed(alert.key);
       closeModal();
-      if (typeof showToast === 'function') showToast('音源已更新并重新加载');
+      if (typeof showToast === 'function') showToast('音源已覆盖更新并重新加载');
+      if (typeof renderSettingsSources === 'function') renderSettingsSources();
       if (typeof loadMusicHub === 'function') await loadMusicHub(true);
     } catch (err) {
       btn.disabled = false;
