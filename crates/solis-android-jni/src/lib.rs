@@ -608,12 +608,21 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                         if let Some(store_parent) = STORE_PARENT.get() {
                             persist_bundle_sources(store_parent, &mut bundle.sources);
                         }
-                        let grp = bundle
-                            .sources
-                            .iter()
-                            .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
-                            .map(str::to_string)
-                            .unwrap_or_else(|| rec.group_name.clone());
+                        let grp = if !rec.group_name.trim().is_empty() {
+                            rec.group_name.trim().to_string()
+                        } else {
+                            bundle
+                                .sources
+                                .iter()
+                                .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
+                                .map(str::to_string)
+                                .unwrap_or_default()
+                        };
+                        if !grp.is_empty() {
+                            for s in bundle.sources.iter_mut() {
+                                s.group_name = Some(grp.clone());
+                            }
+                        }
                         if !bundle.sources.is_empty() {
                             if !grp.is_empty() {
                                 let _ = core.store.sync_group_sources(&grp, bundle.sources).await;

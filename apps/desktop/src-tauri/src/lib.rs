@@ -2748,6 +2748,10 @@ async fn refresh_subscriptions(
     url: Option<String>,
     min_interval_secs: Option<u64>,
 ) -> Result<solis_core::models::SubscriptionSyncResult, String> {
+    use futures_util::stream::{self, StreamExt};
+    use std::collections::HashMap;
+    use std::time::Duration;
+
     let subs = state.core.store.list_subscriptions().await;
     let now = chrono::Utc::now().timestamp();
     let min_gap = min_interval_secs.unwrap_or(0) as i64;
@@ -2765,73 +2769,135 @@ async fn refresh_subscriptions(
         .collect();
 
     let total = targets.len();
-    let mut synced = 0usize;
     let mut skipped = 0usize;
+    let mut to_fetch: Vec<solis_core::models::SubscriptionRecord> = Vec::new();
+    for rec in targets {
+        if min_gap > 0 && rec.last_synced_at > 0 && (now - rec.last_synced_at) < min_gap {
+            skipped += 1;
+        } else {
+            to_fetch.push(rec);
+        }
+    }
+
+    // 预先确保猫爪运行环境（仅当待同步列表中存在 .js.md5 / .js 时）
+    let need_catpaw = to_fetch.iter().any(|r| {
+        let p = r.url.split(['?', '#']).next().unwrap_or(&r.url).to_ascii_lowercase();
+        p.ends_with(".js.md5") || p.ends_with(".js")
+    });
+    let catpaw_bridge = if need_catpaw {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            state
+                .runtime_host
+                .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client),
+        )
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+    } else {
+        None
+    };
+
+    let client = state.core.client.clone();
+    // 6 路并发拉取 + 单源 15 秒超时，彻底告别手动同步卡死
+    let fetched: Vec<(
+        solis_core::models::SubscriptionRecord,
+        Result<cms::ParsedBundle, String>,
+    )> = stream::iter(to_fetch)
+        .map(|rec| {
+            let client = client.clone();
+            let catpaw_bridge = catpaw_bridge.clone();
+            async move {
+                let clean_path = rec.url.split(['?', '#']).next().unwrap_or(&rec.url).to_ascii_lowercase();
+                let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+                let is_js_url = clean_path.ends_with(".js");
+                let fetch_fut = async {
+                    if is_catpaw_md5 {
+                        if let Some(ref bridge_url) = catpaw_bridge {
+                            match cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref()).await {
+                                Ok(b) => return Ok(b),
+                                Err(_) => {}
+                            }
+                        }
+                        cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref())
+                            .await
+                            .map_err(|e| e.to_string())
+                    } else {
+                        match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
+                            Ok(b) => Ok(b),
+                            Err(orig_err) if is_js_url => {
+                                if let Some(ref bridge_url) = catpaw_bridge {
+                                    cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref())
+                                        .await
+                                        .map_err(|e| e.to_string())
+                                } else {
+                                    Err(orig_err.to_string())
+                                }
+                            }
+                            Err(e) => Err(e.to_string()),
+                        }
+                    }
+                };
+                let res = match tokio::time::timeout(Duration::from_secs(15), fetch_fut).await {
+                    Ok(r) => r,
+                    Err(_) => Err("timeout".to_string()),
+                };
+                (rec, res)
+            }
+        })
+        .buffer_unordered(6)
+        .collect()
+        .await;
+
+    // 统计每个原始分组包含多少待拉取 URL（多仓同组多个 URL 需合并更新，防止互相覆盖）
+    let mut group_total_urls: HashMap<String, usize> = HashMap::new();
+    let mut group_ok_urls: HashMap<String, usize> = HashMap::new();
+    let mut group_sources_buf: HashMap<String, Vec<solis_core::models::SourceSite>> = HashMap::new();
+    let mut ungrouped_sources: Vec<solis_core::models::SourceSite> = Vec::new();
+
+    for (rec, _) in &fetched {
+        let g = rec.group_name.trim().to_string();
+        if !g.is_empty() {
+            *group_total_urls.entry(g).or_insert(0) += 1;
+        }
+    }
+
+    let mut synced = 0usize;
     let mut failed = 0usize;
     let mut updated_sources = 0usize;
     let mut updated_lives = 0usize;
 
-    for mut rec in targets {
-        if min_gap > 0 && rec.last_synced_at > 0 && (now - rec.last_synced_at) < min_gap {
-            skipped += 1;
-            continue;
-        }
-        let clean_path = rec.url.split(['?', '#']).next().unwrap_or(&rec.url).to_ascii_lowercase();
-        let is_catpaw_md5 = clean_path.ends_with(".js.md5");
-        let is_js_url = clean_path.ends_with(".js");
-
-        let bundle_res = if is_catpaw_md5 {
-            match state
-                .runtime_host
-                .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client)
-                .await
-            {
-                Ok(bridge_url) => {
-                    match cms::import_catpaw_subscription(&bridge_url, &rec.url, rec.custom_name.as_deref()).await {
-                        Ok(b) => Ok(b),
-                        Err(_) => cms::import_subscription_bundle(&state.core.client, &rec.url, rec.custom_name.as_deref()).await,
-                    }
-                }
-                Err(_) => cms::import_subscription_bundle(&state.core.client, &rec.url, rec.custom_name.as_deref()).await,
-            }
-        } else {
-            match cms::import_subscription_bundle(&state.core.client, &rec.url, rec.custom_name.as_deref()).await {
-                Ok(b) => Ok(b),
-                Err(orig_err) if is_js_url => {
-                    if let Ok(bridge_url) = state
-                        .runtime_host
-                        .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client)
-                        .await
-                    {
-                        cms::import_catpaw_subscription(&bridge_url, &rec.url, rec.custom_name.as_deref()).await
-                    } else {
-                        Err(orig_err)
-                    }
-                }
-                Err(e) => Err(e),
-            }
-        };
-
+    for (mut rec, bundle_res) in fetched {
         match bundle_res {
-            Ok(bundle) => {
+            Ok(mut bundle) => {
                 let s_cnt = bundle.sources.len();
                 let l_cnt = bundle.lives.len();
                 if s_cnt == 0 && l_cnt == 0 && bundle.parses.is_empty() {
                     failed += 1;
                     continue;
                 }
-                let grp = bundle
-                    .sources
-                    .iter()
-                    .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
-                    .map(str::to_string)
-                    .unwrap_or_else(|| rec.group_name.clone());
-                if !bundle.sources.is_empty() {
-                    if !grp.is_empty() {
-                        let _ = state.core.store.sync_group_sources(&grp, bundle.sources).await;
-                    } else {
-                        let _ = state.core.store.upsert_sources(bundle.sources).await;
+                // 优先严格保留原分组名，避免 cms::import_subscription_bundle 自动加 "[单仓] " 前缀导致产生重复分组
+                let target_grp = if !rec.group_name.trim().is_empty() {
+                    rec.group_name.trim().to_string()
+                } else {
+                    bundle
+                        .sources
+                        .iter()
+                        .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
+                        .map(str::to_string)
+                        .unwrap_or_default()
+                };
+                if !target_grp.is_empty() {
+                    for s in bundle.sources.iter_mut() {
+                        s.group_name = Some(target_grp.clone());
                     }
+                    *group_ok_urls.entry(target_grp.clone()).or_insert(0) += 1;
+                    group_sources_buf
+                        .entry(target_grp.clone())
+                        .or_default()
+                        .extend(bundle.sources);
+                } else {
+                    ungrouped_sources.extend(bundle.sources);
                 }
                 if !bundle.lives.is_empty() {
                     let _ = state.core.store.upsert_lives(bundle.lives).await;
@@ -2839,7 +2905,7 @@ async fn refresh_subscriptions(
                 if !bundle.parses.is_empty() {
                     let _ = state.core.store.upsert_parses(bundle.parses).await;
                 }
-                rec.group_name = grp;
+                rec.group_name = target_grp;
                 rec.last_synced_at = chrono::Utc::now().timestamp();
                 let _ = state.core.store.upsert_subscription(rec).await;
                 synced += 1;
@@ -2850,6 +2916,22 @@ async fn refresh_subscriptions(
                 failed += 1;
             }
         }
+    }
+
+    for (grp, items) in group_sources_buf {
+        if items.is_empty() {
+            continue;
+        }
+        let all_urls_ok = group_ok_urls.get(&grp).copied().unwrap_or(0)
+            >= group_total_urls.get(&grp).copied().unwrap_or(1);
+        if all_urls_ok {
+            let _ = state.core.store.sync_group_sources(&grp, items).await;
+        } else {
+            let _ = state.core.store.upsert_sources(items).await;
+        }
+    }
+    if !ungrouped_sources.is_empty() {
+        let _ = state.core.store.upsert_sources(ungrouped_sources).await;
     }
 
     let sources = state.core.store.list_sources().await;
@@ -4791,6 +4873,40 @@ async fn report_sniffed_url(
 }
 
  pub fn run() {
+    let panic_log_path = resolve_store_path()
+        .parent()
+        .map(|p| p.join("panic.log"))
+        .unwrap_or_else(|| std::path::PathBuf::from("panic.log"));
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let thread = std::thread::current();
+        let tname = thread.name().unwrap_or("unnamed");
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown".to_string());
+        let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "non-string panic payload".to_string()
+        };
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&panic_log_path)
+        {
+            let _ = writeln!(
+                f,
+                "[{}] [PANIC] thread={} loc={} msg={}",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                tname,
+                loc,
+                msg
+            );
+        }
+    }));
 
     tracing_subscriber::fmt()
         .with_env_filter(

@@ -4025,8 +4025,10 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
 
     const creditsEl = $('detail-credits');
     if (creditsEl) {
-      const directors = parsePersonTokens(detail.vod_director);
-      const actors = parsePersonTokens(detail.vod_actor);
+      const junkTokens = new Set(['内详', '未知', '暂无', '无', '不详', 'n/a', 'unknown', 'none', '-']);
+      const cleanTokens = (raw) => parsePersonTokens(raw).filter((p) => !junkTokens.has(p.trim().toLowerCase()));
+      const directors = cleanTokens(detail.vod_director);
+      const actors = cleanTokens(detail.vod_actor);
       if (directors.length > 0 || actors.length > 0) {
         creditsEl.classList.remove('hidden');
         creditsEl.innerHTML = '';
@@ -4035,7 +4037,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           const row = document.createElement('div');
           row.className = 'detail-credit-row';
           row.innerHTML = `<span class="detail-credit-label">${label}</span>`;
-          list.forEach((person) => {
+          list.slice(0, 8).forEach((person) => {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'detail-credit-chip';
@@ -4102,7 +4104,10 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
         if (curPriority > priority) return;
         box.dataset.castPriority = String(priority);
         box.classList.remove('hidden');
-        box.innerHTML = `<div class="detail-cast-header">${escapeHtml(sourceLabel || '演职员表')}（点击头像或姓名全源搜索）</div>`;
+        // 演职员卡片区已展示时，隐藏冗余的文字版「导演/主演」行保持头部简洁
+        const textCredits = $('detail-credits');
+        if (textCredits) textCredits.classList.add('hidden');
+        box.innerHTML = `<div class="detail-cast-header">${escapeHtml(sourceLabel || '演职员表')} <span class="detail-cast-hint">点击头像或姓名全源搜索</span></div>`;
         const strip = document.createElement('div');
         strip.className = 'detail-cast-strip';
         castList.slice(0, 18).forEach((person) => {

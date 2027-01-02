@@ -1986,26 +1986,22 @@
     paintThumbs([]);
     if (title) {
       const seq = ++detailStillsReqSeq;
+      const detailTypeHint = `${document.getElementById('detail-source-tag')?.textContent || ''} ${document.getElementById('detail-meta')?.textContent || ''}`;
+      const spiderTitle = /(动漫|动画|番剧|国漫|年番)/.test(detailTypeHint) && !/(动漫|动画)/.test(title)
+        ? `${title} 动画`
+        : title;
       const tmdbPromise = typeof window.fetchDesktopTmdbEpisodeStills === 'function'
-        ? window.fetchDesktopTmdbEpisodeStills(title, Math.max(buttons.length, 120)).catch(() => [])
+        ? window.fetchDesktopTmdbEpisodeStills(title, Math.max(buttons.length, 120), detailTypeHint).catch(() => [])
         : Promise.resolve([]);
-      const spiderPromise = tauriInvoke('fetch_media_stills', { title }).catch(() => []);
+      const spiderPromise = tauriInvoke('fetch_media_stills', { title: spiderTitle }).catch(() => []);
 
       Promise.all([tmdbPromise, spiderPromise]).then(([tmdbStills, spiderStills]) => {
         if (seq !== detailStillsReqSeq) return;
         const tArr = Array.isArray(tmdbStills) ? tmdbStills : [];
         const sArr = Array.isArray(spiderStills) ? spiderStills.filter(Boolean) : [];
         const tValid = tArr.filter(Boolean).length;
-        // 若配置了 TMDB 且拿到每集独立剧照，优先用 TMDB 每集剧照，缺失的集数平滑用平台爬虫图补齐
-        let merged = [];
-        if (tValid >= 2) {
-          const maxLen = Math.max(tArr.length, sArr.length);
-          for (let i = 0; i < maxLen; i++) {
-            merged.push(tArr[i] || sArr[i] || '');
-          }
-        } else {
-          merged = sArr;
-        }
+        // 若 TMDB 已命中本剧且返回了本剧剧照（tValid >= 2），严格只用 TMDB 本剧剧照池（缺失集数由 paintThumbs 自动用本剧剧照池循环补齐），绝不混入第三方爬虫结果防止同名真人剧/短剧串图
+        const merged = tValid >= 2 ? tArr : sArr;
         detailStillsCache = { title, stills: merged };
         if (merged.some(Boolean)) {
           paintThumbs(merged);
