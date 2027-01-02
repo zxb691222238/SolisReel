@@ -987,6 +987,44 @@ async function loadInitialData() {
   await refreshLibrary();
   renderHeroBanner();
   await loadHomeGrid();
+  setTimeout(() => {
+    if (typeof runSubscriptionSync === 'function') runSubscriptionSync({ silent: true, minIntervalSecs: 21600 });
+  }, 5000);
+}
+
+async function runSubscriptionSync({ url = null, silent = false, minIntervalSecs = 0 } = {}) {
+  const btn = $('btn-sync-subscriptions');
+  if (btn && !silent) {
+    btn.disabled = true;
+    btn.textContent = '🔄 同步中...';
+  }
+  try {
+    const res = await invoke('refresh_subscriptions', {
+      url,
+      minIntervalSecs: minIntervalSecs > 0 ? minIntervalSecs : null,
+    });
+    if (res && Array.isArray(res.sources)) {
+      state.sources = res.sources;
+      if (Array.isArray(res.lives)) state.lives = res.lives;
+      if (res.synced > 0) {
+        if (typeof renderSettingsSources === 'function') renderSettingsSources();
+        if (typeof renderLiveSources === 'function') renderLiveSources();
+        if (typeof syncHomeSourceSelector === 'function') syncHomeSourceSelector();
+      }
+    }
+    if (!silent) {
+      showToast(res?.message || '订阅同步完成', 3200);
+    } else if (res && res.synced > 0) {
+      showToast(res.message || `已自动同步 ${res.synced} 个在线订阅源`, 3200);
+    }
+  } catch (err) {
+    if (!silent) showToast(`同步订阅失败: ${err}`, 3400);
+  } finally {
+    if (btn && !silent) {
+      btn.disabled = false;
+      btn.textContent = '🔄 同步订阅';
+    }
+  }
 }
 
 function syncSettingsForm() {
@@ -2249,6 +2287,8 @@ function renderLiveChannels() {
       btn.addEventListener('click', () => {
         if (groupDrawer) groupDrawer.classList.add('hidden');
         groupPickerBtn?.classList.remove('open');
+        const vl = $('view-live');
+        if (vl) vl.scrollTop = 0;
         if (state.liveGroup === g) return;
         state.liveGroup = g;
         if (curLiveId) {
@@ -3316,6 +3356,14 @@ function renderHomeFilterPanel(sourceId) {
   }
 }
 
+function _scrollHomeToTop() {
+  const vh = $('view-home');
+  if (vh) vh.scrollTop = 0;
+  const stage = $('main-stage');
+  if (stage) stage.scrollTop = 0;
+  if (window.scrollY > 0) window.scrollTo(0, 0);
+}
+
 async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, forceRefresh = false) {
   const grid = $('home-poster-grid');
   if (!sourceId || !catId) return;
@@ -3328,6 +3376,7 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
   const myCatSeq = append ? state.homeCatSeq : ++state.homeCatSeq;
 
   if (!append) {
+    _scrollHomeToTop();
     state.homePage = 1;
     state.homeCurrentItems = [];
     state.homeHasMore = false;
@@ -3339,6 +3388,7 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
         state.homeHasMore = cached.list.length > 0;
         syncHomeLoadMore();
         renderPosterGrid(grid, cached.list, '该分类或筛选条件下暂无片单', false);
+        _scrollHomeToTop();
         return;
       }
     }
@@ -3378,6 +3428,7 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
         state.homeCategoryCache.set(cacheKey, { list, ts: Date.now() });
       }
       renderPosterGrid(grid, state.homeCurrentItems, '该分类或筛选条件下暂无片单', false);
+      _scrollHomeToTop();
     }
   } catch (err) {
     if (myCatSeq !== state.homeCatSeq || state.homeCategoryId !== catId || state.homeResolvedSourceId !== sourceId) {
@@ -3424,7 +3475,11 @@ function renderHomeCategories(sourceId) {
       const sameCat = catId === state.homeCategoryId;
       const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
       const needRetryCurrent = sameCat && !inFolder && (!Array.isArray(state.homeCurrentItems) || state.homeCurrentItems.length === 0);
-      if (sameCat && !inFolder && !needRetryCurrent) return;
+      if (sameCat && !inFolder && !needRetryCurrent) {
+        _scrollHomeToTop();
+        return;
+      }
+      _scrollHomeToTop();
       state.folderStack = [];
       syncHomeFolderBreadcrumb();
       updateGlobalBackBar();
@@ -3441,6 +3496,7 @@ function renderHomeCategories(sourceId) {
         state.homeHasMore = false;
         syncHomeLoadMore();
         renderPosterGrid(grid, state.homeRecommendList, '该源首页暂无片单');
+        _scrollHomeToTop();
         return;
       }
       await loadHomeCategoryPage(sourceId, catId, 1, false), needRetryCurrent;
@@ -3452,6 +3508,7 @@ function renderHomeCategories(sourceId) {
 }
 
 async function loadHomeGrid(forceRefresh = false) {
+  _scrollHomeToTop();
   const grid = $('home-poster-grid');
   const mySeq = ++state.homeLoadSeq;
   state.homeCatSeq++;
@@ -4985,6 +5042,7 @@ function bindEvents() {
       renderSettingsSourcesList();
     });
   });
+  $('btn-sync-subscriptions')?.addEventListener('click', () => runSubscriptionSync({ silent: false, minIntervalSecs: 0 }));
   $('btn-probe-sources')?.addEventListener('click', () => runBatchSourceProbe());
   $('btn-clean-failed-sources')?.addEventListener('click', async () => {
     const failedInScope = (state.filteredSettingsSources || []).filter(

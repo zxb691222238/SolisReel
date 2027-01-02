@@ -123,6 +123,7 @@ fun SolisV2SettingsHub(
     bgScrimAlpha: Float = 0.76f,
     onCustomBgPathChange: (String) -> Unit = {},
     onBgScrimAlphaChange: (Float) -> Unit = {}, requestedPanel: Int? = null, openMediaServerNonce: Int = 0, onPanelRequestHandled: () -> Unit = {},
+    onRefreshSources: () -> Unit = {},
     settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -345,6 +346,7 @@ fun SolisV2SettingsHub(
                                 )
 
                                 2 -> SourcesAndDrivesPanel(
+                                    onRefreshSources = onRefreshSources,
                                     settingsSectionContent = settingsSectionContent
                                 )
                                 3 -> DrivesAndMediaServerPanel(openMediaServerNonce = openMediaServerNonce, settingsSectionContent = settingsSectionContent)
@@ -1037,23 +1039,48 @@ private fun PlaybackEnginePanel(
 
 @Composable
 private fun SourcesAndDrivesPanel(
+    onRefreshSources: () -> Unit = {},
     settingsSectionContent: @Composable (section: Int, onBack: () -> Unit) -> Unit
 ) {
     val ctx = LocalContext.current
-    var mediaServerKindToAdd by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var syncingSubs by remember { mutableStateOf(false) }
+    var subSyncTick by remember { mutableIntStateOf(0) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // 私人媒体库直连卡片已迁移至 Tab 3 DrivesAndMediaServerPanel
+        DirectActionGlassRow(
+            icon = Icons.Rounded.CloudSync,
+            accent = LocalSolisV2Theme.current.accentPrimary,
+            title = if (syncingSubs) "正在同步在线订阅..." else "同步全部在线订阅",
+            subtitle = "拉取源作者最新线路与配置，保留个人禁用状态",
+            onClick = {
+                if (syncingSubs) return@DirectActionGlassRow
+                syncingSubs = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 0)) as? JSONObject
+                        }.getOrNull()
+                    }
+                    syncingSubs = false
+                    val synced = res?.optInt("synced", 0) ?: 0
+                    val msg = res?.optString("message").orEmpty().ifBlank { "在线订阅同步失败，请检查网络" }
+                    if (synced > 0) {
+                        subSyncTick += 1
+                        onRefreshSources()
+                    }
+                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
 
-        androidx.compose.runtime.key("embed_sec_1") {
+        androidx.compose.runtime.key("embed_sec_1", subSyncTick) {
             settingsSectionContent(1) {}
         }
 
         if (false) androidx.compose.runtime.key("embed_sec_2") {
             settingsSectionContent(2) {}
         }
-
-        // MediaServerAddDialog 已迁移至 Tab 3 DrivesAndMediaServerPanel
     }
 }
 

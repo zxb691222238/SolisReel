@@ -473,9 +473,44 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             if let Some(store_parent) = STORE_PARENT.get() {
                 persist_bundle_sources(store_parent, &mut bundle.sources);
             }
-            let sources = core.store.upsert_sources(bundle.sources).await?;
+            let primary_group = bundle
+                .sources
+                .iter()
+                .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
+                .map(str::to_string)
+                .unwrap_or_default();
+            let sources = if !primary_group.is_empty() && !bundle.sources.is_empty() {
+                core.store.sync_group_sources(&primary_group, bundle.sources).await?
+            } else {
+                core.store.upsert_sources(bundle.sources).await?
+            };
             let lives = core.store.upsert_lives(bundle.lives).await?;
             let parses = core.store.upsert_parses(bundle.parses).await?;
+            let is_remote_url = normalized_input.starts_with("http://") || normalized_input.starts_with("https://");
+            if is_remote_url && (source_count > 0 || live_count > 0 || parse_count > 0) {
+                let kind = if source_count > 0 && live_count > 0 {
+                    "mixed"
+                } else if live_count > 0 {
+                    "live"
+                } else {
+                    "vod"
+                };
+                let _ = core
+                    .store
+                    .upsert_subscription(solis_core::models::SubscriptionRecord {
+                        url: normalized_input.clone(),
+                        custom_name: custom_name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string),
+                        group_name: primary_group.clone(),
+                        kind: kind.to_string(),
+                        last_synced_at: chrono::Utc::now().timestamp(),
+                        auto_sync: true,
+                    })
+                    .await;
+            }
             core.logs.push("info", "android.jni", format!("import_subscription ok: sources={} lives={} parses={} jar={} js={} py={}", source_count, live_count, parse_count, spider_jar_count, spider_js_count, spider_py_count));
             Ok(json!({
                 "source_count": source_count,
@@ -489,6 +524,147 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                 "lives": lives,
                 "parses": parses,
             }))
+        }
+
+        "list_subscriptions" => {
+            let subs = core.store.list_subscriptions().await;
+            Ok(serde_json::to_value(subs)?)
+        }
+
+        "refresh_subscriptions" => {
+            let target_url = opt_str(&payload, "url")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let min_gap = payload
+                .get("min_interval_secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as i64;
+            let subs = core.store.list_subscriptions().await;
+            let now = chrono::Utc::now().timestamp();
+            let targets: Vec<solis_core::models::SubscriptionRecord> = subs
+                .into_iter()
+                .filter(|s| {
+                    if let Some(ref u) = target_url {
+                        s.url.trim().eq_ignore_ascii_case(u) || s.group_name.trim() == u.as_str()
+                    } else {
+                        s.auto_sync
+                    }
+                })
+                .collect();
+
+            let total = targets.len();
+            let mut synced = 0usize;
+            let mut skipped = 0usize;
+            let mut failed = 0usize;
+            let mut updated_sources = 0usize;
+            let mut updated_lives = 0usize;
+
+            for mut rec in targets {
+                if min_gap > 0 && rec.last_synced_at > 0 && (now - rec.last_synced_at) < min_gap {
+                    skipped += 1;
+                    continue;
+                }
+                let clean_path = rec
+                    .url
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or(&rec.url)
+                    .to_ascii_lowercase();
+                let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+                let is_js_url = clean_path.ends_with(".js");
+
+                let bundle_res = if is_catpaw_md5 {
+                    if let Some(catpaw_url) = core.spider.get_bridge("catpaw") {
+                        match cms::import_catpaw_subscription(&catpaw_url, &rec.url, rec.custom_name.as_deref()).await {
+                            Ok(b) => Ok(b),
+                            Err(_) => cms::import_subscription_bundle(&core.client, &rec.url, rec.custom_name.as_deref()).await,
+                        }
+                    } else {
+                        cms::import_subscription_bundle(&core.client, &rec.url, rec.custom_name.as_deref()).await
+                    }
+                } else {
+                    match cms::import_subscription_bundle(&core.client, &rec.url, rec.custom_name.as_deref()).await {
+                        Ok(b) => Ok(b),
+                        Err(orig_err) if is_js_url => {
+                            if let Some(catpaw_url) = core.spider.get_bridge("catpaw") {
+                                cms::import_catpaw_subscription(&catpaw_url, &rec.url, rec.custom_name.as_deref()).await
+                            } else {
+                                Err(orig_err)
+                            }
+                        }
+                        Err(e) => Err(e),
+                    }
+                };
+
+                match bundle_res {
+                    Ok(mut bundle) => {
+                        let s_cnt = bundle.sources.len();
+                        let l_cnt = bundle.lives.len();
+                        if s_cnt == 0 && l_cnt == 0 && bundle.parses.is_empty() {
+                            failed += 1;
+                            continue;
+                        }
+                        if let Some(store_parent) = STORE_PARENT.get() {
+                            persist_bundle_sources(store_parent, &mut bundle.sources);
+                        }
+                        let grp = bundle
+                            .sources
+                            .iter()
+                            .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
+                            .map(str::to_string)
+                            .unwrap_or_else(|| rec.group_name.clone());
+                        if !bundle.sources.is_empty() {
+                            if !grp.is_empty() {
+                                let _ = core.store.sync_group_sources(&grp, bundle.sources).await;
+                            } else {
+                                let _ = core.store.upsert_sources(bundle.sources).await;
+                            }
+                        }
+                        if !bundle.lives.is_empty() {
+                            let _ = core.store.upsert_lives(bundle.lives).await;
+                        }
+                        if !bundle.parses.is_empty() {
+                            let _ = core.store.upsert_parses(bundle.parses).await;
+                        }
+                        rec.group_name = grp;
+                        rec.last_synced_at = chrono::Utc::now().timestamp();
+                        let _ = core.store.upsert_subscription(rec).await;
+                        synced += 1;
+                        updated_sources += s_cnt;
+                        updated_lives += l_cnt;
+                    }
+                    Err(_) => {
+                        failed += 1;
+                    }
+                }
+            }
+
+            let sources = core.store.list_sources().await;
+            let lives = core.store.list_lives().await;
+            let subscriptions = core.store.list_subscriptions().await;
+            let message = if total == 0 {
+                "暂无已记录的在线订阅链接（重新粘贴导入一次在线订阅后即可自动同步）".to_string()
+            } else if synced > 0 {
+                format!("已同步 {synced}/{total} 个在线订阅（更新点播源 {updated_sources} 条、直播源 {updated_lives} 条）")
+            } else if skipped == total {
+                "全部在线订阅近期已同步，无需重复拉取".to_string()
+            } else {
+                format!("同步完成：成功 {synced}，失败 {failed}（已保留本地原数据）")
+            };
+            let result = solis_core::models::SubscriptionSyncResult {
+                total,
+                synced,
+                skipped,
+                failed,
+                updated_sources,
+                updated_lives,
+                sources,
+                lives,
+                subscriptions,
+                message,
+            };
+            Ok(serde_json::to_value(result)?)
         }
 
         "list_sources" => {

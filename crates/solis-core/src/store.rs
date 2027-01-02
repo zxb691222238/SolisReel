@@ -1,5 +1,6 @@
 use crate::models::{
     AppSettings, FavoriteRecord, HistoryRecord, LiveSource, ParseEndpoint, SourceSite,
+    SubscriptionRecord,
 };
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -16,6 +17,8 @@ struct PersistedData {
     pub parses: Vec<ParseEndpoint>,
     pub history: Vec<HistoryRecord>,
     pub favorites: Vec<FavoriteRecord>,
+    #[serde(default)]
+    pub subscriptions: Vec<SubscriptionRecord>,
 }
 
 /// 本地持久化存储（原子写入 JSON，支持便携模式与系统配置目录）
@@ -223,6 +226,154 @@ impl LocalStore {
         let target: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
         let mut guard = self.data.write().await;
         guard.sources.retain(|s| !target.contains(s.id.as_str()));
+        // 若某个订阅分组下的线路已被用户全部删除，则同步移除对应的自动同步记录，避免重启后又被自动拉回
+        let remaining_groups: std::collections::HashSet<String> = guard
+            .sources
+            .iter()
+            .filter_map(|s| s.group_name.as_deref().map(|g| g.trim().to_string()))
+            .filter(|g| !g.is_empty())
+            .collect();
+        guard.subscriptions.retain(|sub| {
+            if sub.kind == "live" {
+                return true;
+            }
+            let g = sub.group_name.trim();
+            g.is_empty() || remaining_groups.contains(g)
+        });
+        self.flush_locked(&guard).await?;
+        Ok(guard.sources.clone())
+    }
+
+    pub async fn list_subscriptions(&self) -> Vec<SubscriptionRecord> {
+        self.data.read().await.subscriptions.clone()
+    }
+
+    pub async fn upsert_subscription(&self, rec: SubscriptionRecord) -> Result<Vec<SubscriptionRecord>> {
+        let url_norm = rec.url.trim().to_string();
+        if !(url_norm.starts_with("http://") || url_norm.starts_with("https://")) {
+            return Ok(self.list_subscriptions().await);
+        }
+        let mut guard = self.data.write().await;
+        if let Some(existing) = guard
+            .subscriptions
+            .iter_mut()
+            .find(|s| s.url.trim().eq_ignore_ascii_case(&url_norm))
+        {
+            if rec.custom_name.is_some() {
+                existing.custom_name = rec.custom_name;
+            }
+            if !rec.group_name.trim().is_empty() {
+                existing.group_name = rec.group_name;
+            }
+            existing.kind = rec.kind;
+            existing.last_synced_at = rec.last_synced_at;
+            existing.auto_sync = rec.auto_sync;
+        } else {
+            let mut item = rec;
+            item.url = url_norm;
+            guard.subscriptions.push(item);
+        }
+        self.flush_locked(&guard).await?;
+        Ok(guard.subscriptions.clone())
+    }
+
+    pub async fn remove_subscription(&self, url_or_group: &str) -> Result<Vec<SubscriptionRecord>> {
+        let key = url_or_group.trim();
+        let mut guard = self.data.write().await;
+        guard
+            .subscriptions
+            .retain(|s| !s.url.trim().eq_ignore_ascii_case(key) && s.group_name.trim() != key);
+        self.flush_locked(&guard).await?;
+        Ok(guard.subscriptions.clone())
+    }
+
+    /// 针对同一订阅分组执行安全差量同步：
+    /// 1) incoming 为空时绝不清空原本地数据；
+    /// 2) 保留用户对该分组内已有站点的手动禁用状态与历史测速；
+    /// 3) 更新作者最新发布的 jar_url / jar_md5 / ext / api / name，并自动清理作者已下架的僵尸线路。
+    pub async fn sync_group_sources(
+        &self,
+        group_name: &str,
+        incoming: Vec<SourceSite>,
+    ) -> Result<Vec<SourceSite>> {
+        let target_group = group_name.trim();
+        if incoming.is_empty() {
+            return Ok(self.list_sources().await);
+        }
+        if target_group.is_empty() {
+            return self.upsert_sources(incoming).await;
+        }
+        let mut guard = self.data.write().await;
+
+        let mut old_by_id: std::collections::HashMap<String, (bool, u64, u32, Option<i64>)> =
+            std::collections::HashMap::new();
+        let mut old_by_api: std::collections::HashMap<String, (bool, u64, u32, Option<i64>)> =
+            std::collections::HashMap::new();
+        let mut first_pos: Option<usize> = None;
+
+        for (idx, s) in guard.sources.iter().enumerate() {
+            let sg = s.group_name.as_deref().map(str::trim).unwrap_or("");
+            if sg == target_group {
+                if first_pos.is_none() {
+                    first_pos = Some(idx);
+                }
+                let meta = (s.enabled, s.avg_latency_ms, s.failure_count, s.last_ok_at);
+                old_by_id.insert(s.id.clone(), meta);
+                old_by_api.insert(s.api.trim().trim_end_matches('/').to_string(), meta);
+            }
+        }
+
+        // 移除该分组的旧站点（作者已下架的自动清除），其他分组完全保留
+        guard.sources.retain(|s| {
+            s.group_name.as_deref().map(str::trim).unwrap_or("") != target_group
+        });
+
+        let mut occupied_ids: std::collections::HashSet<String> =
+            guard.sources.iter().map(|s| s.id.clone()).collect();
+        let mut rebuilt: Vec<SourceSite> = Vec::with_capacity(incoming.len());
+
+        for mut src in incoming {
+            let normalized_api = src.api.trim().trim_end_matches('/').to_string();
+            if normalized_api.is_empty() {
+                continue;
+            }
+            src.api = normalized_api.clone();
+            if src.group_name.as_deref().map(str::trim).unwrap_or("").is_empty() {
+                src.group_name = Some(target_group.to_string());
+            }
+            let scoped_id = if src.id.starts_with(&format!("{}::", target_group)) {
+                src.id.clone()
+            } else {
+                format!("{}::{}", target_group, src.id)
+            };
+
+            if let Some(&(enabled, lat, fail, ok_at)) = old_by_id
+                .get(&src.id)
+                .or_else(|| old_by_id.get(&scoped_id))
+                .or_else(|| if !src.is_spider() { old_by_api.get(&normalized_api) } else { None })
+            {
+                src.enabled = enabled;
+                src.avg_latency_ms = lat;
+                src.failure_count = fail;
+                src.last_ok_at = ok_at;
+            }
+
+            if occupied_ids.contains(&src.id) {
+                let mut candidate = scoped_id;
+                let mut n = 2usize;
+                while occupied_ids.contains(&candidate) {
+                    candidate = format!("{}#{}", src.id, n);
+                    n += 1;
+                }
+                src.id = candidate;
+            }
+            occupied_ids.insert(src.id.clone());
+            rebuilt.push(src);
+        }
+
+        let insert_at = first_pos.unwrap_or(guard.sources.len()).min(guard.sources.len());
+        guard.sources.splice(insert_at..insert_at, rebuilt);
+
         self.flush_locked(&guard).await?;
         Ok(guard.sources.clone())
     }

@@ -2052,7 +2052,8 @@ html[data-v2-theme] #view-settings .settings-pane .card {
   background: var(--v2-surface) !important;
   border: 1px solid var(--v2-glass-border) !important;
   box-shadow: inset 0 1px 0 var(--v2-glass-specular), 0 12px 30px rgba(0, 0, 0, 0.18) !important;
-  backdrop-filter: blur(22px) saturate(135%) !important;
+  backdrop-filter: blur(var(--v2-blur, 22px)) saturate(calc(110% + var(--v2-glass-frost, 0.55) * 70%)) !important;
+  -webkit-backdrop-filter: blur(var(--v2-blur, 22px)) saturate(calc(110% + var(--v2-glass-frost, 0.55) * 70%)) !important;
 }
 
 /* 订阅设置源分类三态严格隔离（影视 / 音乐 / 直播互不混杂） */
@@ -2166,28 +2167,34 @@ html[data-v2-theme] #detail-episode-grid.v2-ep-thumb-mode button.ep-btn > span:n
   display: block !important;
 }
 
-/* 同步手机端 2.0：4 套页面过渡特效（使用 backwards 避免结束态残留 transform 劫持内部 position: fixed 顶部胶囊） */
+/* 同步手机端 2.0：4 套风格鲜明的页面过渡特效（使用 backwards 避免结束态残留 transform 劫持内部 position: fixed 顶部胶囊） */
 @keyframes v2PageSlideFade {
-  from { opacity: 0; transform: translate3d(26px, 0, 0) scale(0.985); }
+  from { opacity: 0; transform: translate3d(56px, 0, 0) scale(0.975); }
   to { opacity: 1; transform: none; }
 }
 @keyframes v2PageScaleBloom {
-  from { opacity: 0; transform: scale(0.94); filter: blur(6px); }
+  from { opacity: 0; transform: scale(0.90) translate3d(0, 18px, 0); filter: blur(14px) brightness(1.12); }
   to { opacity: 1; transform: none; filter: none; }
 }
 @keyframes v2PageCyberSnap {
-  from { opacity: 0; transform: translate3d(0, 14px, 0) skewX(-1.2deg); }
-  to { opacity: 1; transform: none; }
+  0% { opacity: 0; transform: translate3d(-36px, 16px, 0) skewX(-3.5deg); filter: contrast(1.25) saturate(1.5); }
+  65% { opacity: 1; transform: translate3d(4px, -2px, 0) skewX(0.6deg); filter: contrast(1.06) saturate(1.15); }
+  100% { opacity: 1; transform: none; filter: none; }
 }
 @keyframes v2PageEditorialDissolve {
-  from { opacity: 0; transform: scale(0.985); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translate3d(0, 22px, 0) scale(1.03); filter: sepia(0.28) brightness(0.84) blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
 }
-html[data-v2-theme] .view.v2-tx-slide_fade { animation: v2PageSlideFade 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }
-html[data-v2-theme] .view.v2-tx-scale_bloom { animation: v2PageScaleBloom 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }
-html[data-v2-theme] .view.v2-tx-cyber_snap { animation: v2PageCyberSnap 190ms cubic-bezier(0.16, 1, 0.3, 1) backwards !important; }
-html[data-v2-theme] .view.v2-tx-editorial_dissolve { animation: v2PageEditorialDissolve 360ms ease backwards !important; }
-html[data-v2-theme] .view.v2-tx-none { animation: none !important; }
+html[data-v2-theme] .view.v2-tx-slide_fade,
+html[data-v2-theme] #view-home .v2-tx-slide_fade { animation: v2PageSlideFade 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-scale_bloom,
+html[data-v2-theme] #view-home .v2-tx-scale_bloom { animation: v2PageScaleBloom 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-cyber_snap,
+html[data-v2-theme] #view-home .v2-tx-cyber_snap { animation: v2PageCyberSnap 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-editorial_dissolve,
+html[data-v2-theme] #view-home .v2-tx-editorial_dissolve { animation: v2PageEditorialDissolve 520ms cubic-bezier(0.25, 0.8, 0.25, 1) backwards !important; }
+html[data-v2-theme] .view.v2-tx-none,
+html[data-v2-theme] #view-home .v2-tx-none { animation: none !important; }
 
 /* 2. 首页通顶全宽大屏海报（无边框、无圆角、直抵窗口最顶部与左右边缘，0 虚化高清显示） */
 body.v2-home-hero-immersive .main-shell,
@@ -4076,4 +4083,100 @@ html[data-v2-theme] body.v2-home-hero-immersive .v2-fullbleed-hero-inner {
 html[data-v2-theme] body.v2-home-hero-immersive:has(#sidebar.v2-rail-open) .v2-fullbleed-hero-inner,
 html[data-v2-theme] body.v2-home-hero-immersive:has(#sidebar:hover) .v2-fullbleed-hero-inner {
   left: 82px !important;
+}
+
+/* 9. 首页下滑至宫格海报区时，顶部两行胶囊自动加深深透磨砂底 + 顶部柔和渐变暗幕，彻底消除与花哨海报重叠看不清 */
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 112px;
+  z-index: 84;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(6, 10, 20, 0.78) 0%, rgba(6, 10, 20, 0.42) 62%, transparent 100%);
+  transition: opacity 320ms ease;
+}
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled.v2-hud-idle::before {
+  opacity: 0 !important;
+}
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled #topbar.topbar .brand-title,
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled #topbar.topbar .engine-pill,
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled #topbar.topbar .topbar-pill-btn,
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled #view-home > .section-header .site-picker-trigger,
+html[data-v2-theme] body.v2-home-hero-immersive.v2-home-scrolled #v2-cinema-cat-strip .v2-cinema-cat-pill:not(.active) {
+  background: rgba(8, 12, 22, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.30) !important;
+  backdrop-filter: blur(var(--v2-blur, 22px)) saturate(calc(115% + var(--v2-glass-frost, 0.55) * 75%)) !important;
+  -webkit-backdrop-filter: blur(var(--v2-blur, 22px)) saturate(calc(115% + var(--v2-glass-frost, 0.55) * 75%)) !important;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+/* 11. 玻璃磨砂强度滑块（0px ~ 40px）与液态玻璃开关全站实时联动 */
+html[data-v2-theme] .v2-studio-card,
+html[data-v2-theme] .v2-settings-back-btn,
+html[data-v2-theme] #view-settings .settings-pane .settings-card,
+html[data-v2-theme] #view-settings .settings-pane .card,
+html[data-v2-theme] .modal-card,
+html[data-v2-theme] .site-picker-modal-card {
+  backdrop-filter: blur(var(--v2-blur, 22px)) saturate(calc(105% + var(--v2-glass-frost, 0.55) * 80%)) !important;
+  -webkit-backdrop-filter: blur(var(--v2-blur, 22px)) saturate(calc(105% + var(--v2-glass-frost, 0.55) * 80%)) !important;
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, calc(var(--v2-glass-frost, 0.55) * 0.14)) 0%,
+    rgba(255, 255, 255, calc(var(--v2-glass-frost, 0.55) * 0.03)) 100%
+  ) !important;
+}
+html[data-v2-theme][data-v2-light="1"] .v2-studio-card,
+html[data-v2-theme][data-v2-light="1"] #view-settings .settings-pane .settings-card,
+html[data-v2-theme][data-v2-light="1"] #view-settings .settings-pane .card {
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, calc(0.18 + var(--v2-glass-frost, 0.55) * 0.42)) 0%,
+    rgba(255, 255, 255, calc(0.06 + var(--v2-glass-frost, 0.55) * 0.22)) 100%
+  ) !important;
+}
+html[data-v2-theme] #sidebar .nav-item,
+html[data-v2-theme] #topbar.topbar .brand-title,
+html[data-v2-theme] #topbar.topbar .engine-pill,
+html[data-v2-theme] #topbar.topbar .topbar-pill-btn,
+html[data-v2-theme] #view-home > .section-header .site-picker-trigger,
+html[data-v2-theme] #v2-cinema-cat-strip .v2-cinema-cat-pill,
+html[data-v2-theme] .v2-cinema-dock-toggle,
+html[data-v2-theme] .v2-cinema-strip-arrow {
+  backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(calc(105% + var(--v2-glass-frost, 0.55) * 70%)) !important;
+  -webkit-backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(calc(105% + var(--v2-glass-frost, 0.55) * 70%)) !important;
+}
+
+/* 10. 全局字号缩放（标准 1x / 舒适 1.08x / 大字 1.18x）全站核心文字实时生效 */
+html[data-v2-theme] .poster-name {
+  font-size: calc(14px * var(--v2-font-scale, 1)) !important;
+}
+html[data-v2-theme] .poster-sub {
+  font-size: calc(12px * var(--v2-font-scale, 1)) !important;
+}
+html[data-v2-theme] #view-settings .setting-title,
+html[data-v2-theme] #view-settings .setting-name,
+html[data-v2-theme] #view-settings .v2-control-box strong,
+html[data-v2-theme] #view-settings .setting-row > div:first-child > strong,
+html[data-v2-theme] #view-settings .drive-name,
+html[data-v2-theme] #view-settings .runtime-name {
+  font-size: calc(14.5px * var(--v2-font-scale, 1)) !important;
+}
+html[data-v2-theme] #view-settings small,
+html[data-v2-theme] #view-settings .setting-desc,
+html[data-v2-theme] #view-settings .v2-control-box small {
+  font-size: calc(12px * var(--v2-font-scale, 1)) !important;
+}
+html[data-v2-theme] #view-detail .detail-desc {
+  font-size: calc(14px * var(--v2-font-scale, 1)) !important;
+}
+html[data-v2-theme] #view-music .music-tree-title,
+html[data-v2-theme] #view-live .live-name {
+  font-size: calc(14px * var(--v2-font-scale, 1)) !important;
+}
+html[data-v2-theme] #view-music .music-tree-sub,
+html[data-v2-theme] #view-live .live-group {
+  font-size: calc(12px * var(--v2-font-scale, 1)) !important;
 }

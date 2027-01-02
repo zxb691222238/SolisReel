@@ -2629,6 +2629,27 @@ if let Some((_, main_json)) = json_files.into_iter().next() {
         }
     };
 
+    let primary_group = bundle
+        .sources
+        .iter()
+        .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
+        .map(str::to_string)
+        .or_else(|| custom_name.as_deref().map(str::trim).filter(|g| !g.is_empty()).map(str::to_string))
+        .unwrap_or_default();
+    let is_music_bundle = !bundle.sources.is_empty()
+        && bundle.sources.iter().all(|s| {
+            s.id.starts_with("lx_")
+                || s.group_name.as_deref().unwrap_or("").contains("音乐")
+                || s.name.contains("音乐")
+        });
+    let sub_kind = if bundle.sources.is_empty() && !bundle.lives.is_empty() {
+        "live"
+    } else if is_music_bundle {
+        "music"
+    } else {
+        "video"
+    };
+
     let sources_added = bundle.sources.len();
     let lives_added = bundle.lives.len();
     let parses_added = bundle.parses.len();
@@ -2636,12 +2657,21 @@ if let Some((_, main_json)) = json_files.into_iter().next() {
     let spider_jar_count = bundle.spider_jar_count;
     let spider_js_count = bundle.spider_js_count;
     let spider_py_count = bundle.spider_py_count;
-    let sources = state
-        .core
-        .store
-        .upsert_sources(bundle.sources)
-        .await
-        .map_err(|e| e.to_string())?;
+    let sources = if !primary_group.is_empty() && !bundle.sources.is_empty() {
+        state
+            .core
+            .store
+            .sync_group_sources(&primary_group, bundle.sources)
+            .await
+            .map_err(|e| e.to_string())?
+    } else {
+        state
+            .core
+            .store
+            .upsert_sources(bundle.sources)
+            .await
+            .map_err(|e| e.to_string())?
+    };
     let lives = state
         .core
         .store
@@ -2654,6 +2684,21 @@ if let Some((_, main_json)) = json_files.into_iter().next() {
         .upsert_parses(bundle.parses)
         .await
         .map_err(|e| e.to_string())?;
+
+    if normalized_input.starts_with("http://") || normalized_input.starts_with("https://") {
+        let _ = state
+            .core
+            .store
+            .upsert_subscription(solis_core::models::SubscriptionRecord {
+                url: normalized_input.clone(),
+                custom_name: custom_name.clone(),
+                group_name: primary_group,
+                kind: sub_kind.to_string(),
+                last_synced_at: chrono::Utc::now().timestamp(),
+                auto_sync: true,
+            })
+            .await;
+    }
 
     let message = if spider_jar_count + spider_js_count + spider_py_count > 0 {
        format!(
@@ -2682,6 +2727,150 @@ if let Some((_, main_json)) = json_files.into_iter().next() {
         skipped_android_dex,
         sources,
         lives,
+        message,
+    })
+}
+
+#[tauri::command]
+async fn list_subscriptions(
+    state: State<'_, AppState>,
+) -> Result<Vec<solis_core::models::SubscriptionRecord>, String> {
+    Ok(state.core.store.list_subscriptions().await)
+}
+
+#[tauri::command]
+async fn refresh_subscriptions(
+    state: State<'_, AppState>,
+    url: Option<String>,
+    min_interval_secs: Option<u64>,
+) -> Result<solis_core::models::SubscriptionSyncResult, String> {
+    let subs = state.core.store.list_subscriptions().await;
+    let now = chrono::Utc::now().timestamp();
+    let min_gap = min_interval_secs.unwrap_or(0) as i64;
+    let target_url = url.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    let targets: Vec<solis_core::models::SubscriptionRecord> = subs
+        .into_iter()
+        .filter(|s| {
+            if let Some(u) = target_url {
+                s.url.trim().eq_ignore_ascii_case(u) || s.group_name.trim() == u
+            } else {
+                s.auto_sync
+            }
+        })
+        .collect();
+
+    let total = targets.len();
+    let mut synced = 0usize;
+    let mut skipped = 0usize;
+    let mut failed = 0usize;
+    let mut updated_sources = 0usize;
+    let mut updated_lives = 0usize;
+
+    for mut rec in targets {
+        if min_gap > 0 && rec.last_synced_at > 0 && (now - rec.last_synced_at) < min_gap {
+            skipped += 1;
+            continue;
+        }
+        let clean_path = rec.url.split(['?', '#']).next().unwrap_or(&rec.url).to_ascii_lowercase();
+        let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+        let is_js_url = clean_path.ends_with(".js");
+
+        let bundle_res = if is_catpaw_md5 {
+            match state
+                .runtime_host
+                .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client)
+                .await
+            {
+                Ok(bridge_url) => {
+                    match cms::import_catpaw_subscription(&bridge_url, &rec.url, rec.custom_name.as_deref()).await {
+                        Ok(b) => Ok(b),
+                        Err(_) => cms::import_subscription_bundle(&state.core.client, &rec.url, rec.custom_name.as_deref()).await,
+                    }
+                }
+                Err(_) => cms::import_subscription_bundle(&state.core.client, &rec.url, rec.custom_name.as_deref()).await,
+            }
+        } else {
+            match cms::import_subscription_bundle(&state.core.client, &rec.url, rec.custom_name.as_deref()).await {
+                Ok(b) => Ok(b),
+                Err(orig_err) if is_js_url => {
+                    if let Ok(bridge_url) = state
+                        .runtime_host
+                        .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client)
+                        .await
+                    {
+                        cms::import_catpaw_subscription(&bridge_url, &rec.url, rec.custom_name.as_deref()).await
+                    } else {
+                        Err(orig_err)
+                    }
+                }
+                Err(e) => Err(e),
+            }
+        };
+
+        match bundle_res {
+            Ok(bundle) => {
+                let s_cnt = bundle.sources.len();
+                let l_cnt = bundle.lives.len();
+                if s_cnt == 0 && l_cnt == 0 && bundle.parses.is_empty() {
+                    failed += 1;
+                    continue;
+                }
+                let grp = bundle
+                    .sources
+                    .iter()
+                    .find_map(|s| s.group_name.as_deref().map(str::trim).filter(|g| !g.is_empty()))
+                    .map(str::to_string)
+                    .unwrap_or_else(|| rec.group_name.clone());
+                if !bundle.sources.is_empty() {
+                    if !grp.is_empty() {
+                        let _ = state.core.store.sync_group_sources(&grp, bundle.sources).await;
+                    } else {
+                        let _ = state.core.store.upsert_sources(bundle.sources).await;
+                    }
+                }
+                if !bundle.lives.is_empty() {
+                    let _ = state.core.store.upsert_lives(bundle.lives).await;
+                }
+                if !bundle.parses.is_empty() {
+                    let _ = state.core.store.upsert_parses(bundle.parses).await;
+                }
+                rec.group_name = grp;
+                rec.last_synced_at = chrono::Utc::now().timestamp();
+                let _ = state.core.store.upsert_subscription(rec).await;
+                synced += 1;
+                updated_sources += s_cnt;
+                updated_lives += l_cnt;
+            }
+            Err(_) => {
+                failed += 1;
+            }
+        }
+    }
+
+    let sources = state.core.store.list_sources().await;
+    let lives = state.core.store.list_lives().await;
+    let subscriptions = state.core.store.list_subscriptions().await;
+    let message = if total == 0 {
+        "暂无已记录的在线订阅链接（重新粘贴导入一次在线订阅后即可自动同步）".to_string()
+    } else if synced > 0 {
+        format!("已同步 {synced}/{total} 个在线订阅（更新点播源 {updated_sources} 条、直播源 {updated_lives} 条）")
+    } else if skipped == total {
+        "全部在线订阅近期已同步，无需重复拉取".to_string()
+    } else {
+        format!("同步完成：成功 {synced}，失败 {failed}（已保留本地原数据）")
+    };
+
+    Ok(solis_core::models::SubscriptionSyncResult {
+        total,
+        synced,
+        skipped,
+        failed,
+        updated_sources,
+        updated_lives,
+        sources,
+        lives,
+        subscriptions,
         message,
     })
 }
@@ -4944,6 +5133,8 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             player_update_skip_times,
             list_sources,
             import_subscription,
+            list_subscriptions,
+            refresh_subscriptions,
             remove_source,
             remove_sources_batch,
             reorder_source_groups,

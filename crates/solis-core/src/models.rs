@@ -525,3 +525,38 @@ pub struct ResolvedStream {
     #[serde(default)]
     pub headers: HashMap<String, String>,
 }
+
+fn default_sub_kind() -> String {
+    "video".to_string()
+}
+
+/// 已导入的在线订阅源元数据（用于启动自动静默同步与手动一键刷新作者最新更新）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubscriptionRecord {
+    pub url: String,
+    #[serde(default)]
+    pub custom_name: Option<String>,
+    #[serde(default)]
+    pub group_name: String,
+    #[serde(default = "default_sub_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub last_synced_at: i64,
+    #[serde(default = "default_true")]
+    pub auto_sync: bool,
+}
+
+/// 订阅同步结果摘要
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubscriptionSyncResult {
+    pub total: usize,
+    pub synced: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub updated_sources: usize,
+    pub updated_lives: usize,
+    pub sources: Vec<SourceSite>,
+    pub lives: Vec<LiveSource>,
+    pub subscriptions: Vec<SubscriptionRecord>,
+    pub message: String,
+}

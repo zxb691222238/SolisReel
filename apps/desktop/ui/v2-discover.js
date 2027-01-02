@@ -224,7 +224,10 @@
       localStorage.setItem(LS.theme, themeObj.id);
     }
     const glassOn = localStorage.getItem(LS.glass) !== '0';
-    const blurPx = Math.max(8, Math.min(34, Number(localStorage.getItem(LS.blur) || 22)));
+    const rawBlur = localStorage.getItem(LS.blur);
+    const blurPx = Math.max(0, Math.min(40, rawBlur === null ? 22 : Number(rawBlur)));
+    const effectiveBlur = glassOn ? blurPx : 0;
+    const frostRatio = Number((effectiveBlur / 40).toFixed(3));
     const oledOn = localStorage.getItem(LS.oled) === '1' || themeObj.id === 'amoled_void';
     const entrance = localStorage.getItem(LS.entrance) || themeObj.defaultEntrance || 'star_ring';
     const entranceMs = Math.max(240, Math.min(960, Number(localStorage.getItem(LS.entranceMs) || 520)));
@@ -239,11 +242,16 @@
 
     document.body.classList.toggle('solis-v2-glass', glassOn);
     document.body.classList.toggle('solis-v2-oled', oledOn);
-    document.documentElement.style.setProperty('--v2-blur', `${blurPx}px`);
+    document.documentElement.style.setProperty('--v2-blur', `${effectiveBlur}px`);
+    document.documentElement.style.setProperty('--v2-blur-soft', `${Math.round(effectiveBlur * 0.65)}px`);
+    document.documentElement.style.setProperty('--v2-glass-frost', String(frostRatio));
     document.documentElement.style.setProperty('--v2-entrance-ms', `${entranceMs}ms`);
 
-    const savedFontPx = Number(localStorage.getItem('solis_v2_font_px') || 0);
-    document.documentElement.style.fontSize = savedFontPx >= 12 && savedFontPx <= 22 ? `${savedFontPx}px` : '';
+    const savedFontPx = Number(localStorage.getItem('solis_v2_font_px') || 14);
+    const clampedFontPx = savedFontPx >= 12 && savedFontPx <= 22 ? savedFontPx : 14;
+    const fontScale = clampedFontPx >= 18 ? 1.18 : clampedFontPx >= 16 ? 1.08 : 1;
+    document.documentElement.style.fontSize = `${clampedFontPx}px`;
+    document.documentElement.style.setProperty('--v2-font-scale', String(fontScale));
 
     const savedCols = Number(localStorage.getItem('solis_v2_cols') || 0);
     const posterGrid = document.getElementById('home-poster-grid');
@@ -314,16 +322,39 @@
 
   let prevNonSettingsViewId = 'view-home';
 
+  const TX_CLASSES = ['v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve', 'v2-tx-none'];
+
+  function playViewTransition(targetEl, txOverride) {
+    if (!targetEl) return;
+    const tx = txOverride || document.documentElement.dataset.v2Transition || 'slide_fade';
+    const animTargets = targetEl.id === 'view-home'
+      ? [targetEl.querySelector('.v2-fullbleed-hero'), targetEl.querySelector('#home-poster-grid')].filter(Boolean)
+      : [targetEl];
+    if (!animTargets.length) animTargets.push(targetEl);
+
+    animTargets.forEach((el) => {
+      el.classList.remove(...TX_CLASSES);
+      if (tx === 'none') {
+        el.classList.add('v2-tx-none');
+        return;
+      }
+      void el.offsetWidth;
+      el.classList.add(`v2-tx-${tx}`);
+      const onEnd = () => {
+        el.classList.remove(...TX_CLASSES);
+        el.removeEventListener('animationend', onEnd);
+      };
+      el.addEventListener('animationend', onEnd, { once: true });
+    });
+  }
+
   function handleViewActivation(activeEl) {
     if (!activeEl || activeEl.id === lastActiveViewId) return;
     if (activeEl.id !== 'view-settings') {
       prevNonSettingsViewId = activeEl.id;
     }
     lastActiveViewId = activeEl.id;
-    const tx = document.documentElement.dataset.v2Transition || 'slide_fade';
-    activeEl.classList.remove('v2-tx-slide_fade', 'v2-tx-scale_bloom', 'v2-tx-cyber_snap', 'v2-tx-editorial_dissolve');
-    void activeEl.offsetWidth;
-    activeEl.classList.add(`v2-tx-${tx}`);
+    playViewTransition(activeEl);
 
     syncImmersiveHomeHeroClass();
 
@@ -441,7 +472,8 @@
     const cat = getCatalog();
     const curTheme = getCurrentThemeObj().id;
     const glassOn = localStorage.getItem(LS.glass) !== '0';
-    const blurPx = Number(localStorage.getItem(LS.blur) || 22);
+    const rawBlurPref = localStorage.getItem(LS.blur);
+    const blurPx = Math.max(0, Math.min(40, rawBlurPref === null ? 22 : Number(rawBlurPref)));
     const oledOn = localStorage.getItem(LS.oled) === '1';
     const curEntrance = localStorage.getItem(LS.entrance) || 'star_ring';
     const entranceMs = Number(localStorage.getItem(LS.entranceMs) || 520);
@@ -497,7 +529,7 @@
         <div class="v2-control-box">
           <div style="flex:1;">
             <strong>玻璃磨砂强度：<span id="v2-blur-val">${blurPx}px</span></strong>
-            <input type="range" min="8" max="34" value="${blurPx}" id="v2-blur-slider" style="width:100%;margin-top:6px;accent-color:var(--v2-accent-1);" />
+            <input type="range" min="0" max="40" value="${blurPx}" id="v2-blur-slider" style="width:100%;margin-top:6px;accent-color:var(--v2-accent-1);" />
           </div>
         </div>
       </div>
@@ -530,7 +562,7 @@
             <small>与手机端 2.0 一致的三档清晰字号</small>
           </div>
           <div class="v2-chip-row">
-            ${[14, 16, 18].map((px) => `<button type="button" class="v2-pill-btn ${Number(localStorage.getItem('solis_v2_font_px') || 15) === px ? 'active' : ''}" data-font-px="${px}">${px === 14 ? '标准' : px === 16 ? '舒适' : '大字'}</button>`).join('')}
+            ${[14, 16, 18].map((px) => `<button type="button" class="v2-pill-btn ${Number(localStorage.getItem('solis_v2_font_px') || 14) === px ? 'active' : ''}" data-font-px="${px}">${px === 14 ? '标准' : px === 16 ? '舒适' : '大字'}</button>`).join('')}
           </div>
         </div>
 
@@ -588,6 +620,11 @@
         localStorage.setItem(LS.transition, tx);
         document.documentElement.dataset.v2Transition = tx;
         renderAppearanceStudioInner();
+        // 点击后立即在当前设置视图预览所选页面过渡特效
+        const settingsView = document.getElementById('view-settings');
+        if (settingsView && tx !== 'none') {
+          playViewTransition(settingsView, tx);
+        }
       });
     });
 
@@ -644,7 +681,7 @@
       btn.addEventListener('click', () => {
         const px = Number(btn.dataset.fontPx);
         localStorage.setItem('solis_v2_font_px', String(px));
-        document.documentElement.style.fontSize = `${px}px`;
+        applyV2VisualPrefs();
         renderAppearanceStudioInner();
       });
     });
@@ -1589,8 +1626,10 @@
     document.body.appendChild(hint);
 
     let idleTimer = null;
+    let dockIdleTimer = null;
     let lastWakeTs = 0;
     const IDLE_HIDE_MS = 5000;
+    const DOCK_IDLE_HIDE_MS = 8000;
 
     const isHoveringHud = () => {
       const topbar = document.getElementById('topbar');
@@ -1603,6 +1642,12 @@
       );
     };
 
+    const isHoveringDock = () => {
+      const dock = document.querySelector('.v2-cinema-bottom-dock');
+      const toggle = document.querySelector('.v2-cinema-dock-toggle');
+      return Boolean((dock && dock.matches(':hover')) || (toggle && toggle.matches(':hover')));
+    };
+
     const scheduleIdleHide = () => {
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
@@ -1613,17 +1658,40 @@
         sidebar.classList.remove('v2-rail-open');
         document.body.classList.add('v2-hud-idle');
       }, IDLE_HIDE_MS);
+
+      clearTimeout(dockIdleTimer);
+      dockIdleTimer = setTimeout(() => {
+        if (isHoveringDock()) {
+          scheduleIdleHide();
+          return;
+        }
+        const shell = document.querySelector('#home-hero-carousel .v2-cinema-stage-shell');
+        if (shell && !shell.classList.contains('is-dock-collapsed')) {
+          shell.classList.add('is-dock-collapsed');
+          shell.dataset.v2DockAutoHidden = '1';
+          const toggleBtn = shell.querySelector('[data-hero-dock-toggle]');
+          if (toggleBtn) toggleBtn.textContent = '▴';
+        }
+      }, DOCK_IDLE_HIDE_MS);
     };
 
     const wakeHud = (force = false) => {
       const now = Date.now();
-      if (!force && !document.body.classList.contains('v2-hud-idle') && sidebar.classList.contains('v2-rail-open') && now - lastWakeTs < 120) {
+      const shell = document.querySelector('#home-hero-carousel .v2-cinema-stage-shell');
+      const dockAutoHidden = Boolean(shell && shell.dataset.v2DockAutoHidden === '1');
+      if (!force && !dockAutoHidden && !document.body.classList.contains('v2-hud-idle') && sidebar.classList.contains('v2-rail-open') && now - lastWakeTs < 120) {
         scheduleIdleHide();
         return;
       }
       lastWakeTs = now;
       document.body.classList.remove('v2-hud-idle');
       sidebar.classList.add('v2-rail-open');
+      if (dockAutoHidden && shell) {
+        shell.classList.remove('is-dock-collapsed');
+        delete shell.dataset.v2DockAutoHidden;
+        const toggleBtn = shell.querySelector('[data-hero-dock-toggle]');
+        if (toggleBtn) toggleBtn.textContent = '▾';
+      }
       scheduleIdleHide();
     };
 
@@ -1638,6 +1706,17 @@
 
     // 启动时展示，鼠标 5 秒不动后与顶部胶囊一起自动隐藏
     wakeHud(true);
+
+    // 监听首页滚动：下滑离开顶部大屏时自动给顶部胶囊加深通透磨砂暗底，避免与海报文字重叠看不清
+    const viewHome = document.getElementById('view-home');
+    if (viewHome && !viewHome.dataset.v2ScrollBackdropBound) {
+      viewHome.dataset.v2ScrollBackdropBound = '1';
+      const syncScrollClass = () => {
+        document.body.classList.toggle('v2-home-scrolled', viewHome.scrollTop > 110);
+      };
+      viewHome.addEventListener('scroll', syncScrollClass, { passive: true });
+      syncScrollClass();
+    }
   }
 
   function bootstrap() {

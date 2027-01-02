@@ -3082,6 +3082,33 @@ fun SolisTvV2SettingsScreen(
                     var sourceFilter by remember { mutableStateOf("vod") } // all / vod / live / music
                     var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
                     var manageReloadTick by remember { mutableIntStateOf(0) }
+                    var syncingSubscriptions by remember { mutableStateOf(false) }
+
+                    TvToggleSettingCard(
+                        title = if (syncingSubscriptions) "正在同步在线订阅..." else "同步全部在线订阅",
+                        subtitle = "自动拉取源作者最新线路与配置，保留个人禁用状态并清理失效旧线路",
+                        checked = !syncingSubscriptions,
+                        onToggle = {
+                            if (syncingSubscriptions) return@TvToggleSettingCard
+                            syncingSubscriptions = true
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 0)) as? JSONObject
+                                    }.getOrNull()
+                                }
+                                syncingSubscriptions = false
+                                val synced = res?.optInt("synced", 0) ?: 0
+                                val msg = res?.optString("message").orEmpty().ifBlank { "在线订阅同步失败，请检查网络" }
+                                if (synced > 0) {
+                                    manageReloadTick++
+                                    onRefreshSources()
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     LaunchedEffect(manageReloadTick) {
                         managedSources = withContext(Dispatchers.IO) {
                             val out = ArrayList<List<String>>()

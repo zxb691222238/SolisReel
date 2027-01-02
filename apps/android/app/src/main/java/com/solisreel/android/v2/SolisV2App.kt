@@ -183,6 +183,23 @@ fun SolisV2App(
     var musicRefreshTick by remember { mutableIntStateOf(0) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
+    // 启动 5 秒后后台静默同步全部在线订阅（6 小时内自动跳过，避免重复请求）
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(5000L)
+        val syncRes = withContext(Dispatchers.IO) {
+            runCatching {
+                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 21600)) as? JSONObject
+            }.getOrNull()
+        }
+        val synced = syncRes?.optInt("synced", 0) ?: 0
+        if (synced > 0) {
+            homeRefreshTick++
+            musicRefreshTick++
+            val msg = syncRes?.optString("message").orEmpty().ifBlank { "已自动同步 $synced 个在线订阅" }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val isTvLayout = remember { TvMode.isWideRailLayout(context) }
     var showTvQrPushDialog by remember { mutableStateOf(false) }
     var tvRailVisible by remember { mutableStateOf(false) }
@@ -469,6 +486,7 @@ fun SolisV2App(
                                     onThemeChange = onThemeChange,
                                     onFontScaleChange = onFontScaleChange,
                                     onPosterColumnsChange = onPosterColumnsChange, customBgPath = customBgPath, bgScrimAlpha = bgScrimAlpha, onCustomBgPathChange = { customBgPath = it }, onBgScrimAlphaChange = { bgScrimAlpha = it; SolisBgPrefs.setBgScrimAlpha(context, it) }, requestedPanel = requestedSettingsPanel, openMediaServerNonce = openMediaServerNonce, onPanelRequestHandled = { requestedSettingsPanel = null },
+                                    onRefreshSources = { homeRefreshTick++; musicRefreshTick++ },
                                     settingsSectionContent = { section, onBack ->
                                         SettingsScreen(
                                             themeName = themeName,
