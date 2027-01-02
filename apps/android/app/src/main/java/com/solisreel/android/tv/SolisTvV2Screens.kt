@@ -484,7 +484,6 @@ fun SolisTvV2HomeScreen(
 
     LaunchedEffect(activeSource?.key, selectedCategoryId, refreshNonce) {
         val src = activeSource ?: return@LaunchedEffect
-        runCatching { homeListState.scrollToItem(0) }
         isLoading = true
         errorMsg = null
         currentPage = 1
