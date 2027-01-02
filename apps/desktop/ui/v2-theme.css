@@ -4805,6 +4805,40 @@ html[data-v2-theme] #view-detail #detail-episode-grid {
   padding-left: 0 !important;
   margin-left: 0 !important;
 }
+
+/* 18. 设置中心 5 分区顶部导航 Tab 一行整齐排布 + 字体放大 1.5 倍 + 浅色选中主题色卡与入场预览小卡高对比修正 */
+html[data-v2-theme] .v2-settings-tabs {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+html[data-v2-theme] .v2-settings-tab {
+  font-size: 19.5px !important;
+  font-weight: 800 !important;
+  padding: 13px 10px !important;
+  gap: 8px !important;
+  white-space: nowrap !important;
+}
+html[data-v2-theme] .v2-settings-tab > span:first-child {
+  font-size: 20px !important;
+}
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active,
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active strong,
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-name {
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active small,
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active span:not(.v2-theme-orb-ball) {
+  color: #475569 !important;
+}
+html[data-v2-theme] .v2-entrance-preview-strip .v2-entrance-preview-card {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+}
+html[data-v2-theme] .v2-entrance-preview-strip .v2-entrance-preview-card span {
+  color: #ffffff !important;
+}
 html[data-v2-theme] #view-detail #detail-route-tabs .tab-pill:not(.active),
 html[data-v2-theme] #view-detail #detail-route-tabs button:not(.active) {
   background: rgba(255, 255, 255, 0.10) !important;
