@@ -5178,7 +5178,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
-            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, get_lx_update_alerts, add_media_server, download_music_track, open_music_download_dir,
+            get_app_version, get_builtin_tmdb_config, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, get_lx_update_alerts, add_media_server, download_music_track, open_music_download_dir,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {
@@ -5213,6 +5213,37 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
 #[tauri::command]
 fn get_app_version() -> String {
     format!("v{}", env!("SOLIS_APP_VERSION"))
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct BuiltinTmdbConfig {
+    api_key: String,
+    api_base: String,
+    image_base: String,
+}
+
+#[tauri::command]
+fn get_builtin_tmdb_config() -> BuiltinTmdbConfig {
+    let api_key = option_env!("SOLIS_DEFAULT_TMDB_KEY").unwrap_or("").trim().to_string();
+    let api_base = option_env!("SOLIS_DEFAULT_TMDB_API_BASE")
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+    let image_base = option_env!("SOLIS_DEFAULT_TMDB_IMAGE_BASE")
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+    BuiltinTmdbConfig {
+        api_key,
+        api_base: if api_base.is_empty() { "api.tmdb.org".to_string() } else { api_base },
+        image_base: if image_base.is_empty() { "image.tmdb.org".to_string() } else { image_base },
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
