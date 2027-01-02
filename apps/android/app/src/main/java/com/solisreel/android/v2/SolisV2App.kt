@@ -7,10 +7,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.animation.AnimatedContent
@@ -374,28 +375,30 @@ fun SolisV2App(
                 }
             }
 
+            val tvFocusManager = LocalFocusManager.current
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
                     .then(
                         if (isTvLayout && selectedTab != 2 && activePlayer == null && activeDetail == null && !showMusicHub) {
-                            Modifier
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Menu) {
-                                        tvRailVisible = !tvRailVisible
-                                        if (tvRailVisible) tvRailPing++
-                                        true
-                                    } else false
+                            Modifier.onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Menu) {
+                                    tvRailVisible = !tvRailVisible
+                                    if (tvRailVisible) tvRailPing++
+                                    return@onPreviewKeyEvent true
                                 }
-                                // 冒泡阶段监听左键：只有焦点已到达页面最左侧、无法继续左移时，再按一下左键呼出左侧栏
-                                .onKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && !tvRailVisible) {
+                                // 仅当焦点已在最左侧（moveFocus(Left) 返回 false，无法继续左移）时，再按一下左键呼出左侧栏
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && !tvRailVisible) {
+                                    val movedLeft = runCatching { tvFocusManager.moveFocus(FocusDirection.Left) }.getOrDefault(false)
+                                    if (!movedLeft) {
                                         tvRailVisible = true
                                         tvRailPing++
-                                        true
-                                    } else false
+                                    }
+                                    return@onPreviewKeyEvent true
                                 }
+                                false
+                            }
                         } else Modifier
                     )
             ) {

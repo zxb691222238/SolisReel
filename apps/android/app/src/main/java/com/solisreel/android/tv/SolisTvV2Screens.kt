@@ -247,6 +247,8 @@ private fun TvFloatingTopCapsuleBar(
     onOpenSourcePicker: () -> Unit,
     onOpenQrPush: () -> Unit,
     onFocusStateChange: (Boolean) -> Unit = {},
+    sourcePillFocusRequester: FocusRequester? = null,
+    onMoveDownToHeroDock: (() -> Boolean)? = null,
     modifier: Modifier = Modifier
 ) {
     val v2Theme = LocalSolisV2Theme.current
@@ -332,7 +334,13 @@ private fun TvFloatingTopCapsuleBar(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && onMoveDownToHeroDock != null) {
+                            onMoveDownToHeroDock()
+                        } else false
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
@@ -341,6 +349,7 @@ private fun TvFloatingTopCapsuleBar(
                     color = pillBg,
                     border = BorderStroke(1.dp, pillBorder),
                     modifier = Modifier
+                        .then(if (sourcePillFocusRequester != null) Modifier.focusRequester(sourcePillFocusRequester) else Modifier)
                         .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
                         .clickable(onClick = onOpenSourcePicker)
                 ) {
@@ -674,6 +683,7 @@ fun SolisTvV2HomeScreen(
     }
 
     val firstDockCardFocusRequester = remember { FocusRequester() }
+    val topBarSourceFocusRequester = remember { FocusRequester() }
     var dockInitialFocusRequested by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf(false) }
     LaunchedEffect(heroItems.firstOrNull()?.id, tvImmersiveHomeEnabled, showSitePicker) {
         if (tvImmersiveHomeEnabled && heroItems.isNotEmpty() && !dockInitialFocusRequested && !showSitePicker && !topHudFocused) {
@@ -700,7 +710,7 @@ fun SolisTvV2HomeScreen(
         LazyColumn(
             state = homeListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = if (tvImmersiveHomeEnabled) 0.dp else 104.dp, bottom = 42.dp),
+            contentPadding = PaddingValues(top = if (tvImmersiveHomeEnabled) 0.dp else 104.dp, bottom = 0.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // 1. 大屏自动滚动海报轮播 + 顶部悬浮胶囊（位置与手机端完全一致）
@@ -976,7 +986,15 @@ fun SolisTvV2HomeScreen(
                                             dockPing++
                                         }
                                     }
-                                    .padding(top = 12.dp, bottom = 24.dp)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                            topHudVisible = true
+                                            topHudPing++
+                                            runCatching { topBarSourceFocusRequester.requestFocus() }
+                                            true
+                                        } else false
+                                    }
+                                    .padding(top = 12.dp, bottom = 22.dp)
                             ) {
                                 val activeHeroId = currentHeroItem.id
                                 LazyRow(
@@ -1145,6 +1163,9 @@ fun SolisTvV2HomeScreen(
                         }
                     }
                 }
+                item(key = "tv_bottom_spacer") {
+                    Spacer(modifier = Modifier.height(42.dp))
+                }
             }
         }
 
@@ -1184,6 +1205,14 @@ fun SolisTvV2HomeScreen(
                     topHudPing++
                 }
             },
+            sourcePillFocusRequester = topBarSourceFocusRequester,
+            onMoveDownToHeroDock = if (tvImmersiveHomeEnabled && heroItems.isNotEmpty() && !isScrolledDown) {
+                {
+                    dockVisible = true
+                    dockPing++
+                    runCatching { firstDockCardFocusRequester.requestFocus() }.isSuccess
+                }
+            } else null,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
@@ -1454,7 +1483,6 @@ private fun TvLandscapeStageCard(
                 focused = nowFocused
                 if (nowFocused) onFocused()
             }
-            .focusable()
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
