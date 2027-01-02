@@ -10440,6 +10440,7 @@ async function loadMusicHubFeed(sourceId, sourceName, restoreSavedLine = true, s
   _setMusicHubMoreVisible(false);
   try {
     const feed = await invoke('cms_home_feed', { sourceId, page: 1 });
+    if (typeof scheduleCheckLxMusicUpdateAlerts === 'function') scheduleCheckLxMusicUpdateAlerts();
     if (mySeq !== _musicHubState.seq) return;
     const classes = Array.isArray(feed?.classes) ? feed.classes : [];
     _musicHubState.classes = classes;
@@ -10557,6 +10558,8 @@ async function _handleMusicHubImport(input, customName) {
   await refreshSources();
   await loadMusicHub(true);
   if (okCnt > 0) {
+    try { localStorage.removeItem('solis_lx_dismissed_alerts'); } catch {}
+    if (typeof scheduleCheckLxMusicUpdateAlerts === 'function') scheduleCheckLxMusicUpdateAlerts();
     if ($('music-import-url')) $('music-import-url').value = '';
     if ($('music-import-name')) $('music-import-name').value = '';
     const msg = `音乐音源导入完成：成功 ${okCnt} 条${failCnt > 0 ? `，失败 ${failCnt} 条` : ''}`;
@@ -11536,7 +11539,7 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
 
 
 // ==================== 落雪音源更新提示 (LX updateAlert) ====================
-let _lxAlertCheckTimer = null;
+let _lxAlertCheckTimers = [];
 function _getDismissedLxAlerts() {
   try {
     const raw = localStorage.getItem('solis_lx_dismissed_alerts');
@@ -11618,8 +11621,12 @@ async function checkLxMusicUpdateAlerts() {
 }
 function scheduleCheckLxMusicUpdateAlerts() {
   checkLxMusicUpdateAlerts();
-  if (_lxAlertCheckTimer) clearTimeout(_lxAlertCheckTimer);
-  _lxAlertCheckTimer = setTimeout(() => { checkLxMusicUpdateAlerts(); }, 2600);
+  if (Array.isArray(_lxAlertCheckTimers)) {
+    _lxAlertCheckTimers.forEach((id) => clearTimeout(id));
+  }
+  _lxAlertCheckTimers = [1800, 4500, 9000].map((ms) =>
+    setTimeout(() => { checkLxMusicUpdateAlerts(); }, ms)
+  );
 }
 /* ==================== CatTV 影院级体验同步模块 (Desktop v2) ==================== */
 const SOLIS_TMDB_STORAGE_KEY = 'solis_tmdb_config';
