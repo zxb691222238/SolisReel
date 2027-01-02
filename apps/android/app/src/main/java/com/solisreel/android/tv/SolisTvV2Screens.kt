@@ -2098,15 +2098,15 @@ fun SolisTvV2DetailScreen(
                 )
             }
         }
-        // 极轻柔通透遮罩（保持 90% 高清剧照背景直出）
+        // 柔和影院通透遮罩（保持 70% 高清剧照背景直出，30% 压暗兼顾文字可读性）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0xFF050810).copy(alpha = 0.14f),
-                        0.55f to Color(0xFF050810).copy(alpha = 0.12f),
-                        1.0f to Color(0xFF050810).copy(alpha = 0.30f)
+                        0.0f to Color(0xFF050810).copy(alpha = 0.30f),
+                        0.55f to Color(0xFF050810).copy(alpha = 0.30f),
+                        1.0f to Color(0xFF050810).copy(alpha = 0.45f)
                     )
                 )
         )

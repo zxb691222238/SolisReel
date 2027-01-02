@@ -1235,24 +1235,24 @@ html[data-v2-theme] #view-search {
   margin-right: 4px;
 }
 
-/* ==================== 详情页 V2（高清无虚化背景 + 影院可读暗幕 + 全主题高对比白字） ==================== */
+/* ==================== 详情页 V2（高清无虚化背景 + 70% 通透影院暗幕 + 全主题高对比白字） ==================== */
 html[data-v2-theme] #detail-backdrop,
 html[data-v2-theme] .detail-backdrop {
   filter: none !important;
   -webkit-filter: none !important;
   transform: none !important;
-  opacity: 0.90 !important;
+  opacity: 0.70 !important;
   -webkit-mask-image: none !important;
   mask-image: none !important;
 }
-/* 详情页背景保持 90% 清澈通透直出（极轻柔 10% 暗幕 + 文字阴影保证可读性） */
+/* 详情页背景保持 70% 通透直出（30% 柔和影院暗幕平衡剧照质感与文字可读性） */
 html[data-v2-theme] #detail-backdrop::after,
 html[data-v2-theme] .detail-backdrop::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(6, 10, 20, 0.14) 0%, rgba(6, 10, 20, 0.10) 50%, rgba(6, 10, 20, 0.22) 100%);
+  background: linear-gradient(180deg, rgba(6, 10, 20, 0.30) 0%, rgba(6, 10, 20, 0.28) 52%, rgba(6, 10, 20, 0.42) 100%);
 }
 html[data-v2-theme] #view-detail .detail-shell {
   padding: 18px 28px 40px 24px;
@@ -4302,8 +4302,8 @@ html[data-v2-light="1"] #view-settings .muted,
 html[data-v2-light="1"] #view-settings .v2-studio-sec-sub {
   color: #475569 !important;
 }
-html[data-v2-light="1"] #view-settings button.active,
-html[data-v2-light="1"] #view-settings button.active *,
+html[data-v2-light="1"] #view-settings button.active:not(.v2-theme-orb-card),
+html[data-v2-light="1"] #view-settings button.active:not(.v2-theme-orb-card) *,
 html[data-v2-light="1"] #view-settings .btn-gold,
 html[data-v2-light="1"] #view-settings .btn-gold *,
 html[data-v2-light="1"] #view-settings .v2-settings-tab.active,
@@ -4525,17 +4525,37 @@ html[data-v2-theme][data-v2-light="1"] .source-row .btn-ghost:hover {
   border-color: color-mix(in srgb, var(--v2-accent-1) 45%, transparent) !important;
   color: #0f172a !important;
 }
-html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active {
+html[data-v2-theme][data-v2-light="1"] #view-settings .v2-theme-orb-card.active {
+  background: color-mix(in srgb, var(--v2-accent-1) 14%, #ffffff) !important;
+  border: 2px solid var(--v2-accent-1) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--v2-accent-1) 24%, transparent), 0 10px 24px rgba(15, 23, 42, 0.10) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .v2-theme-orb-card.active .v2-theme-orb-name {
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .v2-theme-orb-card.active .v2-theme-orb-sub,
+html[data-v2-theme][data-v2-light="1"] #view-settings .v2-theme-orb-card.active .v2-theme-orb-tag,
+html[data-v2-theme][data-v2-light="1"] #view-settings .v2-theme-orb-card.active .v2-theme-orb-badge {
+  color: #475569 !important;
+}
+/* 浅色主题下外部播放器/下载软件列表等次级操作按钮（.btn-secondary）白底深字高对比修复 */
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-secondary {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(15, 23, 42, 0.18) !important;
+  color: #1e293b !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05) !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-secondary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--v2-accent-1) 12%, #ffffff) !important;
   border-color: var(--v2-accent-1) !important;
   color: #0f172a !important;
 }
-html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-name {
-  color: #0f172a !important;
-}
-html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-sub,
-html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-tag {
-  color: #475569 !important;
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-secondary:disabled {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #64748b !important;
+  opacity: 0.9 !important;
 }
 
 /* 13. 音乐播放页胶囊、控制按钮液态玻璃质感与极光流光色彩升级 */

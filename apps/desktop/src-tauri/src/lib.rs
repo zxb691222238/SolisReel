@@ -2799,7 +2799,7 @@ async fn refresh_subscriptions(
     };
 
     let client = state.core.client.clone();
-    // 20 路并发拉取 + 单源 6 秒超时，10 秒左右极速完成全部在线订阅同步
+    // 20 路并发拉取 + 单源 12 秒超时 + 失败自动重试 1 次，兼顾极速完成与 kstore/TVBox 在线接口防抖
     let fetched: Vec<(
         solis_core::models::SubscriptionRecord,
         Result<cms::ParsedBundle, String>,
@@ -2811,38 +2811,52 @@ async fn refresh_subscriptions(
                 let clean_path = rec.url.split(['?', '#']).next().unwrap_or(&rec.url).to_ascii_lowercase();
                 let is_catpaw_md5 = clean_path.ends_with(".js.md5");
                 let is_js_url = clean_path.ends_with(".js");
-                let fetch_fut = async {
-                    if is_catpaw_md5 {
-                        if let Some(ref bridge_url) = catpaw_bridge {
-                            match cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref()).await {
-                                Ok(b) => return Ok(b),
-                                Err(_) => {}
-                            }
-                        }
-                        cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref())
-                            .await
-                            .map_err(|e| e.to_string())
-                    } else {
-                        match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
-                            Ok(b) => Ok(b),
-                            Err(orig_err) if is_js_url => {
-                                if let Some(ref bridge_url) = catpaw_bridge {
-                                    cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref())
-                                        .await
-                                        .map_err(|e| e.to_string())
-                                } else {
-                                    Err(orig_err.to_string())
+                let mut last_res: Result<cms::ParsedBundle, String> = Err("timeout".to_string());
+                for attempt in 0..2 {
+                    let fetch_fut = async {
+                        if is_catpaw_md5 {
+                            if let Some(ref bridge_url) = catpaw_bridge {
+                                match cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref()).await {
+                                    Ok(b) => return Ok(b),
+                                    Err(_) => {}
                                 }
                             }
-                            Err(e) => Err(e.to_string()),
+                            cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref())
+                                .await
+                                .map_err(|e| e.to_string())
+                        } else {
+                            match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
+                                Ok(b) => Ok(b),
+                                Err(orig_err) if is_js_url => {
+                                    if let Some(ref bridge_url) = catpaw_bridge {
+                                        cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref())
+                                            .await
+                                            .map_err(|e| e.to_string())
+                                    } else {
+                                        Err(orig_err.to_string())
+                                    }
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
+                    };
+                    match tokio::time::timeout(Duration::from_secs(12), fetch_fut).await {
+                        Ok(Ok(bundle)) => {
+                            last_res = Ok(bundle);
+                            break;
+                        }
+                        Ok(Err(e)) => {
+                            last_res = Err(e);
+                        }
+                        Err(_) => {
+                            last_res = Err("timeout".to_string());
                         }
                     }
-                };
-                let res = match tokio::time::timeout(Duration::from_secs(6), fetch_fut).await {
-                    Ok(r) => r,
-                    Err(_) => Err("timeout".to_string()),
-                };
-                (rec, res)
+                    if attempt == 0 {
+                        tokio::time::sleep(Duration::from_millis(350)).await;
+                    }
+                }
+                (rec, last_res)
             }
         })
         .buffer_unordered(20)
