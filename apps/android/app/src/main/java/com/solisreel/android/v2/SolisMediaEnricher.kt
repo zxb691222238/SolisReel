@@ -28,7 +28,7 @@ data class EnrichedMediaMeta(
 
 data class TmdbConfig(
     val apiKey: String = "",
-    val apiBase: String = "api.themoviedb.org",
+    val apiBase: String = "api.tmdb.org",
     val imageBase: String = "image.tmdb.org",
 val preferredIpWifi: String = "",
 val preferredIpMobile: String = ""
@@ -48,7 +48,7 @@ object SolisMediaEnricher {
     private const val KEY_TMDB_IMAGE_BASE = "tmdb_image_base"
     private const val KEY_TMDB_IP_WIFI = "tmdb_preferred_ip_wifi"
     private const val KEY_TMDB_IP_MOBILE = "tmdb_preferred_ip_mobile"
-    const val DEFAULT_TMDB_API_BASE = "api.themoviedb.org"
+    const val DEFAULT_TMDB_API_BASE = "api.tmdb.org"
     const val DEFAULT_TMDB_IMAGE_BASE = "image.tmdb.org"
 
     private const val MOBILE_UA =
@@ -78,14 +78,18 @@ object SolisMediaEnricher {
 
     private fun buildHttps(host: String, path: String) = "https" + "://" + host + path
 
-    @Volatile
-    private var tmdbApiKey: String = ""
+    private fun builtinTmdbKey(): String = com.solisreel.android.BuildConfig.DEFAULT_TMDB_KEY.trim()
+    private fun builtinTmdbApiBase(): String = normalizeHost(com.solisreel.android.BuildConfig.DEFAULT_TMDB_API_BASE, DEFAULT_TMDB_API_BASE)
+    private fun builtinTmdbImageBase(): String = normalizeHost(com.solisreel.android.BuildConfig.DEFAULT_TMDB_IMAGE_BASE, DEFAULT_TMDB_IMAGE_BASE)
 
     @Volatile
-    private var tmdbApiBase: String = DEFAULT_TMDB_API_BASE
+    private var tmdbApiKey: String = builtinTmdbKey()
 
     @Volatile
-    private var tmdbImageBase: String = DEFAULT_TMDB_IMAGE_BASE
+    private var tmdbApiBase: String = builtinTmdbApiBase()
+
+    @Volatile
+    private var tmdbImageBase: String = builtinTmdbImageBase()
     @Volatile private var tmdbPreferredIpWifi: String = ""
     @Volatile private var tmdbPreferredIpMobile: String = ""
     @Volatile private var externalImagePool: okhttp3.ConnectionPool? = null
@@ -195,15 +199,12 @@ object SolisMediaEnricher {
     fun loadTmdbConfig(context: Context) {
         init(context)
         val prefs = context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
-        tmdbApiKey = prefs.getString(KEY_TMDB_API_KEY, "").orEmpty().trim()
-        tmdbApiBase = normalizeHost(
-            prefs.getString(KEY_TMDB_API_BASE, DEFAULT_TMDB_API_BASE).orEmpty(),
-            DEFAULT_TMDB_API_BASE
-        )
-        tmdbImageBase = normalizeHost(
-            prefs.getString(KEY_TMDB_IMAGE_BASE, DEFAULT_TMDB_IMAGE_BASE).orEmpty(),
-            DEFAULT_TMDB_IMAGE_BASE
-        )
+       val userKey = prefs.getString(KEY_TMDB_API_KEY, "").orEmpty().trim()
+        tmdbApiKey = userKey.ifBlank { builtinTmdbKey() }
+        val rawApiBase = prefs.getString(KEY_TMDB_API_BASE, "").orEmpty().trim()
+        tmdbApiBase = if (rawApiBase.isBlank() || rawApiBase.equals("api.themoviedb.org", ignoreCase = true) || rawApiBase.equals(DEFAULT_TMDB_API_BASE, ignoreCase = true)) builtinTmdbApiBase() else normalizeHost(rawApiBase, builtinTmdbApiBase())
+        val rawImageBase = prefs.getString(KEY_TMDB_IMAGE_BASE, "").orEmpty().trim()
+        tmdbImageBase = if (rawImageBase.isBlank() || rawImageBase.equals(DEFAULT_TMDB_IMAGE_BASE, ignoreCase = true)) builtinTmdbImageBase() else normalizeHost(rawImageBase, builtinTmdbImageBase())
         tmdbPreferredIpWifi = prefs.getString(KEY_TMDB_IP_WIFI, "").orEmpty().trim()
         tmdbPreferredIpMobile = prefs.getString(KEY_TMDB_IP_MOBILE, "").orEmpty().trim()
     }
@@ -216,22 +217,22 @@ object SolisMediaEnricher {
         preferredIpWifi: String = "",
         preferredIpMobile: String = ""
     ) {
-        val cleanKey = apiKey.trim()
-        val cleanApiBase = normalizeHost(apiBase, DEFAULT_TMDB_API_BASE)
-        val cleanImageBase = normalizeHost(imageBase, DEFAULT_TMDB_IMAGE_BASE)
+       val cleanKey = apiKey.trim()
+        val rawApiBase = apiBase.trim()
+        val rawImageBase = imageBase.trim()
         val cleanIpWifi = preferredIpWifi.trim()
         val cleanIpMobile = preferredIpMobile.trim()
         context.applicationContext.getSharedPreferences(TMDB_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_TMDB_API_KEY, cleanKey)
-            .putString(KEY_TMDB_API_BASE, cleanApiBase)
-            .putString(KEY_TMDB_IMAGE_BASE, cleanImageBase)
+            .putString(KEY_TMDB_API_BASE, rawApiBase)
+            .putString(KEY_TMDB_IMAGE_BASE, rawImageBase)
             .putString(KEY_TMDB_IP_WIFI, cleanIpWifi)
             .putString(KEY_TMDB_IP_MOBILE, cleanIpMobile)
             .apply()
-        tmdbApiKey = cleanKey
-        tmdbApiBase = cleanApiBase
-        tmdbImageBase = cleanImageBase
+        tmdbApiKey = cleanKey.ifBlank { builtinTmdbKey() }
+        tmdbApiBase = if (rawApiBase.isBlank() || rawApiBase.equals("api.themoviedb.org", ignoreCase = true) || rawApiBase.equals(DEFAULT_TMDB_API_BASE, ignoreCase = true)) builtinTmdbApiBase() else normalizeHost(rawApiBase, builtinTmdbApiBase())
+        tmdbImageBase = if (rawImageBase.isBlank() || rawImageBase.equals(DEFAULT_TMDB_IMAGE_BASE, ignoreCase = true)) builtinTmdbImageBase() else normalizeHost(rawImageBase, builtinTmdbImageBase())
         tmdbPreferredIpWifi = cleanIpWifi
         tmdbPreferredIpMobile = cleanIpMobile
         cache.clear()
