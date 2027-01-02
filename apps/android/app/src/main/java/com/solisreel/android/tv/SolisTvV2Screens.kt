@@ -424,7 +424,8 @@ fun SolisTvV2HomeScreen(
     onOpenQrPush: () -> Unit,
     onOpenDetail: (VodDetail) -> Unit,
     onPlayVod: (PlayerSession) -> Unit,
-    onDetailLoadingChange: (Boolean) -> Unit
+    onDetailLoadingChange: (Boolean) -> Unit,
+    onRequestOpenLeftRail: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val v2Theme = LocalSolisV2Theme.current
@@ -672,6 +673,16 @@ fun SolisTvV2HomeScreen(
         }
     }
 
+    val firstDockCardFocusRequester = remember { FocusRequester() }
+    var dockInitialFocusRequested by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf(false) }
+    LaunchedEffect(heroItems.firstOrNull()?.id, tvImmersiveHomeEnabled, showSitePicker) {
+        if (tvImmersiveHomeEnabled && heroItems.isNotEmpty() && !dockInitialFocusRequested && !showSitePicker && !topHudFocused) {
+            delay(180L)
+            dockInitialFocusRequested = true
+            runCatching { firstDockCardFocusRequester.requestFocus() }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -710,7 +721,7 @@ fun SolisTvV2HomeScreen(
                             val hasLandscape = !landscapeBackdrop.isNullOrBlank()
                             val slideHeroUrl = landscapeBackdrop ?: portraitFallback
                             val infoBottomPadding by androidx.compose.animation.core.animateDpAsState(
-                                targetValue = if (dockVisible) 168.dp else 56.dp,
+                                targetValue = if (dockVisible) 166.dp else 48.dp,
                                 animationSpec = tween(durationMillis = 220),
                                 label = "tv_hero_info_bottom"
                             )
@@ -933,46 +944,70 @@ fun SolisTvV2HomeScreen(
                                     }
                                 }
 
-                            // 底部悬浮区：纯净 16:9 横版高清剧照预览卡片带（8 秒无操作自动收起隐藏，遥控器按键立刻唤出）
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = dockVisible && heroItems.isNotEmpty(),
-                                enter = androidx.compose.animation.slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
-                                exit = androidx.compose.animation.slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
+                            // 底部悬浮区：常驻焦点树的 16:9 横版高清剧照预览卡片带（底部留足安全边距，8 秒无操作平滑淡隐，遥控器按键立刻唤出并保持焦点可达）
+                            val showDockNow = dockVisible || dockFocused
+                            val dockAlpha by animateFloatAsState(
+                                targetValue = if (showDockNow) 1f else 0f,
+                                animationSpec = tween(durationMillis = 220),
+                                label = "tv_dock_alpha"
+                            )
+                            val dockOffsetY by animateFloatAsState(
+                                targetValue = if (showDockNow) 0f else 28f,
+                                animationSpec = tween(durationMillis = 240),
+                                label = "tv_dock_y"
+                            )
+                            Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(Color.Transparent, Color(0x88050812), Color(0xE8050812))
-                                            )
+                                    .graphicsLayer {
+                                        alpha = dockAlpha
+                                        translationY = dockOffsetY
+                                    }
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color(0x88050812), Color(0xEB050812))
                                         )
-                                        .onFocusChanged { dockFocused = it.hasFocus }
-                                        .padding(top = 14.dp, bottom = 14.dp)
-                                ) {
-                                    val activeHeroId = currentHeroItem.id
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 42.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        items(heroItems, key = { "stage_thumb_${it.id}" }) { vod ->
-                                            val enrichedThumb = heroEnrichCache[vod.title]?.backdropUrl?.takeIf { it.isNotBlank() }
-                                                ?: vod.poster
-                                            val isSelected = vod.id == activeHeroId
-                                            TvLandscapeStageCard(
-                                                vod = vod,
-                                                thumbUrl = enrichedThumb,
-                                                selected = isSelected,
-                                                onFocused = {
-                                                    pendingFocusedItem = vod
-                                                    dockPing++
-                                                },
-                                                onClick = { openVodItem(vod, autoPlay = false) }
-                                            )
+                                    )
+                                    .onFocusChanged {
+                                        dockFocused = it.hasFocus
+                                        if (it.hasFocus) {
+                                            dockVisible = true
+                                            dockPing++
                                         }
+                                    }
+                                    .padding(top = 12.dp, bottom = 24.dp)
+                            ) {
+                                val activeHeroId = currentHeroItem.id
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 42.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    itemsIndexed(heroItems, key = { _, it -> "stage_thumb_${it.id}" }) { idx, vod ->
+                                        val enrichedThumb = heroEnrichCache[vod.title]?.backdropUrl?.takeIf { it.isNotBlank() }
+                                            ?: vod.poster
+                                        val isSelected = vod.id == activeHeroId
+                                        TvLandscapeStageCard(
+                                            vod = vod,
+                                            thumbUrl = enrichedThumb,
+                                            selected = isSelected,
+                                            modifier = if (idx == 0) {
+                                                Modifier
+                                                    .focusRequester(firstDockCardFocusRequester)
+                                                    .onPreviewKeyEvent { ev ->
+                                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                            onRequestOpenLeftRail()
+                                                            true
+                                                        } else false
+                                                    }
+                                            } else Modifier,
+                                            onFocused = {
+                                                pendingFocusedItem = vod
+                                                dockVisible = true
+                                                dockPing++
+                                            },
+                                            onClick = { openVodItem(vod, autoPlay = false) }
+                                        )
                                     }
                                 }
                             }
@@ -1083,8 +1118,21 @@ fun SolisTvV2HomeScreen(
                             .padding(horizontal = 36.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        rowItems.forEach { vod ->
-                            Box(modifier = Modifier.weight(1f)) {
+                        rowItems.forEachIndexed { colIdx, vod ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (colIdx == 0) {
+                                            Modifier.onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                    onRequestOpenLeftRail()
+                                                    true
+                                                } else false
+                                            }
+                                        } else Modifier
+                                    )
+                            ) {
                                 TvPortraitPosterCard(
                                     vod = vod,
                                     onFocused = {},
@@ -1381,10 +1429,12 @@ private fun TvLandscapeStageCard(
     vod: VodItem,
     thumbUrl: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val v2Theme = LocalSolisV2Theme.current
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.06f else if (selected) 1.02f else 1f,
@@ -1393,16 +1443,18 @@ private fun TvLandscapeStageCard(
     )
     val cleanTitle = remember(vod.title) { tvCleanHeroDisplayTitle(vod.title).ifBlank { vod.title } }
     Column(
-        modifier = Modifier
-            .width(184.dp)
+        modifier = modifier
+            .width(168.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused()
+                val nowFocused = it.isFocused || it.hasFocus
+                focused = nowFocused
+                if (nowFocused) onFocused()
             }
+            .focusable()
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -1411,8 +1463,8 @@ private fun TvLandscapeStageCard(
             shape = RoundedCornerShape(12.dp),
             color = Color(0xFF0F172A),
             border = BorderStroke(
-                width = if (focused || selected) 2.5.dp else 1.dp,
-                color = if (focused) Color.White else if (selected) Color.White.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.18f)
+                width = if (focused) 3.dp else if (selected) 2.dp else 1.dp,
+                color = if (focused) Color.White else if (selected) v2Theme.accentPrimary else Color.White.copy(alpha = 0.22f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -3651,6 +3703,7 @@ fun SolisTvV2FloatingRail(
     onOpenQrPush: () -> Unit,
     onInteraction: () -> Unit,
     onRequestShow: () -> Unit,
+    onRequestDismiss: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val v2Theme = LocalSolisV2Theme.current
@@ -3680,13 +3733,22 @@ fun SolisTvV2FloatingRail(
             .padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        // 收起态不再放置可获焦微光条（彻底避免遥控器左键浏览海报时焦点冲刺误触弹出左侧栏；按遥控器「菜单键」显式呼出）
-        // 拆掉长条外框：8 个各自独立的 90% 透明液态玻璃圆角正方形小按钮，逐个弹性错峰弹出（完全对齐电脑端）
+        // 8 个各自独立的 90% 透明液态玻璃圆角正方形小按钮，左键到最左侧后再按一下左键呼出，按右键或 5 秒无操作自动收起
         Column(
             modifier = Modifier
                 .width(62.dp)
                 .padding(vertical = 8.dp)
-                .onFocusChanged { if (it.hasFocus) onInteraction() },
+                .onFocusChanged { if (it.hasFocus) onInteraction() }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && visible) {
+                        onInteraction()
+                        if (ev.key == Key.DirectionRight) {
+                            onRequestDismiss()
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.animation.AnimatedContent
@@ -378,14 +379,23 @@ fun SolisV2App(
                     .fillMaxSize()
                     .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
                     .then(
-                        if (isTvLayout && selectedTab != 2) {
-                            Modifier.onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Menu) {
-                                    tvRailVisible = !tvRailVisible
-                                    if (tvRailVisible) tvRailPing++
-                                    true
-                                } else false
-                            }
+                        if (isTvLayout && selectedTab != 2 && activePlayer == null && activeDetail == null && !showMusicHub) {
+                            Modifier
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Menu) {
+                                        tvRailVisible = !tvRailVisible
+                                        if (tvRailVisible) tvRailPing++
+                                        true
+                                    } else false
+                                }
+                                // 冒泡阶段监听左键：只有焦点已到达页面最左侧、无法继续左移时，再按一下左键呼出左侧栏
+                                .onKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft && !tvRailVisible) {
+                                        tvRailVisible = true
+                                        tvRailPing++
+                                        true
+                                    } else false
+                                }
                         } else Modifier
                     )
             ) {
@@ -424,7 +434,11 @@ fun SolisV2App(
                                         onOpenQrPush = { showTvQrPushDialog = true },
                                         onOpenDetail = { detail -> activeDetail = detail },
                                         onPlayVod = { session -> activePlayer = session },
-                                        onDetailLoadingChange = { activeDetailLoadingRoutes = it }
+                                        onDetailLoadingChange = { activeDetailLoadingRoutes = it },
+                                        onRequestOpenLeftRail = {
+                                            tvRailVisible = true
+                                            tvRailPing++
+                                        }
                                     )
                                 } else {
                                     SolisHomeV2Screen(
@@ -581,6 +595,9 @@ fun SolisV2App(
                         onRequestShow = {
                             tvRailVisible = true
                             tvRailPing++
+                        },
+                        onRequestDismiss = {
+                            tvRailVisible = false
                         },
                         modifier = Modifier.align(Alignment.CenterStart)
                     )
