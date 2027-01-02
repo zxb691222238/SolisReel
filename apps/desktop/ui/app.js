@@ -4277,7 +4277,8 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           pre.src = meta.backdrop;
         }).catch(() => {});
       }
-      invoke('fetch_hero_backdrop', { title: curVodTitle }).then((hdUrl) => {
+      const cleanDetailTitle = _cleanDesktopHeroTitle(curVodTitle) || curVodTitle;
+    invoke('fetch_hero_backdrop', { title: cleanDetailTitle }).then((hdUrl) => {
         if (state._doubanNonce !== doubanNonce) return;
         const clean = String(hdUrl || '').trim();
         if (!clean) return;
@@ -4308,7 +4309,7 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           }
         });
       }).catch(() => {});
-      invoke('fetch_douban_meta', { title: curVodTitle }).then((meta) => {
+      invoke('fetch_douban_meta', { title: cleanDetailTitle }).then((meta) => {
         if (state._doubanNonce !== doubanNonce || !meta || typeof meta !== 'object') return;
         const rating = Number(meta.rating || 0);
         if (rating > 0) {
@@ -4361,7 +4362,7 @@ if (!epEl.dataset.delegated) { epEl.dataset.delegated = '1'; epEl.addEventListen
   if( !detail?.routes?.length) {
     if ($('btn-detail-play')) $('btn-detail-play').textContent = '▶ 立即播放';
     toolsEl?.classList.add('hidden');
-    const title = (detail?.vod_name || '').trim();
+    const rawTitle = (detail?.vod_name || '').trim(); const title = (typeof _cleanDesktopHeroTitle === 'function' ? _cleanDesktopHeroTitle(rawTitle) : rawTitle) || rawTitle;
     epEl.innerHTML = '<div class="empty-state">暂无可播放线路</div>';
     if (title) {
       const btn = document.createElement('button');
@@ -5221,7 +5222,7 @@ function bindEvents() {
   });
   setupHomeInfiniteScroll();
   $('btn-detail-cross-search')?.addEventListener('click', () => {
-    const title = (state.detail?.vod_name || '').trim();
+    const rawTitle = (state.detail?.vod_name || '').trim(); const title = (typeof _cleanDesktopHeroTitle === 'function' ? _cleanDesktopHeroTitle(rawTitle) : rawTitle) || rawTitle;
     if (!title) return;
     const input = $('home-search-input');
     if (input) input.value = title;
@@ -11729,11 +11730,15 @@ function saveDesktopTmdbConfig(cfg) {
 }
 
 function _cleanDesktopHeroTitle(raw) {
-  return String(raw || '')
+  let t = String(raw || '')
     .replace(/[（(\[]\s*(真彩|臻彩|杜比|HDR|4K|1080P|720P|高码|蓝光|原盘|国语|粤语|中字|特效|未删减|加长版|导演剪辑版)[^）)\]]*[）)\]]/gi, '')
     .replace(/[（(\[][^）)\]]*(真彩|臻彩|HDR|4K|1080|2160|BD|HD)[^）)\]]*[）)\]]/gi, '')
+    .replace(/[（(\[【]\s*(?:19|20)\d{2}\s*[）)\]】]/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+  const strippedYear = t.replace(/([\s\-·]*)(?:19|20)\d{2}$/, '').trim();
+  if (strippedYear.length >= 2) t = strippedYear;
+  return t;
 }
 
 function _pickTmdbBestLogo(logos, imageBase) {
@@ -11851,7 +11856,13 @@ function _buildTmdbSearchQueries(cleanTitle) {
 
   pushUnique(cleanTitle);
   pushUnique(stripSuffix(cleanTitle));
-  const baseTitle = cleanTitle.split(/[:：·\-—]/)[0].trim();
+  const parts = cleanTitle.split(/[:：·\-—]/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    pushUnique(parts.join(' '));
+    pushUnique(parts[parts.length - 1]);
+    pushUnique(stripSuffix(parts[parts.length - 1]));
+  }
+  const baseTitle = parts[0] || '';
   pushUnique(baseTitle);
   pushUnique(stripSuffix(baseTitle));
   return out;
