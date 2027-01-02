@@ -41,8 +41,23 @@ fn is_music_source_site(s: &SourceSite) -> bool {
         || grp_l.starts_with("music·")
 }
 
+fn strip_url_query(url: &str) -> &str {
+    url.trim().split(['?', '#']).next().unwrap_or(url.trim()).trim_end_matches('/')
+}
+
 fn normalize_music_source_base_name(raw: &str) -> String {
-    let mut s = raw.trim().to_ascii_lowercase();
+    let mut s = raw
+        .trim()
+        .trim_start_matches(|c: char| matches!(c, '🎵' | '🎶' | '🎧' | '🎼' | '✨' | '🔥' | '💎' | '⭐' | '🌟' | ' '))
+        .to_ascii_lowercase();
+    for prefix in ["音乐·", "音乐-", "音乐_", "音乐 ", "音源·", "音源-", "落雪·", "洛雪·", "lx·", "lx-", "lx_"] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                s = trimmed.to_string();
+            }
+        }
+    }
     // 去除括号内包含版本号或日期的片段，如 (v1.2.3) / 【20260101】 / (1.0.7修复版)
     let mut cleaned = String::with_capacity(s.len());
     let chars: Vec<char> = s.chars().collect();
@@ -292,6 +307,20 @@ impl LocalStore {
                 if is_music && is_music_source_site(s) {
                     if s.id == src.id || s.id == scoped_id {
                         return true;
+                    }
+                    let existing_api_base = strip_url_query(&s.api);
+                    let incoming_api_base = strip_url_query(&normalized_api);
+                    if !existing_api_base.is_empty()
+                        && existing_api_base.eq_ignore_ascii_case(incoming_api_base)
+                    {
+                        return true;
+                    }
+                    if let (Some(eb), Some(ib)) = (s.base_url.as_deref(), src.base_url.as_deref()) {
+                        let eb_clean = strip_url_query(eb);
+                        let ib_clean = strip_url_query(ib);
+                        if !eb_clean.is_empty() && eb_clean.eq_ignore_ascii_case(ib_clean) {
+                            return true;
+                        }
                     }
                     if !incoming_music_key.is_empty() {
                         let existing_key = normalize_music_source_base_name(&s.name);
