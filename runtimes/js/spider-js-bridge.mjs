@@ -861,14 +861,32 @@ async function tryLoadIsolatedDrpyVm(localPath, rawCode) {
 // 洛雪音乐（LX Music）自定义音源脚本通用沙箱适配器
 // 自动识别 globalThis.lx / EVENT_NAMES / SERVER_SCRIPT_CONFIG
 // =========================================================
-function isLxMusicScript(code) {
+function isLxMusicScript(code, localPath = '', siteId = '', api = '') {
   if (typeof code !== 'string' || code.length < 40) return false;
+  if (code.includes('export default') && code.includes('homeVod')) return false;
+  const hintStr = `${siteId || ''} ${localPath || ''} ${api || ''}`.toLowerCase();
+  if (hintStr.includes('solis_lx_') || /(?:^|[\s/\\])lx_/.test(hintStr)) {
+    return true;
+  }
+  const header = code.split(/\r?\n/, 45).join(' ');
+  const hasLxMetaHeader =
+    header.includes('@name') &&
+    (header.includes('@version') || header.includes('@description') || header.includes('@author'));
   return (
     code.includes('globalThis.lx') ||
+    code.includes("globalThis['lx']") ||
+    code.includes('globalThis["lx"]') ||
+    code.includes('window.lx') ||
+    code.includes("window['lx']") ||
+    code.includes('window["lx"]') ||
+    (code.includes('EVENT_NAMES') && (code.includes('globalThis') || code.includes('window'))) ||
     code.includes('EVENT_NAMES.inited') ||
     code.includes("globalThis['SERVER_SCRIPT_CONFIG']") ||
     code.includes('globalThis["SERVER_SCRIPT_CONFIG"]') ||
-    (/\blx\.on\s*\(/.test(code) && /\blx\.send\s*\(/.test(code))
+    (/\blx\.on\s*\(/.test(code) && /\blx\.send\s*\(/.test(code)) ||
+    hasLxMetaHeader ||
+    code.includes('musicUrl') ||
+    code.includes('lx.request')
   );
 }
 
@@ -1360,8 +1378,8 @@ async function searchNeteaseTracks(keyword, limit = 25) {
   }).filter((x) => x.id && x.name);
 }
 
-async function tryLoadLxMusicSpider(localPath, code) {
-  if (!isLxMusicScript(code)) return null;
+async function tryLoadLxMusicSpider(localPath, code, opts = {}) {
+  if (!opts.force && !isLxMusicScript(code, localPath, opts.siteId, opts.api)) return null;
 
   const meta = parseLxScriptMeta(code);
   const scriptMd5 = crypto.createHash('md5').update(code, 'utf8').digest('hex');
@@ -2128,9 +2146,9 @@ async function tryLoadLxMusicSpider(localPath, code) {
   };
 }
 
-async function loadSpiderModule(api, baseUrl = '') {
+async function loadSpiderModule(api, baseUrl = '', siteId = '') {
   const { localPath, code } = await resolveSpiderPath(api, baseUrl);
-  const lxSpider = await tryLoadLxMusicSpider(localPath, code);
+  const lxSpider = await tryLoadLxMusicSpider(localPath, code, { siteId, api });
   if (lxSpider) {
     return lxSpider;
   }
@@ -2157,6 +2175,10 @@ if (
 }
 throw new Error('Fallback to VM sandbox');
   } catch (esmErr) {
+    if (/globalThis\.lx|window\.lx|EVENT_NAMES/.test(String(esmErr?.message || esmErr || ''))) {
+      const fallbackLx = await tryLoadLxMusicSpider(localPath, code, { force: true, siteId, api });
+      if (fallbackLx) return fallbackLx;
+    }
     if (looksLikeEsModule(code)) {
       throw esmErr;
     }
@@ -2180,7 +2202,16 @@ throw new Error('Fallback to VM sandbox');
       globalThis,
       global: globalThis,
     };
+    try {
     vm.runInNewContext(code, sandbox, { filename: localPath });
+  } catch (vmErr) {
+    const msg = String(vmErr?.message || vmErr || '');
+    if (/globalThis\.lx|window\.lx|EVENT_NAMES/.test(msg)) {
+      const fallbackLx = await tryLoadLxMusicSpider(localPath, code, { force: true, siteId, api });
+      if (fallbackLx) return fallbackLx;
+    }
+    throw vmErr;
+  }
     let raw = null;
     if (hasExportValue(sandbox.module?.exports)) {
       raw = sandbox.module.exports;
@@ -2199,7 +2230,7 @@ async function loadSpider(siteId, api, ext, baseUrl = '') {
   const key = `${siteId || ''}::${api}::${baseUrl || ''}`;
   let entry = cache.get(key);
   if (!entry) {
-    const spider = await loadSpiderModule(api, baseUrl);
+    const spider = await loadSpiderModule(api, baseUrl, siteId);
     entry = { spider, initialized: false };
     cache.set(key, entry);
   }
