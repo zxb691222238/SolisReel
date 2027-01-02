@@ -516,8 +516,14 @@ fun SolisTvV2HomeScreen(
         isLoading = false
     }
 
-    val heroItems = remember(items, activeSource?.key, refreshNonce) {
-        items.filter { it.poster.isNotBlank() }.take(14).ifEmpty { items.take(14) }
+    val activeCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
+    val heroItems = remember(items, activeSource?.key, selectedCategoryId, activeCategoryName, refreshNonce) {
+        if (com.solisreel.android.v2.isExcludedFromHeroCarousel("", "", activeCategoryName)) {
+            emptyList()
+        } else {
+            val eligible = items.filterNot { com.solisreel.android.v2.isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) }
+            eligible.filter { it.poster.isNotBlank() }.take(14).ifEmpty { eligible.take(14) }
+        }
     }
 
     // 预加载轮播大屏海报的 TMDB 剧照/艺术片名/评分
