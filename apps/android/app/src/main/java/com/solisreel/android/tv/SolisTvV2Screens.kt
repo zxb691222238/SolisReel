@@ -355,43 +355,29 @@ private fun TvFloatingTopCapsuleBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
                                 .background(v2Theme.accentPrimary)
                         )
                         Text(
                             text = sourceName,
                             color = Color.White,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 180.dp)
+                            modifier = Modifier.widthIn(max = 84.dp)
                         )
-                        if (sourceCount > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = v2Theme.accentPrimary.copy(alpha = 0.28f)
-                            ) {
-                                Text(
-                                    text = "$sourceCount",
-                                    color = Color(0xFFFDE68A),
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = null,
                             tint = Color.White.copy(alpha = 0.88f),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -683,26 +669,27 @@ fun SolisTvV2HomeScreen(
     }
 
     val firstDockCardFocusRequester = remember { FocusRequester() }
+    val firstGridCardFocusRequester = remember { FocusRequester() }
     val topBarSourceFocusRequester = remember { FocusRequester() }
+    var showPosterGrid by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf(false) }
+    val effectiveShowGrid = showPosterGrid || !tvImmersiveHomeEnabled || (heroItems.isEmpty() && items.isNotEmpty())
     var dockInitialFocusRequested by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf(false) }
-    LaunchedEffect(heroItems.firstOrNull()?.id, tvImmersiveHomeEnabled, showSitePicker) {
-        if (tvImmersiveHomeEnabled && heroItems.isNotEmpty() && !dockInitialFocusRequested && !showSitePicker && !topHudFocused) {
+
+    LaunchedEffect(heroItems.firstOrNull()?.id, effectiveShowGrid, showSitePicker) {
+        if (!effectiveShowGrid && heroItems.isNotEmpty() && !dockInitialFocusRequested && !showSitePicker && !topHudFocused) {
             delay(180L)
             dockInitialFocusRequested = true
             runCatching { firstDockCardFocusRequester.requestFocus() }
         }
     }
-
-    // 焦点停留在底部封面宽卡时，通过 snapshotFlow 实时监听底层滚动状态，彻底阻止 LazyColumn BringIntoView 在左右切卡时把大屏顶走
-    LaunchedEffect(dockFocused, tvImmersiveHomeEnabled) {
-        if (dockFocused && tvImmersiveHomeEnabled) {
-            androidx.compose.runtime.snapshotFlow {
-                homeListState.firstVisibleItemIndex to homeListState.firstVisibleItemScrollOffset
-            }.collect { (idx, off) ->
-                if (idx > 0 || off > 0) {
-                    runCatching { homeListState.scrollToItem(0, 0) }
-                }
-            }
+    LaunchedEffect(effectiveShowGrid) {
+        if (effectiveShowGrid) {
+            runCatching { homeListState.scrollToItem(0, 0) }
+            delay(100L)
+            runCatching { firstGridCardFocusRequester.requestFocus() }
+        } else if (heroItems.isNotEmpty() && !topHudFocused) {
+            delay(80L)
+            runCatching { firstDockCardFocusRequester.requestFocus() }
         }
     }
 
@@ -720,110 +707,123 @@ fun SolisTvV2HomeScreen(
                 false
             }
     ) {
-        LazyColumn(
-            state = homeListState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = if (tvImmersiveHomeEnabled) 0.dp else 104.dp, bottom = 0.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            // 1. 大屏自动滚动海报轮播 + 顶部悬浮胶囊（位置与手机端完全一致）
-            item(key = "tv_hero_section") {
-                if (tvImmersiveHomeEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .fillParentMaxSize()
-                            .onFocusChanged { heroFocused = it.hasFocus }
-                    ) {
-                        if (heroItems.isNotEmpty() && currentHeroItem != null) {
-                            val slideItem = currentHeroItem
-                            val slideEnriched = heroEnrichCache[slideItem.title]
-                            val landscapeBackdrop = slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
-                                ?: slideEnriched?.stills?.firstOrNull { it.isNotBlank() }
-                            val portraitFallback = slideEnriched?.posterUrl?.takeIf { it.isNotBlank() }
-                                ?: slideItem.poster
-                            val hasLandscape = !landscapeBackdrop.isNullOrBlank()
-                            val slideHeroUrl = landscapeBackdrop ?: portraitFallback
-                            val infoBottomPadding by androidx.compose.animation.core.animateDpAsState(
-                                targetValue = if (dockVisible) 166.dp else 48.dp,
-                                animationSpec = tween(durationMillis = 220),
-                                label = "tv_hero_info_bottom"
+        androidx.compose.animation.AnimatedContent(
+            targetState = effectiveShowGrid,
+            transitionSpec = {
+                if (targetState) {
+                    (androidx.compose.animation.slideInVertically(tween(260)) { it / 5 } + fadeIn(tween(220))) togetherWith
+                        (androidx.compose.animation.slideOutVertically(tween(220)) { -it / 6 } + fadeOut(tween(180)))
+                } else {
+                    (androidx.compose.animation.slideInVertically(tween(260)) { -it / 5 } + fadeIn(tween(220))) togetherWith
+                        (androidx.compose.animation.slideOutVertically(tween(220)) { it / 6 } + fadeOut(tween(180)))
+                }
+            },
+            label = "tv_home_stage_grid_tx"
+        ) { isGridPage ->
+        if (!isGridPage) {
+            // 1. 纯静态满屏大屏影院舞台（完全脱离 LazyColumn，上下左右怎么连按都 100% 零抖动！）
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { heroFocused = it.hasFocus }
+            ) {
+                if (heroItems.isNotEmpty() && currentHeroItem != null) {
+                    val slideItem = currentHeroItem
+                    val slideEnriched = heroEnrichCache[slideItem.title]
+                    val landscapeBackdrop = slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
+                        ?: slideEnriched?.stills?.firstOrNull { it.isNotBlank() }
+                    val portraitFallback = slideEnriched?.posterUrl?.takeIf { it.isNotBlank() }
+                        ?: slideItem.poster
+                    val hasLandscape = !landscapeBackdrop.isNullOrBlank()
+                    val slideHeroUrl = landscapeBackdrop ?: portraitFallback
+                    // 双层稳定大屏缓冲：底层常驻上一张已加载完成的原图，避免新图解码期间闪黑屏
+                    var stableHeroUrl by remember(activeSource?.key, selectedCategoryId) { mutableStateOf("") }
+                    var stableHeroIsWide by remember(activeSource?.key, selectedCategoryId) { mutableStateOf(true) }
+                    val infoBottomPadding by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (dockVisible || dockFocused) 166.dp else 48.dp,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "tv_hero_info_bottom"
+                    )
+
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (stableHeroUrl.isNotBlank() && stableHeroUrl != slideHeroUrl) {
+                            AsyncImage(
+                                model = buildHighResImageRequest(context, stableHeroUrl, isHero = true),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = if (stableHeroIsWide) 1f else 0.34f }
                             )
+                        }
+                        if (slideHeroUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = buildHighResImageRequest(context, slideHeroUrl, isHero = true),
+                                contentDescription = slideItem.title,
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
+                                onSuccess = {
+                                    stableHeroUrl = slideHeroUrl
+                                    stableHeroIsWide = hasLandscape
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = if (hasLandscape) 1f else 0.34f }
+                            )
+                        }
+                        // 左侧影院暗角与底部柔和过渡
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color(0xD8050812),
+                                        0.44f to Color(0x78050812),
+                                        0.76f to Color(0x18050812),
+                                        1.0f to Color.Transparent
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(104.dp)
+                                .align(Alignment.TopCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x88060A14), Color.Transparent)
+                                    )
+                                )
+                        )
+                        if (!hasLandscape && slideHeroUrl.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF0F172A),
+                                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.24f)),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 64.dp, top = 76.dp, bottom = if (dockVisible || dockFocused) 156.dp else 44.dp)
+                                    .heightIn(max = 310.dp)
+                                    .aspectRatio(2f / 3f)
+                            ) {
+                                AsyncImage(
+                                    model = buildHighResImageRequest(context, slideHeroUrl, isHero = false),
+                                    contentDescription = slideItem.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
 
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                // 精简流畅大屏背景（移除持续 KenBurns 缩放与多层 Pager，改用轻量 260ms 淡切）
-                                Crossfade(
-                                    targetState = Pair(slideHeroUrl, hasLandscape),
-                                    animationSpec = tween(260),
-                                    label = "tv_hero_xfade"
-                                ) { (targetUrl, isWide) ->
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        if (targetUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = buildHighResImageRequest(context, targetUrl, isHero = true),
-                                                contentDescription = slideItem.title,
-                                                contentScale = ContentScale.Crop,
-                                                alignment = Alignment.TopCenter,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .graphicsLayer { alpha = if (isWide) 1f else 0.34f }
-                                            )
-                                        }
-                                        // 左侧影院暗角与底部柔和过渡（保证艺术片名与字幕清晰，画面层次协调）
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        0.0f to Color(0xD8050812),
-                                                        0.44f to Color(0x78050812),
-                                                        0.76f to Color(0x18050812),
-                                                        1.0f to Color.Transparent
-                                                    )
-                                                )
-                                        )
-                                        // 顶部柔和暗角保护悬浮胶囊可读性
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(104.dp)
-                                                .align(Alignment.TopCenter)
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(Color(0x88060A14), Color.Transparent)
-                                                    )
-                                                )
-                                        )
-                                        // 若该片暂无 TMDB 横版剧照，右侧优雅展示 2:3 高清竖版主海报，彻底告别竖图强拉变形/切头
-                                        if (!isWide && targetUrl.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = Color(0xFF0F172A),
-                                                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.24f)),
-                                                modifier = Modifier
-                                                    .align(Alignment.CenterEnd)
-                                                    .padding(end = 64.dp, top = 76.dp, bottom = if (dockVisible) 156.dp else 44.dp)
-                                                    .heightIn(max = 310.dp)
-                                                    .aspectRatio(2f / 3f)
-                                            ) {
-                                                AsyncImage(
-                                                    model = buildHighResImageRequest(context, targetUrl, isHero = false),
-                                                    contentDescription = slideItem.title,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // 左下电影信息区（贴合底部 16:9 宽卡，顶部预留 116dp 安全区避免与顶部胶囊重叠）
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(start = 42.dp, end = 42.dp, top = 116.dp, bottom = infoBottomPadding)
-                                        .widthIn(max = 620.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                        // 左下电影信息区
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 42.dp, end = 42.dp, top = 116.dp, bottom = infoBottomPadding)
+                                .widthIn(max = 620.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                                         val logoUrl = slideEnriched?.logoUrl?.trim().orEmpty()
                                         if (logoUrl.isNotBlank()) {
                                             AsyncImage(
@@ -997,15 +997,16 @@ fun SolisTvV2HomeScreen(
                                         if (it.hasFocus) {
                                             dockVisible = true
                                             dockPing++
-                                            scope.launch { runCatching { homeListState.scrollToItem(0, 0) } }
                                         }
                                     }
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
                                             topHudVisible = true
                                             topHudPing++
-                                            scope.launch { runCatching { homeListState.scrollToItem(0, 0) } }
                                             runCatching { topBarSourceFocusRequester.requestFocus() }
+                                            true
+                                        } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && items.isNotEmpty()) {
+                                            showPosterGrid = true
                                             true
                                         } else false
                                     }
@@ -1085,122 +1086,95 @@ fun SolisTvV2HomeScreen(
                             }
                         }
                     }
-                }
-            }
-
-            // 2. 首页「继续观看」卡片已按需求彻底移除（改为悬浮分类条最左侧「历史记录」快捷直达）
-
-            // 3. 分类胶囊条（仅关闭沉浸全屏舞台时兜底显示）
-            if (!tvImmersiveHomeEnabled && categories.isNotEmpty()) {
-                item(key = "tv_categories") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 36.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item(key = "cat_recommend") {
-                            TvCategoryCapsule(
-                                label = "推荐",
-                                selected = selectedCategoryId == null,
-                                onClick = { selectedCategoryId = null }
+        } else {
+            // 2. 精选片库：6 列高清竖版海报墙（独立 LazyColumn，第 1 行按上键丝滑切回 100% 满屏大屏舞台）
+            LazyColumn(
+                state = homeListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 108.dp, bottom = 42.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                if (items.isNotEmpty()) {
+                    val rows = items.chunked(6)
+                    val gridTitle = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "精选片库"
+                    item(key = "tv_grid_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 36.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = gridTitle,
+                                color = v2Theme.textPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${items.size} 部影片 · 按上键返回大屏",
+                                color = v2Theme.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
-                        items(categories, key = { it.id }) { cat ->
-                            TvCategoryCapsule(
-                                label = cat.name,
-                                selected = selectedCategoryId == cat.id,
-                                onClick = { selectedCategoryId = cat.id }
-                            )
+                    }
+                    itemsIndexed(rows, key = { idx, _ -> "tv_grid_row_$idx" }) { rowIdx, rowItems ->
+                        if (rowIdx >= rows.size - 2 && selectedCategoryId != null && hasMore && !isLoadingMore) {
+                            LaunchedEffect(rowIdx, items.size) { loadMore() }
                         }
-                    }
-                }
-            }
-
-            // 4. 精选片库：统一 6 列高清竖版海报墙（展示全部片单）
-            if (items.isNotEmpty()) {
-                val rows = items.chunked(6)
-                val gridTitle = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "精选片库"
-                item(key = "tv_grid_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 36.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = gridTitle,
-                            color = v2Theme.textPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${items.size} 部影片",
-                            color = v2Theme.textSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-                itemsIndexed(rows, key = { idx, _ -> "tv_grid_row_$idx" }) { rowIdx, rowItems ->
-                    if (rowIdx >= rows.size - 2 && selectedCategoryId != null && hasMore && !isLoadingMore) {
-                        LaunchedEffect(rowIdx, items.size) { loadMore() }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 36.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        rowItems.forEachIndexed { colIdx, vod ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .then(
-                                        if (colIdx == 0) {
-                                            Modifier.onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                                    onRequestOpenLeftRail()
-                                                    true
-                                                } else false
-                                            }
-                                        } else Modifier
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 36.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            rowItems.forEachIndexed { colIdx, vod ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(if (rowIdx == 0 && colIdx == 0) Modifier.focusRequester(firstGridCardFocusRequester) else Modifier)
+                                        .then(
+                                            if (colIdx == 0) {
+                                                Modifier.onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                        onRequestOpenLeftRail()
+                                                        true
+                                                    } else false
+                                                }
+                                            } else Modifier
+                                        )
+                                        .then(
+                                            if (rowIdx == 0 && tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
+                                                Modifier.onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                                        showPosterGrid = false
+                                                        dockVisible = true
+                                                        dockPing++
+                                                        true
+                                                    } else false
+                                                }
+                                            } else Modifier
+                                        )
+                                ) {
+                                    TvPortraitPosterCard(
+                                        vod = vod,
+                                        onFocused = {},
+                                        onClick = { openVodItem(vod, autoPlay = false) }
                                     )
-                                    .then(
-                                        if (rowIdx == 0 && tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
-                                            Modifier.onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                                                    dockVisible = true
-                                                    dockPing++
-                                                    scope.launch {
-                                                        runCatching { homeListState.scrollToItem(0, 0) }
-                                                        delay(40L)
-                                                        runCatching { firstDockCardFocusRequester.requestFocus() }
-                                                    }
-                                                    true
-                                                } else false
-                                            }
-                                        } else Modifier
-                                    )
-                            ) {
-                                TvPortraitPosterCard(
-                                    vod = vod,
-                                    onFocused = {},
-                                    onClick = { openVodItem(vod, autoPlay = false) }
-                                )
+                                }
+                            }
+                            repeat((6 - rowItems.size).coerceAtLeast(0)) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                        repeat((6 - rowItems.size).coerceAtLeast(0)) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
                     }
-                }
-                item(key = "tv_bottom_spacer") {
-                    Spacer(modifier = Modifier.height(42.dp))
                 }
             }
         }
+        }
 
-        // 顶层固定 90% 透明液态玻璃胶囊（常驻焦点树，遥控器按上键瞬间精准获焦弹出；6 秒无操作平滑淡隐）
+        // 顶层固定 90% 透明液态玻璃胶囊（全页统一 6 秒无操作自动淡隐，任意遥控器按键立刻灵敏弹出，完全对齐电脑端）
         val showTopBarNow = topHudVisible || topHudFocused || showSitePicker
         val topBarAlpha by animateFloatAsState(
             targetValue = if (showTopBarNow) 1f else 0f,
@@ -1219,10 +1193,11 @@ fun SolisTvV2HomeScreen(
             selectedCategoryId = selectedCategoryId,
             onSelectCategory = { cid ->
                 selectedCategoryId = cid
+                showPosterGrid = false
                 topHudVisible = true
                 topHudPing++
             },
-            scrolledDown = isScrolledDown || !tvImmersiveHomeEnabled,
+            scrolledDown = effectiveShowGrid,
             onOpenSourcePicker = {
                 showSitePicker = true
                 topHudVisible = true
@@ -1237,16 +1212,15 @@ fun SolisTvV2HomeScreen(
                 }
             },
             sourcePillFocusRequester = topBarSourceFocusRequester,
-            onMoveDownToHeroDock = if (tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
+            onMoveDownToHeroDock = if (tvImmersiveHomeEnabled && heroItems.isNotEmpty() && !effectiveShowGrid) {
                 {
                     dockVisible = true
                     dockPing++
-                    scope.launch {
-                        runCatching { homeListState.scrollToItem(0, 0) }
-                        delay(40L)
-                        runCatching { firstDockCardFocusRequester.requestFocus() }
-                    }
-                    true
+                    runCatching { firstDockCardFocusRequester.requestFocus() }.isSuccess
+                }
+            } else if (effectiveShowGrid && items.isNotEmpty()) {
+                {
+                    runCatching { firstGridCardFocusRequester.requestFocus() }.isSuccess
                 }
             } else null,
             modifier = Modifier
@@ -2117,6 +2091,7 @@ fun SolisTvV2DetailScreen(
     val pageFirstEpFocus = remember { FocusRequester() }
     var focusFirstEpAfterPageChange by remember { mutableStateOf(false) }
     LaunchedEffect(detail.id) {
+        kotlinx.coroutines.delay(120)
         runCatching { playFocus.requestFocus() }
     }
     LaunchedEffect(safePage, focusFirstEpAfterPageChange) {
@@ -2132,35 +2107,23 @@ fun SolisTvV2DetailScreen(
             .fillMaxSize()
             .background(v2Theme.bgBase)
     ) {
-        // 全屏高清剧照背景
-        val detailBackdrops = remember(enriched, detail.poster) {
-            buildList {
-                enriched?.backdropUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
-                enriched?.stills.orEmpty().filter { it.isNotBlank() }.forEach { s ->
-                    if (!contains(s)) add(s)
-                }
-                if (isEmpty() && detail.poster.isNotBlank()) add(detail.poster)
-            }
+        // 锁定最高清单张主剧照背景（零 6 秒轮切闪烁，确保详情页丝滑且焦点稳定）
+        val activeDetailBg = remember(enriched, detail.poster) {
+            enriched?.backdropUrl?.takeIf { it.isNotBlank() }
+                ?: enriched?.stills?.firstOrNull { it.isNotBlank() }
+                ?: detail.poster
         }
-        var detailBgIdx by remember(detail.id, detailBackdrops.size) { mutableIntStateOf(0) }
-        LaunchedEffect(detail.id, detailBackdrops.size) {
-            if (detailBackdrops.size > 1) {
-                while (true) {
-                    delay(6000L)
-                    detailBgIdx = (detailBgIdx + 1) % detailBackdrops.size
-                }
-            }
+        val activeDetailPoster = remember(enriched, detail.poster) {
+            enriched?.posterUrl?.takeIf { it.isNotBlank() } ?: detail.poster
         }
-        val activeDetailBg = detailBackdrops.getOrNull(detailBgIdx % detailBackdrops.size.coerceAtLeast(1)).orEmpty()
-        Crossfade(targetState = activeDetailBg, animationSpec = tween(800), label = "tv_detail_bg_xfade") { targetBg ->
-            if (targetBg.isNotBlank()) {
-                AsyncImage(
-                    model = buildHighResImageRequest(context, targetBg, isHero = true),
-                    contentDescription = detail.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        if (activeDetailBg.isNotBlank()) {
+            AsyncImage(
+                model = buildHighResImageRequest(context, activeDetailBg, isHero = true),
+                contentDescription = detail.title,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         // 柔和影院通透遮罩（保持 70% 高清剧照背景直出，30% 压暗兼顾文字可读性）
         Box(
@@ -2169,8 +2132,8 @@ fun SolisTvV2DetailScreen(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color(0xFF050810).copy(alpha = 0.30f),
-                        0.55f to Color(0xFF050810).copy(alpha = 0.30f),
-                        1.0f to Color(0xFF050810).copy(alpha = 0.45f)
+                        0.55f to Color(0xFF050810).copy(alpha = 0.32f),
+                        1.0f to Color(0xFF050810).copy(alpha = 0.56f)
                     )
                 )
         )
@@ -2179,8 +2142,8 @@ fun SolisTvV2DetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 40.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+                .padding(horizontal = 40.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // 顶部返回与换源
             Row(
@@ -2192,62 +2155,86 @@ fun SolisTvV2DetailScreen(
                 TvGlassActionChip("全站换源搜索", Icons.Rounded.Search) { onQuickSearch(detail.title) }
             }
 
-            // 中部：左（片名 + 操作按钮）+ 右（毛玻璃剧情简介卡）
+            // 上部影院对齐排版：左 2:3 高清主海报 + 右侧左对齐标题/评分/简介/操作按钮（告别割裂双栏黑盒）
+            val cleanDesc = remember(detail.description, enriched?.summary) {
+                enriched?.summary?.takeIf { it.isNotBlank() }
+                    ?: detail.description.replace(Regex("<[^>]+>"), "").trim().ifBlank { "暂无剧情简介，点击立即播放畅享高清影院体验。" }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
-                verticalAlignment = Alignment.Bottom
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0F172A),
+                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier
+                        .width(156.dp)
+                        .aspectRatio(2f / 3f)
+                ) {
+                    if (activeDetailPoster.isNotBlank()) {
+                        AsyncImage(
+                            model = buildHighResImageRequest(context, activeDetailPoster, isHero = false),
+                            contentDescription = detail.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
                 Column(
-                    modifier = Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = detail.title,
-                        color = Color.White,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 3f), 10f)
+                        ),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     val meta = enriched
-                    if (meta != null) {
-                        val pills = buildList {
-                            if (meta.rating.isNotBlank()) add("★ ${meta.rating}" to true)
-                            if (meta.year.isNotBlank()) add(meta.year to false)
-                            if (meta.area.isNotBlank()) add(meta.area to false)
-                            meta.genres.take(3).forEach { g -> if (g.isNotBlank()) add(g to false) }
-                        }
-                        if (pills.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(pills) { (label, isRating) ->
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (isRating) Color(0xFFF59E0B).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, if (isRating) Color(0xFFFBBF24).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.22f))
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (isRating) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.90f),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
+                    val pills = buildList {
+                        if (!meta?.rating.isNullOrBlank()) add("★ ${meta!!.rating}" to true)
+                        if (!meta?.year.isNullOrBlank()) add(meta!!.year to false)
+                        if (!meta?.area.isNullOrBlank()) add(meta!!.area to false)
+                        meta?.genres?.take(3)?.forEach { g -> if (g.isNotBlank()) add(g to false) }
+                        if (detail.routes.isNotEmpty()) add("${detail.routes.size} 线路 · ${allEpisodes.size} 集" to false)
+                    }
+                    if (pills.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pills.take(6).forEach { (label, isRating) ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isRating) Color(0xFFF59E0B).copy(alpha = 0.28f) else Color(0xFF0A0E1A).copy(alpha = 0.58f),
+                                    border = BorderStroke(1.dp, if (isRating) Color(0xFFFBBF24).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.26f))
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (isRating) Color(0xFFFDE68A) else Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
                                 }
                             }
                         }
                     }
                     Text(
-                        text = if (detail.routes.isNotEmpty()) {
-                            "共 ${detail.routes.size} 条播放线路 · 当前「${activeRoute?.name ?: "默认"}」共 ${allEpisodes.size} 集"
-                        } else if (isLoadingRoutes) {
-                            "正在解析高清播放线路..."
-                        } else {
-                            "暂无可播线路，可点击右上角全站换源"
-                        },
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 14.sp
+                        text = cleanDesc,
+                        style = TextStyle(
+                            color = Color.White.copy(alpha = 0.94f),
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 2f), 8f)
+                        ),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2259,26 +2246,28 @@ fun SolisTvV2DetailScreen(
                             modifier = Modifier
                                 .focusRequester(playFocus)
                                 .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.08f)
-                                .clickable(enabled = activeRoute != null && allEpisodes.isNotEmpty()) {
+                                .clickable {
                                     if (activeRoute != null && allEpisodes.isNotEmpty()) {
                                         onPlayEpisode(activeRoute.name, allEpisodes, 0)
+                                    } else {
+                                        Toast.makeText(context, if (isLoadingRoutes) "正在解析线路，请稍候..." else "暂无可播线路，请换源搜索", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp)
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF04101B), modifier = Modifier.size(22.dp))
-                                Text("立即播放", color = Color(0xFF04101B), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                                Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF04101B), modifier = Modifier.size(21.dp))
+                                Text("立即播放", color = Color(0xFF04101B), fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
 
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color.White.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            color = Color(0xFF0A0E1A).copy(alpha = 0.58f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
                             modifier = Modifier
                                 .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
                                 .clickable {
@@ -2299,7 +2288,7 @@ fun SolisTvV2DetailScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -2315,32 +2304,6 @@ fun SolisTvV2DetailScreen(
                                 )
                             }
                         }
-                    }
-                }
-
-                // 右侧毛玻璃简介卡
-                val cleanDesc = remember(detail.description) {
-                    detail.description.replace(Regex("<[^>]+>"), "").trim().ifBlank { "暂无剧情简介，点击立即播放畅享高清影院体验。" }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF0A101D).copy(alpha = 0.66f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                    modifier = Modifier.weight(0.85f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("剧情简介", color = v2Theme.accentPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = cleanDesc,
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }

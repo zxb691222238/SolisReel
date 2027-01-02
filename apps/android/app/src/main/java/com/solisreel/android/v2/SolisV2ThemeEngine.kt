@@ -600,9 +600,9 @@ fun upgradePosterUrl(rawUrl: String, isHero: Boolean = false): String {
         base = "https://" + base.substring(7)
     }
     if (base.contains("meituan.net", ignoreCase = true)) { base = base.replace("/w.h/", "/").replace("/960.1344/", "/").replace("/464.644/", "/"); if (!isHdrSuffix && Regex("^@\\d+w", RegexOption.IGNORE_CASE).containsMatchIn(suffix)) { val hm = Regex("@(?:Referer|User-Agent|UA|Cookie|Headers|Origin)=", RegexOption.IGNORE_CASE).find(suffix); return base + (if (hm != null) suffix.substring(hm.range.first) else "") } }; if (base.contains("iqiyipic.com", ignoreCase = true)) { base = if (isHero) base.replace(Regex("""_(180_236|220_300|260_360|300_400|480_640)(?=\.(jpg|jpeg|webp|png))""", RegexOption.IGNORE_CASE), "") else base.replace("_180_236.", "_480_640.").replace("_220_300.", "_480_640.").replace("_260_360.", "_480_640.").replace("_300_400.", "_480_640.") }
-    if (base.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
+    if (base.contains("/t/p/", ignoreCase = true)) {
         val targetWidth = if (isHero) "original" else "w780"
-        base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500)/"), "/t/p/$targetWidth/")
+        base = base.replace(Regex("/t/p/w(92|154|185|200|300|342|500|780|1280)/", RegexOption.IGNORE_CASE), "/t/p/$targetWidth/")
     } else if (base.contains("doubanio.com", ignoreCase = true) || base.contains("douban.com", ignoreCase = true)) {
         // 卡片使用兼容性 100% 的 m_ratio_poster（540px 已满足 TV 卡片 3x 清晰度，避免冷门片 l_ratio_poster 404）；大屏 Hero 使用 l_ratio_poster
         val qIdx = base.indexOf("?imageView2", ignoreCase = true); if (qIdx >= 0) { base = base.substring(0, qIdx) }; val targetRatio = "/l_ratio_poster/"
@@ -632,15 +632,15 @@ fun buildHighResImageRequest(
     val isTv = com.solisreel.android.tv.TvMode.isTv(context)
     val upgraded = if (skipUrlUpgrade) rawUrl.trim() else upgradePosterUrl(rawUrl, isHero = isHero)
     val cacheTag = when {
-        isTv && isHero -> "${upgraded}#hd12_tv_4k_hero"
-        isTv -> "${upgraded}#hd12_tv_card"
+        isTv && isHero -> "${upgraded}#hd13_tv_orig_hero"
+        isTv -> "${upgraded}#hd13_tv_card"
         isHero -> "${upgraded}#hd11_hero"
         else -> "${upgraded}#hd11_card"
     }
     val targetSize = when {
-        isTv && isHero -> coil.size.Size(3840, 2160)
+        isTv && isHero -> coil.size.Size.ORIGINAL
         isTv -> coil.size.Size(960, 1440)
-        isHero -> coil.size.Size(1440, 2160)
+        isHero -> coil.size.Size(1920, 1080)
         else -> coil.size.Size(720, 1080)
     }
     return com.solisreel.android.buildPosterRequest(context, upgraded)
@@ -657,10 +657,10 @@ fun buildHighResImageRequest(
             if (lower.contains("doubanio.com") || lower.contains("douban.com")) {
                 setHeader("Referer", "https://movie.douban.com/")
             }
+            if (isHero) crossfade(false) else crossfade(160)
         }
         .memoryCacheKey(cacheTag)
         .diskCacheKey(cacheTag)
-        .crossfade(200)
         .build()
 }
 
