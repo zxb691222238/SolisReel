@@ -1796,6 +1796,17 @@ html[data-v2-light="1"] #view-music .music-fav-hero,
 html[data-v2-light="1"] #view-music .music-scope-opt {
   color: #0f172a !important;
 }
+html[data-v2-theme] .empty-state {
+  background: var(--v2-surface) !important;
+  border: 1px solid var(--v2-glass-border) !important;
+  color: var(--v2-text-muted) !important;
+  backdrop-filter: blur(var(--v2-blur)) !important;
+}
+html[data-v2-light="1"] .empty-state {
+  background: rgba(255, 255, 255, 0.84) !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #334155 !important;
+}
 
 /* ==================== 设置页与全局表单控件 10 主题深度对齐 ==================== */
 html[data-v2-theme] .input-pill,
