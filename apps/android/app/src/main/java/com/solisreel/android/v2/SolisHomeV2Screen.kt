@@ -469,34 +469,10 @@ var lastRefreshNonce by remember { mutableIntStateOf(0) }
                         }
                     }
 
-                    // 顶部悬浮流光胶囊栏
-                    FloatingTopSourceBar(
-                        sourceName = activeSource?.name ?: "选择片源",
-                        sourceCount = sources.size,
-                        onOpenSourcePicker = { showSourceSheet = true },
-                        onRefresh = { refreshNonce++ },
-                        onSearch = { onNavigateToSearch("") },
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .statusBarsPadding()
-                            .padding(top = 10.dp, start = 16.dp, end = 165.dp)
-                    )
+            
                 }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(top = 10.dp, bottom = 10.dp, start = 16.dp, end = 165.dp)
-                    ) {
-                        FloatingTopSourceBar(
-                            sourceName = activeSource?.name ?: "选择片源",
-                            sourceCount = sources.size,
-                            onOpenSourcePicker = { showSourceSheet = true },
-                            onRefresh = { refreshNonce++ },
-                            onSearch = { onNavigateToSearch("") }
-                        )
-                    }
+                        Spacer(modifier = Modifier.statusBarsPadding().height(if (categories.isNotEmpty()) 94.dp else 54.dp))
                 }
             }
 
@@ -556,33 +532,7 @@ var lastRefreshNonce by remember { mutableIntStateOf(0) }
                 }
             }
 
-            // 2. 动态流光分类胶囊栏
-            if (categories.isNotEmpty()) {
-                item(key = "category_pills") {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp, bottom = 8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item(key = "cat_all") {
-                            DynamicLiquidCapsule(
-                                label = "推荐",
-                                selected = selectedCategoryId == null,
-                                onClick = { selectedCategoryId = null }
-                            )
-                        }
-                        items(categories, key = { it.id }) { cat ->
-                            DynamicLiquidCapsule(
-                                label = cat.name,
-                                selected = selectedCategoryId == cat.id,
-                                onClick = { selectedCategoryId = cat.id }
-                            )
-                        }
-                    }
-                }
-            }
+            
 
                         // 4. 列表区标题
             item(key = "grid_header") {
@@ -673,6 +623,57 @@ var lastRefreshNonce by remember { mutableIntStateOf(0) }
                 if (selectedCategoryId != null) { item(key = "load_more") { Box(modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) { if (isLoadingMore) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(color = v2Theme.accentPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)); Text(text = "正在加载下一页...", color = v2Theme.textSecondary, fontSize = 12.sp) } } else if (!hasMore && items.isNotEmpty()) { Text(text = "— 已加载全部影片 —", color = v2Theme.textTertiary, fontSize = 12.sp) } } } }
             }
         }
+        }
+
+        // // 顶部固定悬浮栏：左上角紧凑源切换胶囊 + 正下方分类胶囊（与 Windows / TV 端保持一致）
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (v2Theme.isLight) v2Theme.bgBase.copy(alpha = 0.76f) else Color(0xA6060913),
+                            if (v2Theme.isLight) v2Theme.bgBase.copy(alpha = 0.36f) else Color(0x4D060913),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .statusBarsPadding()
+                .padding(top = 10.dp, bottom = 6.dp)
+        ) {
+            FloatingTopSourceBar(
+                sourceName = activeSource?.name ?: "选择片源",
+                sourceCount = sources.size,
+                onOpenSourcePicker = { showSourceSheet = true },
+                onRefresh = { refreshNonce++ },
+                onSearch = { onNavigateToSearch("") },
+                modifier = Modifier.padding(start = 16.dp, end = 128.dp)
+            )
+            if (categories.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "cat_all") {
+                        DynamicLiquidCapsule(
+                            label = "推荐",
+                            selected = selectedCategoryId == null,
+                            onClick = { selectedCategoryId = null }
+                        )
+                    }
+                    items(categories, key = { it.id }) { cat ->
+                        DynamicLiquidCapsule(
+                            label = cat.name,
+                            selected = selectedCategoryId == cat.id,
+                            onClick = { selectedCategoryId = cat.id }
+                        )
+                    }
+                }
+            }
         }
 
         // 全新液态玻璃片源切换抽屉（告别土气平灰条）
@@ -1231,45 +1232,33 @@ private fun FloatingTopSourceBar(
                     indication = null,
                     onClick = onOpenSourcePicker
                 )
-                .height(38.dp).widthIn(min = 108.dp, max = 228.dp).padding(horizontal = 14.dp),
+                .height(32.dp).widthIn(min = 68.dp, max = 118.dp).padding(horizontal = 9.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(5.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF38BDF8).copy(alpha = glowAlpha))
                 )
                 Text(
                     text = sourceName,
                     color = if (v2Theme.isLight) v2Theme.textPrimary else Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     softWrap = false, modifier = Modifier.weight(1f, fill = false)
                 )
-                if (sourceCount > 0) {
-                    Text(
-                        text = "$sourceCount", maxLines = 1, softWrap = false,
-                        color = if (v2Theme.isLight) v2Theme.accentPrimary else Color(0xFF7DD3FC),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xFF38BDF8).copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    )
-                }
-                Icon(
+               Icon(
                     Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "切换片源",
                     tint = if (v2Theme.isLight) v2Theme.textPrimary else Color.White.copy(alpha = 0.82f),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }
