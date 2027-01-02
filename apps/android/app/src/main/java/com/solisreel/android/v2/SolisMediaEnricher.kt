@@ -1176,27 +1176,40 @@ object SolisMediaEnricher {
         val isBearer = key.startsWith("eyJ")
         val apiBase = normalizeHost(tmdbApiBase, DEFAULT_TMDB_API_BASE)
         val imgBase = "https://${normalizeHost(tmdbImageBase, DEFAULT_TMDB_IMAGE_BASE)}/t/p"
-        val encoded = URLEncoder.encode(cleanTitle, "UTF-8")
         val keyQuery = if (isBearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
         val bearer = if (isBearer) key else null
 
-        val searchUrl = "https://$apiBase/3/search/multi?language=zh-CN&query=$encoded$keyQuery"
-        val searchStr = httpGet(searchUrl, "https://www.themoviedb.org/", bearer) ?: return null
-        val results = JSONObject(searchStr).optJSONArray("results") ?: return null
+        val queryAttempts = LinkedHashSet<String>()
+        queryAttempts.add(cleanTitle)
+        val noYear = cleanTitle.replace(Regex("""[\s\-·]*(?:19|20)\d{2}$"""), "").trim()
+        if (noYear.length >= 2) queryAttempts.add(noYear)
+        val splitParts = (if (noYear.length >= 2) noYear else cleanTitle).split(Regex("""[:：·\-—]""")).map { it.trim() }.filter { it.length >= 2 }
+        if (splitParts.size > 1) {
+            queryAttempts.add(splitParts.joinToString(" "))
+            queryAttempts.add(splitParts.last())
+            queryAttempts.add(splitParts.first())
+        }
 
         var mediaType = ""
         var mediaId = 0
-        for (i in 0 until results.length()) {
-            val obj = results.optJSONObject(i) ?: continue
-            val mt = obj.optString("media_type", "")
-            val id = obj.optInt("id", 0)
-            if ((mt == "movie" || mt == "tv") && id > 0) {
-                val candTitles = listOf(obj.optString("title", ""), obj.optString("name", ""), obj.optString("original_title", ""), obj.optString("original_name", "")).filter { it.isNotBlank() }
-                if (candTitles.none { isTitleRelevant(it, cleanTitle) }) continue
-                mediaType = mt
-                mediaId = id
-                break
+        for (q in queryAttempts) {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val searchUrl = "https://$apiBase/3/search/multi?language=zh-CN&query=$encoded$keyQuery"
+            val searchStr = httpGet(searchUrl, "https://www.themoviedb.org/", bearer) ?: continue
+            val results = JSONObject(searchStr).optJSONArray("results") ?: continue
+            for (i in 0 until results.length()) {
+                val obj = results.optJSONObject(i) ?: continue
+                val mt = obj.optString("media_type", "")
+                val id = obj.optInt("id", 0)
+                if ((mt == "movie" || mt == "tv") && id > 0) {
+                    val candTitles = listOf(obj.optString("title", ""), obj.optString("name", ""), obj.optString("original_title", ""), obj.optString("original_name", "")).filter { it.isNotBlank() }
+                    if (candTitles.none { isTitleRelevant(it, q) || isTitleRelevant(it, cleanTitle) }) continue
+                    mediaType = mt
+                    mediaId = id
+                    break
+                }
             }
+            if (mediaType.isNotBlank() && mediaId > 0) break
         }
         if (mediaType.isBlank() || mediaId <= 0) {
             if (tmdbMissSet.size >= 600) tmdbMissSet.clear()
