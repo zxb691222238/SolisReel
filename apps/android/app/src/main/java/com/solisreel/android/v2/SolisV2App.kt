@@ -913,8 +913,16 @@ fun SolisV2App(
                     )
                 }
                 val onQuickSearchDetail: (String) -> Unit = { kw ->
+                    val cleaned = kw
+                        .replace(Regex("""[（(\[【]\s*(?:19|20)\d{2}\s*[）)\]】]"""), "")
+                        .replace(Regex("""[（(\[【][^）)\]】]*(?:真彩|臻彩|杜比|HDR|4K|1080|2160|蓝光|原盘|国语|粤语|中字)[^）)\]】]*[）)\]】]""", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                        .let { s ->
+                            val stripped = s.replace(Regex("""[\s\-·]*(?:19|20)\d{2}$"""), "").trim()
+                            if (stripped.length >= 2) stripped else s
+                        }
                     activeDetail = null
-                    pendingSearchQuery = kw
+                    pendingSearchQuery = cleaned.ifBlank { kw }
                     selectedTab = 1
                 }
                 if (isTvLayout) {
