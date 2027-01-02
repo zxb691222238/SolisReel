@@ -2866,7 +2866,7 @@ async fn refresh_subscriptions(
                 }
             }
         })
-        .buffer_unordered(16)
+        .buffer_unordered(8)
         .collect()
         .await;
 

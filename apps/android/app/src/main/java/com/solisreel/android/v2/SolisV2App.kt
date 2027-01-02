@@ -190,18 +190,20 @@ fun SolisV2App(
     var musicRefreshTick by remember { mutableIntStateOf(0) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    // 启动 8 秒后后台静默同步全部在线订阅（5 分钟防抖，避免死链或频繁刷新影响首屏流畅度）
+    // 启动 15 秒后后台低并发静默同步在线订阅（30 分钟防抖；若正在播片则不打断当前页面刷新）
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(8000L)
+        kotlinx.coroutines.delay(15000L)
         val syncRes = withContext(Dispatchers.IO) {
             runCatching {
-                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 300)) as? JSONObject
+                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 1800)) as? JSONObject
             }.getOrNull()
         }
         val synced = syncRes?.optInt("synced", 0) ?: 0
         if (synced > 0) {
-            homeRefreshTick++
-            musicRefreshTick++
+            if (activePlayer == null) {
+                homeRefreshTick++
+                musicRefreshTick++
+            }
             val msg = syncRes?.optString("message").orEmpty().ifBlank { "已自动同步 $synced 个在线订阅" }
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
@@ -928,7 +930,19 @@ fun SolisV2App(
             },
             label = "detail_sheet_anim"
         ) { detail -> if (detail != null) {
-            Surface(modifier = Modifier.fillMaxSize(), color = visualTheme.bgBase) {
+            val tvDetailBlockedByOverlay = isTvLayout && (activePlayer != null || showMusicHub || showMusicPlayer)
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusProperties {
+                        if (tvDetailBlockedByOverlay) {
+                            canFocus = false
+                            enter = { FocusRequester.Cancel }
+                        }
+                    }
+                    .focusGroup(),
+                color = visualTheme.bgBase
+            ) {
                 BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
                 val onPlayDetailEp: (String, List<VodEpisode>, Int) -> Unit = { routeName, eps, idx ->
                     val epName = eps.getOrNull(idx)?.name.orEmpty()
@@ -963,6 +977,7 @@ fun SolisV2App(
                     SolisTvV2DetailScreen(
                         detail = detail,
                         isLoadingRoutes = activeDetailLoadingRoutes,
+                        isTopmost = !tvDetailBlockedByOverlay,
                         onBack = { activeDetail = null; activeDetailLoadingRoutes = false },
                         onPlayEpisode = onPlayDetailEp,
                         onQuickSearch = onQuickSearchDetail
@@ -995,7 +1010,17 @@ fun SolisV2App(
             label = "v2_player_transition"
         ) { currentPlayer ->
             currentPlayer?.let { session ->
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isTvLayout) {
+                                Modifier
+                                    .focusProperties { exit = { FocusRequester.Cancel } }
+                                    .focusGroup()
+                            } else Modifier
+                        )
+                ) {
                     Media3PlayerOverlay(
                         session = session,
                         onClose = { activePlayer = null },

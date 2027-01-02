@@ -13,6 +13,7 @@
     settingsTab: 'solis_v2_settings_tab',
     launchEffect: 'solis_v2_launch_effect',
     immersiveHome: 'solis_v2_immersive_home',
+    lowSpec: 'solis_v2_low_spec',
   };
 
   const LAUNCH_EFFECTS = [
@@ -103,9 +104,9 @@
 
     function resize() {
       if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.max(320, Math.floor(window.innerWidth * dpr * 0.6));
-      canvas.height = Math.max(200, Math.floor(window.innerHeight * dpr * 0.6));
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      canvas.width = Math.max(300, Math.floor(window.innerWidth * dpr * 0.45));
+      canvas.height = Math.max(180, Math.floor(window.innerHeight * dpr * 0.45));
     }
 
     function configure(themeObj) {
@@ -136,12 +137,17 @@
     function loop(ts) {
       rafId = requestAnimationFrame(loop);
       if (!ctx || !canvas || document.hidden) return;
-      // 极光慢速氛围限流至 24fps，避免 240Hz 高刷屏与音乐模式叠加卡顿
-      if (lastFrameTs && ts - lastFrameTs < 42) return;
+      // 极光慢速氛围限流至 20fps，避免高刷屏与上层毛玻璃合成器高频重绘掉帧
+      if (lastFrameTs && ts - lastFrameTs < 50) return;
       lastFrameTs = ts;
+      if (document.body.classList.contains('solis-v2-low-spec') || document.body.classList.contains('solis-v2-oled') || effect === 'oled_pure') return;
+      // 播放器、详情页全屏剧照或首页全屏大屏完全覆盖背景时自动休眠 Canvas，省掉 80%+ 无效高斯模糊重算
       const playerView = document.getElementById('view-player');
       if (playerView && playerView.classList.contains('active')) return;
-      if (document.body.classList.contains('solis-v2-oled') || effect === 'oled_pure') return;
+      const detailView = document.getElementById('view-detail');
+      if (detailView && detailView.classList.contains('active')) return;
+      const homeView = document.getElementById('view-home');
+      if (homeView && homeView.classList.contains('active') && document.body.classList.contains('v2-home-hero-immersive') && !document.body.classList.contains('v2-home-scrolled')) return;
 
       const w = canvas.width;
       const h = canvas.height;
@@ -223,23 +229,25 @@
     if (!localStorage.getItem(LS.theme)) {
       localStorage.setItem(LS.theme, themeObj.id);
     }
-    const glassOn = localStorage.getItem(LS.glass) !== '0';
+    const lowSpecOn = localStorage.getItem(LS.lowSpec) === '1';
+    const glassOn = !lowSpecOn && localStorage.getItem(LS.glass) !== '0';
     const rawBlur = localStorage.getItem(LS.blur);
-    const blurPx = Math.max(0, Math.min(40, rawBlur === null ? 22 : Number(rawBlur)));
+    const blurPx = Math.max(0, Math.min(40, rawBlur === null ? 16 : Number(rawBlur)));
     const effectiveBlur = glassOn ? blurPx : 0;
     const frostRatio = Number((effectiveBlur / 40).toFixed(3));
     const oledOn = localStorage.getItem(LS.oled) === '1' || themeObj.id === 'amoled_void';
-    const entrance = localStorage.getItem(LS.entrance) || themeObj.defaultEntrance || 'star_ring';
+    const entrance = lowSpecOn ? 'none' : (localStorage.getItem(LS.entrance) || themeObj.defaultEntrance || 'star_ring');
     const entranceMs = Math.max(240, Math.min(960, Number(localStorage.getItem(LS.entranceMs) || 520)));
     const trendingMode = localStorage.getItem(LS.trendingMode) || '3d';
 
     document.documentElement.dataset.v2Theme = themeObj.id;
     document.documentElement.dataset.v2Light = themeObj.light ? '1' : '0';
     document.documentElement.dataset.theme = themeObj.light ? 'light' : 'dark';
-    document.documentElement.dataset.v2Transition = localStorage.getItem(LS.transition) || themeObj.pageTransition || 'slide_fade';
+    document.documentElement.dataset.v2Transition = lowSpecOn ? 'none' : (localStorage.getItem(LS.transition) || themeObj.pageTransition || 'slide_fade');
     document.documentElement.dataset.v2Entrance = entrance;
     document.documentElement.dataset.v2TrendingMode = trendingMode;
 
+    document.body.classList.toggle('solis-v2-low-spec', lowSpecOn);
     document.body.classList.toggle('solis-v2-glass', glassOn);
     document.body.classList.toggle('solis-v2-oled', oledOn);
     document.documentElement.style.setProperty('--v2-blur', `${effectiveBlur}px`);
@@ -483,9 +491,10 @@
     if (!box) return;
     const cat = getCatalog();
     const curTheme = getCurrentThemeObj().id;
+    const lowSpecOn = localStorage.getItem(LS.lowSpec) === '1';
     const glassOn = localStorage.getItem(LS.glass) !== '0';
     const rawBlurPref = localStorage.getItem(LS.blur);
-    const blurPx = Math.max(0, Math.min(40, rawBlurPref === null ? 22 : Number(rawBlurPref)));
+    const blurPx = Math.max(0, Math.min(40, rawBlurPref === null ? 16 : Number(rawBlurPref)));
     const oledOn = localStorage.getItem(LS.oled) === '1';
     const curEntrance = localStorage.getItem(LS.entrance) || 'star_ring';
     const entranceMs = Number(localStorage.getItem(LS.entranceMs) || 520);
@@ -536,6 +545,14 @@
             <small>关闭动态极光粒子，呈现极致深黑高对比观感</small>
           </div>
           <button type="button" class="v2-pill-btn ${oledOn ? 'active' : ''}" id="v2-toggle-oled">${oledOn ? '已开启' : '已关闭'}</button>
+        </div>
+
+        <div class="v2-control-box">
+          <div>
+            <strong>低配流畅模式（防掉帧）</strong>
+            <small>一键关闭动态背景、全局毛玻璃与高频入场动效，老电脑/核显满帧运行</small>
+          </div>
+          <button type="button" class="v2-pill-btn ${lowSpecOn ? 'active' : ''}" id="v2-toggle-low-spec">${lowSpecOn ? '已开启' : '已关闭'}</button>
         </div>
 
         <div class="v2-control-box">
@@ -656,6 +673,13 @@
     box.querySelector('#v2-toggle-glass')?.addEventListener('click', () => {
       const next = localStorage.getItem(LS.glass) === '0' ? '1' : '0';
       localStorage.setItem(LS.glass, next);
+      applyV2VisualPrefs();
+      renderAppearanceStudioInner();
+    });
+
+    box.querySelector('#v2-toggle-low-spec')?.addEventListener('click', () => {
+      const next = localStorage.getItem(LS.lowSpec) === '1' ? '0' : '1';
+      localStorage.setItem(LS.lowSpec, next);
       applyV2VisualPrefs();
       renderAppearanceStudioInner();
     });
@@ -1768,12 +1792,12 @@
 
     const wakeHud = (force = false) => {
       const now = Date.now();
-      const shell = document.querySelector('#home-hero-carousel .v2-cinema-stage-shell');
-      const dockAutoHidden = Boolean(shell && shell.dataset.v2DockAutoHidden === '1');
-      if (!force && !dockAutoHidden && !document.body.classList.contains('v2-hud-idle') && sidebar.classList.contains('v2-rail-open') && now - lastWakeTs < 120) {
-        scheduleIdleHide();
+      // 高回报率鼠标节流：未隐藏且 220ms 内已唤醒过直接跳过 DOM 查询与定时器重置
+      if (!force && !document.body.classList.contains('v2-hud-idle') && sidebar.classList.contains('v2-rail-open') && now - lastWakeTs < 220) {
         return;
       }
+      const shell = document.querySelector('#home-hero-carousel .v2-cinema-stage-shell');
+      const dockAutoHidden = Boolean(shell && shell.dataset.v2DockAutoHidden === '1');
       lastWakeTs = now;
       document.body.classList.remove('v2-hud-idle');
       sidebar.classList.add('v2-rail-open');
@@ -1798,14 +1822,21 @@
     // 启动时展示，鼠标 5 秒不动后与顶部胶囊一起自动隐藏
     wakeHud(true);
 
-    // 监听首页滚动：下滑离开顶部大屏时自动给顶部胶囊加深通透磨砂暗底，避免与海报文字重叠看不清
+    // 监听首页滚动：rAF 合批切换顶部胶囊暗底，避免滚动期频繁触发 body 样式重算
     const viewHome = document.getElementById('view-home');
     if (viewHome && !viewHome.dataset.v2ScrollBackdropBound) {
       viewHome.dataset.v2ScrollBackdropBound = '1';
+      let scrollRaf = 0;
       const syncScrollClass = () => {
-        document.body.classList.toggle('v2-home-scrolled', viewHome.scrollTop > 110);
+        scrollRaf = 0;
+        const scrolled = viewHome.scrollTop > 110;
+        if (document.body.classList.contains('v2-home-scrolled') !== scrolled) {
+          document.body.classList.toggle('v2-home-scrolled', scrolled);
+        }
       };
-      viewHome.addEventListener('scroll', syncScrollClass, { passive: true });
+      viewHome.addEventListener('scroll', () => {
+        if (!scrollRaf) scrollRaf = requestAnimationFrame(syncScrollClass);
+      }, { passive: true });
       syncScrollClass();
     }
   }

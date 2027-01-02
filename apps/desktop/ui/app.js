@@ -991,8 +991,8 @@ async function loadInitialData() {
   renderHeroBanner();
   await loadHomeGrid();
   setTimeout(() => {
-    if (typeof runSubscriptionSync === 'function') runSubscriptionSync({ silent: true, minIntervalSecs: 120 });
-  }, 3000);
+    if (typeof runSubscriptionSync === 'function') runSubscriptionSync({ silent: true, minIntervalSecs: 900 });
+  }, 8000);
 }
 
 let _subscriptionSyncBusy = false;

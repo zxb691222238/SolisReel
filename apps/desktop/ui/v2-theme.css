@@ -5122,3 +5122,59 @@ html[data-v2-theme] #music-hub-sources .music-src-pill {
   padding-left: 12px !important;
   padding-right: 12px !important;
 }
+
+/* ==================== 桌面端默认无损帧率优化（长列表隔离 + 非活跃视图停动画） ==================== */
+html[data-v2-theme] #home-poster-grid .poster-card,
+html[data-v2-theme] #search-results-grid .poster-card,
+html[data-v2-theme] #detail-episodes .ep-btn {
+  content-visibility: auto;
+  contain: layout style paint;
+  contain-intrinsic-size: auto 240px;
+}
+html[data-v2-theme] #detail-episodes .ep-btn {
+  contain-intrinsic-size: auto 84px;
+}
+html[data-v2-theme] #main-stage > .view:not(.active),
+html[data-v2-theme] #main-stage > .view:not(.active) * {
+  animation-play-state: paused !important;
+}
+/* 高频重复小卡片/标签轻量化：保留高质感玻璃描边但避免上百节点叠算重高斯模糊 */
+html[data-v2-theme] .poster-card,
+html[data-v2-theme] .ep-btn,
+html[data-v2-theme] .detail-meta-pill,
+html[data-v2-theme] .v2-cinema-thumb-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ==================== 低配流畅模式（设置 -> 外观 -> 低配流畅模式） ==================== */
+body.solis-v2-low-spec #v2-dynamic-backdrop {
+  display: none !important;
+}
+body.solis-v2-low-spec *,
+body.solis-v2-low-spec *::before,
+body.solis-v2-low-spec *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.solis-v2-low-spec .hero-carousel-bg,
+body.solis-v2-low-spec .hero-backdrop {
+  filter: brightness(0.45) !important;
+}
+body.solis-v2-low-spec .poster-card,
+body.solis-v2-low-spec .v2-cinema-thumb-card,
+body.solis-v2-low-spec .v2-view-entering {
+  animation: none !important;
+  transition-duration: 90ms !important;
+}
+body.solis-v2-low-spec #sidebar.sidebar,
+body.solis-v2-low-spec .v2-cinema-cat-pill,
+body.solis-v2-low-spec #btn-home-source-picker,
+body.solis-v2-low-spec #btn-topbar-add-sub {
+  background: rgba(12, 18, 30, 0.86) !important;
+}
+html[data-v2-light="1"] body.solis-v2-low-spec #sidebar.sidebar,
+html[data-v2-light="1"] body.solis-v2-low-spec .v2-settings-hero,
+html[data-v2-light="1"] body.solis-v2-low-spec .v2-studio-card {
+  background: rgba(255, 255, 255, 0.94) !important;
+}

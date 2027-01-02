@@ -7201,19 +7201,24 @@ fun Media3PlayerOverlay(
         if (anyDialog) return@LaunchedEffect
         if (showControls && !isLocked) {
             if (activeBottomPanel.isEmpty()) {
-                for (waitMs in listOf(110L, 180L)) {
+                for (waitMs in listOf(90L, 170L)) {
                     kotlinx.coroutines.delay(waitMs)
                     val ok = when (tvControlsFocusTarget) {
                         "bottom" -> runCatching { bottomFirstFocusRequester.requestFocus(); true }.getOrDefault(false)
                         else -> runCatching { centerPlayFocusRequester.requestFocus(); true }.getOrDefault(false)
                     }
                     if (!ok) {
-                        runCatching { bottomFirstFocusRequester.requestFocus() }
+                        val fallbackBottom = runCatching { bottomFirstFocusRequester.requestFocus(); true }.getOrDefault(false)
+                        if (!fallbackBottom) {
+                            runCatching { playerRootFocusRequester.requestFocus() }
+                        }
                     }
                 }
             }
         } else if (!showControls) {
-            kotlinx.coroutines.delay(110L)
+            // 立即回收焦点到播放器根节点（并在退场动画后再补一次），防止控制栏隐藏瞬间焦点丢失
+            runCatching { playerRootFocusRequester.requestFocus() }
+            kotlinx.coroutines.delay(190L)
             runCatching { playerRootFocusRequester.requestFocus() }
         }
     }
@@ -7842,6 +7847,9 @@ fun Media3PlayerOverlay(
             ) {
                 if (showControls && activeBottomPanel.isEmpty() && !showEpisodePicker && !showSettingsSheet && !showSleepDialog && !showSubtitleDialog && !showCastDialog) {
                     kotlinx.coroutines.delay(if (isLocked) 3000L else 5000L)
+                    if (tvPlayerMode) {
+                        runCatching { playerRootFocusRequester.requestFocus() }
+                    }
                     showControls = false
                 }
             }

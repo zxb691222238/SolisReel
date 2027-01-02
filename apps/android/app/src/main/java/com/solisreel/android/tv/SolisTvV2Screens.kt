@@ -23,11 +23,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Arrangement
@@ -426,6 +430,7 @@ private fun TvFloatingTopCapsuleBar(
         }
     }
 }
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SolisTvV2HomeScreen(
     onOpenLive: () -> Unit,
@@ -732,16 +737,22 @@ fun SolisTvV2HomeScreen(
         }
     }
 
+    val lastHudKeyWakeMs = remember { longArrayOf(0L) }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
-                    topHudVisible = true
-                    topHudPing++
-                    dockVisible = true
-                    dockPing++
+                    val now = android.os.SystemClock.uptimeMillis()
+                    // 节流唤醒计数：已显示且 1.8 秒内已续期则跳过状态写入，彻底消除每次按方向键导致整页重组抖动
+                    if (!topHudVisible || !dockVisible || now - lastHudKeyWakeMs[0] >= 1800L) {
+                        lastHudKeyWakeMs[0] = now
+                        topHudVisible = true
+                        topHudPing++
+                        dockVisible = true
+                        dockPing++
+                    }
                 }
                 false
             }
@@ -1130,7 +1141,24 @@ fun SolisTvV2HomeScreen(
                         }
                     }
         } else {
-            // 2. 精选片库：6 列高清竖版海报墙（独立 LazyColumn，第 1 行按上键丝滑切回 100% 满屏大屏舞台）
+            // 2. 精选片库：6 列高清竖版海报墙（自定义死区 BringIntoViewSpec：行已在可视安全区时左右移动 0px 滚动，彻底消除每次按键上下抖动）
+            val gridRows = remember(items) { items.chunked(6) }
+            val tvStableBringIntoViewSpec = remember {
+                object : BringIntoViewSpec {
+                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                        if (containerSize <= 0f || size <= 0f) return 0f
+                        val topSafe = 112f
+                        val bottomSafe = (containerSize - 56f).coerceAtLeast(topSafe + size)
+                        val childEnd = offset + size
+                        return when {
+                            offset >= topSafe && childEnd <= bottomSafe -> 0f
+                            offset < topSafe -> offset - topSafe
+                            else -> childEnd - bottomSafe
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides tvStableBringIntoViewSpec) {
             LazyColumn(
                 state = homeListState,
                 modifier = Modifier.fillMaxSize(),
@@ -1138,7 +1166,7 @@ fun SolisTvV2HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 if (items.isNotEmpty()) {
-                    val rows = items.chunked(6)
+                    val rows = gridRows
                     val gridTitle = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "精选片库"
                     item(key = "tv_grid_header") {
                         Row(
@@ -1221,6 +1249,7 @@ fun SolisTvV2HomeScreen(
                         }
                     }
                 }
+            }
             }
         }
         }
@@ -1463,8 +1492,9 @@ private fun TvLandscapeCinemaCard(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            val posterReq = remember(resolvedPoster) { buildHighResImageRequest(context, resolvedPoster, isHero = false) }
             AsyncImage(
-                model = buildHighResImageRequest(context, resolvedPoster, isHero = false),
+                model = posterReq,
                 contentDescription = vod.title,
                 contentScale = ContentScale.Crop,
                 onError = {
@@ -1569,8 +1599,9 @@ private fun TvLandscapeStageCard(
                 .aspectRatio(16f / 9f)
         ) {
             if (thumbUrl.isNotBlank()) {
+                val thumbReq = remember(thumbUrl) { buildHighResImageRequest(context, thumbUrl, isHero = false) }
                 AsyncImage(
-                    model = buildHighResImageRequest(context, thumbUrl, isHero = false),
+                    model = thumbReq,
                     contentDescription = cleanTitle,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter,
@@ -1633,8 +1664,9 @@ private fun TvPortraitPosterCard(
                     RoundedCornerShape(12.dp)
                 )
         ) {
+            val posterReq = remember(resolvedPoster) { buildHighResImageRequest(context, resolvedPoster, isHero = false) }
             AsyncImage(
-                model = buildHighResImageRequest(context, resolvedPoster, isHero = false),
+                model = posterReq,
                 contentDescription = vod.title,
                 contentScale = ContentScale.Crop,
                 onError = {
@@ -2105,6 +2137,7 @@ fun SolisTvV2DiscoverScreen(
 fun SolisTvV2DetailScreen(
     detail: VodDetail,
     isLoadingRoutes: Boolean,
+    isTopmost: Boolean = true,
     onBack: () -> Unit,
     onPlayEpisode: (routeName: String, episodes: List<VodEpisode>, episodeIndex: Int) -> Unit,
     onQuickSearch: (String) -> Unit
@@ -2151,9 +2184,11 @@ fun SolisTvV2DetailScreen(
     val playFocus = remember { FocusRequester() }
     val pageFirstEpFocus = remember { FocusRequester() }
     var focusFirstEpAfterPageChange by remember { mutableStateOf(false) }
-    LaunchedEffect(detail.id) {
-        kotlinx.coroutines.delay(120)
-        runCatching { playFocus.requestFocus() }
+    LaunchedEffect(detail.id, isTopmost) {
+        if (isTopmost) {
+            kotlinx.coroutines.delay(120)
+            runCatching { playFocus.requestFocus() }
+        }
     }
     LaunchedEffect(safePage, focusFirstEpAfterPageChange) {
         if (focusFirstEpAfterPageChange) {
@@ -2168,8 +2203,10 @@ fun SolisTvV2DetailScreen(
             .fillMaxSize()
             .background(v2Theme.bgBase)
             .focusProperties {
-                // 详情页内部严格锁焦：方向键到达边缘时禁止穿透到底层首页或误触左侧栏导致丢焦
-                exit = { FocusRequester.Cancel }
+                // 仅在详情页位于最顶层时严格锁焦；切入播放器后立刻放开，避免与播放页抢焦
+                if (isTopmost) {
+                    exit = { FocusRequester.Cancel }
+                }
             }
             .focusGroup()
     ) {

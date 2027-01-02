@@ -564,8 +564,8 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                 }
             }
 
-            // 10 路并发 + 单源 15 秒超时 + 失败自动重试 1 次 + 同组多仓合并落盘，避免超时漏更或多仓互相覆盖
-            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(10));
+            // 4 路低功耗并发 + 单源 15 秒超时 + 失败自动重试 1 次 + 同组多仓合并落盘，避免后台同步抢占电视盒子 UI 流畅度
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
             let mut handles = Vec::with_capacity(to_fetch.len());
             for rec in to_fetch {
                 let sem_c = sem.clone();
