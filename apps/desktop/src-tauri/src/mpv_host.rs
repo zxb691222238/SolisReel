@@ -1780,6 +1780,27 @@ impl MpvHost {
         t.audio_format = inst
             .get_prop_string("audio-params/format")
             .unwrap_or_default();
+        t.audio_channels = inst.get_prop_i64("audio-params/channel-count").unwrap_or(0);
+        t.file_format = inst
+            .get_prop_string("file-format")
+            .unwrap_or_default()
+            .to_uppercase();
+        t.video_primaries = inst
+            .get_prop_string("video-params/primaries")
+            .unwrap_or_default()
+            .to_lowercase();
+        t.video_gamma = inst
+            .get_prop_string("video-params/gamma")
+            .unwrap_or_default()
+            .to_lowercase();
+        t.video_colormatrix = inst
+            .get_prop_string("video-params/colormatrix")
+            .unwrap_or_default()
+            .to_lowercase();
+        t.video_pixelformat = inst
+            .get_prop_string("video-params/pixelformat")
+            .unwrap_or_default()
+            .to_lowercase();
         t.estimated_vf_fps = inst
             .get_prop_double("estimated-vf-fps")
             .or_else(|| inst.get_prop_double("container-fps"))
