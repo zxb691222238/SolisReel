@@ -11310,34 +11310,94 @@ function scheduleCheckLxMusicUpdateAlerts() {
 const SOLIS_TMDB_STORAGE_KEY = 'solis_tmdb_config';
 const _desktopTmdbCache = new Map();
 const _desktopHeroSeedCache = new Map();
+const _desktopBuiltinTmdb = { apiKey: '', apiBase: 'api.tmdb.org', imageBase: 'image.tmdb.org' };
+let _desktopBuiltinTmdbLoaded = false;
+let _desktopBuiltinTmdbPromise = null;
 
-function getDesktopTmdbConfig() {
-  const defaults = { apiKey: '', apiBase: 'api.themoviedb.org', imageBase: 'image.tmdb.org' };
+function _normalizeDesktopTmdbHost(raw, fallback) {
+  const cleaned = String(raw || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return cleaned || fallback;
+}
+
+function _ensureDesktopBuiltinTmdb() {
+  if (_desktopBuiltinTmdbLoaded) return Promise.resolve(_desktopBuiltinTmdb);
+  if (_desktopBuiltinTmdbPromise) return _desktopBuiltinTmdbPromise;
+  if (typeof invoke !== 'function') {
+    _desktopBuiltinTmdbLoaded = true;
+    return Promise.resolve(_desktopBuiltinTmdb);
+  }
+  _desktopBuiltinTmdbPromise = invoke('get_builtin_tmdb_config')
+    .then((res) => {
+      if (res && typeof res === 'object') {
+        _desktopBuiltinTmdb.apiKey = String(res.api_key || '').trim();
+        _desktopBuiltinTmdb.apiBase = _normalizeDesktopTmdbHost(res.api_base, 'api.tmdb.org');
+        _desktopBuiltinTmdb.imageBase = _normalizeDesktopTmdbHost(res.image_base, 'image.tmdb.org');
+      }
+      _desktopBuiltinTmdbLoaded = true;
+      if (_desktopBuiltinTmdb.apiKey) {
+        _desktopTmdbCache.clear();
+        const slideHost = typeof $ === 'function' ? $('home-hero-carousel') : document.getElementById('home-hero-carousel');
+        if (slideHost) {
+          slideHost.querySelectorAll('.v2-fullbleed-hero-slide').forEach((el) => {
+            if (!el.querySelector('.v2-hero-logo') && !el.querySelector('.v2-hero-tmdb-badge')) {
+              delete el.dataset.tmdbEnriched;
+            }
+          });
+        }
+        if (typeof _enrichDesktopHeroSlide === 'function' && typeof _homeHeroCarousel !== 'undefined') {
+          _enrichDesktopHeroSlide(_homeHeroCarousel?.index || 0);
+        }
+      }
+      return _desktopBuiltinTmdb;
+    })
+    .catch(() => {
+      _desktopBuiltinTmdbLoaded = true;
+      return _desktopBuiltinTmdb;
+    });
+  return _desktopBuiltinTmdbPromise;
+}
+_ensureDesktopBuiltinTmdb();
+
+function getDesktopUserTmdbConfig() {
+  const defaults = { apiKey: '', apiBase: _desktopBuiltinTmdb.apiBase, imageBase: _desktopBuiltinTmdb.imageBase };
   try {
     const raw = localStorage.getItem(SOLIS_TMDB_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const rawApi = _normalizeDesktopTmdbHost(parsed?.apiBase, '');
+    const rawImg = _normalizeDesktopTmdbHost(parsed?.imageBase, '');
     return {
       apiKey: String(parsed?.apiKey || '').trim(),
-      apiBase: String(parsed?.apiBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'api.themoviedb.org',
-      imageBase: String(parsed?.imageBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'image.tmdb.org',
+      apiBase: (!rawApi || rawApi.toLowerCase() === 'api.themoviedb.org' || rawApi.toLowerCase() === 'api.tmdb.org') ? _desktopBuiltinTmdb.apiBase : rawApi,
+      imageBase: (!rawImg || rawImg.toLowerCase() === 'image.tmdb.org') ? _desktopBuiltinTmdb.imageBase : rawImg,
     };
   } catch (_) {
     return defaults;
   }
 }
 
+function getDesktopTmdbConfig() {
+  const user = getDesktopUserTmdbConfig();
+  return {
+    apiKey: user.apiKey || _desktopBuiltinTmdb.apiKey,
+    apiBase: user.apiBase || _desktopBuiltinTmdb.apiBase,
+    imageBase: user.imageBase || _desktopBuiltinTmdb.imageBase,
+  };
+}
+
 function saveDesktopTmdbConfig(cfg) {
+  const rawApi = _normalizeDesktopTmdbHost(cfg?.apiBase, '');
+  const rawImg = _normalizeDesktopTmdbHost(cfg?.imageBase, '');
   const next = {
     apiKey: String(cfg?.apiKey || '').trim(),
-    apiBase: String(cfg?.apiBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'api.themoviedb.org',
-    imageBase: String(cfg?.imageBase || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'image.tmdb.org',
+    apiBase: (!rawApi || rawApi.toLowerCase() === 'api.themoviedb.org' || rawApi.toLowerCase() === 'api.tmdb.org') ? '' : rawApi,
+    imageBase: (!rawImg || rawImg.toLowerCase() === 'image.tmdb.org') ? '' : rawImg,
   };
   try {
     localStorage.setItem(SOLIS_TMDB_STORAGE_KEY, JSON.stringify(next));
   } catch (_) {}
   _desktopTmdbCache.clear();
-  return next;
+  return getDesktopTmdbConfig();
 }
 
 function _cleanDesktopHeroTitle(raw) {
@@ -11472,6 +11532,7 @@ function _buildTmdbSearchQueries(cleanTitle) {
 async function fetchDesktopTmdbMeta(rawTitle, hint = '') {
   const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
   if (!cleanTitle) return null;
+  await _ensureDesktopBuiltinTmdb();
   const cfg = getDesktopTmdbConfig();
   if (!cfg.apiKey) return null;
   const bucket = _getTmdbContextBucket(rawTitle, hint);
@@ -11524,6 +11585,7 @@ const _desktopTmdbEpStillsCache = new Map();
 async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240, hint = '') {
   const cleanTitle = _cleanDesktopHeroTitle(rawTitle);
   if (!cleanTitle) return [];
+  await _ensureDesktopBuiltinTmdb();
   const cfg = getDesktopTmdbConfig();
   if (!cfg.apiKey) return [];
   const detailHint = hint || `${state?.detail?.type_name || ''} ${state?.detail?.vod_class || ''}`;
@@ -12006,8 +12068,6 @@ function _pumpCardPosterUpgradeQueue() {
 
 function _observeCardPosterTmdbUpgrade(imgEl, item) {
   if (!imgEl || !item?.vod_name) return;
-  const cfg = typeof getDesktopTmdbConfig === 'function' ? getDesktopTmdbConfig() : null;
-  if (!cfg?.apiKey) return;
   if (!_cardPosterUpgradeObserver && typeof IntersectionObserver === 'function') {
     _cardPosterUpgradeObserver = new IntersectionObserver(
       (entries) => {
@@ -12067,7 +12127,7 @@ function mountDesktopTmdbSettingsCard() {
     }
     return;
   }
-  const cfg = getDesktopTmdbConfig();
+  const cfg = getDesktopUserTmdbConfig();
   const card = document.createElement('div');
   card.id = 'v2-tmdb-settings-card';
   card.className = 'v2-studio-card v2-tmdb-card';
@@ -12078,9 +12138,9 @@ function mountDesktopTmdbSettingsCard() {
     </div>
     <div class="v2-tmdb-desc">配置后首页及各分类大屏轮播将自动拉取高清横版剧照、官方透明艺术标题 Logo、TMDB 评分与中文简介。</div>
     <div class="v2-tmdb-form">
-      <input id="v2-tmdb-api-key" class="v2-tmdb-input" type="password" placeholder="TMDB API Key / v4 Bearer Token" value="${escapeHtml(cfg.apiKey)}" />
+      <input id="v2-tmdb-api-key" class="v2-tmdb-input" type="password" placeholder="留空自动使用内置默认 Key（可填自己的 Key / Token 覆盖）" value="${escapeHtml(cfg.apiKey)}" />
       <div class="v2-tmdb-row">
-        <input id="v2-tmdb-api-base" class="v2-tmdb-input" type="text" placeholder="API 反代域名 (默认 api.themoviedb.org)" value="${escapeHtml(cfg.apiBase)}" />
+        <input id="v2-tmdb-api-base" class="v2-tmdb-input" type="text" placeholder="API 反代域名 (默认 api.tmdb.org)" value="${escapeHtml(cfg.apiBase)}" />
         <input id="v2-tmdb-img-base" class="v2-tmdb-input" type="text" placeholder="图片加速域名 (默认 image.tmdb.org)" value="${escapeHtml(cfg.imageBase)}" />
       </div>
       <div class="v2-tmdb-actions">
@@ -12094,8 +12154,8 @@ function mountDesktopTmdbSettingsCard() {
     saveBtn.addEventListener('click', () => {
       saveDesktopTmdbConfig({
         apiKey: card.querySelector('#v2-tmdb-api-key')?.value || '',
-        apiBase: card.querySelector('#v2-tmdb-api-base')?.value || 'api.themoviedb.org',
-        imageBase: card.querySelector('#v2-tmdb-img-base')?.value || 'image.tmdb.org',
+        apiBase: card.querySelector('#v2-tmdb-api-base')?.value || '',
+        imageBase: card.querySelector('#v2-tmdb-img-base')?.value || '',
       });
       if (typeof showToast === 'function') showToast('TMDB 配置已保存并立即生效', 2200);
       const slideHost = $('home-hero-carousel');
