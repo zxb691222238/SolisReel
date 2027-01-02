@@ -5005,3 +5005,120 @@ html[data-v2-theme] #view-detail #detail-route-tabs button:not(.active):hover {
 html[data-v2-theme] #view-detail .detail-cast-role {
   color: rgba(226, 232, 240, 0.90) !important;
 }
+
+/* ==================== 音乐播放页 70% 通透背景 + 饱满自适应缩放布局 + 全屏歌词模式 + 音源胶囊优雅省略 ==================== */
+html[data-v2-theme] #music-visual-stage .music-visual-bg {
+  opacity: 0.70 !important;
+  filter: blur(5px) saturate(1.18) brightness(0.96) !important;
+  transform: scale(1.04) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-visual-scrim {
+  background: linear-gradient(135deg, rgba(6, 10, 18, 0.24) 0%, rgba(8, 12, 22, 0.34) 100%) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-visual-content {
+  width: min(1560px, 92vw) !important;
+  max-width: min(1560px, 92vw) !important;
+  height: min(74vh, 720px) !important;
+  padding: clamp(12px, 2vh, 28px) clamp(18px, 3vw, 44px) clamp(56px, 8vh, 96px) !important;
+  gap: clamp(28px, 5vw, 92px) !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+html[data-v2-theme] #music-visual-stage .music-visual-left {
+  flex: 0 0 clamp(290px, 36vw, 520px) !important;
+  max-width: 44vw !important;
+  gap: clamp(8px, 1.3vh, 16px) !important;
+  transition: opacity 260ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+html[data-v2-theme] #music-visual-stage #music-disc-wrap,
+html[data-v2-theme] #music-visual-stage .music-disc-wrap {
+  width: clamp(200px, min(25vw, 37vh), 370px) !important;
+  height: clamp(200px, min(25vw, 37vh), 370px) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-meta {
+  max-width: min(480px, 40vw) !important;
+  gap: clamp(6px, 1vh, 12px) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-song-title {
+  font-size: clamp(22px, 2.2vw, 38px) !important;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-song-artist {
+  font-size: clamp(13px, 1.15vw, 20px) !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.68) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-song-badge {
+  font-size: clamp(11px, 0.9vw, 14px) !important;
+  padding: clamp(3px, 0.45vh, 6px) clamp(10px, 1vw, 16px) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-mode-pills {
+  gap: clamp(6px, 0.7vw, 11px) !important;
+  justify-content: center !important;
+}
+html[data-v2-theme] #music-visual-stage .music-pill-btn {
+  font-size: clamp(11.5px, 0.92vw, 14.5px) !important;
+  padding: clamp(5px, 0.65vh, 9px) clamp(11px, 1.1vw, 18px) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-transport-controls {
+  gap: clamp(16px, 1.8vw, 28px) !important;
+  margin-top: clamp(4px, 0.9vh, 14px) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-ctrl-btn {
+  width: clamp(40px, 3.3vw, 56px) !important;
+  height: clamp(40px, 3.3vw, 56px) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-visual-right {
+  flex: 1 1 54% !important;
+  max-width: none !important;
+  height: 100% !important;
+}
+html[data-v2-theme] #music-visual-stage .music-lyric-line {
+  font-size: clamp(16px, 1.4vw, 23px) !important;
+  line-height: 1.75 !important;
+  color: rgba(255, 255, 255, 0.56) !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.70) !important;
+}
+html[data-v2-theme] #music-visual-stage .music-lyric-line.active {
+  font-size: clamp(24px, 2.35vw, 38px) !important;
+  color: #fde68a !important;
+  text-shadow: 0 2px 18px rgba(253, 224, 71, 0.45), 0 2px 10px rgba(0, 0, 0, 0.85) !important;
+}
+/* 全屏歌词模式悬浮工具条与全屏大字歌词 */
+html[data-v2-theme] #music-visual-stage .music-lyrics-float-tools {
+  position: absolute;
+  top: clamp(62px, 8vh, 88px);
+  right: clamp(20px, 2.5vw, 36px);
+  z-index: 6;
+  display: none;
+  gap: 10px;
+}
+html[data-v2-theme] #music-visual-stage.music-lyrics-full .music-lyrics-float-tools {
+  display: flex !important;
+}
+html[data-v2-theme] #music-visual-stage.music-lyrics-full .music-visual-left {
+  display: none !important;
+}
+html[data-v2-theme] #music-visual-stage.music-lyrics-full .music-visual-content {
+  width: min(1260px, 88vw) !important;
+  height: min(76vh, 760px) !important;
+}
+html[data-v2-theme] #music-visual-stage.music-lyrics-full .music-visual-right {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+}
+html[data-v2-theme] #music-visual-stage.music-lyrics-full .music-lyric-line {
+  font-size: clamp(19px, 1.75vw, 28px) !important;
+}
+html[data-v2-theme] #music-visual-stage.music-lyrics-full .music-lyric-line.active {
+  font-size: clamp(32px, 3.3vw, 54px) !important;
+}
+/* 音乐中心音源胶囊：防两头截断，单行优雅省略 */
+html[data-v2-theme] #music-hub-sources .music-src-pill {
+  display: block !important;
+  text-align: center !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}

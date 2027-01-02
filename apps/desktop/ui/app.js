@@ -9536,6 +9536,26 @@ const _musicHubState = {
   seq: 0,
 };
 
+function _formatMusicSourceDisplayName(src) {
+  let raw = String(src?.name || src?.id || '').trim();
+  // 清理脚本头 @name 中夹杂的反引号与网址（如 "aya `https://t.me/aya_app_tool`"）
+  raw = raw
+    .replace(/`[^`]*https?:\/\/[^`]*`/gi, '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/[`'"<>]+/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!raw || raw.length < 2) {
+    const api = String(src?.api || '');
+    const file = api.split(/[\\/]/).pop() || '';
+    const stem = file.replace(/\.(js|json|zip)$/i, '').trim();
+    if (stem) raw = stem;
+  } else if (/^[a-z0-9_-]{2,5}$/i.test(raw)) {
+    raw = `${raw} 音源`;
+  }
+  return raw || String(src?.id || '未命名音源');
+}
+
 function _isMusicSourceItem(src) {
   const t = String(src?.source_type || src?.type || '').trim().toLowerCase();
   const id = String(src?.id || '').trim().toLowerCase();
@@ -10027,7 +10047,7 @@ async function loadMusicHub(forceReload = false) {
   const curSrcObj = musicOnly.find((s) => s.id === _musicHubState.selectedSourceId);
   const srcPickerBtn = $('btn-music-source-picker');
   if (srcPickerBtn) {
-    srcPickerBtn.textContent = curSrcObj ? `音源：${curSrcObj.name || curSrcObj.id} ▾` : '音源：未导入 ▾';
+    srcPickerBtn.textContent = curSrcObj ? `音源：${_formatMusicSourceDisplayName(curSrcObj)} ▾` : '音源：未导入 ▾';
   }
 
   const musicSrcSig = `${_musicHubState.selectedSourceId}|` + musicOnly.map((s) => `${s.id}:${s.name || ''}`).join(',');
@@ -10035,23 +10055,24 @@ async function loadMusicHub(forceReload = false) {
     srcBar.dataset.srcSig = musicSrcSig;
     const srcFrag = document.createDocumentFragment();
     for (const s of musicOnly) {
+      const displayName = _formatMusicSourceDisplayName(s);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'music-src-pill' + (s.id === _musicHubState.selectedSourceId ? ' active' : '');
       btn.dataset.sourceId = s.id;
-      btn.title = `${s.name || s.id} · 长按拖动可自由调整音源顺序`;
-      btn.textContent = s.name || s.id;
+      btn.title = `${displayName} · 长按拖动可自由调整音源顺序`;
+      btn.textContent = displayName;
       btn.onclick = () => {
         srcBar.classList.add('hidden');
         $('btn-music-source-picker')?.classList.remove('open');
-        if (srcPickerBtn) srcPickerBtn.textContent = `音源：${s.name || s.id} ▾`;
+        if (srcPickerBtn) srcPickerBtn.textContent = `音源：${displayName} ▾`;
         if (_musicHubState.selectedSourceId === s.id && _musicHubState.loaded) return;
         _musicHubState.selectedSourceId = s.id;
         try { localStorage.setItem(MUSIC_LAST_SRC_KEY, s.id); } catch {}
         srcBar.querySelectorAll('.music-src-pill').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         _musicHubState.loaded = true;
-        loadMusicHubFeed(s.id, s.name || s.id, true);
+        loadMusicHubFeed(s.id, displayName, true);
       };
       srcFrag.appendChild(btn);
     }
@@ -11602,6 +11623,43 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
       srcBox?.classList.toggle('hidden', !willOpen);
       $('btn-music-source-picker')?.classList.toggle('open', Boolean(willOpen));
     });
+    // 音乐播放页：全屏歌词切换 & 窗口/全屏模式切换（自动同步按钮文案）
+    const syncMusicFsLabels = () => {
+      const isFs = Boolean(document.fullscreenElement || document.body.classList.contains('is-fullscreen'));
+      const label = isFs ? '❐ 窗口' : '⛶ 全屏';
+      const b1 = $('btn-music-fullscreen');
+      const b2 = $('btn-music-fullscreen-float');
+      if (b1) { b1.textContent = label; b1.classList.toggle('active', isFs); }
+      if (b2) { b2.textContent = label; b2.classList.toggle('active', isFs); }
+    };
+    const toggleMusicLyricsFull = (force) => {
+      const stage = $('music-visual-stage');
+      if (!stage) return;
+      const next = typeof force === 'boolean' ? force : !stage.classList.contains('music-lyrics-full');
+      stage.classList.toggle('music-lyrics-full', next);
+      $('btn-music-lyrics-full')?.classList.toggle('active', next);
+      syncMusicFsLabels();
+    };
+    $('btn-music-lyrics-full')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMusicLyricsFull();
+    });
+    $('btn-music-lyrics-exit')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMusicLyricsFull(false);
+    });
+    const onMusicFsClick = async (e) => {
+      e.stopPropagation();
+      if (typeof toggleFullscreenSafe === 'function') {
+        await toggleFullscreenSafe();
+      }
+      setTimeout(syncMusicFsLabels, 180);
+      setTimeout(syncMusicFsLabels, 420);
+    };
+    $('btn-music-fullscreen')?.addEventListener('click', onMusicFsClick);
+    $('btn-music-fullscreen-float')?.addEventListener('click', onMusicFsClick);
+    window.addEventListener('resize', syncMusicFsLabels);
+    document.addEventListener('fullscreenchange', syncMusicFsLabels);
     $('btn-music-search-scope')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const menu = $('music-search-scope-menu');
