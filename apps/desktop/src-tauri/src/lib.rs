@@ -2786,7 +2786,7 @@ async fn refresh_subscriptions(
     });
     let catpaw_bridge = if need_catpaw {
         tokio::time::timeout(
-            Duration::from_secs(4),
+            Duration::from_secs(12),
             state
                 .runtime_host
                 .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client),
@@ -2840,7 +2840,7 @@ async fn refresh_subscriptions(
                             }
                         }
                     };
-                    match tokio::time::timeout(Duration::from_secs(12), fetch_fut).await {
+                    match tokio::time::timeout(Duration::from_secs(45), fetch_fut).await {
                         Ok(Ok(bundle)) => {
                             last_res = Ok(bundle);
                             break;
@@ -2859,7 +2859,7 @@ async fn refresh_subscriptions(
                 (rec, last_res)
             }
         })
-        .buffer_unordered(20)
+        .buffer_unordered(8)
         .collect()
         .await;
 
@@ -2880,6 +2880,7 @@ async fn refresh_subscriptions(
     let mut failed = 0usize;
     let mut updated_sources = 0usize;
     let mut updated_lives = 0usize;
+    let mut first_err: Option<String> = None;
 
     for (mut rec, bundle_res) in fetched {
         match bundle_res {
@@ -2926,7 +2927,11 @@ async fn refresh_subscriptions(
                 updated_sources += s_cnt;
                 updated_lives += l_cnt;
             }
-            Err(_) => {
+            Err(e) => {
+                if first_err.is_none() {
+                    let short_e: String = e.chars().take(60).collect();
+                    first_err = Some(short_e);
+                }
                 failed += 1;
             }
         }
@@ -2957,6 +2962,8 @@ async fn refresh_subscriptions(
         format!("已同步 {synced}/{total} 个在线订阅（更新点播源 {updated_sources} 条、直播源 {updated_lives} 条）")
     } else if skipped == total {
         "全部在线订阅近期已同步，无需重复拉取".to_string()
+    } else if let Some(err_hint) = first_err {
+        format!("同步完成：成功 {synced}，失败 {failed}（{err_hint}，已保留本地原数据）")
     } else {
         format!("同步完成：成功 {synced}，失败 {failed}（已保留本地原数据）")
     };
