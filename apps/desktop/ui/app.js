@@ -1006,7 +1006,7 @@ async function runSubscriptionSync({ url = null, silent = false, minIntervalSecs
     btn.textContent = '🔄 同步中...';
   }
   if (prog && !silent) {
-    prog.textContent = '正在 12 路并发同步全部在线订阅，请稍候...';
+    prog.textContent = '正在同步全部在线订阅，请稍候...';
   }
   try {
     const syncCall = invoke('refresh_subscriptions', {
@@ -1014,7 +1014,7 @@ async function runSubscriptionSync({ url = null, silent = false, minIntervalSecs
       minIntervalSecs: minIntervalSecs > 0 ? minIntervalSecs : null,
     });
     const timeoutGuard = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('同步耗时较长，已转入后台继续完成')), 40000)
+      setTimeout(() => reject(new Error('同步耗时较长，已转入后台继续完成')), 120000)
     );
     const res = await Promise.race([syncCall, timeoutGuard]);
     if (res && Array.isArray(res.sources)) {
