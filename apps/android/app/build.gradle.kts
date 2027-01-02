@@ -25,6 +25,12 @@ android {
             abiFilters += selectedAbis
         }
         buildConfigField("String", "SOLIS_ABI_TAG", "\"${selectedAbis.joinToString("-")}\"")
+        val defaultTmdbKey = (System.getenv("SOLIS_DEFAULT_TMDB_KEY") ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        val defaultTmdbApiBase = (System.getenv("SOLIS_DEFAULT_TMDB_API_BASE") ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        val defaultTmdbImageBase = (System.getenv("SOLIS_DEFAULT_TMDB_IMAGE_BASE") ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "DEFAULT_TMDB_KEY", "\"$defaultTmdbKey\"")
+        buildConfigField("String", "DEFAULT_TMDB_API_BASE", "\"$defaultTmdbApiBase\"")
+        buildConfigField("String", "DEFAULT_TMDB_IMAGE_BASE", "\"$defaultTmdbImageBase\"")
         resourceConfigurations += listOf("zh", "zh-rCN", "en")
     }
 
