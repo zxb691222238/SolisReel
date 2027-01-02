@@ -287,14 +287,22 @@
   /* ==================== 3. 页面切换转场动效 + 起播光环过渡 ==================== */
   let lastActiveViewId = '';
 
-  function showLaunchOverlayIfNeeded() {
+  function showLaunchOverlayIfNeeded(isPreview = false) {
     const themeObj = getCurrentThemeObj();
     let overlay = document.getElementById('v2-launch-overlay');
     if (!overlay) {
       overlay = document.createElement('div');
       overlay.id = 'v2-launch-overlay';
       overlay.className = 'v2-launch-overlay';
-      overlay.innerHTML = `<div class="v2-launch-ring"></div><div id="v2-launch-text" style="font-size:14px;font-weight:800;letter-spacing:1.4px;color:#fff;"></div>`;
+      overlay.innerHTML = `
+        <div class="v2-launch-stage">
+          <div class="v2-launch-beam"></div>
+          <div class="v2-launch-ring-2"></div>
+          <div class="v2-launch-ring"></div>
+          <div class="v2-launch-core"></div>
+        </div>
+        <div id="v2-launch-text" class="v2-launch-text"></div>
+      `;
       document.body.appendChild(overlay);
     }
     const label = overlay.querySelector('#v2-launch-text');
@@ -303,10 +311,14 @@
     const effId = pickedEff ? pickedEff.id : (themeObj.launchEffect || 'aurora_rings');
     const effLabel = pickedEff ? pickedEff.label : (themeObj.launchLabel || '极光星环');
     overlay.dataset.launchEffect = effId;
-      if (label) label.textContent = `${effLabel} · 正在进入影院`;
+    if (label) {
+      label.textContent = isPreview ? `预览起播特效 · ${effLabel}` : `${effLabel} · 正在进入影院`;
+    }
+    overlay.classList.remove('show');
+    void overlay.offsetWidth;
     overlay.classList.add('show');
     clearTimeout(overlay._timer);
-    overlay._timer = setTimeout(() => overlay.classList.remove('show'), 520);
+    overlay._timer = setTimeout(() => overlay.classList.remove('show'), isPreview ? 1150 : 950);
   }
 
   function syncImmersiveHomeHeroClass() {
@@ -545,6 +557,9 @@
           )
           .join('')}
       </div>
+      <div id="v2-entrance-preview-strip" class="v2-entrance-preview-strip">
+        ${['01', '02', '03', '04', '05'].map((n, i) => `<div class="poster-card v2-entrance-preview-card" style="--card-idx:${i}"><span>${n}</span></div>`).join('')}
+      </div>
       <input type="range" min="240" max="960" step="20" value="${entranceMs}" id="v2-ems-slider" style="width:100%;accent-color:var(--v2-accent-1);" />
 
       <div class="v2-studio-sec-title">
@@ -611,7 +626,7 @@
         const eff = btn.dataset.pickLaunch || 'follow_theme';
         localStorage.setItem(LS.launchEffect, eff);
         renderAppearanceStudioInner();
-        showLaunchOverlayIfNeeded();
+        showLaunchOverlayIfNeeded(true);
       });
     });
     box.querySelectorAll('[data-pick-tx]').forEach((btn) => {
@@ -665,7 +680,8 @@
         localStorage.setItem(LS.entrance, btn.dataset.pickEntrance);
         applyV2VisualPrefs();
         renderAppearanceStudioInner();
-        animatePosterCards(document.getElementById('home-poster-grid'));
+        animatePosterCards(document.getElementById('v2-entrance-preview-strip'), true);
+        animatePosterCards(document.getElementById('home-poster-grid'), true);
       });
     });
 
@@ -675,6 +691,7 @@
       const lbl = box.querySelector('#v2-ems-val');
       if (lbl) lbl.textContent = `${v}ms`;
       applyV2VisualPrefs();
+      animatePosterCards(document.getElementById('v2-entrance-preview-strip'), true);
     });
 
     box.querySelectorAll('[data-font-px]').forEach((btn) => {
@@ -718,6 +735,7 @@
             <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>主题：<span id="v2-tel-theme">曜石黑</span></span>
             <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>引擎：<span id="v2-tel-engine">libmpv</span></span>
             <span class="v2-telemetry-pill"><span class="v2-telemetry-dot"></span>版本：<span id="v2-tel-ver">v2.0</span></span>
+            <button type="button" id="v2-btn-quick-clear-cache" class="v2-pill-btn" title="清理图片与临时缓存（保留片源、收藏与观看历史）">🧹 清理缓存</button>
           </div>
         </div>
 
@@ -767,6 +785,33 @@
           } else {
             document.querySelectorAll('#main-stage > .view').forEach((v) => v.classList.toggle('active', v.id === 'view-home'));
             syncImmersiveHomeHeroClass();
+          }
+        });
+      }
+
+      const quickClearBtn = shell.querySelector('#v2-btn-quick-clear-cache');
+      if (quickClearBtn) {
+        quickClearBtn.addEventListener('click', async () => {
+          if (quickClearBtn.disabled) return;
+          const oldText = quickClearBtn.textContent;
+          quickClearBtn.disabled = true;
+          quickClearBtn.textContent = '🧹 清理中...';
+          try {
+            const res = await tauriInvoke('clear_app_caches');
+            const mb = ((res?.freed_bytes || 0) / (1024 * 1024)).toFixed(2);
+            const msg = `已清理 ${res?.deleted_files || 0} 个缓存文件，释放 ${mb} MB`;
+            if (typeof window.showToast === 'function') window.showToast(msg, 3500);
+            else {
+              quickClearBtn.textContent = `✅ 已释放 ${mb}MB`;
+              setTimeout(() => { quickClearBtn.textContent = oldText; }, 2400);
+            }
+          } catch (err) {
+            if (typeof window.showToast === 'function') window.showToast(`清理缓存失败: ${err}`, 3500);
+          } finally {
+            quickClearBtn.disabled = false;
+            if (quickClearBtn.textContent === '🧹 清理中...') {
+              quickClearBtn.textContent = oldText;
+            }
           }
         });
       }
@@ -1490,19 +1535,65 @@
     }
   }
 
-  function animatePosterCards(grid) {
+  let posterEntranceObserver = null;
+  function ensurePosterEntranceObserver() {
+    if (posterEntranceObserver || typeof IntersectionObserver !== 'function') return posterEntranceObserver;
+    posterEntranceObserver = new IntersectionObserver(
+      (entries) => {
+        let batchIdx = 0;
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const card = entry.target;
+          posterEntranceObserver.unobserve(card);
+          if (card.dataset.v2Entered === '1') return;
+          card.dataset.v2Entered = '1';
+          card.style.setProperty('--card-idx', String(Math.min(batchIdx++, 12)));
+          card.classList.remove('v2-replay-reset');
+        });
+      },
+      { threshold: 0.04, rootMargin: '40px 0px' }
+    );
+    return posterEntranceObserver;
+  }
+
+  function animatePosterCards(grid, forceReplay = false) {
     if (!grid) return;
-    const cards = grid.querySelectorAll('.poster-card');
+    const cards = Array.from(grid.querySelectorAll('.poster-card'));
     if (!cards.length) return;
-    cards.forEach((card, idx) => {
-      if (!card.style.getPropertyValue('--card-idx')) {
-        card.style.setProperty('--card-idx', String(Math.min(idx, 18)));
-      }
+    const entrance = document.documentElement.dataset.v2Entrance || 'star_ring';
+    const isPreviewStrip = grid.id === 'v2-entrance-preview-strip';
+    const obs = isPreviewStrip ? null : ensurePosterEntranceObserver();
+
+    if (entrance === 'none') {
+      cards.forEach((card) => {
+        card.dataset.v2Entered = '1';
+        card.classList.remove('v2-replay-reset');
+      });
+      return;
+    }
+
+    const targets = forceReplay ? cards : cards.filter((c) => c.dataset.v2Observed !== '1');
+    if (!targets.length) return;
+
+    if (isPreviewStrip || !obs) {
+      targets.forEach((card, idx) => {
+        card.dataset.v2Observed = '1';
+        card.dataset.v2Entered = '1';
+        card.style.setProperty('--card-idx', String(Math.min(idx, 12)));
+        card.classList.add('v2-replay-reset');
+      });
+      void grid.offsetWidth;
+      requestAnimationFrame(() => {
+        targets.forEach((card) => card.classList.remove('v2-replay-reset'));
+      });
+      return;
+    }
+
+    targets.forEach((card) => {
+      card.dataset.v2Observed = '1';
+      card.dataset.v2Entered = '0';
       card.classList.add('v2-replay-reset');
-    });
-    void grid.offsetWidth;
-    requestAnimationFrame(() => {
-      cards.forEach((card) => card.classList.remove('v2-replay-reset'));
+      obs.observe(card);
     });
   }
 

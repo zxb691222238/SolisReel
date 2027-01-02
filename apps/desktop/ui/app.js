@@ -4095,10 +4095,98 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
       }
       const bdInitEl = $('detail-backdrop');
       if (bdInitEl) bdInitEl.dataset.hdBackdrop = '';
+      const renderDesktopCastCards = (castList, sourceLabel, priority = 1) => {
+        const box = $('detail-douban-cast');
+        if (!box || !Array.isArray(castList) || castList.length === 0) return;
+        const curPriority = Number(box.dataset.castPriority || 0);
+        if (curPriority > priority) return;
+        box.dataset.castPriority = String(priority);
+        box.classList.remove('hidden');
+        box.innerHTML = `<div class="detail-cast-header">${escapeHtml(sourceLabel || '演职员表')}（点击头像或姓名全源搜索）</div>`;
+        const strip = document.createElement('div');
+        strip.className = 'detail-cast-strip';
+        castList.slice(0, 18).forEach((person) => {
+          const name = String(person?.name || '').trim();
+          if (!name) return;
+          const role = String(person?.role || '').trim();
+          const rawAvatar = String(person?.avatar_url || '').trim();
+          const isTmdbAvatar = /\/t\/p\/|tmdb\.org/i.test(rawAvatar);
+          const avatarSrc = rawAvatar ? (isTmdbAvatar ? rawAvatar : proxyPosterUrl(rawAvatar)) : '';
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'detail-cast-card';
+          card.title = `搜索「${name}」相关作品`;
+          if (avatarSrc) {
+            const img = document.createElement('img');
+            img.className = 'detail-cast-avatar';
+            img.setAttribute('referrerpolicy', 'no-referrer');
+            img.referrerPolicy = 'no-referrer';
+            img.loading = 'lazy';
+            img.src = avatarSrc;
+            img.alt = name;
+            img.onerror = () => {
+              const fb = document.createElement('div');
+              fb.className = 'detail-cast-fallback';
+              fb.textContent = name.slice(0, 1);
+              img.replaceWith(fb);
+            };
+            card.appendChild(img);
+          } else {
+            const fb = document.createElement('div');
+            fb.className = 'detail-cast-fallback';
+            fb.textContent = name.slice(0, 1);
+            card.appendChild(fb);
+          }
+          const nameEl = document.createElement('div');
+          nameEl.className = 'detail-cast-name';
+          nameEl.textContent = name;
+          card.appendChild(nameEl);
+          if (role) {
+            const roleEl = document.createElement('div');
+            roleEl.className = 'detail-cast-role';
+            roleEl.textContent = role;
+            card.appendChild(roleEl);
+          }
+          card.addEventListener('click', () => {
+            const input = $('home-search-input');
+            if (input) input.value = name;
+            runGlobalSearch(name);
+          });
+          strip.appendChild(card);
+        });
+        box.appendChild(strip);
+      };
+      const initCastBox = $('detail-douban-cast');
+      if (initCastBox) initCastBox.dataset.castPriority = '0';
+      // 先用片源自带导演/演员立即渲染演职员表（优先级 1，后续有 TMDB/豆瓣带头像数据会自动升级）
+      const fallbackCast = [];
+      const seenCastNames = new Set();
+      const pushNames = (rawStr, roleLabel) => {
+        String(rawStr || '')
+          .split(/[,，、\/|;；]+/)
+          .map((s) => s.trim())
+          .filter((s) => s && s !== '未知' && s !== '内详' && s.length <= 24)
+          .forEach((n) => {
+            if (!seenCastNames.has(n)) {
+              seenCastNames.add(n);
+              fallbackCast.push({ name: n, role: roleLabel, avatar_url: '' });
+            }
+          });
+      };
+      pushNames(detail?.vod_director, '导演');
+      pushNames(detail?.vod_actor, '演员');
+      if (fallbackCast.length > 0) {
+        renderDesktopCastCards(fallbackCast, '演职员表', 1);
+      }
+
       if (typeof fetchDesktopTmdbMeta === 'function') {
         const detailHint = `${detail?.type_name || ''} ${detail?.vod_class || ''}`;
         fetchDesktopTmdbMeta(curVodTitle, detailHint).then((meta) => {
-          if (state._doubanNonce !== doubanNonce || !meta?.backdrop) return;
+          if (state._doubanNonce !== doubanNonce || !meta) return;
+          if (Array.isArray(meta.cast) && meta.cast.length > 0) {
+            renderDesktopCastCards(meta.cast, '演职员表 · TMDB', 3);
+          }
+          if (!meta.backdrop) return;
           const bdEl = $('detail-backdrop');
           if (!bdEl || bdEl.dataset.hdBackdrop === '1') return;
           const pre = new Image();
@@ -4167,61 +4255,8 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           descEl.textContent = String(meta.summary).trim();
         }
         const castList = Array.isArray(meta.cast) ? meta.cast : [];
-        const box = $('detail-douban-cast');
-        if (box && castList.length > 0) {
-          box.classList.remove('hidden');
-          box.innerHTML = '<div class="detail-cast-header">豆瓣演职员（点击头像或姓名全源搜索）</div>';
-          const strip = document.createElement('div');
-          strip.className = 'detail-cast-strip';
-          castList.forEach((person) => {
-            const name = (person?.name || '').trim();
-            if (!name) return;
-            const role = (person?.role || '').trim();
-            const rawAvatar = (person?.avatar_url || '').trim();
-            const avatarSrc = rawAvatar ? proxyPosterUrl(rawAvatar) : '';
-            const card = document.createElement('button');
-            card.type = 'button';
-            card.className = 'detail-cast-card';
-            card.title = `搜索「${name}」相关作品`;
-            if (avatarSrc) {
-              const img = document.createElement('img');
-              img.className = 'detail-cast-avatar';
-              img.setAttribute('referrerpolicy', 'no-referrer');
-              img.referrerPolicy = 'no-referrer';
-              img.loading = 'lazy';
-              img.src = avatarSrc;
-              img.alt = name;
-              img.onerror = () => {
-                const fb = document.createElement('div');
-                fb.className = 'detail-cast-fallback';
-                fb.textContent = name.slice(0, 1);
-                img.replaceWith(fb);
-              };
-              card.appendChild(img);
-            } else {
-              const fb = document.createElement('div');
-              fb.className = 'detail-cast-fallback';
-              fb.textContent = name.slice(0, 1);
-              card.appendChild(fb);
-            }
-            const nameEl = document.createElement('div');
-            nameEl.className = 'detail-cast-name';
-            nameEl.textContent = name;
-            card.appendChild(nameEl);
-            if (role) {
-              const roleEl = document.createElement('div');
-              roleEl.className = 'detail-cast-role';
-              roleEl.textContent = role;
-              card.appendChild(roleEl);
-            }
-            card.addEventListener('click', () => {
-              const input = $('home-search-input');
-              if (input) input.value = name;
-              runGlobalSearch(name);
-            });
-            strip.appendChild(card);
-          });
-          box.appendChild(strip);
+        if (castList.length > 0) {
+          renderDesktopCastCards(castList, '演职员表 · 豆瓣', 2);
         }
       }).catch(() => {});
     }
@@ -8995,9 +9030,213 @@ function _symVizBand(index, total, phase, seed) { const mid = (total - 1) / 2; c
       const energy = _desktopMusicViz.energy;
       const phase = _desktopMusicViz.phase;
       const seed = _desktopMusicViz.seed;
-      if (style === 'bars') { const count = 48; const areaH = ch * 0.34; const baseY = ch * 0.78; const reflH = areaH * 0.2; const marginX = cw * 0.08; const usableW = cw - marginX * 2; const gap = Math.max(2 * dpr, usableW * 0.0085); const barW = Math.max(2.5 * dpr, (usableW - gap * (count - 1)) / count); const smooth = _smoothSilkBands(count, phase, seed, energy); const barGrad = ctx.createLinearGradient(0, baseY - areaH, 0, baseY); barGrad.addColorStop(0, '#FFF7E6'); barGrad.addColorStop(0.45, '#F6D27A'); barGrad.addColorStop(1, 'rgba(246, 210, 122, 0.28)'); const reflGrad = ctx.createLinearGradient(0, baseY + 2 * dpr, 0, baseY + 2 * dpr + reflH); reflGrad.addColorStop(0, 'rgba(255, 247, 230, 0.20)'); reflGrad.addColorStop(0.55, 'rgba(246, 210, 122, 0.08)'); reflGrad.addColorStop(1, 'rgba(246, 210, 122, 0)'); ctx.save(); ctx.shadowColor = 'rgba(246, 210, 122, 0.24)'; ctx.shadowBlur = 10 * dpr; for (let i = 0; i < count; i++) { const h = Math.min(areaH, Math.max(3 * dpr, areaH * (0.06 + 0.92 * smooth[i]))); const x = marginX + i * (barW + gap); const y = baseY - h; ctx.fillStyle = barGrad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, barW, h, barW / 2); else ctx.rect(x, y, barW, h); ctx.fill(); const rh = Math.min(reflH, h * 0.2); ctx.shadowBlur = 0; ctx.fillStyle = reflGrad; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, baseY + 2 * dpr, barW, rh, barW / 2); else ctx.rect(x, baseY + 2 * dpr, barW, rh); ctx.fill(); ctx.shadowBlur = 10 * dpr; } ctx.restore(); } else if (style === 'wave') { const baseY = ch * 0.80; const ampMax = ch * 0.19 * Math.max(0.28, energy); const segs = 40; const layers = [{ sp: 0.9, freq: 1.5, off: 0, h: 1.0, top: 'rgba(246, 210, 122, 0.38)', bot: 'rgba(246, 210, 122, 0)', stroke: 'rgba(255, 247, 230, 0.72)' }, { sp: 0.68, freq: 1.9, off: 1.9, h: 0.74, top: 'rgba(242, 166, 141, 0.30)', bot: 'rgba(242, 166, 141, 0)', stroke: 'rgba(242, 166, 141, 0.56)' }, { sp: 0.52, freq: 1.25, off: 3.7, h: 0.54, top: 'rgba(168, 212, 245, 0.26)', bot: 'rgba(168, 212, 245, 0)', stroke: 'rgba(168, 212, 245, 0.48)' }]; ctx.save(); for (let l = 0; l < layers.length; l++) { const ly = layers[l]; const smooth = _smoothSilkBands(segs + 1, phase * ly.sp + ly.off, seed + l * 7, 1); const pts = []; for (let i = 0; i <= segs; i++) { const t = i / segs; const env = Math.sin(t * Math.PI); const wave = Math.sin(t * Math.PI * ly.freq + phase * ly.sp + ly.off) * 0.5 + 0.5; pts.push({ x: t * cw, y: baseY - ampMax * ly.h * env * (0.28 + 0.72 * (smooth[i] * 0.65 + wave * 0.35)) }); } ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 0; i < pts.length - 1; i++) { const mx = (pts[i].x + pts[i + 1].x) * 0.5; const my = (pts[i].y + pts[i + 1].y) * 0.5; ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my); } ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); ctx.strokeStyle = ly.stroke; ctx.lineWidth = (1.8 - l * 0.25) * dpr; ctx.stroke(); ctx.lineTo(cw, ch); ctx.lineTo(0, ch); ctx.closePath(); const fg = ctx.createLinearGradient(0, baseY - ampMax * ly.h, 0, ch); fg.addColorStop(0, ly.top); fg.addColorStop(1, ly.bot); ctx.fillStyle = fg; ctx.fill(); } ctx.restore(); } else if (style === 'mirror') { const centerY = ch * 0.75; const maxH = ch * 0.17 * Math.max(0.28, energy); const count = 56; const marginX = cw * 0.08; const usableW = cw - marginX * 2; const smooth = _smoothSilkBands(count, phase, seed, 1); const axisGrad = ctx.createLinearGradient(marginX, centerY, cw - marginX, centerY); axisGrad.addColorStop(0, 'rgba(255, 247, 230, 0)'); axisGrad.addColorStop(0.5, 'rgba(255, 247, 230, 0.42)'); axisGrad.addColorStop(1, 'rgba(255, 247, 230, 0)'); ctx.save(); ctx.strokeStyle = axisGrad; ctx.lineWidth = 1.1 * dpr; ctx.beginPath(); ctx.moveTo(marginX, centerY); ctx.lineTo(cw - marginX, centerY); ctx.stroke(); const topPts = []; const botPts = []; for (let i = 0; i < count; i++) { const t = i / (count - 1); const x = marginX + t * usableW; const amp = Math.max(2 * dpr, maxH * (0.08 + 0.92 * smooth[i])); topPts.push({ x, y: centerY - amp }); botPts.push({ x, y: centerY + amp }); } const mg = ctx.createLinearGradient(0, centerY - maxH, 0, centerY + maxH); mg.addColorStop(0, 'rgba(255, 247, 230, 0.56)'); mg.addColorStop(0.35, 'rgba(246, 210, 122, 0.34)'); mg.addColorStop(0.5, 'rgba(242, 166, 141, 0.22)'); mg.addColorStop(0.65, 'rgba(246, 210, 122, 0.30)'); mg.addColorStop(1, 'rgba(168, 212, 245, 0.42)'); ctx.beginPath(); ctx.moveTo(topPts[0].x, topPts[0].y); for (let i = 0; i < topPts.length - 1; i++) { ctx.quadraticCurveTo(topPts[i].x, topPts[i].y, (topPts[i].x + topPts[i + 1].x) * 0.5, (topPts[i].y + topPts[i + 1].y) * 0.5); } ctx.lineTo(topPts[topPts.length - 1].x, topPts[topPts.length - 1].y); for (let i = botPts.length - 1; i >= 0; i--) { const nxt = i > 0 ? botPts[i - 1] : botPts[0]; ctx.quadraticCurveTo(botPts[i].x, botPts[i].y, (botPts[i].x + nxt.x) * 0.5, (botPts[i].y + nxt.y) * 0.5); } ctx.closePath(); ctx.fillStyle = mg; ctx.fill(); ctx.restore(); } else if (style === 'aurora') { const curtains = [{ col: '246, 210, 122', a: 0.24, base: 0.80, amp: 0.16, sp: 0.46, off: 0 }, { col: '242, 166, 141', a: 0.20, base: 0.83, amp: 0.14, sp: 0.36, off: 2.1 }, { col: '168, 212, 245', a: 0.22, base: 0.86, amp: 0.12, sp: 0.28, off: 4.3 }]; const segs = 32; ctx.save(); for (let c = 0; c < curtains.length; c++) { const cur = curtains[c]; const by = ch * cur.base; const am = ch * cur.amp * (0.55 + 0.45 * energy); ctx.beginPath(); ctx.moveTo(0, ch); for (let i = 0; i <= segs; i++) { const t = i / segs; const x = t * cw; const wave = Math.sin(t * Math.PI * 2.2 + phase * cur.sp + cur.off) * 0.55 + Math.cos(t * Math.PI * 3.8 - phase * cur.sp * 0.7 + cur.off) * 0.45; const y = by - am * (0.45 + 0.55 * wave) * (0.55 + 0.45 * Math.sin(t * Math.PI)); if (i === 0) ctx.lineTo(x, y); else ctx.lineTo(x, y); } ctx.lineTo(cw, ch); ctx.closePath(); const ag = ctx.createLinearGradient(0, by - am * 1.4, 0, ch); ag.addColorStop(0, 'rgba(' + cur.col + ', 0)'); ag.addColorStop(0.45, 'rgba(' + cur.col + ', ' + cur.a + ')'); ag.addColorStop(1, 'rgba(' + cur.col + ', 0)'); ctx.fillStyle = ag; ctx.fill(); } ctx.restore(); } else if (style === 'pulse_orbs') { const cx = cw * 0.5; const cy = ch * 0.76; const haloR = Math.min(cw, ch) * (0.20 + 0.06 * energy); const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloR); hg.addColorStop(0, 'rgba(255, 247, 230, 0.32)'); hg.addColorStop(0.45, 'rgba(246, 210, 122, 0.14)'); hg.addColorStop(1, 'rgba(246, 210, 122, 0)'); ctx.save(); ctx.fillStyle = hg; ctx.beginPath(); ctx.ellipse(cx, cy, haloR * 1.45, haloR * 0.52, 0, 0, Math.PI * 2); ctx.fill(); for (let i = 0; i < 4; i++) { const t = (phase * 0.24 + i * 0.25) % 1; const rx = cw * (0.08 + 0.36 * t) * (0.9 + 0.16 * energy); const ry = ch * (0.025 + 0.12 * t) * (0.9 + 0.16 * energy); const alpha = (1 - t) * (1 - t) * (0.36 + 0.28 * energy); const col = i % 3 === 0 ? '255, 247, 230' : (i % 3 === 1 ? '246, 210, 122' : '168, 212, 245'); ctx.strokeStyle = 'rgba(' + col + ', ' + alpha + ')'; ctx.lineWidth = (2.2 - 1.2 * t) * dpr; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); } else if (style === 'particles') {
-        const count = 32;
-        const bandH = ch * 0.38;
+      if (style === 'bars') {
+        const count = 56;
+        const areaH = ch * 0.23;
+        const baseY = ch * 0.965;
+        const reflH = areaH * 0.14;
+        const marginX = cw * 0.04;
+        const usableW = cw - marginX * 2;
+        const gap = Math.max(2 * dpr, usableW * 0.0065);
+        const barW = Math.max(3 * dpr, (usableW - gap * (count - 1)) / count);
+        const smooth = _smoothSilkBands(count, phase, seed, energy);
+        const hueShift = (phase * 18) % 360;
+        ctx.save();
+        for (let i = 0; i < count; i++) {
+          const t = i / Math.max(1, count - 1);
+          const h = Math.min(areaH, Math.max(3.5 * dpr, areaH * (0.05 + 0.93 * smooth[i])));
+          const prevPeak = _desktopMusicViz.peaks[i] || 0;
+          const nextPeak = h >= prevPeak ? h : Math.max(h, prevPeak - areaH * 0.016);
+          _desktopMusicViz.peaks[i] = nextPeak;
+          const x = marginX + i * (barW + gap);
+          const y = baseY - h;
+          const hue = (192 + t * 148 + hueShift) % 360;
+          const hueTop = (hue + 28) % 360;
+          const barGrad = ctx.createLinearGradient(x, y, x, baseY);
+          barGrad.addColorStop(0, `hsla(${hueTop}, 96%, 82%, 0.98)`);
+          barGrad.addColorStop(0.42, `hsla(${hue}, 92%, 64%, 0.88)`);
+          barGrad.addColorStop(1, `hsla(${(hue + 340) % 360}, 86%, 52%, 0.18)`);
+          ctx.shadowColor = `hsla(${hue}, 95%, 65%, 0.45)`;
+          ctx.shadowBlur = 12 * dpr;
+          ctx.fillStyle = barGrad;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, y, barW, h, barW / 2);
+          else ctx.rect(x, y, barW, h);
+          ctx.fill();
+          // 顶部悬浮高光峰值帽
+          const capY = Math.max(baseY - areaH - 4 * dpr, baseY - nextPeak - 4.5 * dpr);
+          ctx.shadowBlur = 8 * dpr;
+          ctx.fillStyle = `hsla(${hueTop}, 100%, 90%, 0.92)`;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, capY, barW, 2.6 * dpr, 1.3 * dpr);
+          else ctx.rect(x, capY, barW, 2.6 * dpr);
+          ctx.fill();
+          // 底部柔和倒影
+          const rh = Math.min(reflH, h * 0.18);
+          ctx.shadowBlur = 0;
+          const reflGrad = ctx.createLinearGradient(x, baseY + 2 * dpr, x, baseY + 2 * dpr + rh);
+          reflGrad.addColorStop(0, `hsla(${hue}, 90%, 72%, 0.24)`);
+          reflGrad.addColorStop(1, `hsla(${hue}, 90%, 60%, 0)`);
+          ctx.fillStyle = reflGrad;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, baseY + 2 * dpr, barW, rh, barW / 2);
+          else ctx.rect(x, baseY + 2 * dpr, barW, rh);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (style === 'wave') {
+        const baseY = ch * 0.96;
+        const ampMax = ch * 0.17 * Math.max(0.28, energy);
+        const segs = 44;
+        const layers = [
+          { sp: 0.92, freq: 1.6, off: 0, h: 1.0, top: 'rgba(56, 189, 248, 0.42)', mid: 'rgba(167, 139, 250, 0.26)', bot: 'rgba(56, 189, 248, 0)', stroke: 'rgba(186, 230, 253, 0.88)' },
+          { sp: 0.70, freq: 2.0, off: 1.9, h: 0.76, top: 'rgba(244, 114, 182, 0.36)', mid: 'rgba(192, 132, 252, 0.22)', bot: 'rgba(244, 114, 182, 0)', stroke: 'rgba(251, 207, 232, 0.78)' },
+          { sp: 0.54, freq: 1.35, off: 3.7, h: 0.56, top: 'rgba(52, 211, 153, 0.34)', mid: 'rgba(251, 191, 36, 0.18)', bot: 'rgba(52, 211, 153, 0)', stroke: 'rgba(167, 243, 208, 0.72)' },
+        ];
+        ctx.save();
+        for (let l = 0; l < layers.length; l++) {
+          const ly = layers[l];
+          const smooth = _smoothSilkBands(segs + 1, phase * ly.sp + ly.off, seed + l * 7, 1);
+          const pts = [];
+          for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const env = Math.sin(t * Math.PI);
+            const wave = Math.sin(t * Math.PI * ly.freq + phase * ly.sp + ly.off) * 0.5 + 0.5;
+            pts.push({ x: t * cw, y: baseY - ampMax * ly.h * env * (0.24 + 0.76 * (smooth[i] * 0.68 + wave * 0.32)) });
+          }
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 0; i < pts.length - 1; i++) {
+            const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+            const my = (pts[i].y + pts[i + 1].y) * 0.5;
+            ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+          }
+          ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+          ctx.shadowColor = ly.stroke;
+          ctx.shadowBlur = 10 * dpr;
+          ctx.strokeStyle = ly.stroke;
+          ctx.lineWidth = (2.1 - l * 0.25) * dpr;
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.lineTo(cw, ch);
+          ctx.lineTo(0, ch);
+          ctx.closePath();
+          const fg = ctx.createLinearGradient(0, baseY - ampMax * ly.h, 0, ch);
+          fg.addColorStop(0, ly.top);
+          fg.addColorStop(0.55, ly.mid);
+          fg.addColorStop(1, ly.bot);
+          ctx.fillStyle = fg;
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (style === 'mirror') {
+        const centerY = ch * 0.90;
+        const maxH = ch * 0.095 * Math.max(0.28, energy);
+        const count = 60;
+        const marginX = cw * 0.05;
+        const usableW = cw - marginX * 2;
+        const smooth = _smoothSilkBands(count, phase, seed, 1);
+        const axisGrad = ctx.createLinearGradient(marginX, centerY, cw - marginX, centerY);
+        axisGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+        axisGrad.addColorStop(0.3, 'rgba(167, 139, 250, 0.55)');
+        axisGrad.addColorStop(0.7, 'rgba(244, 114, 182, 0.55)');
+        axisGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.save();
+        ctx.strokeStyle = axisGrad;
+        ctx.lineWidth = 1.4 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(marginX, centerY);
+        ctx.lineTo(cw - marginX, centerY);
+        ctx.stroke();
+        const topPts = [];
+        const botPts = [];
+        for (let i = 0; i < count; i++) {
+          const t = i / (count - 1);
+          const x = marginX + t * usableW;
+          const amp = Math.max(2 * dpr, maxH * (0.08 + 0.92 * smooth[i]));
+          topPts.push({ x, y: centerY - amp });
+          botPts.push({ x, y: centerY + amp });
+        }
+        const mg = ctx.createLinearGradient(marginX, centerY - maxH, cw - marginX, centerY + maxH);
+        mg.addColorStop(0, 'rgba(56, 189, 248, 0.58)');
+        mg.addColorStop(0.33, 'rgba(167, 139, 250, 0.50)');
+        mg.addColorStop(0.66, 'rgba(244, 114, 182, 0.48)');
+        mg.addColorStop(1, 'rgba(251, 191, 36, 0.52)');
+        ctx.beginPath();
+        ctx.moveTo(topPts[0].x, topPts[0].y);
+        for (let i = 0; i < topPts.length - 1; i++) {
+          ctx.quadraticCurveTo(topPts[i].x, topPts[i].y, (topPts[i].x + topPts[i + 1].x) * 0.5, (topPts[i].y + topPts[i + 1].y) * 0.5);
+        }
+        ctx.lineTo(topPts[topPts.length - 1].x, topPts[topPts.length - 1].y);
+        for (let i = botPts.length - 1; i >= 0; i--) {
+          const nxt = i > 0 ? botPts[i - 1] : botPts[0];
+          ctx.quadraticCurveTo(botPts[i].x, botPts[i].y, (botPts[i].x + nxt.x) * 0.5, (botPts[i].y + nxt.y) * 0.5);
+        }
+        ctx.closePath();
+        ctx.fillStyle = mg;
+        ctx.fill();
+        ctx.restore();
+      } else if (style === 'aurora') {
+        const curtains = [
+          { col: '56, 189, 248', a: 0.30, base: 0.93, amp: 0.14, sp: 0.48, off: 0 },
+          { col: '167, 139, 250', a: 0.26, base: 0.95, amp: 0.12, sp: 0.38, off: 2.1 },
+          { col: '244, 114, 182', a: 0.24, base: 0.97, amp: 0.10, sp: 0.30, off: 4.3 },
+        ];
+        const segs = 36;
+        ctx.save();
+        for (let c = 0; c < curtains.length; c++) {
+          const cur = curtains[c];
+          const by = ch * cur.base;
+          const am = ch * cur.amp * (0.55 + 0.45 * energy);
+          ctx.beginPath();
+          ctx.moveTo(0, ch);
+          for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const x = t * cw;
+            const wave = Math.sin(t * Math.PI * 2.2 + phase * cur.sp + cur.off) * 0.55 + Math.cos(t * Math.PI * 3.8 - phase * cur.sp * 0.7 + cur.off) * 0.45;
+            const y = by - am * (0.45 + 0.55 * wave) * (0.55 + 0.45 * Math.sin(t * Math.PI));
+            ctx.lineTo(x, y);
+          }
+          ctx.lineTo(cw, ch);
+          ctx.closePath();
+          const ag = ctx.createLinearGradient(0, by - am * 1.4, 0, ch);
+          ag.addColorStop(0, `rgba(${cur.col}, 0)`);
+          ag.addColorStop(0.45, `rgba(${cur.col}, ${cur.a})`);
+          ag.addColorStop(1, `rgba(${cur.col}, 0)`);
+          ctx.fillStyle = ag;
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (style === 'pulse_orbs') {
+        const cx = cw * 0.5;
+        const cy = ch * 0.91;
+        const haloR = Math.min(cw, ch) * (0.16 + 0.05 * energy);
+        const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloR);
+        hg.addColorStop(0, 'rgba(167, 139, 250, 0.36)');
+        hg.addColorStop(0.5, 'rgba(56, 189, 248, 0.18)');
+        hg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.save();
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, haloR * 1.65, haloR * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const orbCols = ['56, 189, 248', '167, 139, 250', '244, 114, 182', '52, 211, 153'];
+        for (let i = 0; i < 4; i++) {
+          const t = (phase * 0.24 + i * 0.25) % 1;
+          const rx = cw * (0.08 + 0.38 * t) * (0.9 + 0.16 * energy);
+          const ry = ch * (0.018 + 0.08 * t) * (0.9 + 0.16 * energy);
+          const alpha = (1 - t) * (1 - t) * (0.45 + 0.30 * energy);
+          ctx.strokeStyle = `rgba(${orbCols[i % orbCols.length]}, ${alpha})`;
+          ctx.lineWidth = (2.4 - 1.2 * t) * dpr;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (style === 'particles') {
+        const count = 36;
+        const bandH = ch * 0.26;
+        const pCols = ['56, 189, 248', '167, 139, 250', '244, 114, 182', '251, 191, 36', '52, 211, 153'];
         for (let i = 0; i < count; i++) {
           const frac = (i + 0.5) / count;
           const drift = (phase * (0.26 + (i % 5) * 0.06) + i * 0.37) % 1;
@@ -9005,9 +9244,15 @@ function _symVizBand(index, total, phase, seed) { const mid = (total - 1) / 2; c
           const sway = Math.sin(phase * 1.4 + i * 1.3) * 18 * dpr * energy;
           const x = Math.max(6, Math.min(cw - 6, frac * cw + sway));
           const pulse = _vizBand(i, count, phase, seed) * energy;
-          const r = (2.4 + 4.2 * pulse) * dpr * (1 - drift * 0.55);
-          const alpha = Math.max(0, Math.min(1, (1 - drift) * (0.22 + 0.78 * energy)));
-          const glowR = r * 3.4; const pg = ctx.createRadialGradient(x, y, 0, x, y, glowR); const pc = i % 3 === 0 ? '255, 247, 230' : (i % 3 === 1 ? '246, 210, 122' : '242, 166, 141'); pg.addColorStop(0, 'rgba(' + pc + ', ' + Math.min(0.85, alpha * 1.15) + ')'); pg.addColorStop(0.35, 'rgba(' + pc + ', ' + (alpha * 0.42) + ')'); pg.addColorStop(1, 'rgba(' + pc + ', 0)'); ctx.fillStyle = pg;
+          const r = (2.4 + 4.4 * pulse) * dpr * (1 - drift * 0.55);
+          const alpha = Math.max(0, Math.min(1, (1 - drift) * (0.28 + 0.72 * energy)));
+          const glowR = r * 3.4;
+          const pg = ctx.createRadialGradient(x, y, 0, x, y, glowR);
+          const pc = pCols[i % pCols.length];
+          pg.addColorStop(0, `rgba(${pc}, ${Math.min(0.92, alpha * 1.15)})`);
+          pg.addColorStop(0.35, `rgba(${pc}, ${alpha * 0.46})`);
+          pg.addColorStop(1, `rgba(${pc}, 0)`);
+          ctx.fillStyle = pg;
           ctx.beginPath();
           ctx.arc(x, y, glowR, 0, Math.PI * 2);
           ctx.fill();
@@ -11559,17 +11804,50 @@ async function fetchDesktopTmdbMeta(rawTitle, hint = '') {
       return null;
     }
     const mediaType = hit.media_type === 'movie' ? 'movie' : 'tv';
-    const detailUrl = `https://${cfg.apiBase}/3/${mediaType}/${hit.id}?language=zh-CN&append_to_response=images&include_image_language=zh,zh-CN,zh-TW,en,null${authQuery}`;
+    const detailUrl = `https://${cfg.apiBase}/3/${mediaType}/${hit.id}?language=zh-CN&append_to_response=images,credits,aggregate_credits&include_image_language=zh,zh-CN,zh-TW,en,null${authQuery}`;
     const dRes = await fetch(detailUrl, { headers });
     const dJson = dRes.ok ? await dRes.json() : hit;
     const backdropPath = dJson?.backdrop_path || hit.backdrop_path || '';
     const posterPath = dJson?.poster_path || hit.poster_path || '';
     const logoUrl = _pickTmdbBestLogo(dJson?.images?.logos, cfg.imageBase);
+    const rawCrew = Array.isArray(dJson?.credits?.crew) ? dJson.credits.crew : [];
+    const rawCast = Array.isArray(dJson?.credits?.cast) && dJson.credits.cast.length
+      ? dJson.credits.cast
+      : (Array.isArray(dJson?.aggregate_credits?.cast) ? dJson.aggregate_credits.cast : []);
+    const tmdbCast = [];
+    const seenTmdbIds = new Set();
+    rawCrew
+      .filter((c) => c && (c.job === 'Director' || c.department === 'Directing'))
+      .slice(0, 2)
+      .forEach((c) => {
+        const nm = String(c.name || c.original_name || '').trim();
+        if (!nm || seenTmdbIds.has(nm)) return;
+        seenTmdbIds.add(nm);
+        tmdbCast.push({
+          name: nm,
+          role: '导演',
+          avatar_url: c.profile_path ? `https://${cfg.imageBase}/t/p/w185${c.profile_path}` : '',
+        });
+      });
+    rawCast.slice(0, 16).forEach((c) => {
+      const nm = String(c?.name || c?.original_name || '').trim();
+      if (!nm || seenTmdbIds.has(nm)) return;
+      seenTmdbIds.add(nm);
+      const roleStr = String(c?.character || (Array.isArray(c?.roles) ? c.roles[0]?.character : '') || '演员').trim();
+      tmdbCast.push({
+        name: nm,
+        role: roleStr.slice(0, 18),
+        avatar_url: c?.profile_path ? `https://${cfg.imageBase}/t/p/w185${c.profile_path}` : '',
+      });
+    });
     const meta = {
+      id: hit.id,
+      mediaType,
       title: cleanTitle,
       backdrop: backdropPath ? `https://${cfg.imageBase}/t/p/original${backdropPath}` : '',
       poster: posterPath ? `https://${cfg.imageBase}/t/p/w780${posterPath}` : '',
       logoUrl,
+      cast: tmdbCast,
       rating: Number(dJson?.vote_average || hit.vote_average || 0),
       overview: String(dJson?.overview || hit.overview || '').trim(),
     };

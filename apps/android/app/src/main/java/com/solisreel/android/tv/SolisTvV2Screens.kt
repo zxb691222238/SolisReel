@@ -240,94 +240,175 @@ private fun tvFormatContinueTimeMs(ms: Long): String {
 private fun TvFloatingTopCapsuleBar(
     sourceName: String,
     sourceCount: Int,
+    categories: List<HomeCategoryV2> = emptyList(),
+    selectedCategoryId: String? = null,
+    onSelectCategory: (String?) -> Unit = {},
+    scrolledDown: Boolean = false,
     onOpenSourcePicker: () -> Unit,
     onOpenQrPush: () -> Unit,
+    onFocusStateChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val v2Theme = LocalSolisV2Theme.current
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val pillBg = if (scrolledDown) Color(0xFF080C16).copy(alpha = 0.74f) else Color(0xFF0A0E18).copy(alpha = 0.12f)
+    val pillBorder = if (scrolledDown) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.26f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (scrolledDown) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xFF060A14).copy(alpha = 0.82f),
+                            0.68f to Color(0xFF060A14).copy(alpha = 0.44f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+                } else Modifier
+            )
+            .onFocusChanged { onFocusStateChange(it.hasFocus) }
+            .padding(top = 14.dp, bottom = if (scrolledDown) 14.dp else 4.dp, start = 28.dp, end = 28.dp)
     ) {
-        // 左侧选源胶囊（与手机端一致：状态点 + 片源名 + 数量徽章 + 下拉箭头）
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xCC0A101D),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-            modifier = Modifier
-                .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
-                .clickable(onClick = onOpenSourcePicker)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(v2Theme.accentPrimary)
-                )
-                Text(
-                    text = sourceName,
-                    color = Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 200.dp)
-                )
-                if (sourceCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = v2Theme.accentPrimary.copy(alpha = 0.24f)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
+                        com.solisreel.android.v2.SolisAnimatedBrandLogo(size = 22.dp)
                         Text(
-                            text = "$sourceCount",
-                            color = Color(0xFFFDE68A),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                            text = "SolisReel",
+                            color = v2Theme.accentPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "曜影",
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
 
-        // 右侧订阅/推源胶囊（与手机端「+ 订阅」位置与样式一致）
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xCC0A101D),
-            border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.55f)),
-            modifier = Modifier
-                .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
-                .clickable(onClick = onOpenQrPush)
-        ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, v2Theme.accentPrimary.copy(alpha = 0.52f)),
+                    modifier = Modifier
+                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
+                        .clickable(onClick = onOpenQrPush)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "添加订阅",
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    tint = v2Theme.accentPrimary,
-                    modifier = Modifier.size(17.dp)
-                )
-                Text(
-                    text = "订阅",
-                    color = Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder),
+                    modifier = Modifier
+                        .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
+                        .clickable(onClick = onOpenSourcePicker)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(v2Theme.accentPrimary)
+                        )
+                        Text(
+                            text = sourceName,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp)
+                        )
+                        if (sourceCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = v2Theme.accentPrimary.copy(alpha = 0.28f)
+                            ) {
+                                Text(
+                                    text = "$sourceCount",
+                                    color = Color(0xFFFDE68A),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "top_cat_recommend") {
+                        TvCategoryCapsule(
+                            label = "推荐",
+                            selected = selectedCategoryId == null,
+                            scrolledDown = scrolledDown,
+                            onClick = { onSelectCategory(null) }
+                        )
+                    }
+                    items(categories, key = { "top_cat_${it.id}" }) { cat ->
+                        TvCategoryCapsule(
+                            label = cat.name,
+                            selected = selectedCategoryId == cat.id,
+                            scrolledDown = scrolledDown,
+                            onClick = { onSelectCategory(cat.id) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -403,8 +484,11 @@ fun SolisTvV2HomeScreen(
         }
     }
 
+    val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+
     LaunchedEffect(activeSource?.key, selectedCategoryId, refreshNonce) {
         val src = activeSource ?: return@LaunchedEffect
+        runCatching { homeListState.scrollToItem(0) }
         isLoading = true
         errorMsg = null
         currentPage = 1
@@ -534,14 +618,50 @@ fun SolisTvV2HomeScreen(
         }
     }
 
+    var topHudVisible by remember { mutableStateOf(true) }
+    var topHudFocused by remember { mutableStateOf(false) }
+    var topHudPing by remember { mutableIntStateOf(0) }
+    var dockVisible by remember { mutableStateOf(true) }
+    var dockFocused by remember { mutableStateOf(false) }
+    var dockPing by remember { mutableIntStateOf(0) }
+    val isScrolledDown by remember {
+        androidx.compose.runtime.derivedStateOf {
+            homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 140
+        }
+    }
+    // 顶部胶囊 5 秒无操作自动隐藏（焦点停留在顶栏时不隐藏），有遥控器按键立即唤出
+    LaunchedEffect(topHudPing, topHudFocused) {
+        topHudVisible = true
+        if (!topHudFocused) {
+            delay(5000L)
+            topHudVisible = false
+        }
+    }
+    // 底部 16:9 宽卡 8 秒无操作自动隐藏（焦点在底部宽卡时不隐藏），有遥控器按键立即唤出
+    LaunchedEffect(dockPing, dockFocused) {
+        dockVisible = true
+        if (!dockFocused) {
+            delay(8000L)
+            dockVisible = false
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    topHudPing++
+                    dockPing++
+                }
+                false
+            }
     ) {
         LazyColumn(
+            state = homeListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 42.dp),
+            contentPadding = PaddingValues(top = if (tvImmersiveHomeEnabled) 0.dp else 104.dp, bottom = 42.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // 1. 大屏自动滚动海报轮播 + 顶部悬浮胶囊（位置与手机端完全一致）
@@ -787,46 +907,26 @@ fun SolisTvV2HomeScreen(
                                 }
                             }
 
-                            // 底部悬浮区：历史记录 + 线路全部分类胶囊条 + 16:9 横版高清剧照预览卡片带（遥控器扫过实时切换全屏剧照）
-                            Column(
+                            // 底部悬浮区：纯净 16:9 横版高清剧照预览卡片带（8 秒无操作自动收起隐藏，遥控器按键立刻唤出）
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = dockVisible && heroItems.isNotEmpty(),
+                                enter = androidx.compose.animation.slideInVertically(tween(260)) { it } + fadeIn(tween(220)),
+                                exit = androidx.compose.animation.slideOutVertically(tween(260)) { it } + fadeOut(tween(200)),
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .fillMaxWidth()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color(0x8A050812), Color(0xEC050812))
-                                        )
-                                    )
-                                    .padding(top = 18.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 36.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color(0x88050812), Color(0xE8050812))
+                                            )
+                                        )
+                                        .onFocusChanged { dockFocused = it.hasFocus }
+                                        .padding(top = 18.dp, bottom = 14.dp)
                                 ) {
-                                    item(key = "stage_cat_history") {
-                                        TvCategoryCapsule(
-                                            label = "历史记录",
-                                            selected = false,
-                                            onClick = onOpenHistory
-                                        )
-                                    }
-                                    item(key = "stage_cat_recommend") {
-                                        TvCategoryCapsule(
-                                            label = "推荐",
-                                            selected = selectedCategoryId == null,
-                                            onClick = { selectedCategoryId = null }
-                                        )
-                                    }
-                                    items(categories, key = { "stage_${it.id}" }) { cat ->
-                                        TvCategoryCapsule(
-                                            label = cat.name,
-                                            selected = selectedCategoryId == cat.id,
-                                            onClick = { selectedCategoryId = cat.id }
-                                        )
-                                    }
-                                }
-                                if (heroItems.isNotEmpty()) {
                                     val activeHeroId = (focusedPosterItem ?: heroItems.getOrNull(heroPagerState.currentPage % heroItems.size))?.id
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 36.dp),
@@ -840,7 +940,10 @@ fun SolisTvV2HomeScreen(
                                                 vod = vod,
                                                 thumbUrl = enrichedThumb,
                                                 selected = isSelected,
-                                                onFocused = { focusedPosterItem = vod },
+                                                onFocused = {
+                                                    focusedPosterItem = vod
+                                                    dockPing++
+                                                },
                                                 onClick = { openVodItem(vod, autoPlay = false) }
                                             )
                                         }
@@ -887,26 +990,7 @@ fun SolisTvV2HomeScreen(
                                 }
                             }
                         }
-
-                        // 顶部悬浮胶囊栏（左选源 + 右订阅，与手机端一致）
-                        TvFloatingTopCapsuleBar(
-                            sourceName = activeSource?.name ?: "选择片源",
-                            sourceCount = sources.size,
-                            onOpenSourcePicker = { showSitePicker = true },
-                            onOpenQrPush = onOpenQrPush,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 20.dp, start = 36.dp, end = 36.dp)
-                        )
                     }
-                } else {
-                    TvFloatingTopCapsuleBar(
-                        sourceName = activeSource?.name ?: "选择片源",
-                        sourceCount = sources.size,
-                        onOpenSourcePicker = { showSitePicker = true },
-                        onOpenQrPush = onOpenQrPush,
-                        modifier = Modifier.padding(top = 20.dp, start = 36.dp, end = 36.dp)
-                    )
                 }
             }
 
@@ -988,6 +1072,35 @@ fun SolisTvV2HomeScreen(
                     }
                 }
             }
+        }
+
+        // 顶层固定 90% 透明液态玻璃胶囊（滑入海报墙始终置顶 + 自动渐暗保护 + 5 秒无操作自动隐藏）
+        androidx.compose.animation.AnimatedVisibility(
+            visible = topHudVisible || topHudFocused || showSitePicker,
+            enter = androidx.compose.animation.slideInVertically(tween(240)) { -it } + fadeIn(tween(200)),
+            exit = androidx.compose.animation.slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            TvFloatingTopCapsuleBar(
+                sourceName = activeSource?.name ?: "选择片源",
+                sourceCount = sources.size,
+                categories = categories,
+                selectedCategoryId = selectedCategoryId,
+                onSelectCategory = { cid ->
+                    selectedCategoryId = cid
+                    topHudPing++
+                },
+                scrolledDown = isScrolledDown || !tvImmersiveHomeEnabled,
+                onOpenSourcePicker = {
+                    showSitePicker = true
+                    topHudPing++
+                },
+                onOpenQrPush = onOpenQrPush,
+                onFocusStateChange = { focused ->
+                    topHudFocused = focused
+                    if (focused) topHudPing++
+                }
+            )
         }
 
         // 大屏毛玻璃选源弹窗
@@ -1100,15 +1213,17 @@ private fun TvGlassActionChip(
 private fun TvCategoryCapsule(
     label: String,
     selected: Boolean,
+    scrolledDown: Boolean = false,
     onClick: () -> Unit
 ) {
     val v2Theme = LocalSolisV2Theme.current
+    val idleBg = if (scrolledDown) Color(0xFF080C16).copy(alpha = 0.72f) else Color(0xFF0A0E18).copy(alpha = 0.12f)
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) v2Theme.accentPrimary else Color(0xFF0A101D).copy(alpha = 0.62f),
+        color = if (selected) v2Theme.accentPrimary else idleBg,
         border = BorderStroke(
             1.dp,
-            if (selected) v2Theme.accentPrimary else Color.White.copy(alpha = 0.18f)
+            if (selected) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = if (scrolledDown) 0.30f else 0.24f)
         ),
         modifier = Modifier
             .tvFocusHighlight(cornerRadius = 999.dp, focusedScale = 1.07f)
@@ -1116,10 +1231,11 @@ private fun TvCategoryCapsule(
     ) {
         Text(
             text = label,
-            color = if (selected) Color(0xFF04101B) else Color.White.copy(alpha = 0.9f),
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.94f),
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.5.dp)
         )
     }
 }
@@ -1886,15 +2002,15 @@ fun SolisTvV2DetailScreen(
                 )
             }
         }
-        // 双层暗角遮罩
+        // 双层通透暗角遮罩（对齐电脑端高清背景清晰度，同时保持左侧文字与剧集区高对比度）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to Color(0xFF050810).copy(alpha = 0.94f),
-                        0.55f to Color(0xFF050810).copy(alpha = 0.72f),
-                        1.0f to Color(0xFF050810).copy(alpha = 0.45f)
+                        0.0f to Color(0xFF050810).copy(alpha = 0.80f),
+                        0.55f to Color(0xFF050810).copy(alpha = 0.46f),
+                        1.0f to Color(0xFF050810).copy(alpha = 0.18f)
                     )
                 )
         )
@@ -1903,9 +2019,9 @@ fun SolisTvV2DetailScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0xFF050810).copy(alpha = 0.45f),
-                        0.55f to Color(0xFF050810).copy(alpha = 0.65f),
-                        1.0f to Color(0xFF050810).copy(alpha = 0.96f)
+                        0.0f to Color(0xFF050810).copy(alpha = 0.24f),
+                        0.55f to Color(0xFF050810).copy(alpha = 0.46f),
+                        1.0f to Color(0xFF050810).copy(alpha = 0.88f)
                     )
                 )
         )
@@ -2490,6 +2606,12 @@ fun SolisTvV2SettingsScreen(
     val allThemes = remember {
         (SOLIS_V2_DARK_THEME_IDS + SOLIS_V2_LIGHT_THEME_IDS).map { resolveSolisV2VisualTheme(it) }
     }
+    var tvCacheLabel by remember { mutableStateOf("计算中...") }
+    LaunchedEffect(Unit) {
+        tvCacheLabel = withContext(Dispatchers.IO) {
+            runCatching { PlayerPrefs.computeCacheSizeMb(context) }.getOrDefault("0 MB")
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -2516,11 +2638,29 @@ fun SolisTvV2SettingsScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
             }
-            Text(
-                text = "v$appVer · 已载入 $sourceCount 条片源",
-                color = v2Theme.textSecondary,
-                fontSize = 13.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                TvGlassActionChip(
+                    label = "清理缓存 ($tvCacheLabel)",
+                    icon = Icons.Rounded.CleaningServices,
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { PlayerPrefs.clearAppCache(context) }
+                            tvCacheLabel = withContext(Dispatchers.IO) {
+                                runCatching { PlayerPrefs.computeCacheSizeMb(context) }.getOrDefault("0 MB")
+                            }
+                            Toast.makeText(context, "缓存已清理（保留片源、收藏与历史）", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+                Text(
+                    text = "v$appVer · 已载入 $sourceCount 条片源",
+                    color = v2Theme.textSecondary,
+                    fontSize = 13.sp
+                )
+            }
         }
 
         // 4 分区遥控器胶囊导航
@@ -2654,7 +2794,7 @@ fun SolisTvV2SettingsScreen(
                     }
 
                     item {
-                        Text("起播加载特效（跟随主题 + 8 款手选特效）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("起播加载特效（跟随主题 + 8 款手选特效 · 点击即时预览）", color = v2Theme.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     item {
                         val launchEffectVer = SolisLaunchEffectPrefs.version
@@ -2664,7 +2804,10 @@ fun SolisTvV2SettingsScreen(
                                 TvCategoryCapsule(
                                     label = opt.label,
                                     selected = currentEffectId == opt.id,
-                                    onClick = { SolisLaunchEffectPrefs.setEffectId(context, opt.id) }
+                                    onClick = {
+                                        SolisLaunchEffectPrefs.setEffectId(context, opt.id)
+                                        Toast.makeText(context, "起播特效已设为：${opt.label}", Toast.LENGTH_SHORT).show()
+                                    }
                                 )
                             }
                         }
@@ -2682,13 +2825,17 @@ fun SolisTvV2SettingsScreen(
                                         "slide_fade" to "丝滑推移",
                                         "scale_bloom" to "景深绽放",
                                         "cyber_snap" to "赛博瞬切",
-                                        "editorial_dissolve" to "胶片溶入"
+                                        "editorial_dissolve" to "胶片溶入",
+                                        "none" to "关闭"
                                     )
                                 ) { (tid, tlabel) ->
                                     TvCategoryCapsule(
                                         label = tlabel,
                                         selected = curTvTx == tid,
-                                        onClick = { SolisTvPageTransitionPrefs.set(context, tid) }
+                                        onClick = {
+                                            SolisTvPageTransitionPrefs.set(context, tid)
+                                            Toast.makeText(context, "页面过渡已设为：$tlabel", Toast.LENGTH_SHORT).show()
+                                        }
                                     )
                                 }
                             }
@@ -3512,49 +3659,29 @@ fun SolisTvV2FloatingRail(
                     .clickable { onRequestShow() }
             )
         }
-             androidx.compose.animation.AnimatedVisibility(
-            visible = visible,
-            enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(tween(200)),
-            exit = androidx.compose.animation.slideOutHorizontally { -it } + fadeOut(tween(180))
+        // 拆掉长条外框：8 个各自独立的 90% 透明液态玻璃圆角正方形小按钮，逐个弹性错峰弹出（完全对齐电脑端）
+        Column(
+            modifier = Modifier
+                .width(62.dp)
+                .padding(vertical = 8.dp)
+                .onFocusChanged { if (it.hasFocus) onInteraction() },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF070D1A).copy(alpha = 0.86f),
-                border = BorderStroke(
-                    1.2.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.28f),
-                            v2Theme.accentPrimary.copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.14f)
-                        )
-                    )
-                ),
-                shadowElevation = 18.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(72.dp)
-                        .padding(vertical = 10.dp, horizontal = 6.dp)
-                        .onFocusChanged { if (it.hasFocus) onInteraction() },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            navItems.forEachIndexed { idx, (tabId, label, icon) ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = visible,
+                    enter = androidx.compose.animation.slideInHorizontally(
+                        animationSpec = tween(durationMillis = 240, delayMillis = idx * 24)
+                    ) { -it } + fadeIn(tween(durationMillis = 200, delayMillis = idx * 24)),
+                    exit = androidx.compose.animation.slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 170)
+                    ) { -it } + fadeOut(tween(durationMillis = 150))
                 ) {
-                com.solisreel.android.v2.SolisAnimatedBrandLogo(
-                    size = 34.dp,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .width(32.dp)
-                        .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.16f))
-                )
-                navItems.forEach { (tabId, label, icon) ->
                     val active = tabId >= 0 && selectedTab == tabId
                     var isFocused by remember { mutableStateOf(false) }
                     val cardSlideX by animateFloatAsState(
-                        targetValue = if (isFocused) 4f else 0f,
+                        targetValue = if (isFocused) 6f else 0f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                         label = "rail_slide_$tabId"
                     )
@@ -3640,25 +3767,26 @@ fun SolisTvV2FloatingRail(
                     } else 0f
 
                     Surface(
-                            shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = when {
+                            isFocused -> v2Theme.accentPrimary.copy(alpha = 0.88f)
+                            active -> v2Theme.accentPrimary.copy(alpha = 0.72f)
+                            else -> Color(0xFF0A0E18).copy(alpha = 0.14f)
+                        },
+                        border = BorderStroke(
+                            width = if (isFocused) 1.5.dp else 1.dp,
                             color = when {
-                                isFocused -> v2Theme.accentPrimary.copy(alpha = 0.34f)
-                                active -> v2Theme.accentPrimary.copy(alpha = 0.22f)
-                                else -> Color.Transparent
-                            },
-                            border = if (isFocused || active) {
-                                BorderStroke(
-                                    width = if (isFocused) 1.4.dp else 1.dp,
-                                    color = if (isFocused) v2Theme.accentPrimary else v2Theme.accentPrimary.copy(alpha = 0.65f)
-                                )
-                            } else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(railRequesters[tabId]!!)
-                                .graphicsLayer {
-                                    translationX = cardSlideX
-                                }
-                                .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.06f)
+                                isFocused -> Color.White.copy(alpha = 0.90f)
+                                active -> v2Theme.accentPrimary
+                                else -> Color.White.copy(alpha = 0.28f)
+                            }
+                        ),
+                        shadowElevation = if (isFocused || active) 10.dp else 4.dp,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .focusRequester(railRequesters[tabId]!!)
+                            .graphicsLayer { translationX = cardSlideX }
+                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.09f)
                             .onFocusChanged {
                                 isFocused = it.isFocused
                                 if (it.isFocused) onInteraction()
@@ -3673,15 +3801,15 @@ fun SolisTvV2FloatingRail(
                             }
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            modifier = Modifier.fillMaxSize().padding(vertical = 5.dp, horizontal = 3.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Box(contentAlignment = Alignment.TopEnd) {
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
-                                    tint = if (active || isFocused) v2Theme.accentPrimary else Color.White.copy(alpha = 0.88f),
+                                    tint = Color.White,
                                     modifier = Modifier
                                         .size(20.dp)
                                         .graphicsLayer {
@@ -3709,15 +3837,14 @@ fun SolisTvV2FloatingRail(
                             }
                             Text(
                                 text = label,
-                                color = if (active || isFocused) Color.White else Color.White.copy(alpha = 0.86f),
+                                color = Color.White.copy(alpha = if (active || isFocused) 1f else 0.90f),
                                 fontSize = 10.sp,
-                                fontWeight = if (active || isFocused) FontWeight.ExtraBold else FontWeight.Medium,
+                                fontWeight = if (active || isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 maxLines = 1
                             )
                         }
                     }
                 }
-            }
             }
         }
     }

@@ -820,11 +820,13 @@ async fn fetch_media_stills(title: String) -> Result<Vec<String>, String> {
                             let at = info.get("albumTitle").and_then(|v| v.as_str()).unwrap_or("");
                             let ch = info.get("channel").and_then(|v| v.as_str()).unwrap_or("");
                             if at.is_empty() || !kws.iter().any(|q| relevant(at, q)) || skip_kw.iter().any(|s| at.contains(s)) { continue; }
+                            let comic_kw = ["动态漫画", "动态漫", "有声漫画", "有声漫", "漫画版", "漫画", "合集", "解说"];
+                            if comic_kw.iter().any(|ck| at.contains(ck) && !title.contains(ck)) { continue; }
                             if prefer_anime && !ch.is_empty() && !ch.contains("动漫") && !ch.contains("动画") && !ch.contains("少儿") { continue; }
                             let aid = info.get("albumId").and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_u64().map(|n| n.to_string()))).unwrap_or_default();
                             if aid.is_empty() { continue; }
                             let mut sc = if prefer_anime && (ch.contains("动漫") || ch.contains("动画")) { 110 } else { 50 };
-                            if (at.contains("动态漫画") || at.contains("合集")) && !title.contains("动态漫画") { sc -= 80; }
+                            if norm(at) == norm(kw) { sc += 40; }
                             if sc > best_sc { best_sc = sc; best_aid = aid; }
                         }
                         if !best_aid.is_empty() {
@@ -873,6 +875,8 @@ async fn fetch_media_stills(title: String) -> Result<Vec<String>, String> {
                             let tn = vi.and_then(|v| v.get("typeName")).and_then(|v| v.as_str()).unwrap_or("");
                             let st = vi.and_then(|v| v.get("subTitle")).and_then(|v| v.as_str()).unwrap_or("");
                             if cid.is_empty() || st == "全网搜" || tn.contains("短剧") || !kws.iter().any(|q| relevant(vt, q)) { continue; }
+                            let comic_kw = ["动态漫画", "动态漫", "有声漫画", "有声漫", "漫画版", "漫画", "合集", "解说"];
+                            if comic_kw.iter().any(|ck| vt.contains(ck) && !title.contains(ck)) { continue; }
                             if prefer_anime && !tn.is_empty() && !tn.contains("动漫") && !tn.contains("动画") && !tn.contains("少儿") { continue; }
                             best_cid = cid.to_string(); break;
                         }

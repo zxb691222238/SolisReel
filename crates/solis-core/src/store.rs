@@ -245,7 +245,100 @@ impl LocalStore {
     }
 
     pub async fn list_subscriptions(&self) -> Vec<SubscriptionRecord> {
-        self.data.read().await.subscriptions.clone()
+        let needs_backfill = {
+            let guard = self.data.read().await;
+            let known_urls: std::collections::HashSet<String> = guard
+                .subscriptions
+                .iter()
+                .map(|s| s.url.trim().to_ascii_lowercase())
+                .collect();
+            let has_missing_vod = guard.sources.iter().any(|s| {
+                s.base_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+                    .map(|u| !known_urls.contains(&u.to_ascii_lowercase()))
+                    .unwrap_or(false)
+            });
+            let has_missing_live = guard.lives.iter().any(|l| {
+                let u = l.url.trim();
+                (u.starts_with("http://") || u.starts_with("https://"))
+                    && !known_urls.contains(&u.to_ascii_lowercase())
+            });
+            has_missing_vod || has_missing_live
+        };
+
+        if !needs_backfill {
+            return self.data.read().await.subscriptions.clone();
+        }
+
+        let mut guard = self.data.write().await;
+        let mut known_urls: std::collections::HashSet<String> = guard
+            .subscriptions
+            .iter()
+            .map(|s| s.url.trim().to_ascii_lowercase())
+            .collect();
+        let mut added = false;
+
+        // 从已导入的旧点播源 base_url 自动补录在线订阅记录（按 URL 去重，优先保留分组名）
+        let vod_candidates: Vec<(String, String)> = guard
+            .sources
+            .iter()
+            .filter_map(|s| {
+                let u = s.base_url.as_deref()?.trim();
+                if !(u.starts_with("http://") || u.starts_with("https://")) {
+                    return None;
+                }
+                let grp = s.group_name.as_deref().unwrap_or("").trim().to_string();
+                Some((u.to_string(), grp))
+            })
+            .collect();
+        for (url, grp) in vod_candidates {
+            let key = url.to_ascii_lowercase();
+            if known_urls.insert(key) {
+                guard.subscriptions.push(SubscriptionRecord {
+                    url,
+                    custom_name: if grp.is_empty() { None } else { Some(grp.clone()) },
+                    group_name: grp,
+                    kind: "vod".to_string(),
+                    last_synced_at: 0,
+                    auto_sync: true,
+                });
+                added = true;
+            }
+        }
+
+        // 从已导入的旧直播源 url 自动补录在线直播订阅
+        let live_candidates: Vec<(String, String)> = guard
+            .lives
+            .iter()
+            .filter_map(|l| {
+                let u = l.url.trim();
+                if !(u.starts_with("http://") || u.starts_with("https://")) {
+                    return None;
+                }
+                Some((u.to_string(), l.name.trim().to_string()))
+            })
+            .collect();
+        for (url, name) in live_candidates {
+            let key = url.to_ascii_lowercase();
+            if known_urls.insert(key) {
+                guard.subscriptions.push(SubscriptionRecord {
+                    url,
+                    custom_name: if name.is_empty() { None } else { Some(name.clone()) },
+                    group_name: name,
+                    kind: "live".to_string(),
+                    last_synced_at: 0,
+                    auto_sync: true,
+                });
+                added = true;
+            }
+        }
+
+        if added {
+            let _ = self.flush_locked(&guard).await;
+        }
+        guard.subscriptions.clone()
     }
 
     pub async fn upsert_subscription(&self, rec: SubscriptionRecord) -> Result<Vec<SubscriptionRecord>> {

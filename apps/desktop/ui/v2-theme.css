@@ -389,8 +389,29 @@ html[data-v2-entrance="dual_slide"] .poster-card:nth-child(odd) {
 html[data-v2-entrance="none"] .poster-card {
   animation: none !important;
 }
+html[data-v2-entrance] .poster-card.v2-replay-reset,
 .poster-card.v2-replay-reset {
   animation: none !important;
+  opacity: 0 !important;
+}
+.v2-entrance-preview-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 4px 0 8px;
+}
+.v2-entrance-preview-card {
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--v2-accent-1) 30%, transparent);
+  pointer-events: none;
 }
 
 /* ==================== 通用液态玻璃组件 & 按钮微光 ==================== */
@@ -1392,7 +1413,7 @@ html[data-v2-theme] #view-live .live-card.active .live-group {
   color: #ffffff !important;
 }
 
-/* ==================== 播放器光环起播过渡 + 右侧液态玻璃双栏画质抽屉 ==================== */
+/* ==================== 播放器 8 款差异化起播加载特效 + 右侧液态玻璃双栏画质抽屉 ==================== */
 .v2-launch-overlay {
   position: fixed;
   inset: 0;
@@ -1401,24 +1422,231 @@ html[data-v2-theme] #view-live .live-card.active .live-group {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  background: radial-gradient(circle at center, color-mix(in srgb, var(--v2-accent-1) 24%, #040710), #02040a 72%);
+  gap: 18px;
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--v2-accent-1) 26%, #050814), #02040a 72%);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 280ms ease;
+  transition: opacity 260ms ease;
 }
 .v2-launch-overlay.show { opacity: 1; }
-.v2-launch-ring {
-  width: 84px;
-  height: 84px;
+.v2-launch-text {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  color: #ffffff;
+  text-shadow: 0 2px 14px color-mix(in srgb, var(--v2-accent-1) 65%, #000);
+}
+.v2-launch-stage {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.v2-launch-ring,
+.v2-launch-ring-2,
+.v2-launch-beam,
+.v2-launch-core {
+  position: absolute;
   border-radius: 50%;
+}
+/* 1. 极光星环 (aurora_rings) */
+.v2-launch-ring {
+  width: 92px;
+  height: 92px;
   border: 3px solid transparent;
   border-top-color: var(--v2-accent-1);
   border-right-color: var(--v2-accent-2);
-  animation: v2Spin 900ms linear infinite;
-  box-shadow: 0 0 36px color-mix(in srgb, var(--v2-accent-1) 48%, transparent);
+  animation: v2Spin 850ms linear infinite;
+  box-shadow: 0 0 34px color-mix(in srgb, var(--v2-accent-1) 52%, transparent);
 }
+.v2-launch-ring-2 {
+  width: 64px;
+  height: 64px;
+  border: 2.5px solid transparent;
+  border-bottom-color: var(--v2-accent-2);
+  border-left-color: #ffffff;
+  animation: v2SpinRev 1150ms linear infinite;
+}
+.v2-launch-core {
+  width: 16px;
+  height: 16px;
+  background: radial-gradient(circle, #ffffff, var(--v2-accent-1));
+  box-shadow: 0 0 22px var(--v2-accent-1);
+  animation: v2PulseCore 900ms ease-in-out infinite;
+}
+/* 2. 日光绽放 (sunlight_bloom) */
+.v2-launch-overlay[data-launch-effect="sunlight_bloom"] {
+  background: radial-gradient(circle at center, rgba(251, 191, 36, 0.34), #0c0a09 70%);
+}
+.v2-launch-overlay[data-launch-effect="sunlight_bloom"] .v2-launch-beam {
+  width: 120px;
+  height: 120px;
+  background: repeating-conic-gradient(from 0deg, rgba(253, 224, 71, 0.78) 0deg 14deg, transparent 14deg 30deg);
+  mask-image: radial-gradient(circle, transparent 22%, black 52%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, transparent 22%, black 52%, transparent 72%);
+  animation: v2Spin 3.2s linear infinite;
+}
+.v2-launch-overlay[data-launch-effect="sunlight_bloom"] .v2-launch-ring {
+  width: 72px;
+  height: 72px;
+  border: 3px solid rgba(253, 224, 71, 0.85);
+  box-shadow: 0 0 42px rgba(251, 191, 36, 0.75);
+  animation: v2PulseCore 1s ease-in-out infinite;
+}
+.v2-launch-overlay[data-launch-effect="sunlight_bloom"] .v2-launch-ring-2 { display: none; }
+.v2-launch-overlay[data-launch-effect="sunlight_bloom"] .v2-launch-core {
+  width: 34px;
+  height: 34px;
+  background: radial-gradient(circle, #fffbeb, #f59e0b);
+}
+/* 3. 樱瓣旋涡 (sakura_vortex) */
+.v2-launch-overlay[data-launch-effect="sakura_vortex"] {
+  background: radial-gradient(circle at center, rgba(244, 114, 182, 0.32), #180814 72%);
+}
+.v2-launch-overlay[data-launch-effect="sakura_vortex"] .v2-launch-ring {
+  width: 96px;
+  height: 96px;
+  border: 4px dashed rgba(249, 168, 212, 0.92);
+  border-radius: 42% 58% 48% 52%;
+  box-shadow: 0 0 36px rgba(244, 114, 182, 0.65);
+  animation: v2Spin 1.4s linear infinite;
+}
+.v2-launch-overlay[data-launch-effect="sakura_vortex"] .v2-launch-ring-2 {
+  width: 60px;
+  height: 60px;
+  border: 3px dotted #fbcfe8;
+  border-radius: 56% 44% 52% 48%;
+  animation: v2SpinRev 1s linear infinite;
+}
+.v2-launch-overlay[data-launch-effect="sakura_vortex"] .v2-launch-core {
+  background: radial-gradient(circle, #fff, #ec4899);
+}
+/* 4. 清波声呐 (sonar_pulse) */
+.v2-launch-overlay[data-launch-effect="sonar_pulse"] {
+  background: radial-gradient(circle at center, rgba(20, 184, 166, 0.28), #021216 72%);
+}
+.v2-launch-overlay[data-launch-effect="sonar_pulse"] .v2-launch-ring,
+.v2-launch-overlay[data-launch-effect="sonar_pulse"] .v2-launch-ring-2 {
+  width: 96px;
+  height: 96px;
+  border: 2.5px solid #2dd4bf;
+  box-shadow: 0 0 24px rgba(45, 212, 191, 0.55);
+  animation: v2SonarRipple 1.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.v2-launch-overlay[data-launch-effect="sonar_pulse"] .v2-launch-ring-2 {
+  animation-delay: 0.45s;
+}
+.v2-launch-overlay[data-launch-effect="sonar_pulse"] .v2-launch-core {
+  background: #5eead4;
+}
+/* 5. 胶片场记 (film_clapper) */
+.v2-launch-overlay[data-launch-effect="film_clapper"] {
+  background: radial-gradient(circle at center, rgba(217, 119, 6, 0.26), #0d0907 72%);
+}
+.v2-launch-overlay[data-launch-effect="film_clapper"] .v2-launch-ring {
+  width: 92px;
+  height: 70px;
+  border-radius: 12px;
+  border: 3px solid #f59e0b;
+  border-top: 16px repeating-linear-gradient(125deg, #f59e0b 0 10px, #111 10px 20px);
+  animation: v2FilmClap 750ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  box-shadow: 0 0 28px rgba(245, 158, 11, 0.45);
+}
+.v2-launch-overlay[data-launch-effect="film_clapper"] .v2-launch-ring-2 { display: none; }
+.v2-launch-overlay[data-launch-effect="film_clapper"] .v2-launch-core {
+  width: 10px;
+  height: 10px;
+  background: #fbbf24;
+}
+/* 6. 赛博雷达 (cyber_radar) */
+.v2-launch-overlay[data-launch-effect="cyber_radar"] {
+  background: radial-gradient(circle at center, rgba(16, 185, 129, 0.26), #020b09 72%);
+}
+.v2-launch-overlay[data-launch-effect="cyber_radar"] .v2-launch-beam {
+  width: 96px;
+  height: 96px;
+  background: conic-gradient(from 0deg, rgba(16, 185, 129, 0.85) 0deg, transparent 78deg, transparent 360deg);
+  animation: v2Spin 950ms linear infinite;
+}
+.v2-launch-overlay[data-launch-effect="cyber_radar"] .v2-launch-ring {
+  width: 96px;
+  height: 96px;
+  border: 2px solid rgba(52, 211, 153, 0.72);
+  animation: none;
+  box-shadow: 0 0 26px rgba(16, 185, 129, 0.48);
+}
+.v2-launch-overlay[data-launch-effect="cyber_radar"] .v2-launch-ring-2 {
+  width: 56px;
+  height: 56px;
+  border: 1px dashed rgba(52, 211, 153, 0.62);
+  animation: none;
+}
+.v2-launch-overlay[data-launch-effect="cyber_radar"] .v2-launch-core {
+  width: 10px;
+  height: 10px;
+  background: #34d399;
+}
+/* 7. IMAX聚光 (imax_spotlight) */
+.v2-launch-overlay[data-launch-effect="imax_spotlight"] {
+  background: radial-gradient(circle at center, rgba(59, 130, 246, 0.34), #02040a 68%);
+}
+.v2-launch-overlay[data-launch-effect="imax_spotlight"] .v2-launch-beam {
+  width: 180px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #60a5fa, #ffffff, #60a5fa, transparent);
+  box-shadow: 0 0 36px #3b82f6;
+  animation: v2ImaxSweep 900ms ease-in-out infinite alternate;
+}
+.v2-launch-overlay[data-launch-effect="imax_spotlight"] .v2-launch-ring {
+  width: 82px;
+  height: 82px;
+  border: 2px solid rgba(96, 165, 250, 0.65);
+  box-shadow: 0 0 42px rgba(59, 130, 246, 0.65);
+  animation: v2PulseCore 900ms ease-in-out infinite;
+}
+.v2-launch-overlay[data-launch-effect="imax_spotlight"] .v2-launch-ring-2 { display: none; }
+.v2-launch-overlay[data-launch-effect="imax_spotlight"] .v2-launch-core {
+  width: 24px;
+  height: 24px;
+  background: radial-gradient(circle, #ffffff, #3b82f6);
+}
+/* 8. 极简光点 (minimal_dot) */
+.v2-launch-overlay[data-launch-effect="minimal_dot"] {
+  background: rgba(2, 4, 10, 0.88);
+}
+.v2-launch-overlay[data-launch-effect="minimal_dot"] .v2-launch-ring,
+.v2-launch-overlay[data-launch-effect="minimal_dot"] .v2-launch-ring-2,
+.v2-launch-overlay[data-launch-effect="minimal_dot"] .v2-launch-beam { display: none; }
+.v2-launch-overlay[data-launch-effect="minimal_dot"] .v2-launch-core {
+  width: 22px;
+  height: 22px;
+  background: #ffffff;
+  box-shadow: 0 0 28px rgba(255, 255, 255, 0.9), 0 0 60px rgba(255, 255, 255, 0.4);
+  animation: v2PulseCore 850ms ease-in-out infinite;
+}
+
 @keyframes v2Spin { to { transform: rotate(360deg); } }
+@keyframes v2SpinRev { to { transform: rotate(-360deg); } }
+@keyframes v2PulseCore {
+  0%, 100% { transform: scale(0.86); opacity: 0.78; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+@keyframes v2SonarRipple {
+  0% { transform: scale(0.28); opacity: 0.95; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+@keyframes v2FilmClap {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(1.06) rotate(-5deg); }
+  65% { transform: scale(0.96) rotate(3deg); }
+}
+@keyframes v2ImaxSweep {
+  from { transform: scaleX(0.55); opacity: 0.65; }
+  to { transform: scaleX(1.15); opacity: 1; }
+}
 
 .v2-player-drawer {
   position: fixed;
@@ -3638,6 +3866,11 @@ html[data-v2-theme] .v2-hero-logo {
 }
 .v2-cinema-thumb-card {
   flex: 0 0 clamp(176px, 14.5vw, 224px);
+  width: clamp(176px, 14.5vw, 224px);
+  min-width: clamp(176px, 14.5vw, 224px);
+  max-width: clamp(176px, 14.5vw, 224px);
+  overflow: hidden;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3666,6 +3899,8 @@ html[data-v2-theme] .v2-hero-logo {
 }
 .v2-cinema-thumb-title {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   text-align: center;
   font-size: 12.5px;
   font-weight: 600;
@@ -4179,4 +4414,155 @@ html[data-v2-theme] #view-live .live-name {
 html[data-v2-theme] #view-music .music-tree-sub,
 html[data-v2-theme] #view-live .live-group {
   font-size: calc(12px * var(--v2-font-scale, 1)) !important;
+}
+
+/* 12. 浅色主题设置页残余深灰按钮/筛选胶囊/搜索框高对比度适配 */
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-secondary {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border: 1px solid rgba(15, 23, 42, 0.16) !important;
+  color: #1e293b !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--v2-accent-1) 14%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 48%, transparent) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-secondary:disabled {
+  background: rgba(15, 23, 42, 0.04) !important;
+  border-color: rgba(15, 23, 42, 0.10) !important;
+  color: #64748b !important;
+  opacity: 0.85 !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings #settings-source-type-tabs .source-type-tab:not(.active),
+html[data-v2-theme][data-v2-light="1"] #view-settings .source-type-tabs button:not(.active) {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #334155 !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings #settings-source-type-tabs .source-type-tab:not(.active) span,
+html[data-v2-theme][data-v2-light="1"] #view-settings .source-type-tabs button:not(.active) span {
+  background: rgba(15, 23, 42, 0.10) !important;
+  color: #1e293b !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings #settings-health-pills .site-group-pill.active {
+  background: #10b981 !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .site-search-box {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(15, 23, 42, 0.18) !important;
+  color: #475569 !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .site-search-box input {
+  background: transparent !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .site-search-box input::placeholder {
+  color: #64748b !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings .btn-danger:disabled {
+  background: rgba(239, 68, 68, 0.08) !important;
+  border: 1px solid rgba(239, 68, 68, 0.24) !important;
+  color: rgba(185, 28, 28, 0.65) !important;
+  opacity: 1 !important;
+}
+html[data-v2-theme][data-v2-light="1"] #view-settings #sr-multi-ext-players,
+html[data-v2-theme][data-v2-light="1"] #view-settings #sr-multi-ext-downloaders {
+  background: rgba(15, 23, 42, 0.03) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active {
+  background: color-mix(in srgb, var(--v2-accent-1) 12%, #ffffff) !important;
+  border-color: var(--v2-accent-1) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-name {
+  color: #0f172a !important;
+}
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-sub,
+html[data-v2-theme][data-v2-light="1"] .v2-theme-orb-card.active .v2-theme-orb-tag {
+  color: #475569 !important;
+}
+
+/* 13. 音乐播放页胶囊、控制按钮液态玻璃质感与极光流光色彩升级 */
+#music-visual-stage .music-pill-btn {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(15, 23, 42, 0.28)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(170%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 6px 18px rgba(0, 0, 0, 0.26) !important;
+  color: rgba(248, 250, 252, 0.94) !important;
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), background 220ms ease, border-color 220ms ease, box-shadow 220ms ease !important;
+}
+#music-visual-stage .music-pill-btn:hover {
+  transform: translateY(-1.5px) scale(1.03) !important;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.26), rgba(167, 139, 250, 0.22)) !important;
+  border-color: rgba(186, 230, 253, 0.65) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 24px rgba(56, 189, 248, 0.28) !important;
+}
+#music-visual-stage .music-pill-btn.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.32), rgba(167, 139, 250, 0.28), rgba(244, 114, 182, 0.24)) !important;
+  border-color: rgba(196, 181, 253, 0.72) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 6px 22px rgba(139, 92, 246, 0.34) !important;
+}
+#music-visual-stage .music-ctrl-btn {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(15, 23, 42, 0.32)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(175%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 8px 22px rgba(0, 0, 0, 0.30) !important;
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 220ms ease !important;
+}
+#music-visual-stage .music-ctrl-btn:hover {
+  transform: scale(1.08) !important;
+  border-color: rgba(186, 230, 253, 0.72) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), 0 10px 28px rgba(56, 189, 248, 0.34) !important;
+}
+#music-visual-stage #btn-music-play-pause {
+  background: linear-gradient(135deg, #38bdf8, #818cf8 55%, #f472b6) !important;
+  border-color: rgba(255, 255, 255, 0.58) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52), 0 10px 28px rgba(129, 140, 248, 0.45) !important;
+}
+
+/* 14. 曜影音乐中心音源下拉胶囊 & 底部迷你播放栏主题色高对比度质感适配 */
+html[data-v2-theme] #music-hub-sources button {
+  padding: 7px 14px !important;
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+  transition: transform 180ms ease, background 180ms ease, border-color 180ms ease !important;
+}
+html[data-v2-theme][data-v2-light="1"] #music-hub-sources {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.10) !important;
+}
+html[data-v2-theme][data-v2-light="1"] #music-hub-sources button:not(.active) {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #1e293b !important;
+}
+html[data-v2-theme][data-v2-light="1"] #music-hub-sources button:not(.active):hover {
+  background: color-mix(in srgb, var(--v2-accent-1) 14%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 48%, transparent) !important;
+  color: #0f172a !important;
+}
+html[data-v2-theme] #music-hub-sources button.active {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  border-color: color-mix(in srgb, var(--v2-accent-1) 70%, #ffffff) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--v2-accent-1) 38%, transparent) !important;
+}
+html[data-v2-theme] #music-mini-toggle.primary {
+  background: linear-gradient(135deg, var(--v2-accent-1), var(--v2-accent-2)) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--v2-accent-1) 42%, transparent) !important;
+}
+
+/* 15. 隐藏详情页重复的旧版返回按钮（已由左上角全局「← 返回 · 首页」胶囊统一接管） */
+html[data-v2-theme] #view-detail #btn-detail-back {
+  display: none !important;
 }
