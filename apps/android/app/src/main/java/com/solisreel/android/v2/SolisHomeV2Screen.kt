@@ -129,6 +129,25 @@ import coil.request.ImageRequest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.absoluteValue
 
+fun isExcludedFromHeroCarousel(title: String, remarks: String = "", categoryName: String = ""): Boolean {
+    val cat = categoryName.trim().lowercase()
+    val t = title.trim().lowercase()
+    val r = remarks.trim().lowercase()
+    val catBlocked = listOf("综艺", "音乐", "演唱会", "歌会", "mv", "ktv", "听书", "相声", "小品", "脱口秀", "晚会", "戏曲", "广场舞")
+    if (cat.isNotBlank() && catBlocked.any { cat.contains(it) }) return true
+    val text = "$t $r"
+    val exactKeywords = listOf(
+        "综艺", "真人秀", "脱口秀", "晚会", "春晚", "跨年", "盛典", "颁奖礼", "选秀",
+        "演唱会", "歌会", "歌友会", "音乐节", "音乐会", "演奏会", "交响乐", "纯音乐", "轻音乐", "钢琴曲",
+        "音乐", "听书", "有声书", "相声", "小品", "戏曲", "京剧", "越剧", "黄梅戏", "评书", "广场舞",
+        "团综", "恋综", "音综", "公演", "直拍", "先导片", "纯享版"
+    )
+    if (exactKeywords.any { text.contains(it) }) return true
+    if (Regex("""(?<![a-z0-9])(mv|mtv|ktv|dj|hifi|flac)(?![a-z0-9])""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return true
+    if (Regex("""(更新至|第|共|全)\s*\d{1,8}\s*期|\b20[12]\d{5}\s*期""").containsMatchIn(r)) return true
+    return false
+}
+
 private val heroSeedCache = ConcurrentHashMap<String, Int>()
 
 internal fun extractHeroSeedArgb(bitmap: Bitmap): Int? {
@@ -310,10 +329,16 @@ var lastRefreshNonce by remember { mutableIntStateOf(0) }
         isLoading = false
     }
 
-    val heroItems = remember(items, activeSource?.key, refreshNonce) {
-        val withPoster = items.filter { it.poster.isNotBlank() }
-        val tailPool = if (withPoster.size > 16) withPoster.drop(6) else withPoster
-        tailPool.shuffled().take(10).ifEmpty { items.shuffled().take(10) }
+    val activeCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
+    val heroItems = remember(items, activeSource?.key, selectedCategoryId, activeCategoryName, refreshNonce) {
+        if (isExcludedFromHeroCarousel("", "", activeCategoryName)) {
+            emptyList()
+        } else {
+            val eligible = items.filterNot { isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) }
+            val withPoster = eligible.filter { it.poster.isNotBlank() }
+            val tailPool = if (withPoster.size > 16) withPoster.drop(6) else withPoster
+            tailPool.shuffled().take(10).ifEmpty { eligible.shuffled().take(10) }
+        }
     }
 
     // 预加载 Hero 豆瓣高清海报与背景（并发分批极速增强）
