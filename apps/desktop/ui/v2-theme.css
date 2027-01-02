@@ -4909,42 +4909,21 @@ html[data-v2-theme] #view-detail .detail-ep-tools .site-count-sub {
   color: rgba(226, 232, 240, 0.84) !important;
 }
 
-/* 17. 进入详情页专属电影级运镜错峰入场过渡特效（镜头拉焦 + 海报 3D 左飞入 + 信息右滑入 + 演职员 3D 翻出 + 选集升起） */
-@keyframes v2DetailBackdropReveal {
-  0% { opacity: 0; transform: scale(1.22); filter: blur(24px) brightness(0.45); }
-  100% { opacity: 1; transform: none; filter: none; }
+/* 17. 进入详情页过渡特效（与手机端 / TV 端 100% 一致：380ms 整页从下方 10vh + scale(0.95) 丝滑上浮展开） */
+@keyframes v2DetailSheetEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10vh, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
-@keyframes v2DetailPosterFlyIn {
-  0% { opacity: 0; transform: perspective(900px) translate3d(-84px, 24px, 0) rotateY(28deg) scale(0.76); filter: blur(8px); }
-  72% { opacity: 1; transform: perspective(900px) translate3d(6px, -3px, 0) rotateY(-3deg) scale(1.02); filter: none; }
-  100% { opacity: 1; transform: none; filter: none; }
-}
-@keyframes v2DetailInfoSlideIn {
-  0% { opacity: 0; transform: translate3d(72px, 0, 0) scale(0.95); filter: blur(8px); }
-  100% { opacity: 1; transform: none; filter: none; }
-}
-@keyframes v2DetailCastFlipIn {
-  0% { opacity: 0; transform: perspective(900px) rotateX(22deg) translate3d(0, 48px, 0) scale(0.95); filter: blur(6px); }
-  100% { opacity: 1; transform: none; filter: none; }
-}
-@keyframes v2DetailRoutesRise {
-  0% { opacity: 0; transform: translate3d(0, 68px, 0) scale(0.96); }
-  100% { opacity: 1; transform: none; }
-}
-html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.active #detail-backdrop {
-  animation: v2DetailBackdropReveal 760ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
-}
-html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.active #detail-poster {
-  animation: v2DetailPosterFlyIn 640ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards !important;
-}
-html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.active .detail-info {
-  animation: v2DetailInfoSlideIn 600ms cubic-bezier(0.22, 1, 0.36, 1) 90ms backwards !important;
-}
-html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.active #detail-douban-cast {
-  animation: v2DetailCastFlipIn 620ms cubic-bezier(0.22, 1, 0.36, 1) 170ms backwards !important;
-}
-html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.active .detail-routes {
-  animation: v2DetailRoutesRise 640ms cubic-bezier(0.22, 1, 0.36, 1) 240ms backwards !important;
+html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.active,
+html[data-v2-theme]:not([data-v2-transition="none"]) #view-detail.v2-detail-enter {
+  animation: v2DetailSheetEnter 380ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  will-change: transform, opacity;
 }
 
 /* 浅色主题下搜索页输入框与聚合筛选面板高对比白底修复 */

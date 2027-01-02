@@ -766,9 +766,12 @@ function switchView(viewName, opts = {}) {
   });
   const nextEl = $(`view-${actualView}`);
   if (nextEl) {
-    nextEl.classList.remove(...fxPool);
+    nextEl.classList.remove(...fxPool, 'v2-detail-enter');
+    void nextEl.offsetWidth;
     nextEl.classList.add('active');
-    if (actualView !== 'player') {
+    if (actualView === 'detail') {
+      nextEl.classList.add('v2-detail-enter');
+    } else if (actualView !== 'player') {
       nextEl.classList.add('view-fx-fade-up');
     }
   }
@@ -11902,11 +11905,26 @@ function _getTmdbContextBucket(rawTitle, hint = '') {
   return 'any';
 }
 
+function _extractSequelNum(s) {
+  const str = String(s || '');
+  const mSeason = str.match(/第([0-9一二三四五六七八九十]{1,2})[季部辑篇]/);
+  if (mSeason) {
+    const cnMap = { 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9', 十: '10' };
+    return cnMap[mSeason[1]] || mSeason[1];
+  }
+  const mTail = str.match(/(?:^|[^0-9])([1-9]|1[0-9]|20)$/);
+  return mTail ? mTail[1] : '';
+}
+
 function _isTmdbTitleRelevant(candTitle, normQ) {
   const rt = String(candTitle || '')
     .replace(/[\s:：·\-—_，。,.!！?？'"“”‘’《》()（）\[\]【】]+/g, '')
     .toLowerCase();
   if (!rt || !normQ) return false;
+  // 严格续集数字校验：防止「复仇者联盟5」错配成第1部「复仇者联盟」或第4部，反之亦然
+  const qSeq = _extractSequelNum(normQ);
+  const cSeq = _extractSequelNum(rt);
+  if (qSeq !== cSeq) return false;
   if (rt === normQ) return true;
   if (normQ.length >= 2 && rt.startsWith(normQ) && rt.length <= normQ.length + 4) return true;
   if (rt.length >= 2 && normQ.startsWith(rt) && rt.length >= normQ.length * 0.6) return true;
@@ -12097,14 +12115,71 @@ async function fetchDesktopTmdbEpisodeStills(rawTitle, maxCount = 240, hint = ''
   const queryList = _buildTmdbSearchQueries(cleanTitle);
 
   try {
-    let tvHit = null;
+    // 1. 先判定当前是否为电影（单集/电影分类，或 /search/multi 最佳命中为 movie），电影直接取该电影的高清剧照，绝不去搜同名 TV 动画剧集
+    const routeEpCounts = Array.isArray(state?.detail?.routes)
+      ? state.detail.routes.map((r) => (Array.isArray(r?.episodes) ? r.episodes.length : 0))
+      : [];
+    const maxRouteEps = routeEpCounts.length ? Math.max(...routeEpCounts) : maxCount;
+    let multiHit = null;
     for (const q of queryList) {
-      const sUrl = `https://${cfg.apiBase}/3/search/tv?language=zh-CN&query=${encodeURIComponent(q)}${authQuery}`;
-      const sRes = await fetch(sUrl, { headers });
-      if (!sRes.ok) continue;
-      const sJson = await sRes.json();
-      tvHit = _pickBestTmdbCandidate(sJson?.results, q, bucket);
-      if (tvHit) break;
+      const mUrl = `https://${cfg.apiBase}/3/search/multi?language=zh-CN&query=${encodeURIComponent(q)}${authQuery}`;
+      const mRes = await fetch(mUrl, { headers });
+      if (!mRes.ok) continue;
+      const mJson = await mRes.json();
+      const filtered = (mJson?.results || []).filter((x) => x && (x.media_type === 'movie' || x.media_type === 'tv'));
+      multiHit = _pickBestTmdbCandidate(filtered, q, bucket);
+      if (multiHit) break;
+    }
+
+    const isMovieContext =
+      bucket === 'movie' ||
+      (multiHit && multiHit.media_type === 'movie' && maxRouteEps <= 3);
+
+    if (isMovieContext) {
+      let movieHit = multiHit && multiHit.media_type === 'movie' ? multiHit : null;
+      if (!movieHit) {
+        for (const q of queryList) {
+          const mvUrl = `https://${cfg.apiBase}/3/search/movie?language=zh-CN&query=${encodeURIComponent(q)}${authQuery}`;
+          const mvRes = await fetch(mvUrl, { headers });
+          if (!mvRes.ok) continue;
+          const mvJson = await mvRes.json();
+          movieHit = _pickBestTmdbCandidate(mvJson?.results, q, 'movie');
+          if (movieHit) break;
+        }
+      }
+      const movieStills = [];
+      if (movieHit) {
+        const imgUrl = `https://${cfg.apiBase}/3/movie/${movieHit.id}/images?include_image_language=zh,zh-CN,en,null${authQuery}`;
+        const imgRes = await fetch(imgUrl, { headers });
+        const imgJson = imgRes.ok ? await imgRes.json() : null;
+        if (movieHit.backdrop_path) {
+          movieStills.push(`https://${cfg.imageBase}/t/p/w500${movieHit.backdrop_path}`);
+        }
+        const bds = Array.isArray(imgJson?.backdrops) ? imgJson.backdrops : [];
+        bds.slice(0, 12).forEach((b) => {
+          if (b && b.file_path) {
+            const u = `https://${cfg.imageBase}/t/p/w500${b.file_path}`;
+            if (!movieStills.includes(u)) movieStills.push(u);
+          }
+        });
+      }
+      if (movieStills.length > 0) {
+        movieStills._backdropPool = movieStills.slice();
+      }
+      _desktopTmdbEpStillsCache.set(cacheKey, movieStills);
+      return movieStills;
+    }
+
+    let tvHit = multiHit && multiHit.media_type === 'tv' ? multiHit : null;
+    if (!tvHit) {
+      for (const q of queryList) {
+        const sUrl = `https://${cfg.apiBase}/3/search/tv?language=zh-CN&query=${encodeURIComponent(q)}${authQuery}`;
+        const sRes = await fetch(sUrl, { headers });
+        if (!sRes.ok) continue;
+        const sJson = await sRes.json();
+        tvHit = _pickBestTmdbCandidate(sJson?.results, q, bucket);
+        if (tvHit) break;
+      }
     }
     if (!tvHit) {
       _desktopTmdbEpStillsCache.set(cacheKey, []);

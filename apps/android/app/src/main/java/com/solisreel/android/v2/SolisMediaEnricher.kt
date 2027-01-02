@@ -458,12 +458,24 @@ object SolisMediaEnricher {
             .trim()
     }
 
+    private fun extractSequelNum(s: String): String {
+        val mSeason = Regex("""第([0-9一二三四五六七八九十]{1,2})[季部辑篇]""").find(s)
+        if (mSeason != null) {
+            val raw = mSeason.groupValues[1]
+            return mapOf("一" to "1", "二" to "2", "三" to "3", "四" to "4", "五" to "5", "六" to "6", "七" to "7", "八" to "8", "九" to "9", "十" to "10")[raw] ?: raw
+        }
+        val mTail = Regex("""(?:^|[^0-9])([1-9]|1[0-9]|20)$""").find(s)
+        return mTail?.groupValues?.get(1).orEmpty()
+    }
+
     private fun isTitleRelevant(candidate: String, query: String): Boolean {
         val htmlTagRegex = Regex("""<[^>]+>""")
         val stripRegex = Regex("""[\s\p{P}]+""")
         val c = candidate.replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
         val q = query.replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
         if (c.isBlank() || q.isBlank()) return false
+        // 严格续集数字校验：防止「复仇者联盟5」错配成第1部「复仇者联盟」或第4部，反之亦然
+        if (extractSequelNum(q) != extractSequelNum(c)) return false
        if (c == q) return true
         val cCore = extractCoreTitle(candidate).replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)
         val qCore = extractCoreTitle(query).replace(htmlTagRegex, "").replace(stripRegex, "").lowercase(Locale.ROOT)

@@ -288,7 +288,22 @@ private fun TvFloatingTopCapsuleBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        com.solisreel.android.v2.SolisAnimatedBrandLogo(size = 22.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(v2Theme.accentPrimary, v2Theme.accentSecondary))
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         Text(
                             text = "SolisReel",
                             color = v2Theme.accentPrimary,
@@ -674,6 +689,25 @@ fun SolisTvV2HomeScreen(
     val effectiveShowGrid = showPosterGrid || !tvImmersiveHomeEnabled || (heroItems.isEmpty() && items.isNotEmpty())
     var dockInitialFocusRequested by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf(false) }
 
+    // 在片库列表任意深度按遥控器「返回键」：一键回到顶部并聚焦顶部胶囊栏（方便随时切换分类/片源）；焦点已在顶栏时再按返回则回到大屏舞台
+    BackHandler(enabled = effectiveShowGrid && !showSitePicker) {
+        if (topHudFocused) {
+            if (tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
+                showPosterGrid = false
+                dockVisible = true
+                dockPing++
+            }
+        } else {
+            topHudVisible = true
+            topHudPing++
+            scope.launch {
+                runCatching { homeListState.scrollToItem(0, 0) }
+                delay(40L)
+                runCatching { topBarSourceFocusRequester.requestFocus() }
+            }
+        }
+    }
+
     LaunchedEffect(heroItems.firstOrNull()?.id, effectiveShowGrid, showSitePicker) {
         if (!effectiveShowGrid && heroItems.isNotEmpty() && !dockInitialFocusRequested && !showSitePicker && !topHudFocused) {
             delay(180L)
@@ -709,13 +743,7 @@ fun SolisTvV2HomeScreen(
         androidx.compose.animation.AnimatedContent(
             targetState = effectiveShowGrid,
             transitionSpec = {
-                if (targetState) {
-                    (androidx.compose.animation.slideInVertically(tween(260)) { it / 5 } + fadeIn(tween(220))) togetherWith
-                        (androidx.compose.animation.slideOutVertically(tween(220)) { -it / 6 } + fadeOut(tween(180)))
-                } else {
-                    (androidx.compose.animation.slideInVertically(tween(260)) { -it / 5 } + fadeIn(tween(220))) togetherWith
-                        (androidx.compose.animation.slideOutVertically(tween(220)) { it / 6 } + fadeOut(tween(180)))
-                }
+                fadeIn(tween(160)) togetherWith fadeOut(tween(140))
             },
             label = "tv_home_stage_grid_tx"
         ) { isGridPage ->
@@ -1024,16 +1052,26 @@ fun SolisTvV2HomeScreen(
                                             vod = vod,
                                             thumbUrl = enrichedThumb,
                                             selected = isSelected,
-                                            modifier = if (idx == 0) {
-                                                Modifier
-                                                    .focusRequester(firstDockCardFocusRequester)
-                                                    .onPreviewKeyEvent { ev ->
-                                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                                            onRequestOpenLeftRail()
-                                                            true
-                                                        } else false
-                                                    }
-                                            } else Modifier,
+                                            modifier = Modifier
+                                                .then(
+                                                    if (idx == 0) {
+                                                        Modifier
+                                                            .focusRequester(firstDockCardFocusRequester)
+                                                            .onPreviewKeyEvent { ev ->
+                                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                                    onRequestOpenLeftRail()
+                                                                    true
+                                                                } else false
+                                                            }
+                                                    } else Modifier
+                                                )
+                                                .then(
+                                                    if (idx == heroItems.lastIndex) {
+                                                        Modifier.onPreviewKeyEvent { ev ->
+                                                            ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight
+                                                        }
+                                                    } else Modifier
+                                                ),
                                             onFocused = {
                                                 pendingFocusedItem = vod
                                                 dockVisible = true
@@ -1144,6 +1182,14 @@ fun SolisTvV2HomeScreen(
                                             } else Modifier
                                         )
                                         .then(
+                                            if (colIdx == rowItems.lastIndex) {
+                                                Modifier.onPreviewKeyEvent { ev ->
+                                                    // 列表最右列按右键原地停住，严禁焦点飞到右上角「+ 添加订阅」胶囊
+                                                    ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight
+                                                }
+                                            } else Modifier
+                                        )
+                                        .then(
                                             if (rowIdx == 0 && tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
                                                 Modifier.onPreviewKeyEvent { ev ->
                                                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
@@ -1219,7 +1265,16 @@ fun SolisTvV2HomeScreen(
                 }
             } else if (effectiveShowGrid && items.isNotEmpty()) {
                 {
-                    runCatching { firstGridCardFocusRequester.requestFocus() }.isSuccess
+                    // 若列表已滚到中间导致第 0 行被回收，先滚回顶部让第 0 行挂载再聚焦，彻底杜绝焦点卡死在顶栏下不来
+                    val okNow = runCatching { firstGridCardFocusRequester.requestFocus() }.isSuccess
+                    if (!okNow) {
+                        scope.launch {
+                            runCatching { homeListState.scrollToItem(0, 0) }
+                            delay(80L)
+                            runCatching { firstGridCardFocusRequester.requestFocus() }
+                        }
+                    }
+                    true
                 }
             } else null,
             modifier = Modifier
@@ -3790,114 +3845,27 @@ fun SolisTvV2FloatingRail(
                 ) {
                     val active = tabId >= 0 && selectedTab == tabId
                     var isFocused by remember { mutableStateOf(false) }
-                    val cardSlideX by animateFloatAsState(
-                        targetValue = if (isFocused) 6f else 0f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                        label = "rail_slide_$tabId"
-                    )
-                    // 8 个独立按钮专属微动画
-                    val homeScale by animateFloatAsState(
-                        targetValue = if (tabId == 0 && isFocused) 1.28f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
-                        label = "rail_home_scale"
-                    )
-                    val homeLiftY by animateFloatAsState(
-                        targetValue = if (tabId == 0 && isFocused) -6f else 0f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
-                        label = "rail_home_y"
-                    )
-                    val exploreSpin by animateFloatAsState(
-                        targetValue = if (tabId == 5 && isFocused) 360f else 0f,
-                        animationSpec = tween(durationMillis = 520, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        label = "rail_explore_spin"
-                    )
-                    val searchScale by animateFloatAsState(
-                        targetValue = if (tabId == 1 && isFocused) 1.28f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "rail_search_scale"
-                    )
-                    val searchTilt by animateFloatAsState(
-                        targetValue = if (tabId == 1 && isFocused) -22f else 0f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "rail_search_tilt"
-                    )
-                    val historySpin by animateFloatAsState(
-                        targetValue = if (tabId == 3 && isFocused) -360f else 0f,
-                        animationSpec = tween(durationMillis = 540, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        label = "rail_history_spin"
-                    )
-                    val qrFlipY by animateFloatAsState(
-                        targetValue = if (tabId == -2 && isFocused) 360f else 0f,
-                        animationSpec = tween(durationMillis = 560, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        label = "rail_qr_flip"
-                    )
-                    val settingsGear by animateFloatAsState(
-                        targetValue = if (tabId == 4 && isFocused) 180f else 0f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                        label = "rail_settings_gear"
-                    )
-                    val livePulse = if (tabId == 2 && isFocused) {
-                        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "rail_live_inf")
-                        val p by inf.animateFloat(
-                            initialValue = 1.04f,
-                            targetValue = 1.26f,
-                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                animation = tween(560, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-                            ),
-                            label = "rail_live_pulse"
-                        )
-                        p
-                    } else 1f
-                    val musicSway = if (tabId == -1 && isFocused) {
-                        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "rail_music_inf")
-                        val s by inf.animateFloat(
-                            initialValue = -16f,
-                            targetValue = 16f,
-                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                animation = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-                            ),
-                            label = "rail_music_sway"
-                        )
-                        s
-                    } else 0f
-                    val musicBob = if (tabId == -1 && isFocused) {
-                        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "rail_music_bob_inf")
-                        val b by inf.animateFloat(
-                            initialValue = -5f,
-                            targetValue = 2f,
-                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                animation = tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-                            ),
-                            label = "rail_music_bob"
-                        )
-                        b
-                    } else 0f
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = when {
                             isFocused -> v2Theme.accentPrimary.copy(alpha = 0.88f)
                             active -> v2Theme.accentPrimary.copy(alpha = 0.72f)
-                            else -> Color(0xFF0A0E18).copy(alpha = 0.14f)
+                            else -> Color(0xFF0A0E18).copy(alpha = 0.36f)
                         },
                         border = BorderStroke(
                             width = if (isFocused) 1.5.dp else 1.dp,
                             color = when {
-                                isFocused -> Color.White.copy(alpha = 0.90f)
+                                isFocused -> Color.White.copy(alpha = 0.92f)
                                 active -> v2Theme.accentPrimary
                                 else -> Color.White.copy(alpha = 0.28f)
                             }
                         ),
-                        shadowElevation = if (isFocused || active) 10.dp else 4.dp,
                         modifier = Modifier
                             .width(64.dp)
                             .height(58.dp)
                             .focusRequester(railRequesters[tabId]!!)
-                            .graphicsLayer { translationX = cardSlideX }
-                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.07f)
+                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.06f)
                             .onFocusChanged {
                                 isFocused = it.isFocused
                                 if (it.isFocused) onInteraction()
@@ -3928,21 +3896,7 @@ fun SolisTvV2FloatingRail(
                                     imageVector = icon,
                                     contentDescription = label,
                                     tint = Color.White,
-                                    modifier = Modifier
-                                        .size(19.dp)
-                                        .graphicsLayer {
-                                            cameraDistance = 12f * density
-                                            when (tabId) {
-                                                0 -> { scaleX = homeScale; scaleY = homeScale; translationY = homeLiftY }
-                                                5 -> { rotationZ = exploreSpin; if (isFocused) { scaleX = 1.16f; scaleY = 1.16f } }
-                                                1 -> { scaleX = searchScale; scaleY = searchScale; rotationZ = searchTilt }
-                                                2 -> { scaleX = livePulse; scaleY = livePulse }
-                                                3 -> { rotationZ = historySpin; if (isFocused) { scaleX = 1.15f; scaleY = 1.15f } }
-                                                -1 -> { rotationZ = musicSway; translationY = musicBob; if (isFocused) { scaleX = 1.18f; scaleY = 1.18f } }
-                                                -2 -> { rotationY = qrFlipY; if (isFocused) { scaleX = 1.16f; scaleY = 1.16f } }
-                                                4 -> { rotationZ = settingsGear; if (isFocused) { scaleX = 1.16f; scaleY = 1.16f } }
-                                            }
-                                        }
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 if (tabId == 2 && (isFocused || active)) {
                                     Box(

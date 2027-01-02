@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -249,48 +250,18 @@ fun Modifier.tvFocusHighlight(
         var focused by remember { mutableStateOf(false) }
         val scale by animateFloatAsState(
             targetValue = if (focused) focusedScale else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
+            animationSpec = tween(durationMillis = 90),
             label = "tvHighlightScale"
         )
         val v2Theme = LocalSolisV2Theme.current
-        val focusAlpha by animateFloatAsState(
-            targetValue = if (focused) 1f else 0f,
-            animationSpec = tween(durationMillis = 180),
-            label = "tvHighlightAlpha"
-        )
-        val sweepAngle: Float
-        val glowPulse: Float
-        if (focused) {
-            val infiniteTransition = rememberInfiniteTransition(label = "tvHighlightFlow")
-            val angleState by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 2400, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "tvHighlightSweep"
-            )
-            val pulseState by infiniteTransition.animateFloat(
-                initialValue = 0.42f,
-                targetValue = 0.85f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "tvHighlightPulse"
-            )
-            sweepAngle = angleState
-            glowPulse = pulseState
-        } else {
-            sweepAngle = 0f
-            glowPulse = 0f
+        val borderColors = remember(v2Theme.accentPrimary, v2Theme.accentSecondary) {
+            listOf(Color.White, v2Theme.accentPrimary, v2Theme.accentSecondary)
         }
         this
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .drawWithContent {
                 drawContent()
@@ -306,48 +277,13 @@ fun Modifier.tvFocusHighlight(
                         } else {
                             cornerRadius.toPx().coerceAtMost(rh / 2f)
                         }
-                        val cr = CornerRadius(r, r)
-                        val tl = Offset(inset, inset)
-                        val sz = Size(rw, rh)
-                        val cx = w / 2f
-val cy = h / 2f
-val rad = Math.toRadians(sweepAngle.toDouble())
-val radius = kotlin.math.max(w, h) * 0.6f
-val dx = (kotlin.math.cos(rad) * radius).toFloat()
-val dy = (kotlin.math.sin(rad) * radius).toFloat()
-val flowStart = Offset(cx - dx, cy - dy)
-val flowEnd = Offset(cx + dx, cy + dy)
-val flowBrush = Brush.linearGradient(
-    colors = listOf(Color.White, v2Theme.accentPrimary, v2Theme.accentSecondary),
-    start = flowStart,
-    end = flowEnd
-)
-drawRoundRect(
-    brush = Brush.linearGradient(
-        colors = listOf(Color.White.copy(alpha = 0.11f * focusAlpha), Color.Transparent),
-        start = Offset(0f, 0f),
-        end = Offset(w * 0.7f, h * 0.7f)
-    ),
-    topLeft = tl,
-    size = sz,
-    cornerRadius = cr
-)
-drawRoundRect(
-    brush = flowBrush,
-    topLeft = tl,
-    size = sz,
-    cornerRadius = cr,
-    alpha = (glowPulse * 0.55f * focusAlpha).coerceIn(0f, 1f),
-    style = Stroke(width = 5.2.dp.toPx())
-)
-drawRoundRect(
-    brush = flowBrush,
-    topLeft = tl,
-    size = sz,
-    cornerRadius = cr,
-    alpha = focusAlpha.coerceIn(0f, 1f),
-    style = Stroke(width = 2.2.dp.toPx())
-)
+                        drawRoundRect(
+                            brush = Brush.linearGradient(colors = borderColors),
+                            topLeft = Offset(inset, inset),
+                            size = Size(rw, rh),
+                            cornerRadius = CornerRadius(r, r),
+                            style = Stroke(width = 2.4.dp.toPx())
+                        )
                     }
                 }
             }

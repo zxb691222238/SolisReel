@@ -413,13 +413,17 @@ fun SolisV2App(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            val dir = if (targetState >= initialState) 1 else -1
-                            when (effectivePageTx) {
-                                "none" -> fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-                                "scale_bloom" -> (fadeIn(tween(340)) + scaleIn(tween(360), initialScale = 0.90f)) togetherWith (fadeOut(tween(220)) + androidx.compose.animation.scaleOut(tween(240), targetScale = 1.05f))
-                                "cyber_snap" -> (fadeIn(tween(180)) + slideInHorizontally(tween(190)) { -it / 10 * dir }) togetherWith fadeOut(tween(130))
-                                "editorial_dissolve" -> (fadeIn(tween(420)) + scaleIn(tween(420), initialScale = 1.025f)) togetherWith fadeOut(tween(300))
-                                else -> (fadeIn(tween(320)) + slideInHorizontally(tween(340)) { it / 6 * dir } + scaleIn(tween(340), initialScale = 0.97f)) togetherWith (fadeOut(tween(200)) + slideOutHorizontally(tween(240)) { -it / 10 * dir })
+                            if (isTvLayout) {
+                                fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+                            } else {
+                                val dir = if (targetState >= initialState) 1 else -1
+                                when (effectivePageTx) {
+                                    "none" -> fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                                    "scale_bloom" -> (fadeIn(tween(340)) + scaleIn(tween(360), initialScale = 0.90f)) togetherWith (fadeOut(tween(220)) + androidx.compose.animation.scaleOut(tween(240), targetScale = 1.05f))
+                                    "cyber_snap" -> (fadeIn(tween(180)) + slideInHorizontally(tween(190)) { -it / 10 * dir }) togetherWith fadeOut(tween(130))
+                                    "editorial_dissolve" -> (fadeIn(tween(420)) + scaleIn(tween(420), initialScale = 1.025f)) togetherWith fadeOut(tween(300))
+                                    else -> (fadeIn(tween(320)) + slideInHorizontally(tween(340)) { it / 6 * dir } + scaleIn(tween(340), initialScale = 0.97f)) togetherWith (fadeOut(tween(200)) + slideOutHorizontally(tween(240)) { -it / 10 * dir })
+                                }
                             }
                         },
                         label = "solis_v2_tab"
@@ -893,7 +897,17 @@ fun SolisV2App(
             }
         }
 
-        AnimatedContent(targetState = activeDetail, transitionSpec = { (slideInVertically(tween(340)) { it / 10 } + scaleIn(tween(340), initialScale = 0.96f) + fadeIn(tween(260))) togetherWith (slideOutVertically(tween(240)) { it / 12 } + fadeOut(tween(200))) }, label = "detail_sheet_anim") { detail -> if (detail != null) {
+        AnimatedContent(
+            targetState = activeDetail,
+            transitionSpec = {
+                if (isTvLayout) {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                } else {
+                    (slideInVertically(tween(340)) { it / 10 } + scaleIn(tween(340), initialScale = 0.96f) + fadeIn(tween(260))) togetherWith (slideOutVertically(tween(240)) { it / 12 } + fadeOut(tween(200)))
+                }
+            },
+            label = "detail_sheet_anim"
+        ) { detail -> if (detail != null) {
             Surface(modifier = Modifier.fillMaxSize(), color = visualTheme.bgBase) {
                 BackHandler { activeDetail = null; activeDetailLoadingRoutes = false }
                 val onPlayDetailEp: (String, List<VodEpisode>, Int) -> Unit = { routeName, eps, idx ->
