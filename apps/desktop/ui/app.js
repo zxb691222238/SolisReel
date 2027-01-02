@@ -4522,6 +4522,7 @@ async function startPlayback(req, episodeList = []) {
 
     $('player-title-text').textContent = req.vod_name;
     $('player-episode-text').textContent = `${req.route_name} · ${req.episode_name}`;
+  renderDesktopPlayerMediaBadges(null);
     $('drawer-skip-intro').value = req.skip_intro_secs || 0;
     $('drawer-skip-outro').value = req.skip_outro_secs || 0;
     requestAnimationFrame(() => renderDrawerEpisodes(episodeList, req.episode_index));
@@ -4798,6 +4799,7 @@ async function playQuarkItem(item, playlist, epIdx) {
     state.playerContext = { req, episodeList: playlist };
     $('player-title-text').textContent = item.file_name;
     $('player-episode-text').textContent = '夸克免转存直连 · 8MB+32MB 预读';
+    renderDesktopPlayerMediaBadges(null);
     renderDrawerEpisodes(playlist, epIdx);
     enterPlayerVisualMode();
     await invoke('quark_play_file', { fid: item.fid, fileName: item.file_name, startPosSecs: 0 });
@@ -4897,6 +4899,116 @@ function stopTelemetryPolling() {
   }
 }
 
+const _DOLBY_DD_SVG = '<svg viewBox="0 0 24 16" fill="currentColor" aria-hidden="true"><path d="M1 2h4.2C8.9 2 11 4.5 11 8s-2.1 6-5.8 6H1V2zm3.2 2.4v7.2h1c2 0 3-1.4 3-3.6s-1-3.6-3-3.6h-1zM23 2h-4.2C15.1 2 13 4.5 13 8s2.1 6 5.8 6H23V2zm-3.2 2.4v7.2h-1c-2 0-3-1.4-3-3.6s1-3.6 3-3.6h1z"/></svg>';
+
+function renderDesktopPlayerMediaBadges(t) {
+  const el = $('player-media-badges');
+  if (!el) return;
+  if (state.audioVisualMode) {
+    if (el.dataset.badgeKey !== '') {
+      el.dataset.badgeKey = '';
+      el.innerHTML = '';
+    }
+    return;
+  }
+  const req = state.playerContext?.req || {};
+  const hint = `${req.vod_name || ''} ${req.episode_name || ''} ${req.route_name || ''}`.toUpperCase();
+  const cHint = `${t?.file_format || ''} ${req.url || ''} ${hint}`.toUpperCase();
+  const vCodec = String(t?.video_codec || '').toUpperCase();
+  const aCodec = String(t?.audio_codec || '').toUpperCase();
+  const pixFmt = String(t?.video_pixelformat || '').toLowerCase();
+  const primaries = String(t?.video_primaries || '').toLowerCase();
+  const gamma = String(t?.video_gamma || '').toLowerCase();
+  const matrix = String(t?.video_colormatrix || '').toLowerCase();
+  const w = Number(t?.video_width || 0);
+  const h = Number(t?.video_height || 0);
+  const fps = Number(t?.estimated_vf_fps || 0);
+  const ch = Number(t?.audio_channels || 0);
+
+  const badges = [];
+  let container = '';
+  if (cHint.includes('MATROSKA') || cHint.includes('.MKV') || /(?:^|[^A-Z0-9])MKV(?:[^A-Z0-9]|$)/.test(cHint)) container = 'MKV';
+  else if (cHint.includes('MPEGTS') || cHint.includes('.TS') || /(?:^|[^A-Z0-9])TS(?:[^A-Z0-9]|$)/.test(cHint)) container = 'TS';
+  else if (cHint.includes('HLS') || cHint.includes('.M3U8') || cHint.includes('MPEGURL')) container = 'HLS';
+  else if (cHint.includes('.MP4') || cHint.includes('MP4') || cHint.includes('MOV,MP4')) container = 'MP4';
+  else if (cHint.includes('WEBM')) container = 'WEBM';
+  else if (cHint.includes('FLV')) container = 'FLV';
+  else if (cHint.includes('.MOV')) container = 'MOV';
+  if (container) badges.push({ cls: 'pmb-container', html: container });
+
+  if (w >= 3800 || h >= 2000 || hint.includes('4K') || hint.includes('2160P') || hint.includes('UHD')) {
+    badges.push({ cls: 'pmb-4k', html: '4K UHD' });
+  } else if (w >= 2500 || h >= 1400 || hint.includes('2K') || hint.includes('1440P')) {
+    badges.push({ cls: 'pmb-1080', html: '2K QHD' });
+  } else if (w >= 1900 || h >= 1000 || hint.includes('1080P')) {
+    badges.push({ cls: 'pmb-1080', html: '1080P' });
+  } else if (w >= 1200 || h >= 700 || hint.includes('720P')) {
+    badges.push({ cls: 'pmb-meta', html: '720P' });
+  }
+
+  const isDv =
+    matrix.includes('dolbyvision') ||
+    gamma.includes('dovi') ||
+    vCodec.includes('DVHE') ||
+    vCodec.includes('DVH1') ||
+    hint.includes('杜比视界') ||
+    hint.includes('DOLBY VISION') ||
+    hint.includes('DOVI') ||
+    /(?:^|[^A-Z0-9])DV(?:[^A-Z0-9]|$)/.test(hint);
+  const isHdr =
+    !isDv &&
+    (gamma === 'pq' ||
+      gamma === 'hlg' ||
+      primaries.includes('2020') ||
+      hint.includes('HDR10') ||
+      /(?:^|[^A-Z0-9])HDR(?:[^A-Z0-9]|$)/.test(hint));
+  if (isDv) {
+    badges.push({ cls: 'pmb-dv', html: `${_DOLBY_DD_SVG}杜比视界` });
+  } else if (isHdr) {
+    const hdrText = hint.includes('HDR10+') ? 'HDR10+' : (gamma === 'hlg' ? 'HLG' : 'HDR10');
+    badges.push({ cls: 'pmb-hdr', html: hdrText });
+  } else if (w > 0) {
+    badges.push({ cls: 'pmb-meta', html: 'SDR' });
+  }
+
+  if (vCodec.includes('HEVC') || vCodec.includes('H265') || vCodec.includes('HVC') || hint.includes('HEVC') || hint.includes('H265') || hint.includes('X265')) {
+    badges.push({ cls: 'pmb-codec', html: 'HEVC' });
+  } else if (vCodec.includes('AV1') || vCodec.includes('AV01') || /(?:^|[^A-Z0-9])AV1(?:[^A-Z0-9]|$)/.test(hint)) {
+    badges.push({ cls: 'pmb-codec', html: 'AV1' });
+  } else if (vCodec.includes('H264') || vCodec.includes('AVC') || hint.includes('H264') || hint.includes('X264')) {
+    badges.push({ cls: 'pmb-codec', html: 'H.264' });
+  } else if (vCodec.includes('VP9')) {
+    badges.push({ cls: 'pmb-codec', html: 'VP9' });
+  }
+
+  const isAtmos = hint.includes('ATMOS') || hint.includes('杜比全景声') || hint.includes('全景声');
+  if (isAtmos) {
+    badges.push({ cls: 'pmb-atmos', html: `${_DOLBY_DD_SVG}全景声` });
+  } else if (aCodec.includes('TRUEHD') || hint.includes('TRUEHD')) {
+    badges.push({ cls: 'pmb-atmos', html: 'TrueHD' });
+  } else if (aCodec.includes('EAC3') || aCodec.includes('EC3') || hint.includes('DDP') || hint.includes('DD+')) {
+    badges.push({ cls: 'pmb-meta', html: 'DD+' });
+  } else if (aCodec.includes('DTS') || /(?:^|[^A-Z0-9])DTS(?:[^A-Z0-9]|$)/.test(hint)) {
+    badges.push({ cls: 'pmb-meta', html: 'DTS' });
+  } else if (aCodec.includes('FLAC')) {
+    badges.push({ cls: 'pmb-meta', html: 'FLAC' });
+  }
+  if (ch >= 8) badges.push({ cls: 'pmb-meta', html: '7.1' });
+  else if (ch >= 6) badges.push({ cls: 'pmb-meta', html: '5.1' });
+
+  if (isDv || isHdr || pixFmt.includes('10') || pixFmt.includes('p010') || hint.includes('10BIT')) {
+    badges.push({ cls: 'pmb-meta', html: '10BIT' });
+  }
+  if (fps >= 55 || hint.includes('60FPS') || hint.includes('60帧')) {
+    badges.push({ cls: 'pmb-meta', html: '60FPS' });
+  }
+
+  const key = badges.map((b) => `${b.cls}:${b.html}`).join('|');
+  if (el.dataset.badgeKey === key) return;
+  el.dataset.badgeKey = key;
+  el.innerHTML = badges.map((b) => `<span class="pmb-badge ${b.cls}">${b.html}</span>`).join('');
+}
+
 function renderTelemetry(t) {
   const res = t.video_width > 0 ? `${t.video_width}×${t.video_height}` : '等待视频帧';
   const codec = t.video_codec || 'AUTO';
@@ -4906,6 +5018,7 @@ function renderTelemetry(t) {
   const cacheStr = `预读命中 ${t.prefetch_hits}`;
   const demuxCache = t.demuxer_cache_duration > 0 ? ` · 缓冲 ${t.demuxer_cache_duration.toFixed(0)}s` : '';
   $('telemetry-capsule').textContent = `${res} ${codec} · ${fps} · ${interp} · ${speedStr} · ${cacheStr}${demuxCache}`;
+  renderDesktopPlayerMediaBadges(t);
 
   if ($('btn-play-pause')) $('btn-play-pause').textContent = t.paused ? '▶' : '⏸';
   if ($('btn-bar-play')) {
