@@ -393,7 +393,21 @@ impl LocalStore {
         if incoming.is_empty() {
             return Ok(self.list_sources().await);
         }
-        if target_group.is_empty() {
+        let gl = target_group.to_ascii_lowercase();
+        let is_shared_additive_group = target_group.is_empty()
+            || target_group == "音乐音源"
+            || target_group == "Python 源"
+            || target_group == "默认分组"
+            || gl.starts_with("音乐·")
+            || gl.starts_with("music·")
+            || incoming.iter().all(|s| {
+                let id_l = s.id.to_ascii_lowercase();
+                id_l.starts_with("lx_")
+                    || id_l.contains("_lx_")
+               || id_l.contains("solis_lx")
+               || s.api.to_ascii_lowercase().contains("solis_lx_")
+               });
+        if is_shared_additive_group {
             return self.upsert_sources(incoming).await;
         }
         let mut guard = self.data.write().await;
