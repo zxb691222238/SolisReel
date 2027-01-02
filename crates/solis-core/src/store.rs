@@ -26,6 +26,124 @@ pub struct LocalStore {
     file_path: PathBuf,
     data: RwLock<PersistedData>,
 }
+fn is_music_source_site(s: &SourceSite) -> bool {
+    let id_l = s.id.to_ascii_lowercase();
+    let api_l = s.api.to_ascii_lowercase();
+    let grp = s.group_name.as_deref().map(str::trim).unwrap_or("");
+    let grp_l = grp.to_ascii_lowercase();
+    id_l.starts_with("lx_")
+        || id_l.contains("_lx_")
+        || id_l.contains("lx_music")
+        || id_l.contains("solis_lx")
+        || api_l.contains("solis_lx_")
+        || grp == "音乐音源"
+        || grp_l.starts_with("音乐·")
+        || grp_l.starts_with("music·")
+}
+
+fn normalize_music_source_base_name(raw: &str) -> String {
+    let mut s = raw.trim().to_ascii_lowercase();
+    // 去除括号内包含版本号或日期的片段，如 (v1.2.3) / 【20260101】 / (1.0.7修复版)
+    let mut cleaned = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        let close = match c {
+            '(' => Some(')'),
+            '（' => Some('）'),
+            '[' => Some(']'),
+            '【' => Some('】'),
+            _ => None,
+        };
+        if let Some(end_ch) = close {
+            if let Some(rel_end) = chars[i + 1..].iter().position(|&x| x == end_ch) {
+                let inner: String = chars[i + 1..i + 1 + rel_end].iter().collect();
+                let inner_t = inner.trim();
+                let has_digit = inner_t.chars().any(|ch| ch.is_ascii_digit());
+                let is_ver_tag = has_digit
+                    || inner_t.contains("修复")
+                    || inner_t.contains("更新")
+                    || inner_t.contains("最新")
+                    || inner_t.contains("测试");
+                if is_ver_tag {
+                    i += rel_end + 2;
+                    cleaned.push(' ');
+                    continue;
+                }
+            }
+        }
+        cleaned.push(c);
+        i += 1;
+    }
+    s = cleaned;
+
+    let is_version_token = |tok: &str| -> bool {
+        let t = tok.trim();
+        if t.is_empty() {
+            return true;
+        }
+        if matches!(t, "修复版" | "最新版" | "更新版" | "测试版" | "正式版" | "fix" | "beta" | "alpha" | "latest" | "update") {
+            return true;
+        }
+        let rest = t
+            .strip_prefix("ver")
+            .or_else(|| t.strip_prefix('v'))
+            .or_else(|| t.strip_prefix('r'))
+            .unwrap_or(t);
+        let starts_digit = rest.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+        if !starts_digit {
+            return false;
+        }
+        // 纯版本号（如 v1.2.3 / 1.0.7 / v2 / 20260101 / v1.2-beta）
+        rest.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_')
+            && (t.starts_with('v') || t.starts_with("ver") || rest.contains('.') || rest.len() >= 6)
+    };
+
+    let mut kept: Vec<String> = Vec::new();
+    for raw_tok in s.split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '·' | '/' | '|')) {
+        let tok = raw_tok.trim();
+        if tok.is_empty() || is_version_token(tok) {
+            continue;
+        }
+        // 剥离紧贴在名称末尾的版本号，如 "六音音源v1.2.1" / "ikun音源1.0.7"
+        let mut trimmed_tok = tok.to_string();
+        for suffix in ["修复版", "最新版", "更新版", "测试版", "正式版"] {
+            if trimmed_tok.ends_with(suffix) && trimmed_tok.len() > suffix.len() {
+                trimmed_tok.truncate(trimmed_tok.len() - suffix.len());
+            }
+        }
+        // 剥离末尾的 v\d+(.\d+)* 或 \d+.\d+(.\d+)*
+        let bytes = trimmed_tok.as_bytes();
+        let mut cut = trimmed_tok.len();
+        while cut > 0 {
+            let ch = bytes[cut - 1] as char;
+            if ch.is_ascii_digit() || ch == '.' {
+                cut -= 1;
+            } else {
+                break;
+            }
+        }
+        if cut < trimmed_tok.len() {
+            let num_part = &trimmed_tok[cut..];
+            let has_v_prefix = cut > 0 && matches!(bytes[cut - 1] as char, 'v' | 'V');
+            if (has_v_prefix || num_part.contains('.') || num_part.len() >= 6) && cut > 0 {
+                let new_end = if has_v_prefix { cut - 1 } else { cut };
+                if new_end > 0 {
+                    trimmed_tok.truncate(new_end);
+                }
+            }
+        }
+        let t = trimmed_tok.trim();
+        if !t.is_empty() {
+            kept.push(t.to_string());
+        }
+    }
+    kept.join("")
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '(' | ')' | '（' | '）' | '[' | ']' | '【' | '】' | '-' | '_' | '·' | '.' | ':' | '：'))
+        .collect()
+}
 
 impl LocalStore {
     /// 从指定文件路径加载或初始化本地存储
@@ -162,9 +280,27 @@ impl LocalStore {
                 format!("{}::{}", incoming_group, src.id)
             };
             let is_spider = src.is_spider();
+            let is_music = is_music_source_site(&src);
+            let incoming_music_key = if is_music {
+                normalize_music_source_base_name(&src.name)
+            } else {
+                String::new()
+            };
 
             // 仅在同一订阅分组内执行更新覆盖；不同订阅分组的同名线路互不覆盖
-            let existing = guard.sources.iter_mut().find(|s| {
+            let existing_idx = guard.sources.iter().position(|s| {
+                if is_music && is_music_source_site(s) {
+                    if s.id == src.id || s.id == scoped_id {
+                        return true;
+                    }
+                    if !incoming_music_key.is_empty() {
+                        let existing_key = normalize_music_source_base_name(&s.name);
+                        if !existing_key.is_empty() && existing_key == incoming_music_key {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
                 let s_group = s.group_name.as_deref().map(str::trim).unwrap_or("");
                 if s_group != incoming_group {
                     return false;
@@ -178,19 +314,33 @@ impl LocalStore {
                 }
             });
 
-            if let Some(existing) = existing {
-                existing.name = src.name;
-                existing.api = normalized_api;
-                existing.enabled = src.enabled;
-                existing.source_type = src.source_type;
-                existing.ext = src.ext;
-                existing.jar_url = src.jar_url;
-                existing.jar_md5 = src.jar_md5;
-                existing.searchable = src.searchable;
-                existing.quick_search = src.quick_search;
-                existing.base_url = src.base_url;
-                if src.group_name.is_some() {
-                    existing.group_name = src.group_name.clone();
+            if let Some(pos) = existing_idx {
+                let matched_id = guard.sources[pos].id.clone();
+                {
+                    let existing = &mut guard.sources[pos];
+                    existing.name = src.name;
+                    existing.api = normalized_api;
+                    if !is_music {
+                        existing.enabled = src.enabled;
+                    }
+                    existing.source_type = src.source_type;
+                    existing.ext = src.ext;
+                    existing.jar_url = src.jar_url;
+                    existing.jar_md5 = src.jar_md5;
+                    existing.searchable = src.searchable;
+                    existing.quick_search = src.quick_search;
+                    existing.base_url = src.base_url;
+                    if src.group_name.is_some() {
+                        existing.group_name = src.group_name.clone();
+                    }
+                }
+                // 清理历史残留的同音源其他旧版本重复项
+                if is_music && !incoming_music_key.is_empty() {
+                    guard.sources.retain(|s| {
+                        s.id == matched_id
+                            || !is_music_source_site(s)
+                            || normalize_music_source_base_name(&s.name) != incoming_music_key
+                    });
                 }
             } else {
                 let mut item = src;
