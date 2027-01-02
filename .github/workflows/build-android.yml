@@ -94,6 +94,9 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
+          SOLIS_DEFAULT_TMDB_KEY: ${{ secrets.SOLIS_DEFAULT_TMDB_KEY }}
+          SOLIS_DEFAULT_TMDB_API_BASE: ${{ secrets.SOLIS_DEFAULT_TMDB_API_BASE }}
+          SOLIS_DEFAULT_TMDB_IMAGE_BASE: ${{ secrets.SOLIS_DEFAULT_TMDB_IMAGE_BASE }}
         run: |
           set -euo pipefail
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
