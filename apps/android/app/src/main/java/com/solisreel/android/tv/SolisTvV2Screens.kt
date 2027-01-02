@@ -693,10 +693,16 @@ fun SolisTvV2HomeScreen(
         }
     }
 
-    // 焦点停留在底部封面宽卡时，若 LazyColumn 的 BringIntoView 试图将宽卡往上顶滚，立即拉回 (0, 0) 保持 100% 满屏大屏海报
-    LaunchedEffect(dockFocused, homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset) {
-        if (dockFocused && tvImmersiveHomeEnabled && (homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 0)) {
-            runCatching { homeListState.scrollToItem(0, 0) }
+    // 焦点停留在底部封面宽卡时，通过 snapshotFlow 实时监听底层滚动状态，彻底阻止 LazyColumn BringIntoView 在左右切卡时把大屏顶走
+    LaunchedEffect(dockFocused, tvImmersiveHomeEnabled) {
+        if (dockFocused && tvImmersiveHomeEnabled) {
+            androidx.compose.runtime.snapshotFlow {
+                homeListState.firstVisibleItemIndex to homeListState.firstVisibleItemScrollOffset
+            }.collect { (idx, off) ->
+                if (idx > 0 || off > 0) {
+                    runCatching { homeListState.scrollToItem(0, 0) }
+                }
+            }
         }
     }
 
