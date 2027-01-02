@@ -693,6 +693,13 @@ fun SolisTvV2HomeScreen(
         }
     }
 
+    // 焦点停留在底部封面宽卡时，若 LazyColumn 的 BringIntoView 试图将宽卡往上顶滚，立即拉回 (0, 0) 保持 100% 满屏大屏海报
+    LaunchedEffect(dockFocused, homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset) {
+        if (dockFocused && tvImmersiveHomeEnabled && (homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 0)) {
+            runCatching { homeListState.scrollToItem(0, 0) }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -984,12 +991,14 @@ fun SolisTvV2HomeScreen(
                                         if (it.hasFocus) {
                                             dockVisible = true
                                             dockPing++
+                                            scope.launch { runCatching { homeListState.scrollToItem(0, 0) } }
                                         }
                                     }
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
                                             topHudVisible = true
                                             topHudPing++
+                                            scope.launch { runCatching { homeListState.scrollToItem(0, 0) } }
                                             runCatching { topBarSourceFocusRequester.requestFocus() }
                                             true
                                         } else false
@@ -1150,6 +1159,22 @@ fun SolisTvV2HomeScreen(
                                             }
                                         } else Modifier
                                     )
+                                    .then(
+                                        if (rowIdx == 0 && tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
+                                            Modifier.onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                                    dockVisible = true
+                                                    dockPing++
+                                                    scope.launch {
+                                                        runCatching { homeListState.scrollToItem(0, 0) }
+                                                        delay(40L)
+                                                        runCatching { firstDockCardFocusRequester.requestFocus() }
+                                                    }
+                                                    true
+                                                } else false
+                                            }
+                                        } else Modifier
+                                    )
                             ) {
                                 TvPortraitPosterCard(
                                     vod = vod,
@@ -1206,11 +1231,16 @@ fun SolisTvV2HomeScreen(
                 }
             },
             sourcePillFocusRequester = topBarSourceFocusRequester,
-            onMoveDownToHeroDock = if (tvImmersiveHomeEnabled && heroItems.isNotEmpty() && !isScrolledDown) {
+            onMoveDownToHeroDock = if (tvImmersiveHomeEnabled && heroItems.isNotEmpty()) {
                 {
                     dockVisible = true
                     dockPing++
-                    runCatching { firstDockCardFocusRequester.requestFocus() }.isSuccess
+                    scope.launch {
+                        runCatching { homeListState.scrollToItem(0, 0) }
+                        delay(40L)
+                        runCatching { firstDockCardFocusRequester.requestFocus() }
+                    }
+                    true
                 }
             } else null,
             modifier = Modifier
