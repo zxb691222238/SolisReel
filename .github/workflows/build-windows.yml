@@ -65,6 +65,9 @@ jobs:
       - name: Build SolisReel release binary
         env:
           SOLIS_BUILD_NUMBER: ${{ github.run_number }}
+          SOLIS_DEFAULT_TMDB_KEY: ${{ secrets.SOLIS_DEFAULT_TMDB_KEY }}
+          SOLIS_DEFAULT_TMDB_API_BASE: ${{ secrets.SOLIS_DEFAULT_TMDB_API_BASE }}
+          SOLIS_DEFAULT_TMDB_IMAGE_BASE: ${{ secrets.SOLIS_DEFAULT_TMDB_IMAGE_BASE }}
         run: cargo build --release -p solis-reel
 
       - name: Build spider-jvm-bridge.jar & stage runtimes
