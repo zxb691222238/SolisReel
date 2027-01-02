@@ -3431,32 +3431,26 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
   const myCatSeq = append ? state.homeCatSeq : ++state.homeCatSeq;
   if (!append) {
     stopHomeHeroCarouselTimer();
-    const heroHost = $('home-hero-carousel');
-    if (heroHost) {
-      heroHost.innerHTML = '';
-      _homeHeroCarousel.items = [];
-      _homeHeroCarousel.index = 0;
-    }
-  }
-
-  if (!append) {
-    _scrollHomeToTop();
-    state.homePage = 1;
-    state.homeCurrentItems = [];
-    state.homeHasMore = false;
-    state.homeLoadingMore = false;
     if (!forceRefresh) {
       const cached = state.homeCategoryCache.get(cacheKey);
       if (cached && (Date.now() - cached.ts) < 8 * 60 * 1000) {
+        state.homePage = 1;
         state.homeCurrentItems = cached.list;
         state.homeHasMore = cached.list.length > 0;
+        state.homeLoadingMore = false;
         syncHomeLoadMore();
         renderPosterGrid(grid, cached.list, '该分类或筛选条件下暂无片单', false);
         _scrollHomeToTop();
         return;
       }
     }
-    grid.innerHTML = '<div class="empty-state">正在加载分类片单...</div>';
+    state.homePage = 1;
+    state.homeHasMore = false;
+    state.homeLoadingMore = false;
+    // 切换分类期间保留当前画面不清空，避免闪出空白「正在加载分类片单」占位页，等新数据到达后无缝替换
+    if (grid) grid.style.opacity = '0.68';
+    const heroHost = $('home-hero-carousel');
+    if (heroHost) heroHost.style.opacity = '0.78';
   } else {
     if (state.homeLoadingMore) return;
     state.homeLoadingMore = true;
@@ -3507,6 +3501,9 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
   } finally {
     if (myCatSeq === state.homeCatSeq) {
       state.homeLoadingMore = false;
+      if (grid) grid.style.opacity = '';
+      const heroHost = $('home-hero-carousel');
+      if (heroHost) heroHost.style.opacity = '';
       syncHomeLoadMore();
     }
   }

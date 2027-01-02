@@ -185,12 +185,12 @@ fun SolisV2App(
     var musicRefreshTick by remember { mutableIntStateOf(0) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    // 启动 3 秒后后台静默同步全部在线订阅（2 分钟防抖，每次重新打开软件均自动更新）
+    // 启动 18 秒后后台静默同步全部在线订阅（优先保证首屏片源秒开，30 分钟防抖避免反复阻塞电视盒子）
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(3000L)
+        kotlinx.coroutines.delay(18000L)
         val syncRes = withContext(Dispatchers.IO) {
             runCatching {
-                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 120)) as? JSONObject
+                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 1800)) as? JSONObject
             }.getOrNull()
         }
         val synced = syncRes?.optInt("synced", 0) ?: 0

@@ -3763,8 +3763,8 @@ fun SolisTvV2FloatingRail(
         // 8 个各自独立的 90% 透明液态玻璃圆角正方形小按钮，左键到最左侧后再按一下左键呼出，按右键或 5 秒无操作自动收起
         Column(
             modifier = Modifier
-                .width(62.dp)
-                .padding(vertical = 8.dp)
+                .width(72.dp)
+                .padding(vertical = 6.dp)
                 .onFocusChanged { if (it.hasFocus) onInteraction() }
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyDown && visible) {
@@ -3777,7 +3777,7 @@ fun SolisTvV2FloatingRail(
                     false
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             navItems.forEachIndexed { idx, (tabId, label, icon) ->
                 androidx.compose.animation.AnimatedVisibility(
@@ -3894,10 +3894,11 @@ fun SolisTvV2FloatingRail(
                         ),
                         shadowElevation = if (isFocused || active) 10.dp else 4.dp,
                         modifier = Modifier
-                            .size(54.dp)
+                            .width(64.dp)
+                            .height(58.dp)
                             .focusRequester(railRequesters[tabId]!!)
                             .graphicsLayer { translationX = cardSlideX }
-                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.09f)
+                            .tvFocusHighlight(cornerRadius = 16.dp, focusedScale = 1.07f)
                             .onFocusChanged {
                                 isFocused = it.isFocused
                                 if (it.isFocused) onInteraction()
@@ -3911,10 +3912,17 @@ fun SolisTvV2FloatingRail(
                                 }
                             }
                     ) {
+                        val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                                density = baseDensity.density,
+                                fontScale = 1f
+                            )
+                        ) {
                         Column(
-                            modifier = Modifier.fillMaxSize().padding(vertical = 5.dp, horizontal = 3.dp),
+                            modifier = Modifier.fillMaxSize().padding(vertical = 4.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                         ) {
                             Box(contentAlignment = Alignment.TopEnd) {
                                 Icon(
@@ -3922,7 +3930,7 @@ fun SolisTvV2FloatingRail(
                                     contentDescription = label,
                                     tint = Color.White,
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(19.dp)
                                         .graphicsLayer {
                                             cameraDistance = 12f * density
                                             when (tabId) {
@@ -3948,11 +3956,14 @@ fun SolisTvV2FloatingRail(
                             }
                             Text(
                                 text = label,
-                                color = Color.White.copy(alpha = if (active || isFocused) 1f else 0.90f),
-                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = if (active || isFocused) 1f else 0.92f),
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
                                 fontWeight = if (active || isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
+                        }
                         }
                     }
                 }

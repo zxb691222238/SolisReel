@@ -554,49 +554,76 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                 .collect();
 
             let total = targets.len();
-            let mut synced = 0usize;
             let mut skipped = 0usize;
+            let mut to_fetch = Vec::new();
+            for rec in targets {
+                if min_gap > 0 && rec.last_synced_at > 0 && (now - rec.last_synced_at) < min_gap {
+                    skipped += 1;
+                } else {
+                    to_fetch.push(rec);
+                }
+            }
+
+            // 8 路并发 + 单源 10 秒超时拉取，防止死链阻塞电视盒子所有片源加载
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+            let mut handles = Vec::with_capacity(to_fetch.len());
+            for rec in to_fetch {
+                let sem_c = sem.clone();
+                let client = core.client.clone();
+                let catpaw_url = core.spider.get_bridge("catpaw");
+                handles.push(tokio::spawn(async move {
+                    let _permit = sem_c.acquire_owned().await.ok();
+                    let clean_path = rec
+                        .url
+                        .split(['?', '#'])
+                        .next()
+                        .unwrap_or(&rec.url)
+                        .to_ascii_lowercase();
+                    let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+                    let is_js_url = clean_path.ends_with(".js");
+                    let fut = async {
+                        if is_catpaw_md5 {
+                            if let Some(ref cp) = catpaw_url {
+                                if let Ok(b) = cms::import_catpaw_subscription(cp, &rec.url, rec.custom_name.as_deref()).await {
+                                    return Ok(b);
+                                }
+                            }
+                            cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await
+                        } else {
+                            match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
+                                Ok(b) => Ok(b),
+                                Err(orig_err) if is_js_url => {
+                                    if let Some(ref cp) = catpaw_url {
+                                        cms::import_catpaw_subscription(cp, &rec.url, rec.custom_name.as_deref()).await
+                                    } else {
+                                        Err(orig_err)
+                                    }
+                                }
+                                Err(e) => Err(e),
+                            }
+                        }
+                    };
+                    let res = match tokio::time::timeout(std::time::Duration::from_secs(10), fut).await {
+                        Ok(r) => r.map_err(|e| e.to_string()),
+                        Err(_) => Err("timeout".to_string()),
+                    };
+                    (rec, res)
+                }));
+            }
+
+            let mut fetched = Vec::with_capacity(handles.len());
+            for h in handles {
+                if let Ok(item) = h.await {
+                    fetched.push(item);
+                }
+            }
+
+            let mut synced = 0usize;
             let mut failed = 0usize;
             let mut updated_sources = 0usize;
             let mut updated_lives = 0usize;
 
-            for mut rec in targets {
-                if min_gap > 0 && rec.last_synced_at > 0 && (now - rec.last_synced_at) < min_gap {
-                    skipped += 1;
-                    continue;
-                }
-                let clean_path = rec
-                    .url
-                    .split(['?', '#'])
-                    .next()
-                    .unwrap_or(&rec.url)
-                    .to_ascii_lowercase();
-                let is_catpaw_md5 = clean_path.ends_with(".js.md5");
-                let is_js_url = clean_path.ends_with(".js");
-
-                let bundle_res = if is_catpaw_md5 {
-                    if let Some(catpaw_url) = core.spider.get_bridge("catpaw") {
-                        match cms::import_catpaw_subscription(&catpaw_url, &rec.url, rec.custom_name.as_deref()).await {
-                            Ok(b) => Ok(b),
-                            Err(_) => cms::import_subscription_bundle(&core.client, &rec.url, rec.custom_name.as_deref()).await,
-                        }
-                    } else {
-                        cms::import_subscription_bundle(&core.client, &rec.url, rec.custom_name.as_deref()).await
-                    }
-                } else {
-                    match cms::import_subscription_bundle(&core.client, &rec.url, rec.custom_name.as_deref()).await {
-                        Ok(b) => Ok(b),
-                        Err(orig_err) if is_js_url => {
-                            if let Some(catpaw_url) = core.spider.get_bridge("catpaw") {
-                                cms::import_catpaw_subscription(&catpaw_url, &rec.url, rec.custom_name.as_deref()).await
-                            } else {
-                                Err(orig_err)
-                            }
-                        }
-                        Err(e) => Err(e),
-                    }
-                };
-
+            for (mut rec, bundle_res) in fetched {
                 match bundle_res {
                     Ok(mut bundle) => {
                         let s_cnt = bundle.sources.len();
