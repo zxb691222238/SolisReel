@@ -632,15 +632,15 @@ fun buildHighResImageRequest(
     val isTv = com.solisreel.android.tv.TvMode.isTv(context)
     val upgraded = if (skipUrlUpgrade) rawUrl.trim() else upgradePosterUrl(rawUrl, isHero = isHero)
     val cacheTag = when {
-        isTv && isHero -> "${upgraded}#hd14_tv_1080_hero"
-        isTv -> "${upgraded}#hd14_tv_card_360"
+        isTv && isHero -> "${upgraded}#hd13_tv_orig_hero"
+        isTv -> "${upgraded}#hd13_tv_card"
         isHero -> "${upgraded}#hd11_hero"
         else -> "${upgraded}#hd11_card"
     }
     val targetSize = when {
-        // TV 1080p 原生帧缓冲 1:1 解码大屏（免除 4K 原图 33MB 软解爆显存），卡片按 360x540 解码（显存占用直降 7 倍，清晰度仍高于 270x405 实际显示尺寸）
-        isTv && isHero -> coil.size.Size(1920, 1080)
-        isTv -> coil.size.Size(360, 540)
+        // TV 端画质绝不降级：大屏保持原图 Size.ORIGINAL，卡片保持 960x1440 高清解码；仅关闭卡片 crossfade 淡入动画减负
+        isTv && isHero -> coil.size.Size.ORIGINAL
+        isTv -> coil.size.Size(960, 1440)
         isHero -> coil.size.Size(1920, 1080)
         else -> coil.size.Size(720, 1080)
     }
