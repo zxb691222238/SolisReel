@@ -389,6 +389,18 @@ pub struct PlayerTelemetry {
     pub audio_bitrate: i64,
     #[serde(default)]
     pub audio_format: String,
+    #[serde(default)]
+    pub audio_channels: i64,
+    #[serde(default)]
+    pub file_format: String,
+    #[serde(default)]
+    pub video_primaries: String,
+    #[serde(default)]
+    pub video_gamma: String,
+    #[serde(default)]
+    pub video_colormatrix: String,
+    #[serde(default)]
+    pub video_pixelformat: String,
     pub estimated_vf_fps: f64,
     pub demuxer_cache_duration: f64,
     pub volume: f64,
