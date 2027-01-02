@@ -1533,10 +1533,10 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
 }
     }
     let normalized_url_owned: String;
-    let trimmed = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://") {
+    let trimmed = if matches!(trimmed.get(..8), Some(p) if p.eq_ignore_ascii_case("https://")) {
         normalized_url_owned = format!("https://{}", &trimmed[8..]);
         normalized_url_owned.as_str()
-    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+    } else if matches!(trimmed.get(..7), Some(p) if p.eq_ignore_ascii_case("http://")) {
         normalized_url_owned = format!("http://{}", &trimmed[7..]);
         normalized_url_owned.as_str()
     } else {

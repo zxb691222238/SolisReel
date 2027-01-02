@@ -2799,7 +2799,7 @@ async fn refresh_subscriptions(
     };
 
     let client = state.core.client.clone();
-    // 20 路并发拉取 + 单源 12 秒超时 + 失败自动重试 1 次，兼顾极速完成与 kstore/TVBox 在线接口防抖
+    // 16 路并发 + tokio::spawn 单源故障隔离 + 单次 15 秒超时 + 失败自动重试 1 次，防止单条坏源/异常拖垮整批同步
     let fetched: Vec<(
         solis_core::models::SubscriptionRecord,
         Result<cms::ParsedBundle, String>,
@@ -2807,59 +2807,66 @@ async fn refresh_subscriptions(
         .map(|rec| {
             let client = client.clone();
             let catpaw_bridge = catpaw_bridge.clone();
+            let fallback_rec = rec.clone();
             async move {
-                let clean_path = rec.url.split(['?', '#']).next().unwrap_or(&rec.url).to_ascii_lowercase();
-                let is_catpaw_md5 = clean_path.ends_with(".js.md5");
-                let is_js_url = clean_path.ends_with(".js");
-                let mut last_res: Result<cms::ParsedBundle, String> = Err("timeout".to_string());
-                for attempt in 0..2 {
-                    let fetch_fut = async {
-                        if is_catpaw_md5 {
-                            if let Some(ref bridge_url) = catpaw_bridge {
-                                match cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref()).await {
-                                    Ok(b) => return Ok(b),
-                                    Err(_) => {}
-                                }
-                            }
-                            cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref())
-                                .await
-                                .map_err(|e| e.to_string())
-                        } else {
-                            match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
-                                Ok(b) => Ok(b),
-                                Err(orig_err) if is_js_url => {
-                                    if let Some(ref bridge_url) = catpaw_bridge {
-                                        cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref())
-                                            .await
-                                            .map_err(|e| e.to_string())
-                                    } else {
-                                        Err(orig_err.to_string())
+                let task = tokio::spawn(async move {
+                    let clean_path = rec.url.split(['?', '#']).next().unwrap_or(&rec.url).to_ascii_lowercase();
+                    let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+                    let is_js_url = clean_path.ends_with(".js");
+                    let mut last_res: Result<cms::ParsedBundle, String> = Err("timeout".to_string());
+                    for attempt in 0..2 {
+                        let fetch_fut = async {
+                            if is_catpaw_md5 {
+                                if let Some(ref bridge_url) = catpaw_bridge {
+                                    match cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref()).await {
+                                        Ok(b) => return Ok(b),
+                                        Err(_) => {}
                                     }
                                 }
-                                Err(e) => Err(e.to_string()),
+                                cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref())
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            } else {
+                                match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
+                                    Ok(b) => Ok(b),
+                                    Err(orig_err) if is_js_url => {
+                                        if let Some(ref bridge_url) = catpaw_bridge {
+                                            cms::import_catpaw_subscription(bridge_url, &rec.url, rec.custom_name.as_deref())
+                                                .await
+                                                .map_err(|e| e.to_string())
+                                        } else {
+                                            Err(orig_err.to_string())
+                                        }
+                                    }
+                                    Err(e) => Err(e.to_string()),
+                                }
+                            }
+                        };
+                        match tokio::time::timeout(Duration::from_secs(15), fetch_fut).await {
+                            Ok(Ok(bundle)) => {
+                                last_res = Ok(bundle);
+                                break;
+                            }
+                            Ok(Err(e)) => {
+                                last_res = Err(e);
+                            }
+                            Err(_) => {
+                                last_res = Err("timeout".to_string());
                             }
                         }
-                    };
-                    match tokio::time::timeout(Duration::from_secs(45), fetch_fut).await {
-                        Ok(Ok(bundle)) => {
-                            last_res = Ok(bundle);
-                            break;
-                        }
-                        Ok(Err(e)) => {
-                            last_res = Err(e);
-                        }
-                        Err(_) => {
-                            last_res = Err("timeout".to_string());
+                        if attempt == 0 {
+                            tokio::time::sleep(Duration::from_millis(350)).await;
                         }
                     }
-                    if attempt == 0 {
-                        tokio::time::sleep(Duration::from_millis(350)).await;
-                    }
+                    (rec, last_res)
+                });
+                match task.await {
+                    Ok(pair) => pair,
+                    Err(join_err) => (fallback_rec, Err(format!("task aborted: {}", join_err))),
                 }
-                (rec, last_res)
             }
         })
-        .buffer_unordered(8)
+        .buffer_unordered(16)
         .collect()
         .await;
 

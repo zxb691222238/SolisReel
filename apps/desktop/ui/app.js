@@ -2895,6 +2895,11 @@ function _syncTopCinemaCatStrip() {
   }
 }
 
+function _isTrailerForDesktopHero(it) {
+  const text = `${String(it?.vod_name || '')} ${String(it?.vod_remarks || '')} ${String(it?.vod_tag || '')}`;
+  return /(预告|先导|花絮|特辑|彩蛋|幕后|抢先看|片段|解说|\bPV\b|\bTrailer\b|\bTeaser\b)/i.test(text);
+}
+
 function _isExcludedFromDesktopHero(it, activeCatName = '') {
   const cat = String(activeCatName || it?.type_name || '').trim().toLowerCase();
   const catBlocked = [
@@ -2902,6 +2907,7 @@ function _isExcludedFromDesktopHero(it, activeCatName = '') {
     '原声', '歌曲', '专辑', '音频', '广播剧', '有声', '无损'
   ];
   if (cat && catBlocked.some((k) => cat.includes(k))) return true;
+  if (_isTrailerForDesktopHero(it)) return true;
   const title = String(it?.vod_name || '').trim().toLowerCase();
   const remarks = String(it?.vod_remarks || '').trim().toLowerCase();
   const text = `${title} ${remarks}`;
@@ -2934,13 +2940,19 @@ function renderHomeHeroCarousel(items) {
       if (found) activeCatName = String(found.type_name || '');
     }
   } catch (_) {}
-  const categoryExcluded = _isExcludedFromDesktopHero(null, activeCatName);
+  // 方案 A：仅在「推荐/混合首页」及其他非综艺音乐分类的大屏里屏蔽综艺与音乐；
+  // 用户主动点进「综艺」或「音乐」分类时，正常保留该分类大屏海报（仅过滤预告/花絮），避免界面突兀跳成纯网格页。
+  const isExplicitVarietyOrMusicCat = Boolean(activeCatName) && _isExcludedFromDesktopHero(null, activeCatName);
   const seenValid = new Set();
-  const validItems = (inFolder || categoryExcluded)
+  const validItems = inFolder
     ? []
     : (Array.isArray(items) ? items : []).filter((it) => {
         if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
-        if (_isExcludedFromDesktopHero(it, activeCatName)) return false;
+        if (isExplicitVarietyOrMusicCat) {
+          if (_isTrailerForDesktopHero(it)) return false;
+        } else {
+          if (_isExcludedFromDesktopHero(it, activeCatName)) return false;
+        }
         const k = _homeItemDedupKey(it);
         if (k && seenValid.has(k)) return false;
         if (k) seenValid.add(k);

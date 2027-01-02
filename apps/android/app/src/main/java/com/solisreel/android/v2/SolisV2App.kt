@@ -7,7 +7,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -118,6 +122,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SolisV2App(
     themeName: String,
@@ -185,12 +190,12 @@ fun SolisV2App(
     var musicRefreshTick by remember { mutableIntStateOf(0) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    // 启动 18 秒后后台静默同步全部在线订阅（优先保证首屏片源秒开，30 分钟防抖避免反复阻塞电视盒子）
+    // 启动 8 秒后后台静默同步全部在线订阅（5 分钟防抖，避免死链或频繁刷新影响首屏流畅度）
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(18000L)
+        kotlinx.coroutines.delay(8000L)
         val syncRes = withContext(Dispatchers.IO) {
             runCatching {
-                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 1800)) as? JSONObject
+                SolisNative.call("refresh_subscriptions", JSONObject().put("min_interval_secs", 300)) as? JSONObject
             }.getOrNull()
         }
         val synced = syncRes?.optInt("synced", 0) ?: 0
@@ -374,12 +379,25 @@ fun SolisV2App(
                     tvRailVisible = false
                 }
             }
+            val tvHasModalOverlay = isTvLayout && (activeDetail != null || activePlayer != null || showMusicHub || showMusicPlayer)
+            LaunchedEffect(tvHasModalOverlay) {
+                if (tvHasModalOverlay && tvRailVisible) {
+                    tvRailVisible = false
+                }
+            }
 
             val tvFocusManager = LocalFocusManager.current
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (isTvLayout) Modifier.padding(innerPadding) else Modifier)
+                    .focusProperties {
+                        if (tvHasModalOverlay) {
+                            canFocus = false
+                            enter = { FocusRequester.Cancel }
+                        }
+                    }
+                    .focusGroup()
                     .then(
                         if (isTvLayout && selectedTab != 2 && activePlayer == null && activeDetail == null && !showMusicHub) {
                             Modifier.onPreviewKeyEvent { ev ->
@@ -443,8 +461,10 @@ fun SolisV2App(
                                         onPlayVod = { session -> activePlayer = session },
                                         onDetailLoadingChange = { activeDetailLoadingRoutes = it },
                                         onRequestOpenLeftRail = {
-                                            tvRailVisible = true
-                                            tvRailPing++
+                                            if (activeDetail == null && activePlayer == null && !showMusicHub && !showMusicPlayer) {
+                                                tvRailVisible = true
+                                                tvRailPing++
+                                            }
                                         }
                                     )
                                 } else {

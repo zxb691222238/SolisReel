@@ -564,57 +564,88 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                 }
             }
 
-            // 8 路并发 + 单源 10 秒超时拉取，防止死链阻塞电视盒子所有片源加载
-            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+            // 10 路并发 + 单源 15 秒超时 + 失败自动重试 1 次 + 同组多仓合并落盘，避免超时漏更或多仓互相覆盖
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(10));
             let mut handles = Vec::with_capacity(to_fetch.len());
             for rec in to_fetch {
                 let sem_c = sem.clone();
                 let client = core.client.clone();
                 let catpaw_url = core.spider.get_bridge("catpaw");
-                handles.push(tokio::spawn(async move {
-                    let _permit = sem_c.acquire_owned().await.ok();
-                    let clean_path = rec
-                        .url
-                        .split(['?', '#'])
-                        .next()
-                        .unwrap_or(&rec.url)
-                        .to_ascii_lowercase();
-                    let is_catpaw_md5 = clean_path.ends_with(".js.md5");
-                    let is_js_url = clean_path.ends_with(".js");
-                    let fut = async {
-                        if is_catpaw_md5 {
-                            if let Some(ref cp) = catpaw_url {
-                                if let Ok(b) = cms::import_catpaw_subscription(cp, &rec.url, rec.custom_name.as_deref()).await {
-                                    return Ok(b);
-                                }
-                            }
-                            cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await
-                        } else {
-                            match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
-                                Ok(b) => Ok(b),
-                                Err(orig_err) if is_js_url => {
+                let fallback_rec = rec.clone();
+                handles.push((
+                    fallback_rec,
+                    tokio::spawn(async move {
+                        let _permit = sem_c.acquire_owned().await.ok();
+                        let clean_path = rec
+                            .url
+                            .split(['?', '#'])
+                            .next()
+                            .unwrap_or(&rec.url)
+                            .to_ascii_lowercase();
+                        let is_catpaw_md5 = clean_path.ends_with(".js.md5");
+                        let is_js_url = clean_path.ends_with(".js");
+                        let mut last_res: Result<cms::ParsedBundle, String> = Err("timeout".to_string());
+                        for attempt in 0..2 {
+                            let fut = async {
+                                if is_catpaw_md5 {
                                     if let Some(ref cp) = catpaw_url {
-                                        cms::import_catpaw_subscription(cp, &rec.url, rec.custom_name.as_deref()).await
-                                    } else {
-                                        Err(orig_err)
+                                        if let Ok(b) = cms::import_catpaw_subscription(cp, &rec.url, rec.custom_name.as_deref()).await {
+                                            return Ok(b);
+                                        }
+                                    }
+                                    cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await
+                                } else {
+                                    match cms::import_subscription_bundle(&client, &rec.url, rec.custom_name.as_deref()).await {
+                                        Ok(b) => Ok(b),
+                                        Err(orig_err) if is_js_url => {
+                                            if let Some(ref cp) = catpaw_url {
+                                                cms::import_catpaw_subscription(cp, &rec.url, rec.custom_name.as_deref()).await
+                                            } else {
+                                                Err(orig_err)
+                                            }
+                                        }
+                                        Err(e) => Err(e),
                                     }
                                 }
-                                Err(e) => Err(e),
+                            };
+                            match tokio::time::timeout(std::time::Duration::from_secs(15), fut).await {
+                                Ok(Ok(bundle)) => {
+                                    last_res = Ok(bundle);
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    last_res = Err(e.to_string());
+                                }
+                                Err(_) => {
+                                    last_res = Err("timeout".to_string());
+                                }
+                            }
+                            if attempt == 0 {
+                                tokio::time::sleep(std::time::Duration::from_millis(350)).await;
                             }
                         }
-                    };
-                    let res = match tokio::time::timeout(std::time::Duration::from_secs(10), fut).await {
-                        Ok(r) => r.map_err(|e| e.to_string()),
-                        Err(_) => Err("timeout".to_string()),
-                    };
-                    (rec, res)
-                }));
+                        (rec, last_res)
+                    }),
+                ));
             }
 
             let mut fetched = Vec::with_capacity(handles.len());
-            for h in handles {
-                if let Ok(item) = h.await {
-                    fetched.push(item);
+            for (fallback_rec, h) in handles {
+                match h.await {
+                    Ok(item) => fetched.push(item),
+                    Err(e) => fetched.push((fallback_rec, Err(format!("task aborted: {}", e)))),
+                }
+            }
+
+            // 按原始分组统计待同步 URL 数量，同组多仓合并后再一次性 sync_group_sources，防止互相覆盖
+            let mut group_total_urls: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+            let mut group_ok_urls: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+            let mut group_sources_buf: std::collections::HashMap<String, Vec<solis_core::models::SourceSite>> = std::collections::HashMap::new();
+            let mut ungrouped_sources: Vec<solis_core::models::SourceSite> = Vec::new();
+            for (rec, _) in &fetched {
+                let g = rec.group_name.trim().to_string();
+                if !g.is_empty() {
+                    *group_total_urls.entry(g).or_insert(0) += 1;
                 }
             }
 
@@ -649,13 +680,13 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                             for s in bundle.sources.iter_mut() {
                                 s.group_name = Some(grp.clone());
                             }
-                        }
-                        if !bundle.sources.is_empty() {
-                            if !grp.is_empty() {
-                                let _ = core.store.sync_group_sources(&grp, bundle.sources).await;
-                            } else {
-                                let _ = core.store.upsert_sources(bundle.sources).await;
-                            }
+                            *group_ok_urls.entry(grp.clone()).or_insert(0) += 1;
+                            group_sources_buf
+                                .entry(grp.clone())
+                                .or_default()
+                                .extend(bundle.sources);
+                        } else {
+                            ungrouped_sources.extend(bundle.sources);
                         }
                         if !bundle.lives.is_empty() {
                             let _ = core.store.upsert_lives(bundle.lives).await;
@@ -674,6 +705,22 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
                         failed += 1;
                     }
                 }
+            }
+
+            for (grp, items) in group_sources_buf {
+                if items.is_empty() {
+                    continue;
+                }
+                let all_urls_ok = group_ok_urls.get(&grp).copied().unwrap_or(0)
+                    >= group_total_urls.get(&grp).copied().unwrap_or(1);
+                if all_urls_ok {
+                    let _ = core.store.sync_group_sources(&grp, items).await;
+                } else {
+                    let _ = core.store.upsert_sources(items).await;
+                }
+            }
+            if !ungrouped_sources.is_empty() {
+                let _ = core.store.upsert_sources(ungrouped_sources).await;
             }
 
             let sources = core.store.list_sources().await;

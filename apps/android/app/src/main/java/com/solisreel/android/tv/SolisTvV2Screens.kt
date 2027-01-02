@@ -26,7 +26,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -531,15 +534,18 @@ fun SolisTvV2HomeScreen(
     }
     val activeCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
     val heroItems = remember(items, activeSource?.key, selectedCategoryId, activeCategoryName, refreshNonce) {
-        if (com.solisreel.android.v2.isExcludedFromHeroCarousel("", "", activeCategoryName) || trailerBlockRegex.containsMatchIn(activeCategoryName)) {
-            emptyList()
+        val isExplicitVarietyOrMusicCat = activeCategoryName.isNotBlank() &&
+            com.solisreel.android.v2.isExcludedFromHeroCarousel("", "", activeCategoryName)
+        val eligible = if (isExplicitVarietyOrMusicCat) {
+            // 方案 A：主动点进「综艺」「音乐」分类时正常显示大屏，仅过滤预告/花絮
+            items.filterNot { trailerBlockRegex.containsMatchIn("${it.title} ${it.remarks} ${it.vodTag}") }
         } else {
-            val eligible = items.filterNot {
+            items.filterNot {
                 com.solisreel.android.v2.isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) ||
                     trailerBlockRegex.containsMatchIn("${it.title} ${it.remarks} ${it.vodTag}")
             }
-            eligible.filter { it.poster.isNotBlank() }.take(8).ifEmpty { eligible.take(8) }
         }
+        eligible.filter { it.poster.isNotBlank() }.take(8).ifEmpty { eligible.take(8) }
     }
 
     var heroFocused by remember { mutableStateOf(false) }
@@ -2094,6 +2100,7 @@ fun SolisTvV2DiscoverScreen(
  * TV 2.0 全幅剧照影院详情页（对标并超越 CatTV TV 详情页）
  * - 全屏高清剧照背景 + 发光主播放按钮 + 线路切换 + 50集分页横排选集带，100% 遥控器无障碍导航
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SolisTvV2DetailScreen(
     detail: VodDetail,
@@ -2160,6 +2167,11 @@ fun SolisTvV2DetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(v2Theme.bgBase)
+            .focusProperties {
+                // 详情页内部严格锁焦：方向键到达边缘时禁止穿透到底层首页或误触左侧栏导致丢焦
+                exit = { FocusRequester.Cancel }
+            }
+            .focusGroup()
     ) {
         // 锁定最高清单张主剧照背景（零 6 秒轮切闪烁，确保详情页丝滑且焦点稳定）
         val activeDetailBg = remember(enriched, detail.poster) {

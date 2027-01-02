@@ -340,17 +340,19 @@ var lastRefreshNonce by remember { mutableIntStateOf(0) }
     }
     val activeCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
     val heroItems = remember(items, activeSource?.key, selectedCategoryId, activeCategoryName, refreshNonce) {
-        if (isExcludedFromHeroCarousel("", "", activeCategoryName) || trailerBlockRegex.containsMatchIn(activeCategoryName)) {
-            emptyList()
+        val isExplicitVarietyOrMusicCat = activeCategoryName.isNotBlank() &&
+            isExcludedFromHeroCarousel("", "", activeCategoryName)
+        val eligible = if (isExplicitVarietyOrMusicCat) {
+            items.filterNot { trailerBlockRegex.containsMatchIn("${it.title} ${it.remarks} ${it.vodTag}") }
         } else {
-            val eligible = items.filterNot {
+            items.filterNot {
                 isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) ||
                     trailerBlockRegex.containsMatchIn("${it.title} ${it.remarks} ${it.vodTag}")
             }
-            val withPoster = eligible.filter { it.poster.isNotBlank() }
-            val tailPool = if (withPoster.size > 16) withPoster.drop(6) else withPoster
-            tailPool.shuffled().take(10).ifEmpty { eligible.shuffled().take(10) }
         }
+        val withPoster = eligible.filter { it.poster.isNotBlank() }
+        val tailPool = if (withPoster.size > 16) withPoster.drop(6) else withPoster
+        tailPool.shuffled().take(10).ifEmpty { eligible.shuffled().take(10) }
     }
 
     // 预加载 Hero 豆瓣高清海报与背景（并发分批极速增强）
