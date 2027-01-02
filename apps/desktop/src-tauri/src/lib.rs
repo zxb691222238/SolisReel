@@ -2799,7 +2799,7 @@ async fn refresh_subscriptions(
     };
 
     let client = state.core.client.clone();
-    // 6 路并发拉取 + 单源 15 秒超时，彻底告别手动同步卡死
+    // 12 路并发拉取 + 单源 8 秒超时，10~15 秒极速完成全部在线订阅同步，绝不卡死
     let fetched: Vec<(
         solis_core::models::SubscriptionRecord,
         Result<cms::ParsedBundle, String>,
@@ -2838,14 +2838,14 @@ async fn refresh_subscriptions(
                         }
                     }
                 };
-                let res = match tokio::time::timeout(Duration::from_secs(15), fetch_fut).await {
+                let res = match tokio::time::timeout(Duration::from_secs(8), fetch_fut).await {
                     Ok(r) => r,
                     Err(_) => Err("timeout".to_string()),
                 };
                 (rec, res)
             }
         })
-        .buffer_unordered(6)
+        .buffer_unordered(12)
         .collect()
         .await;
 

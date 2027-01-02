@@ -988,21 +988,35 @@ async function loadInitialData() {
   renderHeroBanner();
   await loadHomeGrid();
   setTimeout(() => {
-    if (typeof runSubscriptionSync === 'function') runSubscriptionSync({ silent: true, minIntervalSecs: 21600 });
-  }, 5000);
+    if (typeof runSubscriptionSync === 'function') runSubscriptionSync({ silent: true, minIntervalSecs: 120 });
+  }, 3000);
 }
 
+let _subscriptionSyncBusy = false;
 async function runSubscriptionSync({ url = null, silent = false, minIntervalSecs = 0 } = {}) {
+  if (_subscriptionSyncBusy) {
+    if (!silent) showToast('正在后台同步订阅中，请稍候片刻...', 2200);
+    return;
+  }
+  _subscriptionSyncBusy = true;
   const btn = $('btn-sync-subscriptions');
+  const prog = $('sources-probe-progress');
   if (btn && !silent) {
     btn.disabled = true;
     btn.textContent = '🔄 同步中...';
   }
+  if (prog && !silent) {
+    prog.textContent = '正在 12 路并发同步全部在线订阅，请稍候...';
+  }
   try {
-    const res = await invoke('refresh_subscriptions', {
+    const syncCall = invoke('refresh_subscriptions', {
       url,
       minIntervalSecs: minIntervalSecs > 0 ? minIntervalSecs : null,
     });
+    const timeoutGuard = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('同步耗时较长，已转入后台继续完成')), 40000)
+    );
+    const res = await Promise.race([syncCall, timeoutGuard]);
     if (res && Array.isArray(res.sources)) {
       state.sources = res.sources;
       if (Array.isArray(res.lives)) state.lives = res.lives;
@@ -1012,15 +1026,20 @@ async function runSubscriptionSync({ url = null, silent = false, minIntervalSecs
         if (typeof syncHomeSourceSelector === 'function') syncHomeSourceSelector();
       }
     }
+    const msg = res?.message || '订阅同步完成';
+    if (prog && !silent) prog.textContent = msg;
     if (!silent) {
-      showToast(res?.message || '订阅同步完成', 3200);
+      showToast(msg, 3400);
     } else if (res && res.synced > 0) {
       showToast(res.message || `已自动同步 ${res.synced} 个在线订阅源`, 3200);
     }
   } catch (err) {
-    if (!silent) showToast(`同步订阅失败: ${err}`, 3400);
+    const emsg = `同步提示: ${err?.message || err}`;
+    if (prog && !silent) prog.textContent = emsg;
+    if (!silent) showToast(emsg, 3400);
   } finally {
-    if (btn && !silent) {
+    _subscriptionSyncBusy = false;
+    if (btn) {
       btn.disabled = false;
       btn.textContent = '🔄 同步订阅';
     }
@@ -3374,6 +3393,15 @@ async function loadHomeCategoryPage(sourceId, catId, page = 1, append = false, f
   const hasExtend = Object.keys(extend).length > 0;
   const cacheKey = `${sourceId}|${catId}|${JSON.stringify(extend)}`;
   const myCatSeq = append ? state.homeCatSeq : ++state.homeCatSeq;
+  if (!append) {
+    stopHomeHeroCarouselTimer();
+    const heroHost = $('home-hero-carousel');
+    if (heroHost) {
+      heroHost.innerHTML = '';
+      _homeHeroCarousel.items = [];
+      _homeHeroCarousel.index = 0;
+    }
+  }
 
   if (!append) {
     _scrollHomeToTop();
@@ -3512,6 +3540,13 @@ async function loadHomeGrid(forceRefresh = false) {
   const grid = $('home-poster-grid');
   const mySeq = ++state.homeLoadSeq;
   state.homeCatSeq++;
+  stopHomeHeroCarouselTimer();
+  const prevHeroHost = $('home-hero-carousel');
+  if (prevHeroHost) {
+    prevHeroHost.innerHTML = '';
+    _homeHeroCarousel.items = [];
+    _homeHeroCarousel.index = 0;
+  }
   const enabledSources = state.sources.filter((s) => s.enabled);
   if (enabledSources.length === 0) {
     state.homeCategories = [];
@@ -12207,7 +12242,13 @@ async function _enrichDesktopHeroSlide(idx, isPrefetch = false) {
   }
   slide.dataset.tmdbEnriched = '1';
 
-  const itemHint = `${item.type_name || ''} ${item.vod_remarks || ''}`;
+  const activeCatName = (() => {
+    const curId = String(state.homeActiveCategory || '').trim();
+    if (!curId || curId === '__recommend__') return '';
+    const found = (state.homeCategories || []).find((c) => String(c.type_id) === curId);
+    return found ? String(found.type_name || '').trim() : '';
+  })();
+  const itemHint = `${activeCatName} ${item.type_name || ''} ${item.vod_remarks || ''}`.trim();
   const meta = await fetchDesktopTmdbMeta(item.vod_name || '', itemHint);
   if (!slide.isConnected) return;
   let betterImg = meta?.backdrop || '';

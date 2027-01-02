@@ -4612,13 +4612,13 @@ html[data-v2-theme] #view-detail .detail-hero {
   grid-template-columns: 204px minmax(0, 1fr) !important;
   gap: 28px !important;
   align-items: center !important;
-  padding: 24px 28px !important;
-  border-radius: 24px !important;
-  background: linear-gradient(135deg, rgba(8, 12, 24, 0.56), rgba(8, 12, 24, 0.34)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(var(--v2-blur-soft, 14px)) saturate(140%) !important;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  padding: 6px 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
 }
 html[data-v2-theme] #view-detail .detail-poster {
   width: 204px !important;
@@ -4693,15 +4693,16 @@ html[data-v2-theme] #view-detail .detail-actions .btn-glass:hover {
   border-color: rgba(255, 255, 255, 0.45) !important;
 }
 
-/* 中段：独立高清演职员横向画廊 */
+/* 中段：独立高清演职员横向画廊（无外层大卡片框，直接通透悬浮在剧照上） */
 html[data-v2-theme] #view-detail #detail-douban-cast {
   margin: 0 !important;
-  padding: 16px 20px !important;
-  border-radius: 20px !important;
-  background: rgba(8, 12, 24, 0.44) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: blur(var(--v2-blur-soft, 14px)) !important;
-  -webkit-backdrop-filter: blur(var(--v2-blur-soft, 14px)) !important;
+  padding: 4px 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
 }
 html[data-v2-theme] #view-detail .detail-cast-header {
   display: flex !important;
@@ -4780,14 +4781,29 @@ html[data-v2-theme] #view-detail .detail-cast-role {
   text-overflow: ellipsis !important;
 }
 
-/* 下段：线路胶囊与选集区统一暗透液态玻璃质感 */
+/* 下段：线路胶囊与选集区（无外层大卡片框，与上方海报/演职员左边严格垂直对齐） */
 html[data-v2-theme] #view-detail .detail-routes {
-  padding: 20px 24px !important;
-  border-radius: 22px !important;
-  background: rgba(8, 12, 24, 0.44) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: blur(var(--v2-blur-soft, 14px)) !important;
-  -webkit-backdrop-filter: blur(var(--v2-blur-soft, 14px)) !important;
+  padding: 4px 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+html[data-v2-theme] #view-detail .detail-routes-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 12px !important;
+  padding: 0 !important;
+  margin: 0 0 14px 0 !important;
+}
+html[data-v2-theme] #view-detail #detail-route-tabs,
+html[data-v2-theme] #view-detail #detail-episode-grid {
+  padding-left: 0 !important;
+  margin-left: 0 !important;
 }
 html[data-v2-theme] #view-detail #detail-route-tabs .tab-pill:not(.active),
 html[data-v2-theme] #view-detail #detail-route-tabs button:not(.active) {
