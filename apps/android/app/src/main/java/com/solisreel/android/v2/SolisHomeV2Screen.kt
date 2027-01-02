@@ -329,12 +329,18 @@ var lastRefreshNonce by remember { mutableIntStateOf(0) }
         isLoading = false
     }
 
+    val trailerBlockRegex = remember {
+        Regex("(预告|先导|花絮|特辑|彩蛋|幕后|抢先看|片段|解说|\\bPV\\b|\\bTrailer\\b|\\bTeaser\\b)", RegexOption.IGNORE_CASE)
+    }
     val activeCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
     val heroItems = remember(items, activeSource?.key, selectedCategoryId, activeCategoryName, refreshNonce) {
-        if (isExcludedFromHeroCarousel("", "", activeCategoryName)) {
+        if (isExcludedFromHeroCarousel("", "", activeCategoryName) || trailerBlockRegex.containsMatchIn(activeCategoryName)) {
             emptyList()
         } else {
-            val eligible = items.filterNot { isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) }
+            val eligible = items.filterNot {
+                isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) ||
+                    trailerBlockRegex.containsMatchIn("${it.title} ${it.remarks} ${it.vodTag}")
+            }
             val withPoster = eligible.filter { it.poster.isNotBlank() }
             val tailPool = if (withPoster.size > 16) withPoster.drop(6) else withPoster
             tailPool.shuffled().take(10).ifEmpty { eligible.shuffled().take(10) }

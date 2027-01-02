@@ -226,7 +226,28 @@ fun SolisV2App(
 
     androidx.compose.runtime.CompositionLocalProvider(LocalSolisV2Theme provides visualTheme) {
     Box(modifier = Modifier.fillMaxSize()) {
-        SolisV2DynamicBackdrop(theme = visualTheme, customBgPath = if (SolisV2Prefs.oledPureBlack) "" else customBgPath, bgScrimAlpha = bgScrimAlpha, modifier = Modifier.fillMaxSize())
+        if (isTvLayout && (SolisV2Prefs.oledPureBlack || customBgPath.isBlank())) {
+            // TV 端精简为静态影院渐变底图，免除 60fps 全屏粒子重绘，显著提升电视盒子遥控流畅度
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (SolisV2Prefs.oledPureBlack) {
+                            Brush.verticalGradient(listOf(Color.Black, Color.Black))
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(
+                                    visualTheme.bgBase,
+                                    visualTheme.bgElevated,
+                                    visualTheme.bgBase
+                                )
+                            )
+                        }
+                    )
+            )
+        } else {
+            SolisV2DynamicBackdrop(theme = visualTheme, customBgPath = if (SolisV2Prefs.oledPureBlack) "" else customBgPath, bgScrimAlpha = bgScrimAlpha, modifier = Modifier.fillMaxSize())
+        }
 
         Scaffold(
             containerColor = Color.Transparent,

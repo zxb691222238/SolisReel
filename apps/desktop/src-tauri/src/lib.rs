@@ -2786,7 +2786,7 @@ async fn refresh_subscriptions(
     });
     let catpaw_bridge = if need_catpaw {
         tokio::time::timeout(
-            Duration::from_secs(10),
+            Duration::from_secs(4),
             state
                 .runtime_host
                 .ensure_runtime_running("catpaw", &state.core.spider, &state.core.client),
@@ -2799,7 +2799,7 @@ async fn refresh_subscriptions(
     };
 
     let client = state.core.client.clone();
-    // 12 路并发拉取 + 单源 8 秒超时，10~15 秒极速完成全部在线订阅同步，绝不卡死
+    // 20 路并发拉取 + 单源 6 秒超时，10 秒左右极速完成全部在线订阅同步
     let fetched: Vec<(
         solis_core::models::SubscriptionRecord,
         Result<cms::ParsedBundle, String>,
@@ -2838,14 +2838,14 @@ async fn refresh_subscriptions(
                         }
                     }
                 };
-                let res = match tokio::time::timeout(Duration::from_secs(8), fetch_fut).await {
+                let res = match tokio::time::timeout(Duration::from_secs(6), fetch_fut).await {
                     Ok(r) => r,
                     Err(_) => Err("timeout".to_string()),
                 };
                 (rec, res)
             }
         })
-        .buffer_unordered(12)
+        .buffer_unordered(20)
         .collect()
         .await;
 

@@ -516,45 +516,65 @@ fun SolisTvV2HomeScreen(
         isLoading = false
     }
 
+    val trailerBlockRegex = remember {
+        Regex("(预告|先导|花絮|特辑|彩蛋|幕后|抢先看|片段|解说|\\bPV\\b|\\bTrailer\\b|\\bTeaser\\b)", RegexOption.IGNORE_CASE)
+    }
     val activeCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
     val heroItems = remember(items, activeSource?.key, selectedCategoryId, activeCategoryName, refreshNonce) {
-        if (com.solisreel.android.v2.isExcludedFromHeroCarousel("", "", activeCategoryName)) {
+        if (com.solisreel.android.v2.isExcludedFromHeroCarousel("", "", activeCategoryName) || trailerBlockRegex.containsMatchIn(activeCategoryName)) {
             emptyList()
         } else {
-            val eligible = items.filterNot { com.solisreel.android.v2.isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) }
-            eligible.filter { it.poster.isNotBlank() }.take(14).ifEmpty { eligible.take(14) }
+            val eligible = items.filterNot {
+                com.solisreel.android.v2.isExcludedFromHeroCarousel(it.title, it.remarks, activeCategoryName) ||
+                    trailerBlockRegex.containsMatchIn("${it.title} ${it.remarks} ${it.vodTag}")
+            }
+            eligible.filter { it.poster.isNotBlank() }.take(8).ifEmpty { eligible.take(8) }
         }
     }
 
-    // 预加载轮播大屏海报的 TMDB 剧照/艺术片名/评分
+    var heroFocused by remember { mutableStateOf(false) }
+    var activeHeroIdx by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableIntStateOf(0) }
+    var pendingFocusedItem by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf<VodItem?>(null) }
+    var focusedPosterItem by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf<VodItem?>(null) }
+
+    // 焦点 160ms 防抖：快速连按遥控器不触发全屏大图重绘，停手瞬间平滑切换
+    LaunchedEffect(pendingFocusedItem?.id) {
+        val target = pendingFocusedItem ?: return@LaunchedEffect
+        delay(160L)
+        focusedPosterItem = target
+        val idx = heroItems.indexOfFirst { it.id == target.id }
+        if (idx >= 0) activeHeroIdx = idx
+    }
+
+    val currentHeroItem = focusedPosterItem ?: heroItems.getOrNull(activeHeroIdx.coerceIn(0, (heroItems.size - 1).coerceAtLeast(0)))
+
+    // 优先补全当前正在展示的大屏海报，再轻量顺序补全其余大屏推荐项（最多 8 部）
+    LaunchedEffect(currentHeroItem?.title) {
+        val title = currentHeroItem?.title?.trim().orEmpty()
+        if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
+            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
+            if (meta != null) heroEnrichCache[title] = meta
+        }
+    }
     LaunchedEffect(heroItems) {
         heroItems.forEach { vod ->
             val title = vod.title.trim()
             if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
                 val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
                 if (meta != null) heroEnrichCache[title] = meta
+                delay(120L)
             }
         }
     }
 
-    val heroPagerState = rememberPagerState(pageCount = { heroItems.size.coerceAtLeast(1) })
-    var heroFocused by remember { mutableStateOf(false) }
-    var focusedPosterItem by remember(activeSource?.key, selectedCategoryId, refreshNonce) { mutableStateOf<VodItem?>(null) }
-    LaunchedEffect(focusedPosterItem?.title) {
-        val title = focusedPosterItem?.title?.trim().orEmpty()
-        if (title.isNotBlank() && !heroEnrichCache.containsKey(title)) {
-            val meta = withContext(Dispatchers.IO) { runCatching { SolisMediaEnricher.enrich(title) }.getOrNull() }
-            if (meta != null) heroEnrichCache[title] = meta
-        }
-    }
-
+    // 轻量自动轮播（焦点不在大屏或底部宽卡时每 7 秒静默切换，避免频繁重绘）
     LaunchedEffect(heroItems.size, heroFocused, tvImmersiveHomeEnabled) {
         if (!tvImmersiveHomeEnabled || heroItems.size <= 1 || heroFocused) return@LaunchedEffect
         while (true) {
-            delay(5500L)
+            delay(7000L)
             if (!heroFocused && heroItems.size > 1) {
-                val next = (heroPagerState.currentPage + 1) % heroItems.size
-                runCatching { heroPagerState.animateScrollToPage(next) }
+                focusedPosterItem = null
+                activeHeroIdx = (activeHeroIdx + 1) % heroItems.size
             }
         }
     }
@@ -635,11 +655,11 @@ fun SolisTvV2HomeScreen(
             homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 140
         }
     }
-    // 顶部胶囊 5 秒无操作自动隐藏（焦点停留在顶栏时不隐藏），有遥控器按键立即唤出
+    // 顶部胶囊 6 秒无操作自动淡隐（常驻焦点树，遥控器按上键/任意方向键瞬间灵敏唤出，焦点在顶栏时不隐藏）
     LaunchedEffect(topHudPing, topHudFocused) {
         topHudVisible = true
         if (!topHudFocused) {
-            delay(5000L)
+            delay(6000L)
             topHudVisible = false
         }
     }
@@ -658,7 +678,9 @@ fun SolisTvV2HomeScreen(
             .background(Color.Transparent)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
+                    topHudVisible = true
                     topHudPing++
+                    dockVisible = true
                     dockPing++
                 }
                 false
@@ -678,80 +700,58 @@ fun SolisTvV2HomeScreen(
                             .fillParentMaxSize()
                             .onFocusChanged { heroFocused = it.hasFocus }
                     ) {
-                        if (heroItems.isNotEmpty()) {
-                            HorizontalPager(
-                                state = heroPagerState,
-                                modifier = Modifier.fillMaxSize()
-                            ) { pageIdx ->
-                                val slideItem = focusedPosterItem ?: heroItems[pageIdx % heroItems.size]
-                                val slideEnriched = heroEnrichCache[slideItem.title]
-                                val hdStills = remember(slideEnriched) {
-                                    buildList {
-                                        slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                        slideEnriched?.stills.orEmpty().filter { it.isNotBlank() }.forEach { s ->
-                                            if (!contains(s)) add(s)
-                                        }
-                                    }
-                                }
-                                var stillIdx by remember(slideItem.id, hdStills.size) { mutableIntStateOf(0) }
-                                LaunchedEffect(slideItem.id, hdStills.size) {
-                                    if (hdStills.size > 1) {
-                                        while (true) {
-                                            delay(4500L)
-                                            stillIdx = (stillIdx + 1) % hdStills.size
-                                        }
-                                    }
-                                }
-                                val slideHeroUrl = hdStills.getOrNull(stillIdx % hdStills.size.coerceAtLeast(1))
-                                    ?: slideEnriched?.posterUrl?.takeIf { it.isNotBlank() }
-                                    ?: slideItem.poster
-                                val kenBurnsTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "tv_hero_kb")
-                                val kenBurnsScale by kenBurnsTransition.animateFloat(
-                                    initialValue = 1.00f,
-                                    targetValue = 1.07f,
-                                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                        animation = tween(12000, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-                                    ),
-                                    label = "tv_hero_kb_scale"
-                                )
+                        if (heroItems.isNotEmpty() && currentHeroItem != null) {
+                            val slideItem = currentHeroItem
+                            val slideEnriched = heroEnrichCache[slideItem.title]
+                            val landscapeBackdrop = slideEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
+                                ?: slideEnriched?.stills?.firstOrNull { it.isNotBlank() }
+                            val portraitFallback = slideEnriched?.posterUrl?.takeIf { it.isNotBlank() }
+                                ?: slideItem.poster
+                            val hasLandscape = !landscapeBackdrop.isNullOrBlank()
+                            val slideHeroUrl = landscapeBackdrop ?: portraitFallback
+                            val infoBottomPadding by androidx.compose.animation.core.animateDpAsState(
+                                targetValue = if (dockVisible) 168.dp else 56.dp,
+                                animationSpec = tween(durationMillis = 220),
+                                label = "tv_hero_info_bottom"
+                            )
 
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    // 底部透明羽化背景图，自然融入动态主题光晕
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                // 精简流畅大屏背景（移除持续 KenBurns 缩放与多层 Pager，改用轻量 260ms 淡切）
+                                Crossfade(
+                                    targetState = Pair(slideHeroUrl, hasLandscape),
+                                    animationSpec = tween(260),
+                                    label = "tv_hero_xfade"
+                                ) { (targetUrl, isWide) ->
                                     Box(modifier = Modifier.fillMaxSize()) {
-                                        Crossfade(targetState = slideHeroUrl, animationSpec = tween(750), label = "tv_hero_xfade") { targetUrl ->
                                         if (targetUrl.isNotBlank()) {
                                             AsyncImage(
                                                 model = buildHighResImageRequest(context, targetUrl, isHero = true),
                                                 contentDescription = slideItem.title,
                                                 contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .graphicsLayer {
-                                                        scaleX = kenBurnsScale
-                                                        scaleY = kenBurnsScale
-                                                    }
+                                                    .graphicsLayer { alpha = if (isWide) 1f else 0.34f }
                                             )
                                         }
-                                    }
-                                        // 左侧影院暗角（保证艺术片名与按钮高对比度）
+                                        // 左侧影院暗角与底部柔和过渡（保证艺术片名与字幕清晰，画面层次协调）
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .background(
                                                     Brush.horizontalGradient(
-                                                        0.0f to Color(0xE0050812),
-                                        0.46f to Color(0x8A050812),
-                                        0.78f to Color(0x20050812),
-                                        1.0f to Color.Transparent
+                                                        0.0f to Color(0xD8050812),
+                                                        0.44f to Color(0x78050812),
+                                                        0.76f to Color(0x18050812),
+                                                        1.0f to Color.Transparent
                                                     )
                                                 )
                                         )
-                                        // 顶部微暗角保护悬浮胶囊可读性
+                                        // 顶部柔和暗角保护悬浮胶囊可读性
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(100.dp)
+                                                .height(104.dp)
                                                 .align(Alignment.TopCenter)
                                                 .background(
                                                     Brush.verticalGradient(
@@ -759,16 +759,37 @@ fun SolisTvV2HomeScreen(
                                                     )
                                                 )
                                         )
+                                        // 若该片暂无 TMDB 横版剧照，右侧优雅展示 2:3 高清竖版主海报，彻底告别竖图强拉变形/切头
+                                        if (!isWide && targetUrl.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = Color(0xFF0F172A),
+                                                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.24f)),
+                                                modifier = Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .padding(end = 64.dp, top = 76.dp, bottom = if (dockVisible) 156.dp else 44.dp)
+                                                    .heightIn(max = 310.dp)
+                                                    .aspectRatio(2f / 3f)
+                                            ) {
+                                                AsyncImage(
+                                                    model = buildHighResImageRequest(context, targetUrl, isHero = false),
+                                                    contentDescription = slideItem.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
                                     }
+                                }
 
-                                    // 左中下部电影信息区（对齐视频：上方艺术标题 Logo -> 元数据与豆瓣评分 -> 4K/HDR 规格徽章 -> 2~3 行简介）
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(start = 42.dp, end = 42.dp, bottom = 242.dp)
-                                            .widthIn(max = 650.dp),
-                                        verticalArrangement = Arrangement.spacedBy(9.dp)
-                                    ) {
+                                // 左下电影信息区（贴合底部 16:9 宽卡，顶部预留 116dp 安全区避免与顶部胶囊重叠）
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(start = 42.dp, end = 42.dp, top = 116.dp, bottom = infoBottomPadding)
+                                        .widthIn(max = 620.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                         val logoUrl = slideEnriched?.logoUrl?.trim().orEmpty()
                                         if (logoUrl.isNotBlank()) {
                                             AsyncImage(
@@ -905,19 +926,18 @@ fun SolisTvV2HomeScreen(
                                                 color = Color.White.copy(alpha = 0.88f),
                                                 fontSize = 13.sp,
                                                 lineHeight = 19.sp,
-                                                maxLines = 3,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                 }
-                            }
 
                             // 底部悬浮区：纯净 16:9 横版高清剧照预览卡片带（8 秒无操作自动收起隐藏，遥控器按键立刻唤出）
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = dockVisible && heroItems.isNotEmpty(),
-                                enter = androidx.compose.animation.slideInVertically(tween(260)) { it } + fadeIn(tween(220)),
-                                exit = androidx.compose.animation.slideOutVertically(tween(260)) { it } + fadeOut(tween(200)),
+                                enter = androidx.compose.animation.slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
+                                exit = androidx.compose.animation.slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .fillMaxWidth()
@@ -931,11 +951,11 @@ fun SolisTvV2HomeScreen(
                                             )
                                         )
                                         .onFocusChanged { dockFocused = it.hasFocus }
-                                        .padding(top = 18.dp, bottom = 14.dp)
+                                        .padding(top = 14.dp, bottom = 14.dp)
                                 ) {
-                                    val activeHeroId = (focusedPosterItem ?: heroItems.getOrNull(heroPagerState.currentPage % heroItems.size))?.id
+                                    val activeHeroId = currentHeroItem.id
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 36.dp),
+                                        contentPadding = PaddingValues(horizontal = 42.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         items(heroItems, key = { "stage_thumb_${it.id}" }) { vod ->
@@ -947,7 +967,7 @@ fun SolisTvV2HomeScreen(
                                                 thumbUrl = enrichedThumb,
                                                 selected = isSelected,
                                                 onFocused = {
-                                                    focusedPosterItem = vod
+                                                    pendingFocusedItem = vod
                                                     dockPing++
                                                 },
                                                 onClick = { openVodItem(vod, autoPlay = false) }
@@ -1067,7 +1087,7 @@ fun SolisTvV2HomeScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 TvPortraitPosterCard(
                                     vod = vod,
-                                    onFocused = { focusedPosterItem = vod },
+                                    onFocused = {},
                                     onClick = { openVodItem(vod, autoPlay = false) }
                                 )
                             }
@@ -1080,34 +1100,49 @@ fun SolisTvV2HomeScreen(
             }
         }
 
-        // 顶层固定 90% 透明液态玻璃胶囊（滑入海报墙始终置顶 + 自动渐暗保护 + 5 秒无操作自动隐藏）
-        androidx.compose.animation.AnimatedVisibility(
-            visible = topHudVisible || topHudFocused || showSitePicker,
-            enter = androidx.compose.animation.slideInVertically(tween(240)) { -it } + fadeIn(tween(200)),
-            exit = androidx.compose.animation.slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)),
-            modifier = Modifier.align(Alignment.TopCenter)
-        ) {
-            TvFloatingTopCapsuleBar(
-                sourceName = activeSource?.name ?: "选择片源",
-                sourceCount = sources.size,
-                categories = categories,
-                selectedCategoryId = selectedCategoryId,
-                onSelectCategory = { cid ->
-                    selectedCategoryId = cid
+        // 顶层固定 90% 透明液态玻璃胶囊（常驻焦点树，遥控器按上键瞬间精准获焦弹出；6 秒无操作平滑淡隐）
+        val showTopBarNow = topHudVisible || topHudFocused || showSitePicker
+        val topBarAlpha by animateFloatAsState(
+            targetValue = if (showTopBarNow) 1f else 0f,
+            animationSpec = tween(durationMillis = 220),
+            label = "tv_top_bar_alpha"
+        )
+        val topBarOffsetY by animateFloatAsState(
+            targetValue = if (showTopBarNow) 0f else -28f,
+            animationSpec = tween(durationMillis = 240),
+            label = "tv_top_bar_y"
+        )
+        TvFloatingTopCapsuleBar(
+            sourceName = activeSource?.name ?: "选择片源",
+            sourceCount = sources.size,
+            categories = categories,
+            selectedCategoryId = selectedCategoryId,
+            onSelectCategory = { cid ->
+                selectedCategoryId = cid
+                topHudVisible = true
+                topHudPing++
+            },
+            scrolledDown = isScrolledDown || !tvImmersiveHomeEnabled,
+            onOpenSourcePicker = {
+                showSitePicker = true
+                topHudVisible = true
+                topHudPing++
+            },
+            onOpenQrPush = onOpenQrPush,
+            onFocusStateChange = { focused ->
+                topHudFocused = focused
+                if (focused) {
+                    topHudVisible = true
                     topHudPing++
-                },
-                scrolledDown = isScrolledDown || !tvImmersiveHomeEnabled,
-                onOpenSourcePicker = {
-                    showSitePicker = true
-                    topHudPing++
-                },
-                onOpenQrPush = onOpenQrPush,
-                onFocusStateChange = { focused ->
-                    topHudFocused = focused
-                    if (focused) topHudPing++
                 }
-            )
-        }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    alpha = topBarAlpha
+                    translationY = topBarOffsetY
+                }
+        )
 
         // 大屏毛玻璃选源弹窗
         if (showSitePicker) {
@@ -1352,31 +1387,33 @@ private fun TvLandscapeStageCard(
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else if (selected) 1.03f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+        targetValue = if (focused) 1.06f else if (selected) 1.02f else 1f,
+        animationSpec = tween(durationMillis = 120),
         label = "tv_stage_thumb_scale"
     )
     val cleanTitle = remember(vod.title) { tvCleanHeroDisplayTitle(vod.title).ifBlank { vod.title } }
     Column(
         modifier = Modifier
-            .width(188.dp)
-            .scale(scale)
+            .width(184.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
             }
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = Color(0xFF0F172A),
             border = BorderStroke(
-                width = if (focused || selected) 2.5.dp else 1.2.dp,
-                color = if (focused) Color.White else if (selected) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.18f)
+                width = if (focused || selected) 2.5.dp else 1.dp,
+                color = if (focused) Color.White else if (selected) Color.White.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.18f)
             ),
-            shadowElevation = if (focused) 14.dp else 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
@@ -1386,6 +1423,7 @@ private fun TvLandscapeStageCard(
                     model = buildHighResImageRequest(context, thumbUrl, isHero = false),
                     contentDescription = cleanTitle,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -2008,26 +2046,15 @@ fun SolisTvV2DetailScreen(
                 )
             }
         }
-        // 双层通透暗角遮罩（对齐电脑端高清背景清晰度，同时保持左侧文字与剧集区高对比度）
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to Color(0xFF050810).copy(alpha = 0.80f),
-                        0.55f to Color(0xFF050810).copy(alpha = 0.46f),
-                        1.0f to Color(0xFF050810).copy(alpha = 0.18f)
-                    )
-                )
-        )
+        // 极轻柔通透遮罩（保持 90% 高清剧照背景直出）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0xFF050810).copy(alpha = 0.24f),
-                        0.55f to Color(0xFF050810).copy(alpha = 0.46f),
-                        1.0f to Color(0xFF050810).copy(alpha = 0.88f)
+                        0.0f to Color(0xFF050810).copy(alpha = 0.14f),
+                        0.55f to Color(0xFF050810).copy(alpha = 0.12f),
+                        1.0f to Color(0xFF050810).copy(alpha = 0.30f)
                     )
                 )
         )
@@ -3653,18 +3680,7 @@ fun SolisTvV2FloatingRail(
             .padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        // 收起态：左边缘极细微光提示条（遥控器移到最左即可唤醒弹出）
-        if (!visible) {
-            Box(
-                modifier = Modifier
-                    .width(8.dp)
-                    .height(84.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(v2Theme.accentPrimary.copy(alpha = 0.55f))
-                    .onFocusChanged { if (it.isFocused || it.hasFocus) onRequestShow() }
-                    .clickable { onRequestShow() }
-            )
-        }
+        // 收起态不再放置可获焦微光条（彻底避免遥控器左键浏览海报时焦点冲刺误触弹出左侧栏；按遥控器「菜单键」显式呼出）
         // 拆掉长条外框：8 个各自独立的 90% 透明液态玻璃圆角正方形小按钮，逐个弹性错峰弹出（完全对齐电脑端）
         Column(
             modifier = Modifier

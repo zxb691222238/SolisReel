@@ -2894,19 +2894,22 @@ function _syncTopCinemaCatStrip() {
 
 function _isExcludedFromDesktopHero(it, activeCatName = '') {
   const cat = String(activeCatName || it?.type_name || '').trim().toLowerCase();
-  const catBlocked = ['综艺', '音乐', '演唱会', '歌会', 'mv', 'ktv', '听书', '相声', '小品', '脱口秀', '晚会', '戏曲', '广场舞'];
+  const catBlocked = ['综艺', '音乐', '演唱会', '歌会', 'mv', 'ktv', '听书', '相声', '小品', '脱口秀', '晚会', '戏曲', '广场舞', '预告', '花絮'];
   if (cat && catBlocked.some((k) => cat.includes(k))) return true;
+  if (!it) return false;
   const title = String(it?.vod_name || '').trim().toLowerCase();
   const remarks = String(it?.vod_remarks || '').trim().toLowerCase();
-  const text = `${title} ${remarks}`;
+  const vodClass = String(it?.vod_class || '').trim().toLowerCase();
+  const text = `${title} ${remarks} ${vodClass}`;
   const exactKeywords = [
     '综艺', '真人秀', '脱口秀', '晚会', '春晚', '跨年', '盛典', '颁奖礼', '选秀',
     '演唱会', '歌会', '歌友会', '音乐节', '音乐会', '演奏会', '交响乐', '纯音乐', '轻音乐', '钢琴曲',
     '音乐', '听书', '有声书', '相声', '小品', '戏曲', '京剧', '越剧', '黄梅戏', '评书', '广场舞',
-    '团综', '恋综', '音综', '公演', '直拍', '先导片', '纯享版'
+    '团综', '恋综', '音综', '公演', '直拍', '先导片', '纯享版', '超前营业', '加更版',
+    '预告', '先导', '花絮', '特辑', '彩蛋', '幕后', '抢先看', '片段', '解说'
   ];
   if (exactKeywords.some((k) => text.includes(k))) return true;
-  if (/(^|[^a-z0-9])(mv|mtv|ktv|dj|hifi|flac)([^a-z0-9]|$)/i.test(text)) return true;
+  if (/(^|[^a-z0-9])(mv|mtv|ktv|dj|hifi|flac|pv|trailer|teaser)([^a-z0-9]|$)/i.test(text)) return true;
   if (/(更新至|第|共|全)\s*\d{1,8}\s*期|\b20[12]\d{5}\s*期/.test(remarks)) return true;
   return false;
 }
@@ -2919,7 +2922,7 @@ function renderHomeHeroCarousel(items) {
   let activeCatName = '';
   try {
     const cats = Array.isArray(state.homeCategories) ? state.homeCategories : [];
-    const cid = String(state.homeCategoryId || '');
+    const cid = String(state.homeCategoryId || state.homeActiveCategory || '');
     if (cid) {
       const found = cats.find((c) => String(c.type_id) === cid);
       if (found) activeCatName = String(found.type_name || '');
