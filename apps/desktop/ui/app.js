@@ -4262,6 +4262,22 @@ async function openVodDetail(sourceId, vodId, fallbackItem = null, opts = {}) {
           if (Array.isArray(meta.cast) && meta.cast.length > 0) {
             renderDesktopCastCards(meta.cast, '演职员表 · TMDB', 3);
           }
+          // 同步用 TMDB 精准匹配的竖版高清海报覆盖 #detail-poster（修复源站返回错版/真人剧封面导致与动漫背景不匹配）
+          if (meta.poster) {
+            const posterEl = $('detail-poster');
+            if (posterEl) {
+              const pPre = new Image();
+              pPre.referrerPolicy = 'no-referrer';
+              pPre.onload = () => {
+                if (state._doubanNonce !== doubanNonce) return;
+                if (pPre.naturalWidth >= 200) {
+                  posterEl.classList.remove('broken');
+                  posterEl.src = meta.poster;
+                }
+              };
+              pPre.src = meta.poster;
+            }
+          }
           if (!meta.backdrop) return;
           const bdEl = $('detail-backdrop');
           if (!bdEl || bdEl.dataset.hdBackdrop === '1') return;

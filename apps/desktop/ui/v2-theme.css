@@ -4986,3 +4986,43 @@ html[data-v2-theme][data-v2-light="1"] #view-search .search-source-pills button.
   border-color: transparent !important;
   color: #ffffff !important;
 }
+
+/* 详情页在亮色/彩色高清剧照背景下的文字清晰度与深烟熏琉璃胶囊优化 */
+html[data-v2-theme] #view-detail #detail-title,
+html[data-v2-theme] #view-detail .detail-desc,
+html[data-v2-theme] #view-detail #detail-desc,
+html[data-v2-theme] #view-detail .detail-cast-title,
+html[data-v2-theme] #view-detail .detail-cast-sub,
+html[data-v2-theme] #view-detail .detail-cast-name,
+html[data-v2-theme] #view-detail .detail-cast-role,
+html[data-v2-theme] #view-detail .ep-count-text,
+html[data-v2-theme] #view-detail .detail-ep-count {
+  color: #ffffff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 2px 10px rgba(0, 0, 0, 0.72) !important;
+}
+html[data-v2-theme] #view-detail .detail-desc,
+html[data-v2-theme] #view-detail #detail-desc {
+  color: rgba(255, 255, 255, 0.96) !important;
+  font-weight: 500 !important;
+}
+html[data-v2-theme] #view-detail .detail-meta-pill,
+html[data-v2-theme] #view-detail #detail-source-tag,
+html[data-v2-theme] #view-detail .route-tab:not(.active),
+html[data-v2-theme] #view-detail #detail-route-tabs button:not(.active),
+html[data-v2-theme] #view-detail .detail-cast-card {
+  background: rgba(10, 14, 26, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  backdrop-filter: blur(14px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(140%) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28) !important;
+}
+html[data-v2-theme] #view-detail .route-tab:not(.active):hover,
+html[data-v2-theme] #view-detail #detail-route-tabs button:not(.active):hover {
+  background: rgba(15, 23, 42, 0.74) !important;
+  border-color: rgba(255, 255, 255, 0.52) !important;
+}
+html[data-v2-theme] #view-detail .detail-cast-role {
+  color: rgba(226, 232, 240, 0.90) !important;
+}
